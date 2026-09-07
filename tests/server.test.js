@@ -144,7 +144,7 @@ describe('standalone server', () => {
     it('/api/media/persons-names returns every person as {id,name}, unpaginated', async () => {
         process.env.FACE_MEDIA_DIR = mediaDir;
         process.env.FACE_DATA_DIR = dataDir;
-        const many = Array.from({ length: 75 }, (_, i) => ({
+        const many = Array.from({ length: 201 }, (_, i) => ({
             id: `p${i}`,
             name: `Person ${i}`,
             faceCount: 1,
@@ -169,7 +169,7 @@ describe('standalone server', () => {
         expect(res.status).toBe(200);
         // Past the DEFAULT_PAGE_SIZE (60) and MAX_PAGE_SIZE (200) /persons
         // clamps to — this route is intentionally unpaginated.
-        expect(res.body.persons).toHaveLength(75);
+        expect(res.body.persons).toHaveLength(201);
         expect(res.body.persons[0]).toEqual({ id: 'p0', name: 'Person 0' });
     });
 

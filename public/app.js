@@ -185,9 +185,19 @@ async function refreshPersons(reset = true) {
     }
 }
 
+// Own request-id counter, separate from personsRequestId: refreshPersons()
+// checks personsRequestId only after both fetches in its Promise.all
+// settle, by which point this function would already have committed
+// allPersonNames — so two overlapping refreshPersons(reset=true) calls
+// (e.g. a rename firing right as a debounced search resolves) could let an
+// older /persons-names response land after a newer one already did.
+let personNamesRequestId = 0;
+
 async function refreshAllPersonNames() {
+    const requestId = ++personNamesRequestId;
     try {
         const data = await fetchJson('/api/media/persons-names');
+        if (requestId !== personNamesRequestId) return; // superseded by a newer request
         allPersonNames = data.persons || [];
     } catch {
         // Non-fatal — the merge dropdown just falls back to whatever it had
