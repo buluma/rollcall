@@ -201,6 +201,11 @@ button:disabled { opacity: 0.5; cursor: default; }
     color: var(--muted);
 }
 
+.load-more {
+    display: block;
+    margin: 16px auto 0;
+}
+
 .media-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));

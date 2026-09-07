@@ -12,9 +12,19 @@ const downloadBtn = document.getElementById('download-btn');
 const downloadStatus = document.getElementById('download-status');
 const mediaGrid = document.getElementById('media-grid');
 const mediaEmptyState = document.getElementById('media-empty-state');
+const personsLoadMoreBtn = document.getElementById('persons-load-more');
+const mediaLoadMoreBtn = document.getElementById('media-load-more');
+
+const PAGE_SIZE = 60;
 
 let persons = [];
+let personsOffset = 0;
+let personsTotal = 0;
 let searchTerm = '';
+let searchDebounce = null;
+let mediaFiles = [];
+let mediaOffset = 0;
+let mediaTotal = 0;
 let mediaCoverage = { indexed: [], detected: [] };
 
 function getStoredToken() {
@@ -101,25 +111,37 @@ async function refreshCoverage() {
     }
 }
 
-async function refreshMedia() {
+// reset=true starts over from the first page (a fresh scan, a new download,
+// initial load); reset=false appends the next page ("Load more" click) —
+// fetching everything at once stopped scaling once a media dir hit a few
+// hundred files (hundreds of <img>/<video> tags all loading at once).
+async function refreshMedia(reset = true) {
+    const offset = reset ? 0 : mediaOffset;
     try {
-        const data = await fetchJson('/api/media/media-list');
-        renderMedia(data.files || []);
+        const data = await fetchJson(`/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}`);
+        mediaFiles = reset ? data.files || [] : mediaFiles.concat(data.files || []);
+        mediaOffset = offset + (data.files || []).length;
+        mediaTotal = typeof data.total === 'number' ? data.total : mediaFiles.length;
+        renderMedia();
     } catch (err) {
+        if (reset) mediaFiles = [];
         mediaGrid.innerHTML = '';
         mediaEmptyState.hidden = false;
         mediaEmptyState.textContent = `Could not load media: ${err.message}`;
+        mediaLoadMoreBtn.hidden = true;
     }
 }
 
-function renderMedia(files) {
+function renderMedia() {
     mediaGrid.innerHTML = '';
-    mediaEmptyState.hidden = files.length > 0;
+    mediaEmptyState.hidden = mediaFiles.length > 0;
     mediaEmptyState.textContent = 'No media files yet — download something or drop files into FACE_MEDIA_DIR.';
 
-    for (const file of files) {
+    for (const file of mediaFiles) {
         mediaGrid.appendChild(renderMediaCard(file));
     }
+
+    mediaLoadMoreBtn.hidden = mediaOffset >= mediaTotal;
 }
 
 function renderMediaCard(file) {
@@ -161,10 +183,19 @@ function renderMediaCard(file) {
     return card;
 }
 
-async function refreshPersons() {
+// Search now runs server-side (see faceRoutes.js's ?search=) rather than
+// filtering an in-memory array — that array only ever holds the loaded
+// page(s), not the full person list, once pagination is in play.
+async function refreshPersons(reset = true) {
+    const offset = reset ? 0 : personsOffset;
     try {
-        const data = await fetchJson('/api/media/persons');
-        persons = data.persons || [];
+        const term = encodeURIComponent(searchTerm.trim());
+        const data = await fetchJson(
+            `/api/media/persons?limit=${PAGE_SIZE}&offset=${offset}&search=${term}`,
+        );
+        persons = reset ? data.persons || [] : persons.concat(data.persons || []);
+        personsOffset = offset + (data.persons || []).length;
+        personsTotal = typeof data.total === 'number' ? data.total : persons.length;
         renderPersons();
     } catch (err) {
         statusBar.classList.add('error');
@@ -173,20 +204,17 @@ async function refreshPersons() {
 }
 
 function renderPersons() {
-    const term = searchTerm.trim().toLowerCase();
-    const filtered = term
-        ? persons.filter((p) => (p.name || '').toLowerCase().includes(term))
-        : persons;
-
     grid.innerHTML = '';
-    emptyState.hidden = filtered.length > 0;
-    emptyState.textContent = persons.length === 0
+    emptyState.hidden = persons.length > 0;
+    emptyState.textContent = personsTotal === 0
         ? 'No persons indexed yet. Set FACE_MEDIA_DIR and click "Scan & index media".'
         : 'No persons match your search.';
 
-    for (const person of filtered) {
+    for (const person of persons) {
         grid.appendChild(renderPersonCard(person));
     }
+
+    personsLoadMoreBtn.hidden = personsOffset >= personsTotal;
 }
 
 function renderPersonCard(person) {
@@ -386,8 +414,14 @@ async function startDownload() {
 
 searchInput.addEventListener('input', (e) => {
     searchTerm = e.target.value;
-    renderPersons();
+    // Debounced so it re-queries the server (search now runs there, not
+    // client-side over an in-memory list) at most once per pause in typing.
+    clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(() => refreshPersons(true), 300);
 });
+
+personsLoadMoreBtn.addEventListener('click', () => refreshPersons(false));
+mediaLoadMoreBtn.addEventListener('click', () => refreshMedia(false));
 
 scanBtn.addEventListener('click', startScan);
 downloadBtn.addEventListener('click', startDownload);
