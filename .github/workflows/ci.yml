@@ -19,6 +19,12 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # This workflow runs on pull_request, so npm ci (install scripts)
+          # and npm test execute code from the PR branch. Nothing here needs
+          # to push, so don't leave the token in .git/config for that code
+          # to read.
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
