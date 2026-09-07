@@ -119,3 +119,75 @@ describe('buildIndex backfills indexedUrls for a legacy index.json', () => {
         expect(persisted.indexedUrls).toEqual([`/media-files/${filename}`]);
     });
 });
+
+describe('buildIndex retries a file after a transient detection failure', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-data-'));
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    test('a transient failure (no HTTP response) leaves the file eligible; a permanent one does not', async () => {
+        const detectFaces = jest.fn();
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces,
+        }));
+
+        fs.writeFileSync(path.join(mediaDir, 'transient.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'permanent.jpg'), 'bytes');
+        const files = [
+            { url: '/media-files/transient.jpg', type: 'image' },
+            { url: '/media-files/permanent.jpg', type: 'image' },
+        ];
+
+        const faceIndexer = require('../lib/faceIndexer');
+
+        // First scan: sidecar unreachable for "transient.jpg" (no response
+        // at all -> no `status` field), and rejects "permanent.jpg" outright
+        // (a real HTTP response -> `status` present).
+        detectFaces.mockImplementation(async (absPath) => {
+            if (absPath.endsWith('transient.jpg')) return { ok: false, error: 'timeout' };
+            return { ok: false, error: 'image_decode_failed', status: 400 };
+        });
+        await faceIndexer.buildIndex(files);
+
+        expect(faceIndexer.getFaceCoverage().indexed).toEqual([
+            '/media-files/permanent.jpg',
+        ]);
+
+        // Second scan: sidecar back up for everyone. Only the transient
+        // file should still be eligible — the permanent one was already
+        // marked processed and must not be retried.
+        detectFaces.mockReset();
+        detectFaces.mockResolvedValue({ ok: true, faces: [] });
+        await faceIndexer.buildIndex(files);
+
+        expect(detectFaces).toHaveBeenCalledTimes(1);
+        expect(detectFaces).toHaveBeenCalledWith(
+            expect.stringContaining('transient.jpg'),
+        );
+        expect(faceIndexer.getFaceCoverage().indexed.sort()).toEqual([
+            '/media-files/permanent.jpg',
+            '/media-files/transient.jpg',
+        ]);
+    });
+});
