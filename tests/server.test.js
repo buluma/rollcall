@@ -215,6 +215,78 @@ describe('standalone server', () => {
         expect(missing.status).toBe(404);
     });
 
+    it('enriches /api/media/persons/:id files and /api/media/media-list with stored mediaMeta', async () => {
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        fs.writeFileSync(path.join(mediaDir, 'clip.mp4'), 'bytes');
+        fs.writeFileSync(
+            path.join(dataDir, 'face-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [
+                    { id: 'p1', name: 'Alice', faceCount: 1, mediaUrls: ['/media-files/clip.mp4'] },
+                ],
+            }),
+        );
+        fs.writeFileSync(
+            path.join(dataDir, 'media-meta.json'),
+            JSON.stringify({
+                'clip.mp4': {
+                    author: 'Kookie Promotions UG',
+                    authorHandle: '@nze.kookie',
+                    authorAvatarUrl: '/api/media/media-thumbs/x-avatar.jpg',
+                    coverUrl: '/api/media/media-thumbs/x-cover.jpg',
+                    createdAt: 1783279226,
+                    description: 'a caption',
+                    stats: { likes: 5, plays: 10, shares: 1, comments: 2, downloads: 0, collects: 0 },
+                },
+            }),
+        );
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const expectedFile = {
+            url: '/media-files/clip.mp4',
+            type: 'video',
+            coverUrl: '/api/media/media-thumbs/x-cover.jpg',
+            createdAt: 1783279226,
+            author: {
+                name: 'Kookie Promotions UG',
+                handle: '@nze.kookie',
+                avatarUrl: '/api/media/media-thumbs/x-avatar.jpg',
+            },
+            stats: { likes: 5, plays: 10, shares: 1, comments: 2, downloads: 0, collects: 0 },
+            description: 'a caption',
+        };
+
+        const person = await request(app).get('/api/media/persons/p1');
+        expect(person.body.files).toEqual([expectedFile]);
+
+        const list = await request(app).get('/api/media/media-list');
+        expect(list.body.files).toEqual([expectedFile]);
+    });
+
+    it('serves cover/avatar thumbnails at /api/media/media-thumbs/*', async () => {
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        const thumbsDir = path.join(dataDir, '.media-thumbs');
+        fs.mkdirSync(thumbsDir, { recursive: true });
+        fs.writeFileSync(path.join(thumbsDir, 'x-cover.jpg'), 'fake-jpeg-bytes');
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app).get('/api/media/media-thumbs/x-cover.jpg');
+        expect(res.status).toBe(200);
+        expect(Buffer.from(res.body).toString()).toBe('fake-jpeg-bytes');
+    });
+
     it('gates /api/media and /media-files behind INDEXER_AUTH_TOKEN but leaves the UI open', async () => {
         process.env.FACE_MEDIA_DIR = mediaDir;
         process.env.FACE_DATA_DIR = dataDir;

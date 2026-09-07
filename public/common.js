@@ -1,5 +1,5 @@
 'use strict';
-/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken */
+/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
@@ -68,4 +68,86 @@ async function fetchJson(url, options = {}, retrying = false) {
 function resyncStoredToken() {
     const savedToken = getStoredToken();
     if (savedToken) setStoredToken(savedToken);
+}
+
+// Shared by app.js/person.js's media-card rendering (likes/plays/shares/
+// comments, and the post date) — kept here rather than duplicated in both.
+function formatCount(n) {
+    if (typeof n !== 'number' || !Number.isFinite(n)) return null;
+    if (n < 1000) return String(n);
+    if (n < 1000000) return `${(n / 1000).toFixed(n < 10000 ? 1 : 0)}K`;
+    return `${(n / 1000000).toFixed(n < 10000000 ? 1 : 0)}M`;
+}
+
+function formatDate(unixSeconds) {
+    if (typeof unixSeconds !== 'number' || !Number.isFinite(unixSeconds)) return null;
+    try {
+        return new Date(unixSeconds * 1000).toLocaleDateString(undefined, {
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric',
+        });
+    } catch {
+        return null;
+    }
+}
+
+// Identical between app.js's media grid and person.js's per-person grid
+// (only the badge above it differs, which each page still renders itself)
+// — author (+avatar), stats, post date, caption. All of it is optional:
+// files with no captured metadata (predates this feature, or wasn't
+// downloaded via /tiktok/download) render nothing here, no empty gaps.
+function renderMediaCardMeta(file) {
+    const frag = document.createDocumentFragment();
+
+    if (file.author && (file.author.name || file.author.handle)) {
+        const row = document.createElement('div');
+        row.className = 'media-author';
+        if (file.author.avatarUrl) {
+            const avatar = document.createElement('img');
+            avatar.className = 'media-author-avatar';
+            avatar.src = file.author.avatarUrl;
+            avatar.alt = '';
+            avatar.loading = 'lazy';
+            row.appendChild(avatar);
+        }
+        const label = document.createElement('span');
+        label.textContent = file.author.handle || file.author.name;
+        label.title = [file.author.name, file.author.handle].filter(Boolean).join(' · ');
+        row.appendChild(label);
+        frag.appendChild(row);
+    }
+
+    const statEntries = file.stats
+        ? [
+              ['❤', file.stats.likes],
+              ['💬', file.stats.comments],
+              ['🔁', file.stats.shares],
+              ['▶', file.stats.plays],
+          ].filter(([, n]) => formatCount(n) !== null)
+        : [];
+    if (statEntries.length) {
+        const row = document.createElement('div');
+        row.className = 'media-stats';
+        row.textContent = statEntries.map(([icon, n]) => `${icon} ${formatCount(n)}`).join('  ');
+        frag.appendChild(row);
+    }
+
+    if (file.description) {
+        const desc = document.createElement('div');
+        desc.className = 'media-description';
+        desc.textContent = file.description;
+        desc.title = file.description;
+        frag.appendChild(desc);
+    }
+
+    const dateLabel = formatDate(file.createdAt);
+    if (dateLabel) {
+        const date = document.createElement('div');
+        date.className = 'media-date';
+        date.textContent = dateLabel;
+        frag.appendChild(date);
+    }
+
+    return frag;
 }

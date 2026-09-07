@@ -10,9 +10,18 @@ jest.mock('../lib/tiktokClient', () => ({
     extractHandle: jest.fn(() => null),
 }));
 jest.mock('../lib/resilientDownloader', () => ({ downloadToFile: jest.fn() }));
+// Real mediaMeta.js writes to <FACE_DATA_DIR>/media-meta.json — unmocked in
+// this file, that'd default to <repo cwd>/data (no FACE_DATA_DIR is set
+// here) and pollute the real repo directory on every test run. Mocked
+// wholesale; persistence itself is covered by tests/mediaMeta.test.js.
+jest.mock('../lib/mediaMeta', () => ({
+    downloadThumb: jest.fn(async () => null),
+    setMediaMeta: jest.fn(),
+}));
 
 const tiktokClient = require('../lib/tiktokClient');
 const { downloadToFile } = require('../lib/resilientDownloader');
+const mediaMeta = require('../lib/mediaMeta');
 const { downloadMedia } = require('../lib/tiktokDownload');
 
 describe('tiktokDownload.downloadMedia', () => {
@@ -26,6 +35,7 @@ describe('tiktokDownload.downloadMedia', () => {
         // about handle extraction) doesn't have to set these up itself.
         tiktokClient.resolveShareUrl.mockImplementation(async (url) => url);
         tiktokClient.extractHandle.mockReturnValue(null);
+        mediaMeta.downloadThumb.mockResolvedValue(null);
     });
 
     afterEach(() => {
@@ -134,6 +144,90 @@ describe('tiktokDownload.downloadMedia', () => {
 
         expect(result.ok).toBe(true);
         expect(result.files[0].sourceHandle).toBeNull();
+    });
+
+    it('persists metadata (author/stats/cover/date) for a downloaded video', async () => {
+        tiktokClient.resolveVideo.mockResolvedValue({
+            ok: true,
+            videoUrl: 'https://cdn.example/clean.mp4',
+            author: 'Kookie Promotions UG',
+            authorHandle: '@nze.kookie',
+            authorAvatar: 'https://cdn.example/avatar.jpg',
+            coverUrl: 'https://cdn.example/cover.jpg',
+            createTime: 1783279226,
+            description: 'a caption',
+            duration: 12,
+            likes: 305620,
+            plays: 4648608,
+            shares: 13352,
+            comments: 7538,
+            downloadCount: 64708,
+            collectCount: 31226,
+        });
+        downloadToFile.mockResolvedValue({ ok: true });
+        mediaMeta.downloadThumb.mockImplementation(async (src, filename) =>
+            src ? `/api/media/media-thumbs/${filename}` : null,
+        );
+
+        const result = await downloadMedia('https://vt.tiktok.com/x', mediaDir);
+
+        const filename = result.files[0].url.replace('/media-files/', '');
+        expect(mediaMeta.downloadThumb).toHaveBeenCalledWith(
+            'https://cdn.example/cover.jpg',
+            expect.stringContaining('-cover.jpg'),
+        );
+        expect(mediaMeta.downloadThumb).toHaveBeenCalledWith(
+            'https://cdn.example/avatar.jpg',
+            expect.stringContaining('-avatar.jpg'),
+        );
+        expect(mediaMeta.setMediaMeta).toHaveBeenCalledWith(filename, {
+            sourceUrl: 'https://vt.tiktok.com/x',
+            author: 'Kookie Promotions UG',
+            authorHandle: '@nze.kookie',
+            authorAvatarUrl: expect.stringContaining('-avatar.jpg'),
+            coverUrl: expect.stringContaining('-cover.jpg'),
+            createdAt: 1783279226,
+            description: 'a caption',
+            duration: 12,
+            stats: {
+                likes: 305620,
+                plays: 4648608,
+                shares: 13352,
+                comments: 7538,
+                downloads: 64708,
+                collects: 31226,
+            },
+        });
+    });
+
+    it('persists metadata for a photo post with a shared avatar and no coverUrl', async () => {
+        tiktokClient.resolveVideo.mockResolvedValue({
+            ok: true,
+            isPhotoPost: true,
+            images: ['https://cdn.example/1.jpg', 'https://cdn.example/2.jpg'],
+            author: 'Alice',
+            authorAvatar: 'https://cdn.example/avatar.jpg',
+            coverUrl: 'https://cdn.example/post-cover.jpg', // a photo post's "cover" is not per-image
+        });
+        downloadToFile.mockResolvedValue({ ok: true });
+        mediaMeta.downloadThumb.mockImplementation(async (src, filename) =>
+            src ? `/api/media/media-thumbs/${filename}` : null,
+        );
+
+        await downloadMedia('https://www.tiktok.com/@u/photo/1', mediaDir);
+
+        // One shared avatar download for the whole post, not one per image
+        // — and no cover download at all (nothing would ever reference it).
+        expect(mediaMeta.downloadThumb).toHaveBeenCalledTimes(1);
+        expect(mediaMeta.downloadThumb).toHaveBeenCalledWith(
+            'https://cdn.example/avatar.jpg',
+            expect.stringContaining('-avatar.jpg'),
+        );
+        expect(mediaMeta.setMediaMeta).toHaveBeenCalledTimes(2); // once per image
+        for (const call of mediaMeta.setMediaMeta.mock.calls) {
+            expect(call[1].coverUrl).toBeNull(); // images don't get a coverUrl
+            expect(call[1].author).toBe('Alice');
+        }
     });
 
     it('fails when no video URL/candidates are resolved', async () => {

@@ -87,3 +87,73 @@ describe('mediaScanner.scanMediaDir', () => {
         }
     });
 });
+
+describe('mediaScanner.scanMediaDir merges in mediaMeta.js metadata', () => {
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-scanner-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-scanner-data-'));
+        process.env.FACE_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    test('a file with stored metadata sorts by createdAt, ahead of a newer-mtime file with none', () => {
+        const mediaMeta = require('../lib/mediaMeta');
+        const { scanMediaDir } = require('../lib/mediaScanner');
+
+        // old-post.mp4 is downloaded (touched) most recently, but its
+        // *actual TikTok post date* (createdAt) is old — it should sort
+        // BEHIND fresh-nometa.jpg, which has no metadata at all and falls
+        // back to its (more recent) mtime.
+        const oldPost = path.join(mediaDir, 'old-post.mp4');
+        fs.writeFileSync(oldPost, 'bytes');
+        const now = Date.now() / 1000;
+        fs.utimesSync(oldPost, now, now); // downloaded "now"
+        mediaMeta.setMediaMeta('old-post.mp4', {
+            createdAt: now - 100000, // but actually posted long ago
+            author: 'Alice',
+            authorHandle: '@alice',
+            authorAvatarUrl: '/api/media/media-thumbs/a.jpg',
+            coverUrl: '/api/media/media-thumbs/a-cover.jpg',
+            description: 'a caption',
+            stats: { likes: 5, plays: 10, shares: 1, comments: 2, downloads: 0, collects: 0 },
+        });
+
+        const freshNoMeta = path.join(mediaDir, 'fresh-nometa.jpg');
+        fs.writeFileSync(freshNoMeta, 'bytes');
+        fs.utimesSync(freshNoMeta, now - 1, now - 1); // 1s older mtime, no metadata
+
+        const results = [];
+        scanMediaDir(mediaDir, mediaDir, results);
+
+        expect(results.map((r) => r.url)).toEqual([
+            '/media-files/fresh-nometa.jpg',
+            '/media-files/old-post.mp4',
+        ]);
+
+        const withMeta = results.find((r) => r.url === '/media-files/old-post.mp4');
+        expect(withMeta.createdAt).toBe(now - 100000);
+        expect(withMeta.author).toEqual({
+            name: 'Alice',
+            handle: '@alice',
+            avatarUrl: '/api/media/media-thumbs/a.jpg',
+        });
+        expect(withMeta.coverUrl).toBe('/api/media/media-thumbs/a-cover.jpg');
+        expect(withMeta.description).toBe('a caption');
+        expect(withMeta.stats).toEqual({ likes: 5, plays: 10, shares: 1, comments: 2, downloads: 0, collects: 0 });
+
+        const noMeta = results.find((r) => r.url === '/media-files/fresh-nometa.jpg');
+        expect(noMeta).toEqual({ url: '/media-files/fresh-nometa.jpg', type: 'image' });
+    });
+});

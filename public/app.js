@@ -137,6 +137,10 @@ function renderMediaCard(file) {
         video.src = file.url;
         video.preload = 'metadata';
         video.muted = true;
+        // TikTok's own cover frame (lib/mediaMeta.js) — shows instantly
+        // instead of waiting on preload=metadata to paint a real frame,
+        // and works even for a video the browser hasn't decoded yet.
+        if (file.coverUrl) video.poster = file.coverUrl;
         thumb.appendChild(video);
     } else {
         const img = document.createElement('img');
@@ -166,6 +170,8 @@ function renderMediaCard(file) {
         badge.textContent = 'Not scanned yet';
     }
     card.appendChild(badge);
+
+    card.appendChild(renderMediaCardMeta(file));
 
     const name = document.createElement('div');
     name.className = 'media-name';

@@ -14,6 +14,9 @@ const sharedBrowserGlobals = {
     fetchJson: 'readonly',
     resyncStoredToken: 'readonly',
     openLightbox: 'readonly',
+    formatCount: 'readonly',
+    formatDate: 'readonly',
+    renderMediaCardMeta: 'readonly',
 };
 
 module.exports = [

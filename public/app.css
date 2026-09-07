@@ -315,6 +315,54 @@ button:disabled { opacity: 0.5; cursor: default; }
     white-space: nowrap;
 }
 
+.media-author {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+}
+
+.media-author span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* .media-card img has higher specificity (class + type vs. this rule's
+   single class) and would otherwise win for width/aspect-ratio/
+   border-radius, stretching this into a rectangle instead of an 18px
+   circle — qualified with .media-card to outrank it. */
+.media-card .media-author-avatar {
+    width: 18px;
+    height: 18px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+    background: var(--bg);
+}
+
+.media-stats {
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.media-description {
+    font-size: 11px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.media-date {
+    font-size: 10px;
+    color: var(--muted);
+}
+
 .media-badge {
     display: inline-block;
     font-size: 11px;
