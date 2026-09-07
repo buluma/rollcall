@@ -57,7 +57,7 @@ describe('standalone server', () => {
 
         const persons = await request(app).get('/api/media/persons');
         expect(persons.status).toBe(200);
-        expect(persons.body).toEqual({ persons: [] });
+        expect(persons.body).toEqual({ persons: [], total: 0, offset: 0, limit: 60 });
     });
 
     it('/api/media/media-list reflects the media dir without needing a scan', async () => {
@@ -74,6 +74,71 @@ describe('standalone server', () => {
         expect(res.body.files).toEqual([
             { url: '/media-files/a%20photo%20%231.jpg', type: 'image' },
         ]);
+        expect(res.body).toMatchObject({ total: 1, offset: 0, limit: 60 });
+    });
+
+    it('/api/media/media-list paginates via ?limit=&offset=, clamped to sane bounds', async () => {
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        for (let i = 0; i < 5; i++) {
+            fs.writeFileSync(path.join(mediaDir, `photo-${i}.jpg`), 'bytes');
+        }
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const page1 = await request(app).get('/api/media/media-list?limit=2&offset=0');
+        expect(page1.body.files).toHaveLength(2);
+        expect(page1.body).toMatchObject({ total: 5, offset: 0, limit: 2 });
+
+        const page2 = await request(app).get('/api/media/media-list?limit=2&offset=2');
+        expect(page2.body.files).toHaveLength(2);
+        expect(page2.body.files[0].url).not.toBe(page1.body.files[0].url);
+
+        // Bogus/oversized limit clamps rather than erroring or returning
+        // everything unbounded.
+        const clamped = await request(app).get('/api/media/media-list?limit=99999');
+        expect(clamped.body.limit).toBe(200);
+    });
+
+    it('/api/media/persons paginates and filters by ?search=', async () => {
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        fs.writeFileSync(
+            path.join(dataDir, 'face-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [
+                    { id: 'p1', name: 'Alice', faceCount: 1 },
+                    { id: 'p2', name: 'Bob', faceCount: 1 },
+                    { id: 'p3', name: 'Alicia', faceCount: 1 },
+                ],
+            }),
+        );
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const page1 = await request(app).get('/api/media/persons?limit=2&offset=0');
+        expect(page1.body.persons.map((p) => p.id)).toEqual(['p1', 'p2']);
+        expect(page1.body).toMatchObject({ total: 3, offset: 0, limit: 2 });
+
+        const page2 = await request(app).get('/api/media/persons?limit=2&offset=2');
+        expect(page2.body.persons.map((p) => p.id)).toEqual(['p3']);
+
+        const searched = await request(app).get('/api/media/persons?search=Alic');
+        expect(searched.body.persons.map((p) => p.id).sort()).toEqual(['p1', 'p3']);
+        expect(searched.body.total).toBe(2);
+
+        // A repeated ?search= key parses to an array, not a string — must
+        // 400 rather than 500ing on `.trim is not a function`.
+        const duplicateKey = await request(app).get('/api/media/persons?search=a&search=b');
+        expect(duplicateKey.status).toBe(400);
     });
 
     it('gates /api/media and /media-files behind INDEXER_AUTH_TOKEN but leaves the UI open', async () => {
