@@ -100,7 +100,16 @@
             trapTab(e);
             return;
         }
-        if (e.key === ' ' && mediaEl && mediaEl.tagName === 'VIDEO') {
+        // Skip when a modal button has focus — this listener runs on the
+        // capture phase (see above), which fires before a focused
+        // <button>'s own native Space-activates-click behavior. Without
+        // this check, Space on the close/prev/next button would toggle
+        // video playback instead of activating the button it's actually
+        // focused on.
+        const onModalButton = document.activeElement === closeBtn
+            || document.activeElement === prevBtn
+            || document.activeElement === nextBtn;
+        if (e.key === ' ' && !onModalButton && mediaEl && mediaEl.tagName === 'VIDEO') {
             e.preventDefault();
             togglePlay();
         }
