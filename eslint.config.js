@@ -17,6 +17,7 @@ const sharedBrowserGlobals = {
     formatCount: 'readonly',
     formatDate: 'readonly',
     renderMediaCardMeta: 'readonly',
+    extractHashtags: 'readonly',
 };
 
 module.exports = [
