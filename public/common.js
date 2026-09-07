@@ -1,8 +1,11 @@
 'use strict';
+/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
 // storage/cookie-sync/401-prompt behavior can't drift between the two pages.
+// Loaded as a plain <script> before app.js/person.js (see index.html and
+// person.html) — these are consumed as implicit globals, not exports.
 
 function getStoredToken() {
     try {
