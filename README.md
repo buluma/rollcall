@@ -15,6 +15,7 @@ externally managed ArcFace sidecar using the `tgdl-faces` contract
 
 ```bash
 npm install
+npx playwright install chromium   # profile scraping renders TikTok's WAF challenge page headlessly
 cp .env.example .env   # if you add one; otherwise set env vars directly
 ```
 
