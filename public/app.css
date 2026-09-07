@@ -331,9 +331,14 @@ button:disabled { opacity: 0.5; cursor: default; }
     white-space: nowrap;
 }
 
-.media-author-avatar {
+/* .media-card img has higher specificity (class + type vs. this rule's
+   single class) and would otherwise win for width/aspect-ratio/
+   border-radius, stretching this into a rectangle instead of an 18px
+   circle — qualified with .media-card to outrank it. */
+.media-card .media-author-avatar {
     width: 18px;
     height: 18px;
+    aspect-ratio: 1;
     border-radius: 50%;
     object-fit: cover;
     flex-shrink: 0;

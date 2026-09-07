@@ -216,8 +216,13 @@ describe('tiktokDownload.downloadMedia', () => {
 
         await downloadMedia('https://www.tiktok.com/@u/photo/1', mediaDir);
 
-        // One shared avatar download for the whole post, not one per image.
-        expect(mediaMeta.downloadThumb).toHaveBeenCalledTimes(2); // cover once (unused) + avatar once
+        // One shared avatar download for the whole post, not one per image
+        // — and no cover download at all (nothing would ever reference it).
+        expect(mediaMeta.downloadThumb).toHaveBeenCalledTimes(1);
+        expect(mediaMeta.downloadThumb).toHaveBeenCalledWith(
+            'https://cdn.example/avatar.jpg',
+            expect.stringContaining('-avatar.jpg'),
+        );
         expect(mediaMeta.setMediaMeta).toHaveBeenCalledTimes(2); // once per image
         for (const call of mediaMeta.setMediaMeta.mock.calls) {
             expect(call[1].coverUrl).toBeNull(); // images don't get a coverUrl
