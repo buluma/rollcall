@@ -141,6 +141,48 @@ describe('standalone server', () => {
         expect(duplicateKey.status).toBe(400);
     });
 
+    it('/api/media/persons/:id returns the person with mediaUrls resolved to {url,type}, 404s if missing', async () => {
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        fs.writeFileSync(
+            path.join(dataDir, 'face-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [
+                    {
+                        id: 'p1',
+                        name: 'Alice',
+                        faceCount: 2,
+                        confidence: 0.5,
+                        mediaUrls: [
+                            '/media-files/clip.mp4',
+                            '/media-files/a%20photo%20%231.jpg',
+                        ],
+                    },
+                ],
+            }),
+        );
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app).get('/api/media/persons/p1');
+        expect(res.status).toBe(200);
+        expect(res.body.name).toBe('Alice');
+        expect(res.body.files).toEqual([
+            { url: '/media-files/clip.mp4', type: 'video' },
+            { url: '/media-files/a%20photo%20%231.jpg', type: 'image' },
+        ]);
+
+        const missing = await request(app).get('/api/media/persons/does-not-exist');
+        expect(missing.status).toBe(404);
+    });
+
     it('gates /api/media and /media-files behind INDEXER_AUTH_TOKEN but leaves the UI open', async () => {
         process.env.FACE_MEDIA_DIR = mediaDir;
         process.env.FACE_DATA_DIR = dataDir;
