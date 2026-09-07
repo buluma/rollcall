@@ -1,0 +1,180 @@
+'use strict';
+/* exported openLightbox */
+
+// Minimal media lightbox shared by index.html's media grid and person.html's
+// per-person grid — click a card, get a full-screen popup with autoplay
+// (video)/pause and prev/next. Scoped down from a much bigger reference
+// implementation (telegram-media-downloader's viewer.js): no scrubber
+// thumbnails, trim editor, PiP, speed menu, or resume-position — just
+// open/close/nav/play-pause. The DOM is built once, lazily, and reused for
+// every open() rather than duplicated into every page's HTML.
+
+(function () {
+    let list = [];
+    let index = 0;
+    let root = null;
+    let stage = null;
+    let counterEl = null;
+    let prevBtn = null;
+    let nextBtn = null;
+    let mediaEl = null;
+
+    function build() {
+        if (root) return;
+
+        root = document.createElement('div');
+        root.className = 'lightbox hidden';
+        root.setAttribute('role', 'dialog');
+        root.setAttribute('aria-modal', 'true');
+        root.setAttribute('aria-label', 'Media viewer');
+
+        const closeBtn = document.createElement('button');
+        closeBtn.className = 'lightbox-close';
+        closeBtn.setAttribute('aria-label', 'Close');
+        closeBtn.textContent = '×';
+        closeBtn.addEventListener('click', closeLightbox);
+
+        prevBtn = document.createElement('button');
+        prevBtn.className = 'lightbox-nav lightbox-prev';
+        prevBtn.setAttribute('aria-label', 'Previous');
+        prevBtn.textContent = '‹';
+        prevBtn.addEventListener('click', () => navigate(-1));
+
+        nextBtn = document.createElement('button');
+        nextBtn.className = 'lightbox-nav lightbox-next';
+        nextBtn.setAttribute('aria-label', 'Next');
+        nextBtn.textContent = '›';
+        nextBtn.addEventListener('click', () => navigate(1));
+
+        stage = document.createElement('div');
+        stage.className = 'lightbox-stage';
+
+        counterEl = document.createElement('div');
+        counterEl.className = 'lightbox-counter';
+
+        root.append(closeBtn, prevBtn, stage, nextBtn, counterEl);
+        document.body.appendChild(root);
+
+        // Backdrop click (anywhere that isn't the media itself or a
+        // button) closes — mirrors clicking outside a modal.
+        root.addEventListener('click', (e) => {
+            if (e.target === root || e.target === stage) closeLightbox();
+        });
+
+        document.addEventListener('keydown', onKeydown);
+    }
+
+    function onKeydown(e) {
+        if (!root || root.classList.contains('hidden')) return;
+        if (e.key === 'Escape') {
+            closeLightbox();
+            return;
+        }
+        if (e.key === 'ArrowLeft') {
+            navigate(-1);
+            return;
+        }
+        if (e.key === 'ArrowRight') {
+            navigate(1);
+            return;
+        }
+        if (e.key === ' ' && mediaEl && mediaEl.tagName === 'VIDEO') {
+            e.preventDefault();
+            togglePlay();
+        }
+    }
+
+    function togglePlay() {
+        if (!mediaEl || mediaEl.tagName !== 'VIDEO') return;
+        if (mediaEl.paused) mediaEl.play().catch(() => {});
+        else mediaEl.pause();
+    }
+
+    function stopMedia() {
+        if (mediaEl && mediaEl.tagName === 'VIDEO') {
+            mediaEl.pause();
+            mediaEl.removeAttribute('src');
+            mediaEl.load();
+        }
+        mediaEl = null;
+    }
+
+    function render() {
+        stage.innerHTML = '';
+        stopMedia();
+
+        const file = list[index];
+        if (!file) return;
+
+        if (file.type === 'video') {
+            mediaEl = document.createElement('video');
+            mediaEl.src = file.url;
+            mediaEl.controls = true;
+            mediaEl.playsInline = true;
+            mediaEl.className = 'lightbox-media';
+            // Auto-advance to the next item when a clip finishes, same as
+            // autoplaying the next one — but only if there is a next one.
+            mediaEl.addEventListener('ended', () => {
+                if (index < list.length - 1) navigate(1);
+            });
+            stage.appendChild(mediaEl);
+            // Autoplay-with-sound is blocked by most browsers on a
+            // programmatic (non-gesture) play() unless already
+            // muted — the click that opened this lightbox IS a user
+            // gesture, but the next-clip auto-advance isn't, so fall back
+            // to a muted start rather than silently failing to play.
+            const playPromise = mediaEl.play();
+            if (playPromise?.catch) {
+                playPromise.catch(() => {
+                    mediaEl.muted = true;
+                    mediaEl.play().catch(() => {});
+                });
+            }
+        } else {
+            mediaEl = document.createElement('img');
+            mediaEl.src = file.url;
+            mediaEl.alt = file.url;
+            mediaEl.className = 'lightbox-media';
+            stage.appendChild(mediaEl);
+        }
+
+        counterEl.textContent = `${index + 1} / ${list.length}`;
+        counterEl.hidden = list.length <= 1;
+        prevBtn.hidden = list.length <= 1;
+        nextBtn.hidden = list.length <= 1;
+        prevBtn.disabled = index <= 0;
+        nextBtn.disabled = index >= list.length - 1;
+    }
+
+    function navigate(dir) {
+        const next = index + dir;
+        if (next < 0 || next >= list.length) return;
+        index = next;
+        render();
+    }
+
+    /**
+     * Open the lightbox on `files[startIndex]`, with prev/next walking the
+     * rest of `files`. `files` is `[{url, type: 'image'|'video'}, ...]` —
+     * the same shape media-list/persons-names/etc already return, so
+     * callers can pass their existing state array straight through.
+     */
+    function openLightbox(files, startIndex) {
+        build();
+        list = Array.isArray(files) ? files : [];
+        index = Math.max(0, Math.min(startIndex || 0, list.length - 1));
+        render();
+        root.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeLightbox() {
+        if (!root) return;
+        root.classList.add('hidden');
+        document.body.style.overflow = '';
+        stage.innerHTML = '';
+        stopMedia();
+    }
+
+    window.openLightbox = openLightbox;
+})();

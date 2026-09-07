@@ -245,6 +245,52 @@ button:disabled { opacity: 0.5; cursor: default; }
     object-fit: cover;
     border-radius: 8px;
     background: var(--bg);
+    cursor: pointer;
+}
+
+.media-card .media-thumb {
+    position: relative;
+}
+
+.media-card .media-thumb::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 8px;
+    pointer-events: none;
+    transition: background 0.15s ease;
+}
+
+.media-card .media-thumb:hover::after {
+    background: color-mix(in srgb, black 8%, transparent);
+}
+
+/* Play-icon overlay on video thumbnails — the inline <video> has no
+   `controls` (full playback happens in the lightbox), so without this it'd
+   look like a static, unclickable image. */
+.media-card .media-thumb.is-video::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -22px;
+    border-radius: 50%;
+    background: color-mix(in srgb, black 55%, transparent);
+    pointer-events: none;
+}
+
+.media-card .media-thumb.is-video::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    margin: -8px 0 0 -6px;
+    border-style: solid;
+    border-width: 8px 0 8px 13px;
+    border-color: transparent transparent transparent white;
+    pointer-events: none;
 }
 
 .media-card .media-name {
@@ -266,3 +312,84 @@ button:disabled { opacity: 0.5; cursor: default; }
 .media-badge.faces { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
 .media-badge.no-faces { background: color-mix(in srgb, var(--muted) 20%, transparent); color: var(--muted); }
 .media-badge.unscanned { background: color-mix(in srgb, #d97706 20%, transparent); color: #d97706; }
+
+/* Media lightbox — public/lightbox.js. Built once, reused on every open(). */
+.lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: rgba(0, 0, 0, 0.92);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.lightbox-stage {
+    max-width: 92vw;
+    max-height: 88vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.lightbox-media {
+    max-width: 92vw;
+    max-height: 88vh;
+    object-fit: contain;
+    border-radius: 4px;
+}
+
+.lightbox-close,
+.lightbox-nav {
+    position: absolute;
+    background: rgba(0, 0, 0, 0.5);
+    color: #fff;
+    border: none;
+    border-radius: 999px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+}
+
+.lightbox-close:hover,
+.lightbox-nav:hover:not(:disabled) {
+    background: rgba(0, 0, 0, 0.75);
+}
+
+.lightbox-nav:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+
+.lightbox-close {
+    top: 16px;
+    right: 16px;
+    width: 40px;
+    height: 40px;
+    font-size: 26px;
+}
+
+.lightbox-nav {
+    top: 50%;
+    transform: translateY(-50%);
+    width: 48px;
+    height: 48px;
+    font-size: 28px;
+}
+
+.lightbox-prev { left: 16px; }
+.lightbox-next { right: 16px; }
+
+.lightbox-counter {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0, 0, 0, 0.5);
+    color: #fff;
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+}
