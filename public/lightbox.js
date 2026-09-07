@@ -1,0 +1,258 @@
+'use strict';
+/* exported openLightbox */
+
+// Minimal media lightbox shared by index.html's media grid and person.html's
+// per-person grid — click a card, get a full-screen popup with autoplay
+// (video)/pause and prev/next. Scoped down from a much bigger reference
+// implementation (telegram-media-downloader's viewer.js): no scrubber
+// thumbnails, trim editor, PiP, speed menu, or resume-position — just
+// open/close/nav/play-pause. The DOM is built once, lazily, and reused for
+// every open() rather than duplicated into every page's HTML.
+
+(function () {
+    let list = [];
+    let index = 0;
+    let root = null;
+    let stage = null;
+    let counterEl = null;
+    let prevBtn = null;
+    let nextBtn = null;
+    let closeBtn = null;
+    let mediaEl = null;
+    // Standard WAI-ARIA dialog focus management: remember what had focus
+    // before opening (so closing gives it back — e.g. the thumbnail that
+    // was clicked/Enter-activated) and trap Tab inside the dialog while
+    // it's open, so keyboard users can't tab out into the page behind it.
+    let previouslyFocused = null;
+
+    function build() {
+        if (root) return;
+
+        root = document.createElement('div');
+        root.className = 'lightbox';
+        root.hidden = true;
+        root.setAttribute('role', 'dialog');
+        root.setAttribute('aria-modal', 'true');
+        root.setAttribute('aria-label', 'Media viewer');
+
+        closeBtn = document.createElement('button');
+        closeBtn.className = 'lightbox-close';
+        closeBtn.setAttribute('aria-label', 'Close');
+        closeBtn.textContent = '×';
+        closeBtn.addEventListener('click', closeLightbox);
+
+        prevBtn = document.createElement('button');
+        prevBtn.className = 'lightbox-nav lightbox-prev';
+        prevBtn.setAttribute('aria-label', 'Previous');
+        prevBtn.textContent = '‹';
+        prevBtn.addEventListener('click', () => navigate(-1));
+
+        nextBtn = document.createElement('button');
+        nextBtn.className = 'lightbox-nav lightbox-next';
+        nextBtn.setAttribute('aria-label', 'Next');
+        nextBtn.textContent = '›';
+        nextBtn.addEventListener('click', () => navigate(1));
+
+        stage = document.createElement('div');
+        stage.className = 'lightbox-stage';
+
+        counterEl = document.createElement('div');
+        counterEl.className = 'lightbox-counter';
+
+        root.append(closeBtn, prevBtn, stage, nextBtn, counterEl);
+        document.body.appendChild(root);
+
+        // Backdrop click (anywhere that isn't the media itself or a
+        // button) closes — mirrors clicking outside a modal.
+        root.addEventListener('click', (e) => {
+            if (e.target === root || e.target === stage) closeLightbox();
+        });
+
+        // Capture phase, not bubble — a click on the video's native
+        // fullscreen button puts the *video element* into the Fullscreen
+        // API, and Escape's first job in a real browser is exiting that;
+        // some browsers don't reliably bubble that same keydown back up to
+        // a document-level bubble-phase listener afterwards, leaving the
+        // (still-open, no-longer-fullscreen) lightbox looking stuck with
+        // one Escape press. Capture fires before any of that.
+        document.addEventListener('keydown', onKeydown, { capture: true });
+    }
+
+    function onKeydown(e) {
+        if (!root || root.hidden) return;
+        if (e.key === 'Escape') {
+            // closeLightbox() also exits fullscreen if needed — always
+            // fully close on Escape rather than requiring a second press
+            // after the browser's own fullscreen-exit (see the
+            // capture-phase comment above).
+            closeLightbox();
+            return;
+        }
+        if (e.key === 'ArrowLeft') {
+            navigate(-1);
+            return;
+        }
+        if (e.key === 'ArrowRight') {
+            navigate(1);
+            return;
+        }
+        if (e.key === 'Tab') {
+            trapTab(e);
+            return;
+        }
+        // Skip when a modal button has focus — this listener runs on the
+        // capture phase (see above), which fires before a focused
+        // <button>'s own native Space-activates-click behavior. Without
+        // this check, Space on the close/prev/next button would toggle
+        // video playback instead of activating the button it's actually
+        // focused on.
+        const onModalButton = document.activeElement === closeBtn
+            || document.activeElement === prevBtn
+            || document.activeElement === nextBtn;
+        if (e.key === ' ' && !onModalButton && mediaEl && mediaEl.tagName === 'VIDEO') {
+            e.preventDefault();
+            togglePlay();
+        }
+    }
+
+    function getFocusable() {
+        // A <video controls> is natively focusable (its native UI lives in
+        // browser-internal shadow DOM, not enumerable here, but Tab still
+        // reaches it like any focusable element); a plain <img> isn't, so
+        // only include mediaEl when it's actually a video — otherwise it'd
+        // wrongly become this list's "last" stop even though focus can
+        // never actually land on it, breaking the wrap-around below.
+        const els = [closeBtn, prevBtn, nextBtn];
+        if (mediaEl && mediaEl.tagName === 'VIDEO') els.push(mediaEl);
+        return els.filter((el) => el && !el.hidden && !el.disabled);
+    }
+
+    function trapTab(e) {
+        const focusable = getFocusable();
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+        }
+    }
+
+    function togglePlay() {
+        if (!mediaEl || mediaEl.tagName !== 'VIDEO') return;
+        if (mediaEl.paused) mediaEl.play().catch(() => {});
+        else mediaEl.pause();
+    }
+
+    function stopMedia() {
+        if (mediaEl && mediaEl.tagName === 'VIDEO') {
+            mediaEl.pause();
+            mediaEl.removeAttribute('src');
+            mediaEl.load();
+        }
+        mediaEl = null;
+    }
+
+    function render() {
+        stage.innerHTML = '';
+        stopMedia();
+
+        const file = list[index];
+        if (!file) return;
+
+        if (file.type === 'video') {
+            mediaEl = document.createElement('video');
+            mediaEl.src = file.url;
+            mediaEl.controls = true;
+            mediaEl.playsInline = true;
+            mediaEl.className = 'lightbox-media';
+            // Auto-advance to the next item when a clip finishes, same as
+            // autoplaying the next one — but only if there is a next one.
+            mediaEl.addEventListener('ended', () => {
+                if (index < list.length - 1) navigate(1);
+            });
+            stage.appendChild(mediaEl);
+            // Autoplay-with-sound is blocked by most browsers on a
+            // programmatic (non-gesture) play() unless already
+            // muted — the click that opened this lightbox IS a user
+            // gesture, but the next-clip auto-advance isn't, so fall back
+            // to a muted start rather than silently failing to play.
+            //
+            // `thisMediaEl` (not the outer `mediaEl` variable) is what the
+            // .catch() below acts on: if the user navigates again before
+            // this promise settles, `mediaEl` has already moved on to a
+            // newer element by the time it rejects — muting/replaying it
+            // here would hit the wrong (stale) <video>.
+            const thisMediaEl = mediaEl;
+            const playPromise = thisMediaEl.play();
+            if (playPromise?.catch) {
+                playPromise.catch(() => {
+                    if (mediaEl !== thisMediaEl) return; // superseded by a newer clip
+                    thisMediaEl.muted = true;
+                    thisMediaEl.play().catch(() => {});
+                });
+            }
+        } else {
+            mediaEl = document.createElement('img');
+            mediaEl.src = file.url;
+            mediaEl.alt = file.url;
+            mediaEl.className = 'lightbox-media';
+            stage.appendChild(mediaEl);
+        }
+
+        counterEl.textContent = `${index + 1} / ${list.length}`;
+        counterEl.hidden = list.length <= 1;
+        prevBtn.hidden = list.length <= 1;
+        nextBtn.hidden = list.length <= 1;
+        prevBtn.disabled = index <= 0;
+        nextBtn.disabled = index >= list.length - 1;
+    }
+
+    function navigate(dir) {
+        const next = index + dir;
+        if (next < 0 || next >= list.length) return;
+        index = next;
+        render();
+    }
+
+    /**
+     * Open the lightbox on `files[startIndex]`, with prev/next walking the
+     * rest of `files`. `files` is `[{url, type: 'image'|'video'}, ...]` —
+     * the same shape media-list/persons-names/etc already return, so
+     * callers can pass their existing state array straight through.
+     */
+    function openLightbox(files, startIndex) {
+        build();
+        previouslyFocused = document.activeElement;
+        list = Array.isArray(files) ? files : [];
+        index = Math.max(0, Math.min(startIndex || 0, list.length - 1));
+        render();
+        root.hidden = false;
+        document.body.style.overflow = 'hidden';
+        closeBtn.focus();
+    }
+
+    function closeLightbox() {
+        if (!root) return;
+        // Cover every close path (×, backdrop click, Escape) — closing
+        // while a video is still in its own native fullscreen shouldn't
+        // leave the browser stuck there after the popup itself is gone.
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        root.hidden = true;
+        document.body.style.overflow = '';
+        stage.innerHTML = '';
+        stopMedia();
+        // Give focus back to whatever opened this (the thumbnail that was
+        // clicked/activated) rather than dropping it to <body> — standard
+        // dialog-close behavior for keyboard/screen-reader users.
+        if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+            previouslyFocused.focus();
+        }
+        previouslyFocused = null;
+    }
+
+    window.openLightbox = openLightbox;
+})();

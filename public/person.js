@@ -6,23 +6,49 @@ const errorEl = document.getElementById('person-error');
 const gridEl = document.getElementById('person-media-grid');
 const emptyStateEl = document.getElementById('person-empty-state');
 
+// Holds whatever this page just loaded, so click handlers built at render
+// time can pass the right (list, index) to openLightbox() without a second
+// fetch or a stale closure over an earlier person.
+let currentFiles = [];
+
 function renderMediaCard(file) {
     const card = document.createElement('div');
     card.className = 'media-card';
 
+    const thumb = document.createElement('div');
+    thumb.className = file.type === 'video' ? 'media-thumb is-video' : 'media-thumb';
+    thumb.tabIndex = 0;
+    thumb.setAttribute('role', 'button');
+    thumb.setAttribute(
+        'aria-label',
+        `Open ${file.type === 'video' ? 'video' : 'image'} ${decodeURIComponent(file.url.split('/').pop() || file.url)}`,
+    );
+    const openThisFile = () => {
+        const clickedIndex = currentFiles.indexOf(file);
+        openLightbox(currentFiles, clickedIndex >= 0 ? clickedIndex : 0);
+    };
+
     if (file.type === 'video') {
         const video = document.createElement('video');
         video.src = file.url;
-        video.controls = true;
         video.preload = 'metadata';
-        card.appendChild(video);
+        video.muted = true;
+        thumb.appendChild(video);
     } else {
         const img = document.createElement('img');
         img.src = file.url;
         img.alt = file.url;
         img.loading = 'lazy';
-        card.appendChild(img);
+        thumb.appendChild(img);
     }
+    thumb.addEventListener('click', openThisFile);
+    thumb.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openThisFile();
+        }
+    });
+    card.appendChild(thumb);
 
     const name = document.createElement('div');
     name.className = 'media-name';
@@ -54,8 +80,9 @@ function renderMediaCard(file) {
             `${person.count} face${person.count === 1 ? '' : 's'} · confidence ${confidence} · ` +
             `${person.files.length} media file${person.files.length === 1 ? '' : 's'}`;
 
-        emptyStateEl.hidden = person.files.length > 0;
-        for (const file of person.files) {
+        currentFiles = person.files || [];
+        emptyStateEl.hidden = currentFiles.length > 0;
+        for (const file of currentFiles) {
             gridEl.appendChild(renderMediaCard(file));
         }
     } catch (err) {

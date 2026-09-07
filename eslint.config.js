@@ -4,14 +4,16 @@ const js = require('@eslint/js');
 const globals = require('globals');
 
 // Browser scripts (public/) load as plain <script> tags, no bundler/module
-// system — common.js defines these and app.js/person.js consume them as
-// implicit globals. Listed explicitly (rather than turning off no-undef)
-// so a real typo/undefined-global in those files still gets caught.
+// system — common.js and lightbox.js define these and app.js/person.js
+// consume them as implicit globals. Listed explicitly (rather than turning
+// off no-undef) so a real typo/undefined-global in those files still gets
+// caught.
 const sharedBrowserGlobals = {
     getStoredToken: 'readonly',
     setStoredToken: 'readonly',
     fetchJson: 'readonly',
     resyncStoredToken: 'readonly',
+    openLightbox: 'readonly',
 };
 
 module.exports = [
@@ -54,9 +56,10 @@ module.exports = [
         },
     },
     {
-        // app.js/person.js consume common.js's functions as globals — not
-        // common.js itself, which is where they're declared (declaring them
-        // as globals there too would conflict with its own declarations).
+        // app.js/person.js consume common.js's and lightbox.js's functions
+        // as globals — not those files themselves, which is where they're
+        // declared (declaring them as globals there too would conflict
+        // with their own declarations).
         files: ['public/app.js', 'public/person.js'],
         languageOptions: {
             globals: sharedBrowserGlobals,

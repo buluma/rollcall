@@ -117,19 +117,42 @@ function renderMediaCard(file) {
     const card = document.createElement('div');
     card.className = 'media-card';
 
+    const thumb = document.createElement('div');
+    thumb.className = file.type === 'video' ? 'media-thumb is-video' : 'media-thumb';
+    // Full playback happens in the lightbox (autoplay, prev/next) — this
+    // inline element is a click target/thumbnail only, not a player.
+    thumb.tabIndex = 0;
+    thumb.setAttribute('role', 'button');
+    thumb.setAttribute(
+        'aria-label',
+        `Open ${file.type === 'video' ? 'video' : 'image'} ${decodeURIComponent(file.url.split('/').pop() || file.url)}`,
+    );
+    const openThisFile = () => {
+        const clickedIndex = mediaFiles.indexOf(file);
+        openLightbox(mediaFiles, clickedIndex >= 0 ? clickedIndex : 0);
+    };
+
     if (file.type === 'video') {
         const video = document.createElement('video');
         video.src = file.url;
-        video.controls = true;
         video.preload = 'metadata';
-        card.appendChild(video);
+        video.muted = true;
+        thumb.appendChild(video);
     } else {
         const img = document.createElement('img');
         img.src = file.url;
         img.alt = file.url;
         img.loading = 'lazy';
-        card.appendChild(img);
+        thumb.appendChild(img);
     }
+    thumb.addEventListener('click', openThisFile);
+    thumb.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openThisFile();
+        }
+    });
+    card.appendChild(thumb);
 
     const badge = document.createElement('span');
     if (mediaCoverage.detected.includes(file.url)) {
