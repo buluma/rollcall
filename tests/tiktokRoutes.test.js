@@ -101,6 +101,18 @@ describe('tiktokRoutes', () => {
             expect(res.status).toBe(400);
         });
 
+        it('500s as JSON (not a bare 500 HTML page) when downloadMedia throws', async () => {
+            tiktokDownload.downloadMedia.mockRejectedValue(new Error('EACCES: permission denied'));
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media' }))
+                .post('/tiktok/download')
+                .send({ url: 'https://vt.tiktok.com/abc123' });
+
+            expect(res.status).toBe(500);
+            expect(res.body.ok).toBe(false);
+            expect(res.body.error).toMatch(/storage_error/);
+        });
+
         it('downloads, returns files, and fires onDownloaded', async () => {
             tiktokDownload.downloadMedia.mockResolvedValue({
                 ok: true,

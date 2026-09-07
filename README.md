@@ -101,8 +101,11 @@ If `INDEXER_AUTH_TOKEN` is set, `/tiktok/*` and `/api/media/*` require an
 
 `lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` are ported from
 MessageForge's `plugins/tiktok.js` / `lib/tiktokProfileScraper.js`, stripped
-of the WhatsApp-send / Telegram-relay / local-download bits — this package
-never writes video files to disk, it only resolves URLs.
+of the WhatsApp-send / Telegram-relay / local-download bits — those two
+modules (and the `/tiktok/resolve` / `/tiktok/profile` routes built on them)
+never write to disk, they only resolve URLs. `lib/tiktokDownload.js` and
+`/tiktok/download` are the one exception: they deliberately do download and
+save into `FACE_MEDIA_DIR`, see "Face-indexing UI" below.
 
 ### Face-indexing UI
 

@@ -36,6 +36,37 @@ function requireAuth(req, res, next) {
     res.status(401).json({ error: 'unauthorized' });
 }
 
+// faceIndexer.buildIndex() no-ops if a run is already in progress (e.g. the
+// UI's "Scan & index" button), silently dropping whatever files a
+// concurrent download tried to index — nothing else would ever retry them.
+// This queues instead: onDownloaded pushes files here, and the queue drains
+// (waiting out any in-progress run) rather than firing a call that gets
+// thrown away.
+let pendingIndexFiles = [];
+let draining = false;
+
+function queueForIndexing(files) {
+    pendingIndexFiles.push(...files);
+    if (!draining) drainIndexQueue();
+}
+
+async function drainIndexQueue() {
+    draining = true;
+    try {
+        while (pendingIndexFiles.length) {
+            if (faceIndexer.getStatus().running) {
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+                continue;
+            }
+            const batch = pendingIndexFiles;
+            pendingIndexFiles = [];
+            await faceIndexer.buildIndex(batch).catch(() => {});
+        }
+    } finally {
+        draining = false;
+    }
+}
+
 function createApp() {
     const app = express();
     app.use(express.json());
@@ -47,11 +78,10 @@ function createApp() {
         createTiktokRoutes({
             downloadDir: FACE_MEDIA_DIR,
             // Auto-index whatever a manual download just saved, same as the
-            // UI's "Scan & index" button — fire-and-forget, matching
-            // faceRoutes.js's own POST /index-faces pattern.
-            onDownloaded: FACE_MEDIA_DIR
-                ? (files) => faceIndexer.buildIndex(files).catch(() => {})
-                : undefined,
+            // UI's "Scan & index" button — fire-and-forget from the route's
+            // perspective, queued (see queueForIndexing) so it isn't lost if
+            // a scan is already running.
+            onDownloaded: FACE_MEDIA_DIR ? queueForIndexing : undefined,
         }),
     );
 

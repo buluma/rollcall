@@ -20,13 +20,18 @@
         </section>
 
         <section class="download-bar">
-            <input id="download-url" type="url" placeholder="Paste a TikTok video/photo link…" />
-            <select id="download-quality">
+            <input
+                id="download-url"
+                type="url"
+                placeholder="Paste a TikTok video/photo link…"
+                aria-label="TikTok video or photo link"
+            />
+            <select id="download-quality" aria-label="Download quality">
                 <option value="">Standard</option>
                 <option value="hd">HD</option>
             </select>
             <button id="download-btn">Download</button>
-            <span id="download-status" class="download-status"></span>
+            <span id="download-status" class="download-status" role="status"></span>
         </section>
 
         <section id="persons-grid" class="persons-grid"></section>
