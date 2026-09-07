@@ -250,6 +250,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .media-card .media-thumb {
     position: relative;
+    cursor: pointer;
+}
+
+.media-card .media-thumb:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
 .media-card .media-thumb::after {

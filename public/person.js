@@ -17,6 +17,12 @@ function renderMediaCard(file) {
 
     const thumb = document.createElement('div');
     thumb.className = file.type === 'video' ? 'media-thumb is-video' : 'media-thumb';
+    thumb.tabIndex = 0;
+    thumb.setAttribute('role', 'button');
+    thumb.setAttribute(
+        'aria-label',
+        `Open ${file.type === 'video' ? 'video' : 'image'} ${decodeURIComponent(file.url.split('/').pop() || file.url)}`,
+    );
     const openThisFile = () => {
         const clickedIndex = currentFiles.indexOf(file);
         openLightbox(currentFiles, clickedIndex >= 0 ? clickedIndex : 0);
@@ -36,6 +42,12 @@ function renderMediaCard(file) {
         thumb.appendChild(img);
     }
     thumb.addEventListener('click', openThisFile);
+    thumb.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openThisFile();
+        }
+    });
     card.appendChild(thumb);
 
     const name = document.createElement('div');

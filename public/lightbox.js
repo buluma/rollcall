@@ -17,7 +17,13 @@
     let counterEl = null;
     let prevBtn = null;
     let nextBtn = null;
+    let closeBtn = null;
     let mediaEl = null;
+    // Standard WAI-ARIA dialog focus management: remember what had focus
+    // before opening (so closing gives it back — e.g. the thumbnail that
+    // was clicked/Enter-activated) and trap Tab inside the dialog while
+    // it's open, so keyboard users can't tab out into the page behind it.
+    let previouslyFocused = null;
 
     function build() {
         if (root) return;
@@ -29,7 +35,7 @@
         root.setAttribute('aria-modal', 'true');
         root.setAttribute('aria-label', 'Media viewer');
 
-        const closeBtn = document.createElement('button');
+        closeBtn = document.createElement('button');
         closeBtn.className = 'lightbox-close';
         closeBtn.setAttribute('aria-label', 'Close');
         closeBtn.textContent = '×';
@@ -90,9 +96,39 @@
             navigate(1);
             return;
         }
+        if (e.key === 'Tab') {
+            trapTab(e);
+            return;
+        }
         if (e.key === ' ' && mediaEl && mediaEl.tagName === 'VIDEO') {
             e.preventDefault();
             togglePlay();
+        }
+    }
+
+    function getFocusable() {
+        // A <video controls> is natively focusable (its native UI lives in
+        // browser-internal shadow DOM, not enumerable here, but Tab still
+        // reaches it like any focusable element); a plain <img> isn't, so
+        // only include mediaEl when it's actually a video — otherwise it'd
+        // wrongly become this list's "last" stop even though focus can
+        // never actually land on it, breaking the wrap-around below.
+        const els = [closeBtn, prevBtn, nextBtn];
+        if (mediaEl && mediaEl.tagName === 'VIDEO') els.push(mediaEl);
+        return els.filter((el) => el && !el.hidden && !el.disabled);
+    }
+
+    function trapTab(e) {
+        const focusable = getFocusable();
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
         }
     }
 
@@ -135,11 +171,19 @@
             // muted — the click that opened this lightbox IS a user
             // gesture, but the next-clip auto-advance isn't, so fall back
             // to a muted start rather than silently failing to play.
-            const playPromise = mediaEl.play();
+            //
+            // `thisMediaEl` (not the outer `mediaEl` variable) is what the
+            // .catch() below acts on: if the user navigates again before
+            // this promise settles, `mediaEl` has already moved on to a
+            // newer element by the time it rejects — muting/replaying it
+            // here would hit the wrong (stale) <video>.
+            const thisMediaEl = mediaEl;
+            const playPromise = thisMediaEl.play();
             if (playPromise?.catch) {
                 playPromise.catch(() => {
-                    mediaEl.muted = true;
-                    mediaEl.play().catch(() => {});
+                    if (mediaEl !== thisMediaEl) return; // superseded by a newer clip
+                    thisMediaEl.muted = true;
+                    thisMediaEl.play().catch(() => {});
                 });
             }
         } else {
@@ -173,11 +217,13 @@
      */
     function openLightbox(files, startIndex) {
         build();
+        previouslyFocused = document.activeElement;
         list = Array.isArray(files) ? files : [];
         index = Math.max(0, Math.min(startIndex || 0, list.length - 1));
         render();
         root.hidden = false;
         document.body.style.overflow = 'hidden';
+        closeBtn.focus();
     }
 
     function closeLightbox() {
@@ -190,6 +236,13 @@
         document.body.style.overflow = '';
         stage.innerHTML = '';
         stopMedia();
+        // Give focus back to whatever opened this (the thumbnail that was
+        // clicked/activated) rather than dropping it to <body> — standard
+        // dialog-close behavior for keyboard/screen-reader users.
+        if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+            previouslyFocused.focus();
+        }
+        previouslyFocused = null;
     }
 
     window.openLightbox = openLightbox;
