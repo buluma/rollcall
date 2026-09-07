@@ -23,7 +23,8 @@
         if (root) return;
 
         root = document.createElement('div');
-        root.className = 'lightbox hidden';
+        root.className = 'lightbox';
+        root.hidden = true;
         root.setAttribute('role', 'dialog');
         root.setAttribute('aria-modal', 'true');
         root.setAttribute('aria-label', 'Media viewer');
@@ -61,12 +62,23 @@
             if (e.target === root || e.target === stage) closeLightbox();
         });
 
-        document.addEventListener('keydown', onKeydown);
+        // Capture phase, not bubble — a click on the video's native
+        // fullscreen button puts the *video element* into the Fullscreen
+        // API, and Escape's first job in a real browser is exiting that;
+        // some browsers don't reliably bubble that same keydown back up to
+        // a document-level bubble-phase listener afterwards, leaving the
+        // (still-open, no-longer-fullscreen) lightbox looking stuck with
+        // one Escape press. Capture fires before any of that.
+        document.addEventListener('keydown', onKeydown, { capture: true });
     }
 
     function onKeydown(e) {
-        if (!root || root.classList.contains('hidden')) return;
+        if (!root || root.hidden) return;
         if (e.key === 'Escape') {
+            // closeLightbox() also exits fullscreen if needed — always
+            // fully close on Escape rather than requiring a second press
+            // after the browser's own fullscreen-exit (see the
+            // capture-phase comment above).
             closeLightbox();
             return;
         }
@@ -164,13 +176,17 @@
         list = Array.isArray(files) ? files : [];
         index = Math.max(0, Math.min(startIndex || 0, list.length - 1));
         render();
-        root.classList.remove('hidden');
+        root.hidden = false;
         document.body.style.overflow = 'hidden';
     }
 
     function closeLightbox() {
         if (!root) return;
-        root.classList.add('hidden');
+        // Cover every close path (×, backdrop click, Escape) — closing
+        // while a video is still in its own native fullscreen shouldn't
+        // leave the browser stuck there after the popup itself is gone.
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        root.hidden = true;
         document.body.style.overflow = '';
         stage.innerHTML = '';
         stopMedia();

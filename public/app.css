@@ -284,8 +284,16 @@ button:disabled { opacity: 0.5; cursor: default; }
 .media-card .media-thumb.is-video::after {
     content: '';
     position: absolute;
+    /* Reset the base .media-thumb::after rule's `inset: 0` (right/bottom:
+       0) — this rule only overrides top/left below, so without resetting
+       right/bottom too, the box stretches to fill right:0/bottom:0 instead
+       of sizing to the 0×0 the border-triangle trick needs, rendering as a
+       stretched white bar instead of a triangle. */
+    inset: auto;
     top: 50%;
     left: 50%;
+    width: 0;
+    height: 0;
     margin: -8px 0 0 -6px;
     border-style: solid;
     border-width: 8px 0 8px 13px;
@@ -322,6 +330,14 @@ button:disabled { opacity: 0.5; cursor: default; }
     display: flex;
     align-items: center;
     justify-content: center;
+}
+
+/* Explicit rather than relying on the browser's default [hidden]
+   stylesheet rule to win over .lightbox's own `display: flex` above —
+   same-specificity author-vs-UA-origin cascade behavior isn't worth
+   depending on when one line makes it unambiguous. */
+.lightbox[hidden] {
+    display: none;
 }
 
 .lightbox-stage {
