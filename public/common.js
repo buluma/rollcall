@@ -1,5 +1,5 @@
 'use strict';
-/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags */
+/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
@@ -195,4 +195,41 @@ function renderMediaCardMeta(file, onTagClick) {
     }
 
     return frag;
+}
+
+// Play-on-hover for a media-card's inline preview <video> (shared by
+// app.js/person.js's renderMediaCard) — hover isn't a "user gesture"
+// browsers accept for unmuted autoplay (only a real click/tap counts, per
+// the HTML autoplay-policy spec), so an unmuted play() attempt reliably
+// gets rejected. Tried anyway first, since it's harmless and does work
+// once the tab/page already had a user gesture earlier in the session;
+// falls back to a silent muted preview rather than not playing at all.
+// No-op on touch devices — nothing calls mouseenter there, so this never
+// interferes with the existing tap-to-open-lightbox behavior.
+function wireHoverPlay(video) {
+    // A fast hover-then-leave can let the unmuted play() above reject (or
+    // just settle) after mouseleave already ran — without this, the muted
+    // fallback below would then start playback back up on a card the user
+    // isn't even hovering anymore. Bumped on every mouseenter/mouseleave;
+    // the fallback only proceeds if it's still the hover that started it.
+    let hoverToken = 0;
+
+    video.addEventListener('mouseenter', () => {
+        const token = ++hoverToken;
+        video.muted = false;
+        video.play().catch(() => {
+            if (token !== hoverToken) return; // stale — see comment above
+            video.muted = true;
+            video.play().catch(() => {
+                // Still rejected (e.g. mid-navigation, source not ready
+                // yet) — leave the poster frame showing, nothing to do.
+            });
+        });
+    });
+    video.addEventListener('mouseleave', () => {
+        hoverToken++; // invalidate any in-flight play() from this hover
+        video.pause();
+        video.currentTime = 0;
+        video.muted = true; // reset so the next hover attempts sound again
+    });
 }

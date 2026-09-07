@@ -80,7 +80,9 @@ function renderMediaCard(file) {
         video.src = file.url;
         video.preload = 'metadata';
         video.muted = true;
+        video.playsInline = true; // otherwise iOS Safari hijacks hover-play into fullscreen
         if (file.coverUrl) video.poster = file.coverUrl;
+        wireHoverPlay(video);
         thumb.appendChild(video);
     } else {
         const img = document.createElement('img');
