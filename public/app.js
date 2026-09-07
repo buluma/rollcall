@@ -233,6 +233,8 @@ async function startScan() {
     }
 }
 
+let downloadIndexingPending = false;
+
 async function pollWhileIndexing() {
     const status = await refreshStatus();
     if (status?.running) {
@@ -241,6 +243,17 @@ async function pollWhileIndexing() {
         scanBtn.disabled = false;
         await refreshCoverage();
         await refreshPersons();
+        if (downloadIndexingPending) {
+            downloadIndexingPending = false;
+            if (status?.error) {
+                downloadStatus.classList.add('error');
+                downloadStatus.textContent = `Indexing failed: ${status.error}`;
+            } else {
+                downloadStatus.classList.remove('error');
+                downloadStatus.classList.add('success');
+                downloadStatus.textContent = 'Indexing complete — see persons below.';
+            }
+        }
     }
 }
 
@@ -263,6 +276,7 @@ async function startDownload() {
         downloadStatus.classList.add('success');
         downloadStatus.textContent = `Saved ${count} file${count === 1 ? '' : 's'}, indexing…`;
         downloadUrlInput.value = '';
+        downloadIndexingPending = true;
         pollWhileIndexing();
     } catch (err) {
         downloadStatus.classList.add('error');
