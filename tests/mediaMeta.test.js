@@ -89,3 +89,67 @@ describe('mediaMeta', () => {
         expect(mediaMeta.deleteMediaMeta('never-downloaded.mp4')).toBeNull();
     });
 });
+
+// Split out from the main describe: this one mocks fs itself, so it can't
+// share the real-filesystem setup above.
+describe('mediaMeta writes the store atomically', () => {
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-mm-atomic-'));
+        process.env.FACE_DATA_DIR = dataDir;
+        jest.resetModules();
+        jest.restoreAllMocks();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        jest.restoreAllMocks();
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    // A plain writeFileSync over the live file truncates it first: a crash
+    // or a full disk mid-write leaves every media file's metadata destroyed,
+    // not just the record being written. face-index.json already writes via
+    // a temp file + rename; this store holds equally unrecoverable data
+    // (post dates, authors, captions scraped once at download time).
+    test('never truncates the live file — writes a temp file and renames it over', () => {
+        const mediaMeta = require('../lib/mediaMeta');
+        mediaMeta.setMediaMeta('clip.mp4', { author: 'Alice' });
+
+        const metaFile = path.join(dataDir, 'media-meta.json');
+        const writeSpy = jest.spyOn(fs, 'writeFileSync');
+        const renameSpy = jest.spyOn(fs, 'renameSync');
+
+        mediaMeta.setMediaMeta('other.mp4', { author: 'Bob' });
+
+        for (const call of writeSpy.mock.calls) {
+            expect(call[0]).not.toBe(metaFile);
+        }
+        expect(renameSpy).toHaveBeenCalledWith(expect.any(String), metaFile);
+    });
+
+    test('a write that dies half-way leaves the previous contents intact', () => {
+        const mediaMeta = require('../lib/mediaMeta');
+        mediaMeta.setMediaMeta('clip.mp4', { author: 'Alice' });
+
+        // Simulates a full disk / crash mid-write: the bytes that made it
+        // are truncated JSON, then the call fails. Whatever file took those
+        // bytes must not be the live store.
+        // Captured before the spy replaces it — realFs is the same module
+        // object, so calling through it would re-enter the mock forever.
+        const rawWrite = fs.writeFileSync;
+        jest.spyOn(fs, 'writeFileSync').mockImplementation((file, data) => {
+            rawWrite(file, String(data).slice(0, 5));
+            throw new Error('ENOSPC: no space left on device');
+        });
+
+        expect(() => mediaMeta.setMediaMeta('other.mp4', { author: 'Bob' })).toThrow(/ENOSPC/);
+
+        jest.restoreAllMocks();
+        expect(mediaMeta.getAllMediaMeta()).toEqual({ 'clip.mp4': { author: 'Alice' } });
+    });
+});

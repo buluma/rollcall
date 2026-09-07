@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # package.json engines: node >=20. Test the floor and current LTS.
+        node-version: ['20.x', '22.x']
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # This workflow runs on pull_request, so npm ci (install scripts)
+          # and npm test execute code from the PR branch. Nothing here needs
+          # to push, so don't leave the token in .git/config for that code
+          # to read.
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      # Playwright is only used by lib/tiktokProfileScraper.js, whose tests
+      # mock it — no browser download needed here.
+      - name: Install dependencies
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test

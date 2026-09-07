@@ -435,7 +435,9 @@ describe('standalone server', () => {
         beforeEach(() => {
             jest.mock('../lib/faceIndexer', () => ({
                 FACES_DIR: '/tmp/faces',
-                buildIndex: jest.fn().mockResolvedValue(undefined),
+                buildIndex: jest
+                    .fn()
+                    .mockResolvedValue({ ok: true, indexed: 1, skipped: [], retryable: false }),
                 getStatus: jest.fn().mockReturnValue({ running: false }),
                 getPersons: jest.fn(() => []),
                 getFaceCoverage: jest.fn(() => ({ indexed: [], detected: [] })),
@@ -506,7 +508,7 @@ describe('standalone server', () => {
             ]);
         });
 
-        it('retries a batch that failed (buildIndex resolved but set status.error), then succeeds', async () => {
+        it('retries a batch that failed (buildIndex resolved with a retryable outcome), then succeeds', async () => {
             process.env.FACE_MEDIA_DIR = mediaDir;
             process.env.FACE_DATA_DIR = dataDir;
             const request = require('supertest');
@@ -518,12 +520,14 @@ describe('standalone server', () => {
                 ok: true,
                 files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
             });
-            // First attempt "succeeds" (buildIndex resolves) but recorded an
-            // internal error; second attempt's status is clean.
-            faceIndexer.getStatus
-                .mockReturnValueOnce({ running: false }) // drain loop's running check
-                .mockReturnValueOnce({ running: false, error: 'Sidecar unreachable' }) // after attempt 1
-                .mockReturnValue({ running: false, error: null }); // after attempt 2
+            // First attempt fails outright (sidecar down); second succeeds.
+            faceIndexer.buildIndex
+                .mockResolvedValueOnce({
+                    ok: false,
+                    error: 'Sidecar unreachable',
+                    retryable: true,
+                })
+                .mockResolvedValue({ ok: true, indexed: 1, skipped: [], retryable: false });
 
             const app = createApp();
             await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
@@ -546,9 +550,10 @@ describe('standalone server', () => {
                 ok: true,
                 files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
             });
-            faceIndexer.getStatus.mockReturnValue({
-                running: false,
+            faceIndexer.buildIndex.mockResolvedValue({
+                ok: false,
                 error: 'Sidecar unreachable',
+                retryable: true,
             });
 
             const app = createApp();
@@ -562,6 +567,82 @@ describe('standalone server', () => {
             expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(3);
             await jest.advanceTimersByTimeAsync(30000);
             expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(3);
+        });
+
+        // buildIndex() sets status.error for a file it permanently wrote off
+        // (a corrupt image), even though the run itself succeeded. Retrying
+        // that batch can only ever produce the same result — the file is
+        // already recorded as processed and won't even be re-attempted.
+        it('does not retry a run that merely skipped a permanently-broken file', async () => {
+            process.env.FACE_MEDIA_DIR = mediaDir;
+            process.env.FACE_DATA_DIR = dataDir;
+            const request = require('supertest');
+            const tiktokDownload = require('../lib/tiktokDownload');
+            const faceIndexer = require('../lib/faceIndexer');
+            const { createApp } = require('../server');
+
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+            });
+            faceIndexer.buildIndex.mockResolvedValue({
+                ok: true,
+                indexed: 1,
+                skipped: [
+                    {
+                        url: '/media-files/tiktok-1.mp4',
+                        reason: 'image_decode_failed',
+                        transient: false,
+                    },
+                ],
+                retryable: false,
+            });
+            faceIndexer.getStatus.mockReturnValue({
+                running: false,
+                error: 'Skipped /media-files/tiktok-1.mp4: image_decode_failed',
+            });
+
+            const app = createApp();
+            await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
+            await jest.advanceTimersByTimeAsync(0);
+
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
+            await jest.advanceTimersByTimeAsync(30000);
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
+        });
+
+        // A "Scan & index" click landing between the drain loop's running
+        // check and its buildIndex() call makes that call a no-op. Burning a
+        // retry attempt on it would let three such collisions discard the
+        // batch entirely — exactly what queueing was meant to prevent.
+        it('re-queues a batch that raced a scan instead of burning a retry on it', async () => {
+            process.env.FACE_MEDIA_DIR = mediaDir;
+            process.env.FACE_DATA_DIR = dataDir;
+            const request = require('supertest');
+            const tiktokDownload = require('../lib/tiktokDownload');
+            const faceIndexer = require('../lib/faceIndexer');
+            const { createApp } = require('../server');
+
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+            });
+            faceIndexer.buildIndex
+                .mockResolvedValueOnce({ ok: false, busy: true })
+                .mockResolvedValue({ ok: true, indexed: 1, skipped: [], retryable: false });
+
+            const app = createApp();
+            await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
+            await jest.advanceTimersByTimeAsync(0);
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
+
+            // Retried on the 1s busy-wait, not the 5s failure backoff, and
+            // with the batch intact.
+            await jest.advanceTimersByTimeAsync(1000);
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(2);
+            expect(faceIndexer.buildIndex).toHaveBeenLastCalledWith([
+                { url: '/media-files/tiktok-1.mp4', type: 'video' },
+            ]);
         });
     });
 });

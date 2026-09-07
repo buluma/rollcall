@@ -658,3 +658,603 @@ describe('deleteMediaFile', () => {
         expect(fs.existsSync(path.join(mediaDir, 'untracked.jpg'))).toBe(false);
     });
 });
+
+// buildIndex spends minutes awaiting the sidecar between loading the index
+// and writing it back. Anything the user does to face-index.json in that
+// window (renaming a person from the UI, deleting a media file) used to be
+// silently overwritten by the scan's stale in-memory copy on save.
+describe('buildIndex does not clobber edits made while it was running', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const crypto = require('crypto');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-race-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-race-data-'));
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    const embeddingFor = (n) => new Array(512).fill(n);
+    const hashOf = (rel) => crypto.createHash('sha1').update(rel).digest('hex');
+
+    function mockSidecar(detectImpl) {
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn(detectImpl),
+            // One cluster per face, no centroid — matchExistingPerson then
+            // matches by mediaUrl overlap, which is what carries an existing
+            // person's name forward.
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: faces.map((face, i) => ({
+                    memberIdxs: [i],
+                    faceCount: 1,
+                    centroid: null,
+                })),
+                noise: [],
+            })),
+        }));
+    }
+
+    test('a rename that lands mid-scan survives the scan writing the index back', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'a.jpg'), 'bytes-a');
+        fs.writeFileSync(path.join(mediaDir, 'b.jpg'), 'bytes-b');
+
+        fs.writeFileSync(
+            path.join(dataDir, 'face-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [hashOf('a.jpg')],
+                indexedUrls: ['/media-files/a.jpg'],
+                faces: [
+                    {
+                        id: 'faceA',
+                        mediaUrl: '/media-files/a.jpg',
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        qualityScore: 0.9,
+                        embedding: embeddingFor(0.1),
+                        personId: 'personA',
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'personA',
+                        name: 'Person 1',
+                        nameSource: 'default',
+                        mediaUrls: ['/media-files/a.jpg'],
+                        centroid: embeddingFor(0.1),
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
+
+        let faceIndexer;
+        // The user hits "rename" from the UI while b.jpg is being detected.
+        mockSidecar(async () => {
+            faceIndexer.renamePerson('personA', 'Alice');
+            return {
+                ok: true,
+                faces: [
+                    { x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingFor(0.2) },
+                ],
+            };
+        });
+        faceIndexer = require('../lib/faceIndexer');
+
+        await faceIndexer.buildIndex([
+            { url: '/media-files/a.jpg', type: 'image' },
+            { url: '/media-files/b.jpg', type: 'image' },
+        ]);
+
+        const personA = faceIndexer.getPersons().find((p) => p.id === 'personA');
+        expect(personA.name).toBe('Alice');
+    });
+
+    test('a media file deleted mid-scan is not resurrected by the scan', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'doomed.jpg'), 'bytes-d');
+        fs.writeFileSync(path.join(mediaDir, 'b.jpg'), 'bytes-b');
+
+        fs.writeFileSync(
+            path.join(dataDir, 'face-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [hashOf('doomed.jpg')],
+                indexedUrls: ['/media-files/doomed.jpg'],
+                faces: [
+                    {
+                        id: 'faceD',
+                        mediaUrl: '/media-files/doomed.jpg',
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        qualityScore: 0.9,
+                        embedding: embeddingFor(0.1),
+                        personId: 'personD',
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'personD',
+                        name: 'Person 1',
+                        nameSource: 'default',
+                        mediaUrls: ['/media-files/doomed.jpg'],
+                        centroid: embeddingFor(0.1),
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
+
+        let faceIndexer;
+        mockSidecar(async () => {
+            faceIndexer.deleteMediaFile('/media-files/doomed.jpg');
+            return {
+                ok: true,
+                faces: [
+                    { x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingFor(0.2) },
+                ],
+            };
+        });
+        faceIndexer = require('../lib/faceIndexer');
+
+        await faceIndexer.buildIndex([
+            { url: '/media-files/doomed.jpg', type: 'image' },
+            { url: '/media-files/b.jpg', type: 'image' },
+        ]);
+
+        const coverage = faceIndexer.getFaceCoverage();
+        expect(coverage.indexed).not.toContain('/media-files/doomed.jpg');
+        expect(coverage.detected).not.toContain('/media-files/doomed.jpg');
+        expect(faceIndexer.getPersons().map((p) => p.id)).not.toContain('personD');
+    });
+
+    test('a file deleted after its own detection is not written into the index', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'vanishing.jpg'), 'bytes-v');
+
+        let faceIndexer;
+        mockSidecar(async () => {
+            const faces = [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingFor(0.3) }];
+            faceIndexer.deleteMediaFile('/media-files/vanishing.jpg');
+            return { ok: true, faces };
+        });
+        faceIndexer = require('../lib/faceIndexer');
+
+        await faceIndexer.buildIndex([{ url: '/media-files/vanishing.jpg', type: 'image' }]);
+
+        const coverage = faceIndexer.getFaceCoverage();
+        expect(coverage.indexed).not.toContain('/media-files/vanishing.jpg');
+        expect(coverage.detected).not.toContain('/media-files/vanishing.jpg');
+    });
+});
+
+describe('buildIndex return value distinguishes busy / fatal / skipped-file outcomes', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-ret-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-ret-data-'));
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    test('a permanently-rejected file is a successful, non-retryable run', async () => {
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest
+                .fn()
+                .mockResolvedValue({ ok: false, error: 'image_decode_failed', status: 400 }),
+            clusterFaces: jest.fn(),
+        }));
+        fs.writeFileSync(path.join(mediaDir, 'corrupt.jpg'), 'bytes');
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const result = await faceIndexer.buildIndex([
+            { url: '/media-files/corrupt.jpg', type: 'image' },
+        ]);
+
+        expect(result.ok).toBe(true);
+        expect(result.retryable).toBe(false);
+        expect(result.skipped).toEqual([
+            { url: '/media-files/corrupt.jpg', reason: 'image_decode_failed', transient: false },
+        ]);
+    });
+
+    test('a transiently-failed file makes the run retryable', async () => {
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({ ok: false, error: 'timeout' }),
+            clusterFaces: jest.fn(),
+        }));
+        fs.writeFileSync(path.join(mediaDir, 'slow.jpg'), 'bytes');
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const result = await faceIndexer.buildIndex([
+            { url: '/media-files/slow.jpg', type: 'image' },
+        ]);
+
+        expect(result.ok).toBe(true);
+        expect(result.retryable).toBe(true);
+    });
+
+    test('an unreachable sidecar is a fatal, retryable failure', async () => {
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: false, error: 'ECONNREFUSED' }),
+            detectFaces: jest.fn(),
+            clusterFaces: jest.fn(),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const result = await faceIndexer.buildIndex([]);
+
+        expect(result.ok).toBe(false);
+        expect(result.retryable).toBe(true);
+        expect(result.error).toMatch(/Sidecar unreachable/);
+    });
+
+    test('a concurrent call reports busy rather than looking like a failure', async () => {
+        let releaseHealth;
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn(
+                () => new Promise((resolve) => {
+                    releaseHealth = () => resolve({ ok: true });
+                }),
+            ),
+            detectFaces: jest.fn(),
+            clusterFaces: jest.fn(),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const first = faceIndexer.buildIndex([]);
+        await Promise.resolve();
+
+        const second = await faceIndexer.buildIndex([]);
+        expect(second).toEqual({ ok: false, busy: true });
+
+        releaseHealth();
+        await first;
+    });
+});
+
+describe('mergePerson keeps faceCount consistent with the faces actually held', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-merge-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-merge-data-'));
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    test('a stale faceCount on either side does not inflate the merged total', () => {
+        const embeddingFor = (n) => new Array(512).fill(n);
+        const face = (id, mediaUrl, personId, n) => ({
+            id,
+            mediaUrl,
+            x: 0,
+            y: 0,
+            w: 10,
+            h: 10,
+            score: 0.9,
+            qualityScore: 0.9,
+            embedding: embeddingFor(n),
+            personId,
+        });
+
+        fs.writeFileSync(
+            path.join(dataDir, 'face-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [
+                    face('f1', '/media-files/a.jpg', 'target', 0.1),
+                    face('f2', '/media-files/b.jpg', 'source', 0.2),
+                ],
+                persons: [
+                    // faceCount deliberately inflated (as it drifts after
+                    // repeated merges) — the merged person must report the
+                    // two faces it actually holds, not 9 + 4.
+                    {
+                        id: 'target',
+                        name: 'Target',
+                        mediaUrls: ['/media-files/a.jpg'],
+                        centroid: embeddingFor(0.1),
+                        faceCount: 9,
+                    },
+                    {
+                        id: 'source',
+                        name: 'Source',
+                        mediaUrls: ['/media-files/b.jpg'],
+                        centroid: embeddingFor(0.2),
+                        faceCount: 4,
+                    },
+                ],
+            }),
+        );
+
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.mergePerson('source', 'target')).toBe(true);
+
+        const persons = faceIndexer.getPersons();
+        expect(persons).toHaveLength(1);
+        expect(persons[0].count).toBe(2);
+    });
+});
+
+// A scan that detects nothing new never reaches the clustering step, so
+// persons are carried over verbatim from the index — including their
+// mediaUrls. Files removed straight out of FACE_MEDIA_DIR (not via
+// deleteMediaFile) have to be cleaned up on the way through, or the UI keeps
+// offering broken <img>/<video> tiles forever.
+describe('buildIndex self-heals an index referencing files deleted outside the API', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const crypto = require('crypto');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-heal-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-heal-data-'));
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    test('drops the vanished file from coverage and from the persons that referenced it', async () => {
+        const embeddingFor = (n) => new Array(512).fill(n);
+        const hashOf = (rel) => crypto.createHash('sha1').update(rel).digest('hex');
+        const face = (id, rel, personId, n) => ({
+            id,
+            mediaUrl: `/media-files/${rel}`,
+            x: 0,
+            y: 0,
+            w: 10,
+            h: 10,
+            score: 0.9,
+            qualityScore: 0.9,
+            embedding: embeddingFor(n),
+            personId,
+        });
+
+        // kept.jpg exists; gone.jpg was deleted straight out of the media dir.
+        fs.writeFileSync(path.join(mediaDir, 'kept.jpg'), 'bytes-k');
+
+        fs.writeFileSync(
+            path.join(dataDir, 'face-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [hashOf('kept.jpg'), hashOf('gone.jpg')],
+                indexedUrls: ['/media-files/kept.jpg', '/media-files/gone.jpg'],
+                faces: [
+                    face('f1', 'kept.jpg', 'shared', 0.1),
+                    face('f2', 'gone.jpg', 'shared', 0.1),
+                    face('f3', 'gone.jpg', 'orphaned', 0.9),
+                ],
+                persons: [
+                    {
+                        id: 'shared',
+                        name: 'Shared',
+                        nameSource: 'custom',
+                        mediaUrls: ['/media-files/kept.jpg', '/media-files/gone.jpg'],
+                        centroid: embeddingFor(0.1),
+                        faceCount: 2,
+                    },
+                    {
+                        id: 'orphaned',
+                        name: 'Orphaned',
+                        nameSource: 'custom',
+                        mediaUrls: ['/media-files/gone.jpg'],
+                        centroid: embeddingFor(0.9),
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
+
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            // Nothing new to scan — both files are already in `indexed`, so
+            // detection (and therefore clustering) never runs.
+            detectFaces: jest.fn(),
+            clusterFaces: jest.fn(),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const faceSidecar = require('../lib/faceSidecarClient');
+
+        await faceIndexer.buildIndex([{ url: '/media-files/kept.jpg', type: 'image' }]);
+
+        expect(faceSidecar.detectFaces).not.toHaveBeenCalled();
+        expect(faceSidecar.clusterFaces).not.toHaveBeenCalled();
+
+        const coverage = faceIndexer.getFaceCoverage();
+        expect(coverage.indexed).toEqual(['/media-files/kept.jpg']);
+        expect(coverage.detected).toEqual(['/media-files/kept.jpg']);
+
+        const persons = faceIndexer.getPersons();
+        expect(persons.map((p) => p.id)).toEqual(['shared']); // 'orphaned' had nothing left
+        expect(persons[0].mediaUrls).toEqual(['/media-files/kept.jpg']);
+        expect(persons[0].count).toBe(1);
+    });
+});
+
+// The prune only ever probed files it reached via a face or an indexedUrls
+// entry. A person mediaUrl in neither — a legacy index (no indexedUrls) whose
+// face for that file was dropped by loadIndex for a malformed embedding —
+// went unchecked and was kept regardless of whether the file still existed.
+describe('buildIndex prunes a dead person mediaUrl reachable from nothing else', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const crypto = require('crypto');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-orphan-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-orphan-data-'));
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    test('drops it and persists the change', async () => {
+        const embeddingFor = (n) => new Array(512).fill(n);
+        const hashOf = (rel) => crypto.createHash('sha1').update(rel).digest('hex');
+
+        fs.writeFileSync(path.join(mediaDir, 'kept.jpg'), 'bytes-k');
+
+        fs.writeFileSync(
+            path.join(dataDir, 'face-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [hashOf('kept.jpg')],
+                // No entry for gone.jpg — a legacy index predating indexedUrls,
+                // and the backfill can't add one (the file isn't in the scan).
+                indexedUrls: ['/media-files/kept.jpg'],
+                faces: [
+                    {
+                        id: 'f1',
+                        mediaUrl: '/media-files/kept.jpg',
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        qualityScore: 0.9,
+                        embedding: embeddingFor(0.1),
+                        personId: 'p1',
+                    },
+                    // gone.jpg's only face has a malformed embedding, so
+                    // loadIndex drops it before the prune ever sees it.
+                    {
+                        id: 'f2',
+                        mediaUrl: '/media-files/gone.jpg',
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        qualityScore: 0.9,
+                        embedding: [1, 2, 3],
+                        personId: 'p1',
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'p1',
+                        name: 'Someone',
+                        nameSource: 'custom',
+                        mediaUrls: ['/media-files/kept.jpg', '/media-files/gone.jpg'],
+                        centroid: embeddingFor(0.1),
+                        faceCount: 2,
+                    },
+                ],
+            }),
+        );
+
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn(),
+            clusterFaces: jest.fn(),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const faceSidecar = require('../lib/faceSidecarClient');
+
+        // Nothing new to scan, so neither detection nor clustering runs —
+        // the prune is the only thing that can clean this up.
+        await faceIndexer.buildIndex([{ url: '/media-files/kept.jpg', type: 'image' }]);
+        expect(faceSidecar.detectFaces).not.toHaveBeenCalled();
+        expect(faceSidecar.clusterFaces).not.toHaveBeenCalled();
+
+        const persisted = JSON.parse(fs.readFileSync(path.join(dataDir, 'face-index.json'), 'utf8'));
+        expect(persisted.persons).toHaveLength(1);
+        expect(persisted.persons[0].mediaUrls).toEqual(['/media-files/kept.jpg']);
+        expect(persisted.persons[0].faceCount).toBe(1);
+    });
+});

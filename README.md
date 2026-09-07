@@ -16,13 +16,13 @@ externally managed ArcFace sidecar using the `tgdl-faces` contract
 ```bash
 npm install
 npx playwright install chromium   # profile scraping renders TikTok's WAF challenge page headlessly
-cp .env.example .env   # if you add one; otherwise set env vars directly
+cp .env.example .env   # every var is optional; the file documents the defaults
 ```
 
 ## Usage
 
 ```js
-const { faceIndexer, createFaceRoutes } = require('@buluma/face-people-indexer');
+const { faceIndexer, mediaMeta, createFaceRoutes } = require('@buluma/face-people-indexer');
 
 // Point at the sidecar and your media data dir.
 process.env.FACE_SIDECAR_URL = 'http://127.0.0.1:8011';
@@ -32,8 +32,9 @@ process.env.FACE_DATA_DIR = '/path/to/your/data';
 app.use('/api/media', createFaceRoutes({
     mediaDataDir: DATA_DIR,
     scanMediaDir,          // (dir, base, out[]) => void — your media file scanner
-    mediaExts,             // set of extensions your scanner cares about
+    mediaExts,             // Map of extension -> 'image' | 'video'
     facesDir: faceIndexer.FACES_DIR,
+    mediaThumbsDir: mediaMeta.THUMBS_DIR,   // optional — serves TikTok cover/avatar thumbs
     facesBuildIndex: faceIndexer.buildIndex,
     facesStatus: faceIndexer.getStatus,
     getPersons: faceIndexer.getPersons,
@@ -41,6 +42,7 @@ app.use('/api/media', createFaceRoutes({
     renamePerson: faceIndexer.renamePerson,
     mergePerson: faceIndexer.mergePerson,
     deletePerson: faceIndexer.deletePerson,
+    deleteMediaFile: faceIndexer.deleteMediaFile,
     linkPersonJid: faceIndexer.linkPersonJid,
 }));
 
@@ -48,11 +50,24 @@ app.use('/api/media', createFaceRoutes({
 await faceIndexer.buildIndex(allMediaFiles); // [{ url: '/media-files/...', type: 'image' | 'video' }]
 ```
 
+Every option above except `mediaThumbsDir` is required — `createFaceRoutes()`
+throws on a missing one rather than mounting a router that 500s later.
+
+`buildIndex()` resolves with an outcome rather than throwing, so a caller
+driving its own retry loop doesn't have to infer one from `getStatus()`:
+
+| Result | Meaning |
+| --- | --- |
+| `{ ok: false, busy: true }` | A scan was already running; nothing was done. Wait and re-submit. |
+| `{ ok: false, error, retryable: true }` | The run failed outright (sidecar down, cluster call failed). Worth retrying. |
+| `{ ok: true, indexed, skipped, retryable }` | The run completed. `skipped` lists per-file failures; `retryable` is true only if one of them was transient. A permanently rejected file (a corrupt image) is a **successful** run — it's recorded as processed and retrying achieves nothing. |
+
 ## Config (env vars)
 
 | Var | Default | Purpose |
 | --- | --- | --- |
-| `FACE_DATA_DIR` | `./data` (cwd) | Where `face-index.json` and `.faces/` crops live |
+| `FACE_DATA_DIR` | `./data` (cwd) | Where `face-index.json`, `media-meta.json`, `.faces/` crops and `.media-thumbs/` live |
+| `FACE_MEDIA_DIR` | falls back to `FACE_DATA_DIR` | Where `/media-files/<rel>` URLs resolve on disk. Setting it is also what enables the standalone server's face API, UI and `/tiktok/download` |
 | `FACE_SIDECAR_URL` | `http://127.0.0.1:8011` | tgdl-faces sidecar base URL |
 | `FACE_SIDECAR_TIMEOUT_MS` | `60000` | Per-request timeout to the sidecar |
 | `FACE_CLUSTER_TIMEOUT_MS` | `300000` | Timeout for the `/cluster` call |
@@ -62,6 +77,15 @@ await faceIndexer.buildIndex(allMediaFiles); // [{ url: '/media-files/...', type
 | `FACE_SCAN_VIDEO` | `true` | Whether to sample frames from videos |
 | `FACE_VIDEO_MAX_FRAMES` | `3` | Max frames sampled per video |
 | `FACE_VIDEO_MIN_SPACING_SEC` | `2` | Min spacing between sampled frames |
+| `LOG_FORMAT` | `text` | `json` makes every log line a single JSON object |
+
+Standalone-server-only (`npm start`, see below — ignored when a host app embeds the library):
+
+| Var | Default | Purpose |
+| --- | --- | --- |
+| `HOST` | `127.0.0.1` | Bind address. A non-loopback value requires `INDEXER_AUTH_TOKEN` or the process refuses to start |
+| `PORT` | `8012` | Listen port |
+| `INDEXER_AUTH_TOKEN` | unset | Shared secret required on `/tiktok/*` and `/api/media/*` via `X-Indexer-Token` |
 
 ## What moved here from MessageForge
 
