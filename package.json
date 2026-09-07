@@ -1,0 +1,38 @@
+{
+    "name": "@buluma/face-people-indexer",
+    "version": "0.1.0",
+    "description": "Face detection, embedding, and person-clustering library backed by an external ArcFace sidecar (tgdl-faces contract). Extracted from MessageForge's people-grouping feature.",
+    "main": "index.js",
+    "scripts": {
+        "test": "node scripts/run-jest.js",
+        "test:watch": "node scripts/run-jest.js --watch",
+        "lint": "eslint .",
+        "lint:fix": "eslint . --fix"
+    },
+    "engines": {
+        "node": ">=20.0.0"
+    },
+    "license": "Apache-2.0",
+    "dependencies": {
+        "canvas": "^3.2.3",
+        "express": "^4.22.2"
+    },
+    "devDependencies": {
+        "eslint": "^9.39.4",
+        "jest": "^30.3.0"
+    },
+    "jest": {
+        "testEnvironment": "node",
+        "testMatch": [
+            "**/tests/**/*.test.js"
+        ],
+        "collectCoverage": true,
+        "coverageDirectory": "coverage",
+        "testPathIgnorePatterns": [
+            "/node_modules/"
+        ]
+    },
+    "allowScripts": {
+        "canvas@3.2.3": true
+    }
+}
