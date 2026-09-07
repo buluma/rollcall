@@ -35,59 +35,9 @@ let personsRequestId = 0;
 let mediaRequestId = 0;
 let mediaCoverage = { indexed: [], detected: [] };
 
-function getStoredToken() {
-    try {
-        return localStorage.getItem('indexerToken') || '';
-    } catch {
-        return '';
-    }
-}
-
-function setStoredToken(token) {
-    try {
-        localStorage.setItem('indexerToken', token);
-    } catch {
-        // ignore — token just won't persist across reloads
-    }
-    // fetch() calls attach X-Indexer-Token themselves, but plain <img>/
-    // <video src> requests can't carry a custom header — a same-origin
-    // cookie is what lets those authenticate too. Never put the token in a
-    // query string (it'd end up in logs/history); SameSite=Strict keeps it
-    // off cross-site requests. No Secure flag: this server is plain HTTP by
-    // design (Tailscale is the trust boundary, not TLS — see server.js).
-    try {
-        document.cookie = `indexer_token=${encodeURIComponent(token)}; path=/; SameSite=Strict`;
-    } catch {
-        // ignore — img/video previews just won't authenticate
-    }
-}
-
-async function fetchJson(url, options = {}, retrying = false) {
-    const headers = { ...(options.headers || {}) };
-    const token = getStoredToken();
-    if (token) headers['X-Indexer-Token'] = token;
-
-    const res = await fetch(url, { ...options, headers });
-
-    if (res.status === 401 && !retrying) {
-        const entered = prompt('Indexer requires an auth token (X-Indexer-Token). Enter it:');
-        if (entered) {
-            setStoredToken(entered);
-            return fetchJson(url, options, true);
-        }
-    }
-
-    let body = null;
-    try {
-        body = await res.json();
-    } catch {
-        // no body
-    }
-    if (!res.ok) {
-        throw new Error(body?.error || `HTTP ${res.status}`);
-    }
-    return body;
-}
+// getStoredToken/setStoredToken/fetchJson/resyncStoredToken now live in
+// common.js (shared with person.js) — loaded before this script, see
+// index.html.
 
 async function refreshStatus() {
     try {
@@ -245,6 +195,19 @@ function renderPersonCard(person) {
     img.src = person.faceUrl || '';
     img.alt = person.name || person.id;
     img.loading = 'lazy';
+    img.tabIndex = 0;
+    img.setAttribute('role', 'button');
+    img.title = `View all media for ${person.name || person.id}`;
+    const openDetail = () => {
+        window.location.href = `/person.html?id=${encodeURIComponent(person.id)}`;
+    };
+    img.addEventListener('click', openDetail);
+    img.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openDetail();
+        }
+    });
     card.appendChild(img);
 
     const nameRow = document.createElement('div');
@@ -450,11 +413,7 @@ downloadUrlInput.addEventListener('keydown', (e) => {
 });
 
 (async function init() {
-    // Re-sync the auth cookie from a token saved in an earlier session,
-    // before any face-crop/media <img>/<video> tags render — otherwise
-    // they'd 401 silently (broken thumbnails) until the next prompt.
-    const savedToken = getStoredToken();
-    if (savedToken) setStoredToken(savedToken);
+    resyncStoredToken();
 
     await refreshStatus();
     await refreshCoverage();

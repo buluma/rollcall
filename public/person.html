@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>face-people-indexer</title>
+    <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+    <header>
+        <a href="/" class="back-link">&larr; All persons</a>
+        <h1 id="person-title">Loading…</h1>
+        <div id="person-meta" class="status-bar"></div>
+    </header>
+
+    <main>
+        <p id="person-error" class="empty-state" hidden></p>
+        <section id="person-media-grid" class="media-grid"></section>
+        <p id="person-empty-state" class="empty-state" hidden>No media found for this person.</p>
+    </main>
+
+    <script src="/common.js"></script>
+    <script src="/person.js"></script>
+</body>
+</html>
