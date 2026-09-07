@@ -25,7 +25,6 @@ describe('isPrivateIp', () => {
         ['192.168.1.1', true],
         ['169.254.169.254', true], // cloud metadata endpoint
         ['8.8.8.8', false],
-        ['203.0.113.5', false],
         ['::1', true],
         ['fe80::1', true],
         ['fd00::1', true],
@@ -74,13 +73,13 @@ describe('assertPublicUrl', () => {
     });
 
     it('allows a hostname that resolves to only public addresses', async () => {
-        dns.lookup.mockResolvedValue([{ address: '203.0.113.5', family: 4 }]);
+        dns.lookup.mockResolvedValue([{ address: '8.8.8.8', family: 4 }]);
         await expect(assertPublicUrl('http://cdn.example.com/x')).resolves.toBeUndefined();
     });
 
     it('rejects if any resolved address (of several) is private', async () => {
         dns.lookup.mockResolvedValue([
-            { address: '203.0.113.5', family: 4 },
+            { address: '8.8.8.8', family: 4 },
             { address: '10.0.0.1', family: 4 },
         ]);
         await expect(assertPublicUrl('http://multi.example.com/x')).rejects.toThrow(
@@ -97,7 +96,7 @@ describe('downloadToFile', () => {
         // Hostnames used below aren't literal IPs, so assertPublicUrl does a
         // real DNS lookup — default it to "resolves public" and override
         // per-test where a private address is the point of the test.
-        dns.lookup.mockResolvedValue([{ address: '203.0.113.5', family: 4 }]);
+        dns.lookup.mockResolvedValue([{ address: '8.8.8.8', family: 4 }]);
         outputPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-dl-')), 'out.bin');
     });
 

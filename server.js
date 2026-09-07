@@ -30,9 +30,30 @@ const isLoopbackHost = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
 // Shared-secret auth for exposure beyond localhost.
 const AUTH_TOKEN = process.env.INDEXER_AUTH_TOKEN || null;
 
+// Minimal manual parse — avoids pulling in a cookie-parser dependency for
+// one exact-match lookup.
+function getCookie(req, name) {
+    const header = req.headers.cookie;
+    if (!header) return null;
+    for (const part of header.split(';')) {
+        const eq = part.indexOf('=');
+        if (eq === -1) continue;
+        if (part.slice(0, eq).trim() !== name) continue;
+        try {
+            return decodeURIComponent(part.slice(eq + 1).trim());
+        } catch {
+            return null;
+        }
+    }
+    return null;
+}
+
 function requireAuth(req, res, next) {
     if (!AUTH_TOKEN) return next();
     if (req.get('x-indexer-token') === AUTH_TOKEN) return next();
+    // Plain <img>/<video src> requests can't carry a custom header — the UI
+    // (public/app.js) mirrors the token into a same-origin cookie for them.
+    if (getCookie(req, 'indexer_token') === AUTH_TOKEN) return next();
     res.status(401).json({ error: 'unauthorized' });
 }
 
@@ -42,6 +63,9 @@ function requireAuth(req, res, next) {
 // This queues instead: onDownloaded pushes files here, and the queue drains
 // (waiting out any in-progress run) rather than firing a call that gets
 // thrown away.
+const MAX_INDEX_BATCH_RETRIES = 3;
+const INDEX_RETRY_DELAY_MS = 5000;
+
 let pendingIndexFiles = [];
 let draining = false;
 
@@ -50,6 +74,12 @@ function queueForIndexing(files) {
     if (!draining) drainIndexQueue();
 }
 
+// faceIndexer.buildIndex() catches its own errors internally (sidecar
+// unreachable, detect/cluster failures) and just resolves with
+// status.error set rather than rejecting — so treating a resolved call as
+// "done, move on" silently drops the batch on any transient failure with
+// nothing left to retry it. This checks status.error after every attempt
+// and retries the batch (bounded, with a delay) before giving up.
 async function drainIndexQueue() {
     draining = true;
     try {
@@ -58,9 +88,38 @@ async function drainIndexQueue() {
                 await new Promise((resolve) => setTimeout(resolve, 1000));
                 continue;
             }
+
             const batch = pendingIndexFiles;
             pendingIndexFiles = [];
-            await faceIndexer.buildIndex(batch).catch(() => {});
+
+            let lastError = null;
+            for (let attempt = 1; attempt <= MAX_INDEX_BATCH_RETRIES; attempt++) {
+                try {
+                    await faceIndexer.buildIndex(batch);
+                } catch (err) {
+                    lastError = err.message;
+                    break; // unexpected throw, not the usual internal-catch path
+                }
+                const status = faceIndexer.getStatus();
+                if (!status.error) {
+                    lastError = null;
+                    break;
+                }
+                lastError = status.error;
+                if (attempt < MAX_INDEX_BATCH_RETRIES) {
+                    console.warn(
+                        `[server] indexing ${batch.length} file(s) failed (${lastError}), ` +
+                            `retry ${attempt}/${MAX_INDEX_BATCH_RETRIES - 1} in ${INDEX_RETRY_DELAY_MS}ms`,
+                    );
+                    await new Promise((resolve) => setTimeout(resolve, INDEX_RETRY_DELAY_MS));
+                }
+            }
+            if (lastError) {
+                console.error(
+                    `[server] giving up on indexing ${batch.length} file(s) after ` +
+                        `${MAX_INDEX_BATCH_RETRIES} attempts: ${lastError}`,
+                );
+            }
         }
     } finally {
         draining = false;

@@ -31,6 +31,17 @@ function setStoredToken(token) {
     } catch {
         // ignore — token just won't persist across reloads
     }
+    // fetch() calls attach X-Indexer-Token themselves, but plain <img>/
+    // <video src> requests can't carry a custom header — a same-origin
+    // cookie is what lets those authenticate too. Never put the token in a
+    // query string (it'd end up in logs/history); SameSite=Strict keeps it
+    // off cross-site requests. No Secure flag: this server is plain HTTP by
+    // design (Tailscale is the trust boundary, not TLS — see server.js).
+    try {
+        document.cookie = `indexer_token=${encodeURIComponent(token)}; path=/; SameSite=Strict`;
+    } catch {
+        // ignore — img/video previews just won't authenticate
+    }
 }
 
 async function fetchJson(url, options = {}, retrying = false) {
@@ -298,26 +309,47 @@ async function startScan() {
 }
 
 let downloadIndexingPending = false;
+const MAX_STATUS_FETCH_RETRIES = 5;
 
-async function pollWhileIndexing() {
+async function pollWhileIndexing(staleRetries = 0) {
     const status = await refreshStatus();
-    if (status?.running) {
-        setTimeout(pollWhileIndexing, 2000);
-    } else {
-        scanBtn.disabled = false;
-        await refreshCoverage();
-        await refreshPersons();
-        await refreshMedia();
-        if (downloadIndexingPending) {
-            downloadIndexingPending = false;
-            if (status?.error) {
+
+    // refreshStatus() returns null when the status fetch itself failed
+    // (network hiccup, cancelled auth prompt, etc) — that's not the same as
+    // "indexing finished successfully", so don't fall through to the
+    // completed-with-no-error branch below on a null status.
+    if (status === null) {
+        if (staleRetries >= MAX_STATUS_FETCH_RETRIES) {
+            scanBtn.disabled = false;
+            if (downloadIndexingPending) {
+                downloadIndexingPending = false;
                 downloadStatus.classList.add('error');
-                downloadStatus.textContent = `Indexing failed: ${status.error}`;
-            } else {
-                downloadStatus.classList.remove('error');
-                downloadStatus.classList.add('success');
-                downloadStatus.textContent = 'Indexing complete — see persons below.';
+                downloadStatus.textContent = 'Could not confirm indexing finished — check status above.';
             }
+            return;
+        }
+        setTimeout(() => pollWhileIndexing(staleRetries + 1), 2000);
+        return;
+    }
+
+    if (status.running) {
+        setTimeout(() => pollWhileIndexing(), 2000);
+        return;
+    }
+
+    scanBtn.disabled = false;
+    await refreshCoverage();
+    await refreshPersons();
+    await refreshMedia();
+    if (downloadIndexingPending) {
+        downloadIndexingPending = false;
+        if (status.error) {
+            downloadStatus.classList.add('error');
+            downloadStatus.textContent = `Indexing failed: ${status.error}`;
+        } else {
+            downloadStatus.classList.remove('error');
+            downloadStatus.classList.add('success');
+            downloadStatus.textContent = 'Indexing complete — see persons below.';
         }
     }
 }
@@ -364,6 +396,12 @@ downloadUrlInput.addEventListener('keydown', (e) => {
 });
 
 (async function init() {
+    // Re-sync the auth cookie from a token saved in an earlier session,
+    // before any face-crop/media <img>/<video> tags render — otherwise
+    // they'd 401 silently (broken thumbnails) until the next prompt.
+    const savedToken = getStoredToken();
+    if (savedToken) setStoredToken(savedToken);
+
     await refreshStatus();
     await refreshCoverage();
     await refreshPersons();
