@@ -9,7 +9,7 @@ jest.mock('../lib/tiktokProfileScraper', () => ({
 
 const axios = require('axios');
 const tiktokScraper = require('../lib/tiktokProfileScraper');
-const { resolveVideo } = require('../lib/tiktokClient');
+const { resolveVideo, extractHandle } = require('../lib/tiktokClient');
 
 describe('tiktokClient.resolveVideo', () => {
     beforeEach(() => {
@@ -122,5 +122,28 @@ describe('tiktokClient.resolveVideo', () => {
         expect(result.ok).toBe(true);
         expect(result.videoUrl).toBe('https://cdn.example/tikwm-fallback.mp4');
         expect(result.api).toBe('TikWM');
+    });
+});
+
+describe('tiktokClient.extractHandle', () => {
+    it('extracts the @handle from a canonical video URL', () => {
+        expect(
+            extractHandle(
+                'https://www.tiktok.com/@nze.kookie/video/7659125884741520647?is_from_webapp=1',
+            ),
+        ).toBe('@nze.kookie');
+    });
+
+    it('extracts the @handle from a canonical photo-post URL', () => {
+        expect(extractHandle('https://www.tiktok.com/@nze.kookie/photo/123')).toBe('@nze.kookie');
+    });
+
+    it('returns null for a short link (no @handle present)', () => {
+        expect(extractHandle('https://vt.tiktok.com/ZSabc123/')).toBeNull();
+    });
+
+    it('returns null for an empty/undefined URL', () => {
+        expect(extractHandle('')).toBeNull();
+        expect(extractHandle(undefined)).toBeNull();
     });
 });
