@@ -72,6 +72,34 @@ MessageForge itself is unchanged — it keeps its own in-tree copy of these
 files for now. See `docs/FACE-SIDECAR-MIGRATION.md` in the MessageForge repo
 for the sidecar contract this package implements against.
 
+## Standalone server (TikTok bridge)
+
+For clients that talk to this package directly over the network (e.g.
+`clipboard-vault-android` over Tailscale, with no WhatsApp/MessageForge hop),
+run it as its own HTTP server:
+
+```bash
+PORT=8012 INDEXER_AUTH_TOKEN=some-shared-secret npm start
+```
+
+This mounts only the TikTok routes (face-indexing routes need a host-supplied
+media dir/scanner — see "Usage" above, still embedded per-host):
+
+| Route | Method | Body/Params | Response |
+| --- | --- | --- | --- |
+| `/health` | GET | — | `{ ok: true }` |
+| `/tiktok/resolve` | POST | `{ url, quality?: 'hd' }` | Resolved no-watermark video URL + candidates (no server-side download/storage) |
+| `/tiktok/profile/:username` | GET | — | Public profile stats + recent videos |
+
+If `INDEXER_AUTH_TOKEN` is set, both `/tiktok/*` routes require an
+`X-Indexer-Token` header matching it. Tailscale's network ACLs are the
+primary boundary; the token is a cheap extra layer.
+
+`lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` are ported from
+MessageForge's `plugins/tiktok.js` / `lib/tiktokProfileScraper.js`, stripped
+of the WhatsApp-send / Telegram-relay / local-download bits — this package
+never writes video files to disk, it only resolves URLs.
+
 ## Testing
 
 ```bash

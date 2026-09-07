@@ -1,0 +1,107 @@
+'use strict';
+
+const request = require('supertest');
+const express = require('express');
+
+// Factory mocks (rather than bare jest.mock(path)) so jest never has to
+// require the real modules — tiktokProfileScraper pulls in jsdom, which
+// ships ESM-only transitive deps that jest's CJS auto-mock loader chokes on.
+jest.mock('../lib/tiktokClient', () => ({ resolveVideo: jest.fn() }));
+jest.mock('../lib/tiktokProfileScraper', () => ({ getProfileWithPosts: jest.fn() }));
+
+const tiktokClient = require('../lib/tiktokClient');
+const tiktokScraper = require('../lib/tiktokProfileScraper');
+const { createTiktokRoutes } = require('../lib/tiktokRoutes');
+
+function buildApp() {
+    const app = express();
+    app.use(express.json());
+    app.use('/tiktok', createTiktokRoutes());
+    return app;
+}
+
+describe('tiktokRoutes', () => {
+    beforeEach(() => {
+        jest.resetAllMocks();
+    });
+
+    describe('POST /tiktok/resolve', () => {
+        it('400s when url missing', async () => {
+            const res = await request(buildApp()).post('/tiktok/resolve').send({});
+            expect(res.status).toBe(400);
+            expect(res.body.ok).toBe(false);
+        });
+
+        it('returns the resolved video on success', async () => {
+            tiktokClient.resolveVideo.mockResolvedValue({
+                ok: true,
+                videoUrl: 'https://example.com/video.mp4',
+                api: 'TikWM',
+            });
+
+            const res = await request(buildApp())
+                .post('/tiktok/resolve')
+                .send({ url: 'https://vt.tiktok.com/abc123' });
+
+            expect(res.status).toBe(200);
+            expect(res.body.videoUrl).toBe('https://example.com/video.mp4');
+            expect(tiktokClient.resolveVideo).toHaveBeenCalledWith(
+                'https://vt.tiktok.com/abc123',
+                undefined,
+            );
+        });
+
+        it('passes hd quality through', async () => {
+            tiktokClient.resolveVideo.mockResolvedValue({ ok: true, videoUrl: 'x' });
+            await request(buildApp())
+                .post('/tiktok/resolve')
+                .send({ url: 'https://vt.tiktok.com/abc123', quality: 'hd' });
+            expect(tiktokClient.resolveVideo).toHaveBeenCalledWith(
+                'https://vt.tiktok.com/abc123',
+                'hd',
+            );
+        });
+
+        it('502s when all strategies fail', async () => {
+            tiktokClient.resolveVideo.mockResolvedValue({
+                ok: false,
+                error: 'all_strategies_failed',
+            });
+
+            const res = await request(buildApp())
+                .post('/tiktok/resolve')
+                .send({ url: 'https://vt.tiktok.com/abc123' });
+
+            expect(res.status).toBe(502);
+            expect(res.body.ok).toBe(false);
+        });
+    });
+
+    describe('GET /tiktok/profile/:username', () => {
+        it('returns profile data on success', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true,
+                profile: { uniqueId: 'someuser', followerCount: 42 },
+                videos: [],
+            });
+
+            const res = await request(buildApp()).get('/tiktok/profile/someuser');
+
+            expect(res.status).toBe(200);
+            expect(res.body.profile.uniqueId).toBe('someuser');
+            expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledWith('someuser');
+        });
+
+        it('404s when profile not found', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: false,
+                error: 'user_not_found',
+            });
+
+            const res = await request(buildApp()).get('/tiktok/profile/nobody');
+
+            expect(res.status).toBe(404);
+            expect(res.body.error).toBe('user_not_found');
+        });
+    });
+});
