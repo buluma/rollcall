@@ -79,11 +79,15 @@ function queueForIndexing(files) {
 }
 
 // faceIndexer.buildIndex() catches its own errors internally (sidecar
-// unreachable, detect/cluster failures) and just resolves with
-// status.error set rather than rejecting — so treating a resolved call as
-// "done, move on" silently drops the batch on any transient failure with
-// nothing left to retry it. This checks status.error after every attempt
-// and retries the batch (bounded, with a delay) before giving up.
+// unreachable, detect/cluster failures) and resolves rather than rejecting —
+// so treating a resolved call as "done, move on" silently drops the batch on
+// any transient failure with nothing left to retry it. It reports the
+// outcome in its return value instead, which is what this retries on.
+//
+// Deliberately NOT keyed off status.error: buildIndex() also sets that for a
+// file it permanently wrote off (a corrupt image it will never be able to
+// decode), which is a *successful* run — retrying it three times and logging
+// "giving up" would be pure noise. Only outcome.retryable means retry.
 async function drainIndexQueue() {
     draining = true;
     try {
@@ -97,19 +101,31 @@ async function drainIndexQueue() {
             pendingIndexFiles = [];
 
             let lastError = null;
+            let busy = false;
             for (let attempt = 1; attempt <= MAX_INDEX_BATCH_RETRIES; attempt++) {
+                let outcome;
                 try {
-                    await faceIndexer.buildIndex(batch);
+                    outcome = await faceIndexer.buildIndex(batch);
                 } catch (err) {
                     lastError = err.message;
                     break; // unexpected throw, not the usual internal-catch path
                 }
-                const status = faceIndexer.getStatus();
-                if (!status.error) {
+
+                // A scan started between the running check above and this
+                // call. Nothing was attempted, so this must not burn a retry
+                // — put the batch back and let the loop wait it out.
+                if (outcome?.busy) {
+                    pendingIndexFiles.unshift(...batch);
+                    busy = true;
                     lastError = null;
                     break;
                 }
-                lastError = status.error;
+
+                if (!outcome || (outcome.ok && !outcome.retryable)) {
+                    lastError = null;
+                    break;
+                }
+                lastError = outcome.error || 'transient detection failure';
                 if (attempt < MAX_INDEX_BATCH_RETRIES) {
                     logger.warn(
                         `indexing ${batch.length} file(s) failed (${lastError}), ` +
@@ -117,6 +133,10 @@ async function drainIndexQueue() {
                     );
                     await new Promise((resolve) => setTimeout(resolve, INDEX_RETRY_DELAY_MS));
                 }
+            }
+            if (busy) {
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+                continue;
             }
             if (lastError) {
                 logger.error(
