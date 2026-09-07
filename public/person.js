@@ -14,14 +14,14 @@ const emptyStateEl = document.getElementById('person-empty-state');
 // the lightbox still browses this full list regardless.
 let currentFiles = [];
 
-// Set by clicking a hashtag chip (renderMediaCardMeta's onTagClick) — a
-// plain substring match against the exact "#tag" text is enough here,
-// no need to re-run extractHashtags() just to filter by one already-known tag.
+// Set by clicking a hashtag chip (renderMediaCardMeta's onTagClick).
 let tagFilter = null;
 
 function visibleFiles() {
     if (!tagFilter) return currentFiles;
-    return currentFiles.filter((file) => file.description?.includes(tagFilter));
+    // extractHashtags() (not a plain description.includes(tagFilter)) so a
+    // filter on "#cat" matches only that exact tag, not "#cats"/"#category".
+    return currentFiles.filter((file) => extractHashtags(file.description).includes(tagFilter));
 }
 
 function setTagFilter(tag) {

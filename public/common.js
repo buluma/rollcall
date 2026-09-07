@@ -1,5 +1,5 @@
 'use strict';
-/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta */
+/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
@@ -92,12 +92,12 @@ function formatDate(unixSeconds) {
     }
 }
 
-// ASCII \w only — a TikTok caption's non-Latin hashtags (rare in practice)
-// won't match, same tradeoff as keeping this a plain regex instead of a
-// full Unicode-word-boundary implementation. Deduped, original order kept.
+// \p{L}\p{N}_ (Unicode letter/number + underscore) rather than \w, so an
+// accented or non-Latin hashtag (#café, #東京) comes back intact instead of
+// truncated at the first non-ASCII character. Deduped, original order kept.
 function extractHashtags(description) {
     if (!description) return [];
-    return Array.from(new Set(description.match(/#\w+/g) || []));
+    return Array.from(new Set(description.match(/#[\p{L}\p{N}_]+/gu) || []));
 }
 
 // Identical between app.js's media grid and person.js's per-person grid
