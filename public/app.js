@@ -25,6 +25,14 @@ let searchDebounce = null;
 let mediaFiles = [];
 let mediaOffset = 0;
 let mediaTotal = 0;
+
+// Bumped on every refreshPersons()/refreshMedia() call; a response only gets
+// to mutate state if it's still the most recently issued request for that
+// resource. Without this, a double-clicked "Load more" (two overlapping
+// requests reading the same offset) or a search response that resolves out
+// of order can interleave and corrupt persons/mediaFiles or the offset.
+let personsRequestId = 0;
+let mediaRequestId = 0;
 let mediaCoverage = { indexed: [], detected: [] };
 
 function getStoredToken() {
@@ -117,18 +125,24 @@ async function refreshCoverage() {
 // hundred files (hundreds of <img>/<video> tags all loading at once).
 async function refreshMedia(reset = true) {
     const offset = reset ? 0 : mediaOffset;
+    const requestId = ++mediaRequestId;
+    if (!reset) mediaLoadMoreBtn.disabled = true;
     try {
         const data = await fetchJson(`/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}`);
+        if (requestId !== mediaRequestId) return; // superseded by a newer request
         mediaFiles = reset ? data.files || [] : mediaFiles.concat(data.files || []);
         mediaOffset = offset + (data.files || []).length;
         mediaTotal = typeof data.total === 'number' ? data.total : mediaFiles.length;
         renderMedia();
     } catch (err) {
+        if (requestId !== mediaRequestId) return;
         if (reset) mediaFiles = [];
         mediaGrid.innerHTML = '';
         mediaEmptyState.hidden = false;
         mediaEmptyState.textContent = `Could not load media: ${err.message}`;
         mediaLoadMoreBtn.hidden = true;
+    } finally {
+        if (requestId === mediaRequestId) mediaLoadMoreBtn.disabled = false;
     }
 }
 
@@ -188,18 +202,24 @@ function renderMediaCard(file) {
 // page(s), not the full person list, once pagination is in play.
 async function refreshPersons(reset = true) {
     const offset = reset ? 0 : personsOffset;
+    const requestId = ++personsRequestId;
+    if (!reset) personsLoadMoreBtn.disabled = true;
     try {
         const term = encodeURIComponent(searchTerm.trim());
         const data = await fetchJson(
             `/api/media/persons?limit=${PAGE_SIZE}&offset=${offset}&search=${term}`,
         );
+        if (requestId !== personsRequestId) return; // superseded by a newer request
         persons = reset ? data.persons || [] : persons.concat(data.persons || []);
         personsOffset = offset + (data.persons || []).length;
         personsTotal = typeof data.total === 'number' ? data.total : persons.length;
         renderPersons();
     } catch (err) {
+        if (requestId !== personsRequestId) return;
         statusBar.classList.add('error');
         statusBar.textContent = `Could not load persons: ${err.message}`;
+    } finally {
+        if (requestId === personsRequestId) personsLoadMoreBtn.disabled = false;
     }
 }
 

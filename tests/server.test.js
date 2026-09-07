@@ -134,6 +134,11 @@ describe('standalone server', () => {
         const searched = await request(app).get('/api/media/persons?search=Alic');
         expect(searched.body.persons.map((p) => p.id).sort()).toEqual(['p1', 'p3']);
         expect(searched.body.total).toBe(2);
+
+        // A repeated ?search= key parses to an array, not a string — must
+        // 400 rather than 500ing on `.trim is not a function`.
+        const duplicateKey = await request(app).get('/api/media/persons?search=a&search=b');
+        expect(duplicateKey.status).toBe(400);
     });
 
     it('gates /api/media and /media-files behind INDEXER_AUTH_TOKEN but leaves the UI open', async () => {
