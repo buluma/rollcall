@@ -167,6 +167,7 @@
             mediaEl = document.createElement('video');
             mediaEl.src = file.url;
             mediaEl.controls = true;
+            if (file.coverUrl) mediaEl.poster = file.coverUrl;
             mediaEl.playsInline = true;
             mediaEl.className = 'lightbox-media';
             // Auto-advance to the next item when a clip finishes, same as

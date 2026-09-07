@@ -33,6 +33,7 @@ function renderMediaCard(file) {
         video.src = file.url;
         video.preload = 'metadata';
         video.muted = true;
+        if (file.coverUrl) video.poster = file.coverUrl;
         thumb.appendChild(video);
     } else {
         const img = document.createElement('img');
@@ -49,6 +50,8 @@ function renderMediaCard(file) {
         }
     });
     card.appendChild(thumb);
+
+    card.appendChild(renderMediaCardMeta(file));
 
     const name = document.createElement('div');
     name.className = 'media-name';

@@ -16,6 +16,7 @@ const { createTiktokRoutes } = require('./lib/tiktokRoutes');
 const { createFaceRoutes } = require('./lib/faceRoutes');
 const faceIndexer = require('./lib/faceIndexer');
 const faceSidecar = require('./lib/faceSidecarClient');
+const mediaMeta = require('./lib/mediaMeta');
 const { scanMediaDir, MEDIA_EXTS } = require('./lib/mediaScanner');
 const logger = require('./lib/logger');
 
@@ -188,6 +189,7 @@ function createApp() {
                 scanMediaDir,
                 mediaExts: MEDIA_EXTS,
                 facesDir: faceIndexer.FACES_DIR,
+                mediaThumbsDir: mediaMeta.THUMBS_DIR,
                 facesBuildIndex: faceIndexer.buildIndex,
                 facesStatus: faceIndexer.getStatus,
                 getPersons: faceIndexer.getPersons,
