@@ -59,6 +59,22 @@ describe('standalone server', () => {
         expect(persons.body).toEqual({ persons: [] });
     });
 
+    it('/api/media/media-list reflects the media dir without needing a scan', async () => {
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        fs.writeFileSync(path.join(mediaDir, 'a photo #1.jpg'), 'bytes');
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app).get('/api/media/media-list');
+
+        expect(res.status).toBe(200);
+        expect(res.body.files).toEqual([
+            { url: '/media-files/a%20photo%20%231.jpg', type: 'image' },
+        ]);
+    });
+
     it('gates /api/media and /media-files behind INDEXER_AUTH_TOKEN but leaves the UI open', async () => {
         process.env.FACE_MEDIA_DIR = mediaDir;
         process.env.FACE_DATA_DIR = dataDir;

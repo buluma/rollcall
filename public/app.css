@@ -193,3 +193,55 @@ button:disabled { opacity: 0.5; cursor: default; }
     text-align: center;
     margin-top: 40px;
 }
+
+.section-heading {
+    font-size: 14px;
+    font-weight: 600;
+    margin: 32px 0 12px;
+    color: var(--muted);
+}
+
+.media-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 14px;
+}
+
+.media-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.media-card img,
+.media-card video {
+    width: 100%;
+    aspect-ratio: 9 / 16;
+    object-fit: cover;
+    border-radius: 8px;
+    background: var(--bg);
+}
+
+.media-card .media-name {
+    font-size: 11px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.media-badge {
+    display: inline-block;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    width: fit-content;
+}
+
+.media-badge.faces { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
+.media-badge.no-faces { background: color-mix(in srgb, var(--muted) 20%, transparent); color: var(--muted); }
+.media-badge.unscanned { background: color-mix(in srgb, #d97706 20%, transparent); color: #d97706; }
