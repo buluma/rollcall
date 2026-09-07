@@ -158,6 +158,9 @@ function renderMediaCard(file) {
     });
     card.appendChild(thumb);
 
+    const row = document.createElement('div');
+    row.className = 'media-row';
+
     const badge = document.createElement('span');
     if (mediaCoverage.detected.includes(file.url)) {
         badge.className = 'media-badge faces';
@@ -169,14 +172,18 @@ function renderMediaCard(file) {
         badge.className = 'media-badge unscanned';
         badge.textContent = 'Not scanned yet';
     }
-    card.appendChild(badge);
+    row.appendChild(badge);
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.className = 'danger media-delete-btn';
+    deleteBtn.textContent = 'Delete';
+    deleteBtn.title = 'Delete this file';
+    deleteBtn.onclick = () => deleteMediaFile(file.url);
+    row.appendChild(deleteBtn);
+
+    card.appendChild(row);
 
     card.appendChild(renderMediaCardMeta(file));
-
-    const name = document.createElement('div');
-    name.className = 'media-name';
-    name.textContent = decodeURIComponent(file.url.split('/').pop() || file.url);
-    card.appendChild(name);
 
     return card;
 }
@@ -365,6 +372,26 @@ async function deletePerson(id, label) {
     if (!confirm(`Delete "${label}"? This cannot be undone.`)) return;
     try {
         await fetchJson(`/api/media/persons/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        await refreshPersons();
+    } catch (err) {
+        alert(`Delete failed: ${err.message}`);
+    }
+}
+
+// Deleting a file can leave a person with zero faces left (the backend
+// drops that person entirely — see faceIndexer.deleteMediaFile), so this
+// refreshes both grids rather than just splicing the one card out.
+async function deleteMediaFile(url) {
+    const label = decodeURIComponent(url.split('/').pop() || url);
+    if (!confirm(`Delete "${label}"? This removes the file from disk and cannot be undone.`)) return;
+    try {
+        await fetchJson('/api/media/media', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url }),
+        });
+        await refreshCoverage();
+        await refreshMedia();
         await refreshPersons();
     } catch (err) {
         alert(`Delete failed: ${err.message}`);

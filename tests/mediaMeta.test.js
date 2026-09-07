@@ -66,4 +66,26 @@ describe('mediaMeta', () => {
         downloadToFile.mockRejectedValueOnce(new Error('network'));
         expect(await mediaMeta.downloadThumb('https://cdn.example/x.jpg', 'c-cover.jpg')).toBeNull();
     });
+
+    test('deleteMediaMeta() removes the record and its thumbnail files, no-ops for an unknown file', () => {
+        const mediaMeta = require('../lib/mediaMeta');
+
+        fs.mkdirSync(mediaMeta.THUMBS_DIR, { recursive: true });
+        fs.writeFileSync(path.join(mediaMeta.THUMBS_DIR, 'clip-cover.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaMeta.THUMBS_DIR, 'clip-avatar.jpg'), 'bytes');
+
+        mediaMeta.setMediaMeta('clip.mp4', {
+            author: 'Alice',
+            coverUrl: '/api/media/media-thumbs/clip-cover.jpg',
+            authorAvatarUrl: '/api/media/media-thumbs/clip-avatar.jpg',
+        });
+
+        const removed = mediaMeta.deleteMediaMeta('clip.mp4');
+        expect(removed.author).toBe('Alice');
+        expect(mediaMeta.getMediaMeta('clip.mp4')).toBeNull();
+        expect(fs.existsSync(path.join(mediaMeta.THUMBS_DIR, 'clip-cover.jpg'))).toBe(false);
+        expect(fs.existsSync(path.join(mediaMeta.THUMBS_DIR, 'clip-avatar.jpg'))).toBe(false);
+
+        expect(mediaMeta.deleteMediaMeta('never-downloaded.mp4')).toBeNull();
+    });
 });

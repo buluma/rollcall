@@ -197,6 +197,7 @@ function createApp() {
                 renamePerson: faceIndexer.renamePerson,
                 mergePerson: faceIndexer.mergePerson,
                 deletePerson: faceIndexer.deletePerson,
+                deleteMediaFile: faceIndexer.deleteMediaFile,
                 linkPersonJid: faceIndexer.linkPersonJid,
             }),
         );
