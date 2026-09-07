@@ -207,9 +207,18 @@ function renderMediaCardMeta(file, onTagClick) {
 // No-op on touch devices — nothing calls mouseenter there, so this never
 // interferes with the existing tap-to-open-lightbox behavior.
 function wireHoverPlay(video) {
+    // A fast hover-then-leave can let the unmuted play() above reject (or
+    // just settle) after mouseleave already ran — without this, the muted
+    // fallback below would then start playback back up on a card the user
+    // isn't even hovering anymore. Bumped on every mouseenter/mouseleave;
+    // the fallback only proceeds if it's still the hover that started it.
+    let hoverToken = 0;
+
     video.addEventListener('mouseenter', () => {
+        const token = ++hoverToken;
         video.muted = false;
         video.play().catch(() => {
+            if (token !== hoverToken) return; // stale — see comment above
             video.muted = true;
             video.play().catch(() => {
                 // Still rejected (e.g. mid-navigation, source not ready
@@ -218,6 +227,7 @@ function wireHoverPlay(video) {
         });
     });
     video.addEventListener('mouseleave', () => {
+        hoverToken++; // invalidate any in-flight play() from this hover
         video.pause();
         video.currentTime = 0;
         video.muted = true; // reset so the next hover attempts sound again
