@@ -10,6 +10,7 @@ const path = require('path');
 // These tests only exercise the face-routes/UI mounting, not TikTok.
 jest.mock('../lib/tiktokClient', () => ({ resolveVideo: jest.fn() }));
 jest.mock('../lib/tiktokProfileScraper', () => ({ getProfileWithPosts: jest.fn() }));
+jest.mock('../lib/tiktokDownload', () => ({ downloadMedia: jest.fn() }));
 
 describe('standalone server', () => {
     let mediaDir;
@@ -59,6 +60,22 @@ describe('standalone server', () => {
         expect(persons.body).toEqual({ persons: [] });
     });
 
+    it('/api/media/media-list reflects the media dir without needing a scan', async () => {
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        fs.writeFileSync(path.join(mediaDir, 'a photo #1.jpg'), 'bytes');
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app).get('/api/media/media-list');
+
+        expect(res.status).toBe(200);
+        expect(res.body.files).toEqual([
+            { url: '/media-files/a%20photo%20%231.jpg', type: 'image' },
+        ]);
+    });
+
     it('gates /api/media and /media-files behind INDEXER_AUTH_TOKEN but leaves the UI open', async () => {
         process.env.FACE_MEDIA_DIR = mediaDir;
         process.env.FACE_DATA_DIR = dataDir;
@@ -87,5 +104,171 @@ describe('standalone server', () => {
             .get('/media-files/photo.jpg')
             .set('X-Indexer-Token', 'secret123');
         expect(mediaWithToken.status).toBe(200);
+    });
+
+    it('also accepts the token via cookie, for <img>/<video> requests that cannot set headers', async () => {
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        process.env.INDEXER_AUTH_TOKEN = 'secret123';
+        fs.writeFileSync(path.join(mediaDir, 'photo.jpg'), 'fake-image-bytes');
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const wrongCookie = await request(app)
+            .get('/media-files/photo.jpg')
+            .set('Cookie', 'indexer_token=wrong');
+        expect(wrongCookie.status).toBe(401);
+
+        const rightCookie = await request(app)
+            .get('/media-files/photo.jpg')
+            .set('Cookie', 'indexer_token=secret123');
+        expect(rightCookie.status).toBe(200);
+    });
+
+    it('/api/media/media-list 500s (not a silent empty list) when the dir is unreadable', async () => {
+        process.env.FACE_MEDIA_DIR = path.join(mediaDir, 'does-not-exist');
+        process.env.FACE_DATA_DIR = dataDir;
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app).get('/api/media/media-list');
+
+        expect(res.status).toBe(500);
+        expect(res.body.error).toMatch(/Cannot read media directory/);
+    });
+
+    describe('indexing queue for /tiktok/download', () => {
+        beforeEach(() => {
+            jest.mock('../lib/faceIndexer', () => ({
+                FACES_DIR: '/tmp/faces',
+                buildIndex: jest.fn().mockResolvedValue(undefined),
+                getStatus: jest.fn().mockReturnValue({ running: false }),
+                getPersons: jest.fn(() => []),
+                getFaceCoverage: jest.fn(() => ({ indexed: [], detected: [] })),
+                renamePerson: jest.fn(),
+                mergePerson: jest.fn(),
+                deletePerson: jest.fn(),
+                linkPersonJid: jest.fn(),
+            }));
+            jest.useFakeTimers();
+        });
+
+        afterEach(() => {
+            jest.useRealTimers();
+        });
+
+        it('indexes a download immediately when nothing else is running', async () => {
+            process.env.FACE_MEDIA_DIR = mediaDir;
+            process.env.FACE_DATA_DIR = dataDir;
+            const request = require('supertest');
+            const tiktokDownload = require('../lib/tiktokDownload');
+            const faceIndexer = require('../lib/faceIndexer');
+            const { createApp } = require('../server');
+
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+            });
+
+            const app = createApp();
+            await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
+            await jest.advanceTimersByTimeAsync(0);
+
+            expect(faceIndexer.buildIndex).toHaveBeenCalledWith([
+                { url: '/media-files/tiktok-1.mp4', type: 'video' },
+            ]);
+        });
+
+        it('queues a download instead of dropping it when a scan is already running', async () => {
+            process.env.FACE_MEDIA_DIR = mediaDir;
+            process.env.FACE_DATA_DIR = dataDir;
+            const request = require('supertest');
+            const tiktokDownload = require('../lib/tiktokDownload');
+            const faceIndexer = require('../lib/faceIndexer');
+            const { createApp } = require('../server');
+
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+            });
+            // Simulate an in-progress "Scan & index" run for the first poll,
+            // then report it as finished.
+            faceIndexer.getStatus
+                .mockReturnValueOnce({ running: true })
+                .mockReturnValue({ running: false });
+
+            const app = createApp();
+            await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
+
+            // Queue is polling faceIndexer.getStatus() on a 1s timer while it
+            // reports running — nothing should be indexed yet.
+            expect(faceIndexer.buildIndex).not.toHaveBeenCalled();
+
+            await jest.advanceTimersByTimeAsync(1000);
+
+            expect(faceIndexer.buildIndex).toHaveBeenCalledWith([
+                { url: '/media-files/tiktok-1.mp4', type: 'video' },
+            ]);
+        });
+
+        it('retries a batch that failed (buildIndex resolved but set status.error), then succeeds', async () => {
+            process.env.FACE_MEDIA_DIR = mediaDir;
+            process.env.FACE_DATA_DIR = dataDir;
+            const request = require('supertest');
+            const tiktokDownload = require('../lib/tiktokDownload');
+            const faceIndexer = require('../lib/faceIndexer');
+            const { createApp } = require('../server');
+
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+            });
+            // First attempt "succeeds" (buildIndex resolves) but recorded an
+            // internal error; second attempt's status is clean.
+            faceIndexer.getStatus
+                .mockReturnValueOnce({ running: false }) // drain loop's running check
+                .mockReturnValueOnce({ running: false, error: 'Sidecar unreachable' }) // after attempt 1
+                .mockReturnValue({ running: false, error: null }); // after attempt 2
+
+            const app = createApp();
+            await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
+            await jest.advanceTimersByTimeAsync(0);
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
+
+            await jest.advanceTimersByTimeAsync(5000);
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(2);
+        });
+
+        it('gives up after MAX_INDEX_BATCH_RETRIES consecutive failures', async () => {
+            process.env.FACE_MEDIA_DIR = mediaDir;
+            process.env.FACE_DATA_DIR = dataDir;
+            const request = require('supertest');
+            const tiktokDownload = require('../lib/tiktokDownload');
+            const faceIndexer = require('../lib/faceIndexer');
+            const { createApp } = require('../server');
+
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+            });
+            faceIndexer.getStatus.mockReturnValue({
+                running: false,
+                error: 'Sidecar unreachable',
+            });
+
+            const app = createApp();
+            await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
+            await jest.advanceTimersByTimeAsync(0);
+            await jest.advanceTimersByTimeAsync(5000);
+            await jest.advanceTimersByTimeAsync(5000);
+
+            // 3 attempts total (MAX_INDEX_BATCH_RETRIES), then stop retrying
+            // this batch — no more calls no matter how much more time passes.
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(3);
+            await jest.advanceTimersByTimeAsync(30000);
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(3);
+        });
     });
 });

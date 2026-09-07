@@ -8,15 +8,17 @@ const express = require('express');
 // ships ESM-only transitive deps that jest's CJS auto-mock loader chokes on.
 jest.mock('../lib/tiktokClient', () => ({ resolveVideo: jest.fn() }));
 jest.mock('../lib/tiktokProfileScraper', () => ({ getProfileWithPosts: jest.fn() }));
+jest.mock('../lib/tiktokDownload', () => ({ downloadMedia: jest.fn() }));
 
 const tiktokClient = require('../lib/tiktokClient');
 const tiktokScraper = require('../lib/tiktokProfileScraper');
+const tiktokDownload = require('../lib/tiktokDownload');
 const { createTiktokRoutes } = require('../lib/tiktokRoutes');
 
-function buildApp() {
+function buildApp(options) {
     const app = express();
     app.use(express.json());
-    app.use('/tiktok', createTiktokRoutes());
+    app.use('/tiktok', createTiktokRoutes(options));
     return app;
 }
 
@@ -81,6 +83,89 @@ describe('tiktokRoutes', () => {
             expect(res.status).toBe(400);
             expect(res.body.ok).toBe(false);
             expect(tiktokClient.resolveVideo).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('POST /tiktok/download', () => {
+        it('503s when no downloadDir is configured', async () => {
+            const res = await request(buildApp()).post('/tiktok/download').send({ url: 'x' });
+            expect(res.status).toBe(503);
+            expect(res.body.ok).toBe(false);
+            expect(tiktokDownload.downloadMedia).not.toHaveBeenCalled();
+        });
+
+        it('400s when url missing', async () => {
+            const res = await request(buildApp({ downloadDir: '/tmp/media' }))
+                .post('/tiktok/download')
+                .send({});
+            expect(res.status).toBe(400);
+        });
+
+        it('500s as JSON (not a bare 500 HTML page) when downloadMedia throws', async () => {
+            tiktokDownload.downloadMedia.mockRejectedValue(new Error('EACCES: permission denied'));
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media' }))
+                .post('/tiktok/download')
+                .send({ url: 'https://vt.tiktok.com/abc123' });
+
+            expect(res.status).toBe(500);
+            expect(res.body.ok).toBe(false);
+            expect(res.body.error).toMatch(/storage_error/);
+        });
+
+        it('downloads, returns files, and fires onDownloaded', async () => {
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+            });
+            const onDownloaded = jest.fn();
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media', onDownloaded }))
+                .post('/tiktok/download')
+                .send({ url: 'https://vt.tiktok.com/abc123', quality: 'hd' });
+
+            expect(res.status).toBe(200);
+            expect(res.body.files).toHaveLength(1);
+            expect(tiktokDownload.downloadMedia).toHaveBeenCalledWith(
+                'https://vt.tiktok.com/abc123',
+                '/tmp/media',
+                { quality: 'hd' },
+            );
+            expect(onDownloaded).toHaveBeenCalledWith([
+                { url: '/media-files/tiktok-1.mp4', type: 'video' },
+            ]);
+        });
+
+        it('502s when download fails, without calling onDownloaded', async () => {
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: false,
+                error: 'no_video_url',
+            });
+            const onDownloaded = jest.fn();
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media', onDownloaded }))
+                .post('/tiktok/download')
+                .send({ url: 'https://vt.tiktok.com/abc123' });
+
+            expect(res.status).toBe(502);
+            expect(onDownloaded).not.toHaveBeenCalled();
+        });
+
+        it('still returns the download result if onDownloaded throws', async () => {
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+            });
+            const onDownloaded = jest.fn(() => {
+                throw new Error('indexing exploded');
+            });
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media', onDownloaded }))
+                .post('/tiktok/download')
+                .send({ url: 'https://vt.tiktok.com/abc123' });
+
+            expect(res.status).toBe(200);
+            expect(res.body.ok).toBe(true);
         });
     });
 

@@ -6,9 +6,16 @@ const grid = document.getElementById('persons-grid');
 const emptyState = document.getElementById('empty-state');
 const searchInput = document.getElementById('search');
 const scanBtn = document.getElementById('scan-btn');
+const downloadUrlInput = document.getElementById('download-url');
+const downloadQualitySelect = document.getElementById('download-quality');
+const downloadBtn = document.getElementById('download-btn');
+const downloadStatus = document.getElementById('download-status');
+const mediaGrid = document.getElementById('media-grid');
+const mediaEmptyState = document.getElementById('media-empty-state');
 
 let persons = [];
 let searchTerm = '';
+let mediaCoverage = { indexed: [], detected: [] };
 
 function getStoredToken() {
     try {
@@ -23,6 +30,17 @@ function setStoredToken(token) {
         localStorage.setItem('indexerToken', token);
     } catch {
         // ignore — token just won't persist across reloads
+    }
+    // fetch() calls attach X-Indexer-Token themselves, but plain <img>/
+    // <video src> requests can't carry a custom header — a same-origin
+    // cookie is what lets those authenticate too. Never put the token in a
+    // query string (it'd end up in logs/history); SameSite=Strict keeps it
+    // off cross-site requests. No Secure flag: this server is plain HTTP by
+    // design (Tailscale is the trust boundary, not TLS — see server.js).
+    try {
+        document.cookie = `indexer_token=${encodeURIComponent(token)}; path=/; SameSite=Strict`;
+    } catch {
+        // ignore — img/video previews just won't authenticate
     }
 }
 
@@ -76,10 +94,71 @@ async function refreshStatus() {
 async function refreshCoverage() {
     try {
         const coverage = await fetchJson('/api/media/face-coverage');
+        mediaCoverage = coverage;
         coverageEl.textContent = `${coverage.detected.length} of ${coverage.indexed.length} indexed files have faces`;
     } catch {
         coverageEl.textContent = '';
     }
+}
+
+async function refreshMedia() {
+    try {
+        const data = await fetchJson('/api/media/media-list');
+        renderMedia(data.files || []);
+    } catch (err) {
+        mediaGrid.innerHTML = '';
+        mediaEmptyState.hidden = false;
+        mediaEmptyState.textContent = `Could not load media: ${err.message}`;
+    }
+}
+
+function renderMedia(files) {
+    mediaGrid.innerHTML = '';
+    mediaEmptyState.hidden = files.length > 0;
+    mediaEmptyState.textContent = 'No media files yet — download something or drop files into FACE_MEDIA_DIR.';
+
+    for (const file of files) {
+        mediaGrid.appendChild(renderMediaCard(file));
+    }
+}
+
+function renderMediaCard(file) {
+    const card = document.createElement('div');
+    card.className = 'media-card';
+
+    if (file.type === 'video') {
+        const video = document.createElement('video');
+        video.src = file.url;
+        video.controls = true;
+        video.preload = 'metadata';
+        card.appendChild(video);
+    } else {
+        const img = document.createElement('img');
+        img.src = file.url;
+        img.alt = file.url;
+        img.loading = 'lazy';
+        card.appendChild(img);
+    }
+
+    const badge = document.createElement('span');
+    if (mediaCoverage.detected.includes(file.url)) {
+        badge.className = 'media-badge faces';
+        badge.textContent = 'Faces found';
+    } else if (mediaCoverage.indexed.includes(file.url)) {
+        badge.className = 'media-badge no-faces';
+        badge.textContent = 'No faces';
+    } else {
+        badge.className = 'media-badge unscanned';
+        badge.textContent = 'Not scanned yet';
+    }
+    card.appendChild(badge);
+
+    const name = document.createElement('div');
+    name.className = 'media-name';
+    name.textContent = decodeURIComponent(file.url.split('/').pop() || file.url);
+    card.appendChild(name);
+
+    return card;
 }
 
 async function refreshPersons() {
@@ -229,14 +308,79 @@ async function startScan() {
     }
 }
 
-async function pollWhileIndexing() {
+let downloadIndexingPending = false;
+const MAX_STATUS_FETCH_RETRIES = 5;
+
+async function pollWhileIndexing(staleRetries = 0) {
     const status = await refreshStatus();
-    if (status?.running) {
-        setTimeout(pollWhileIndexing, 2000);
-    } else {
-        scanBtn.disabled = false;
-        await refreshCoverage();
-        await refreshPersons();
+
+    // refreshStatus() returns null when the status fetch itself failed
+    // (network hiccup, cancelled auth prompt, etc) — that's not the same as
+    // "indexing finished successfully", so don't fall through to the
+    // completed-with-no-error branch below on a null status.
+    if (status === null) {
+        if (staleRetries >= MAX_STATUS_FETCH_RETRIES) {
+            scanBtn.disabled = false;
+            if (downloadIndexingPending) {
+                downloadIndexingPending = false;
+                downloadStatus.classList.add('error');
+                downloadStatus.textContent = 'Could not confirm indexing finished — check status above.';
+            }
+            return;
+        }
+        setTimeout(() => pollWhileIndexing(staleRetries + 1), 2000);
+        return;
+    }
+
+    if (status.running) {
+        setTimeout(() => pollWhileIndexing(), 2000);
+        return;
+    }
+
+    scanBtn.disabled = false;
+    await refreshCoverage();
+    await refreshPersons();
+    await refreshMedia();
+    if (downloadIndexingPending) {
+        downloadIndexingPending = false;
+        if (status.error) {
+            downloadStatus.classList.add('error');
+            downloadStatus.textContent = `Indexing failed: ${status.error}`;
+        } else {
+            downloadStatus.classList.remove('error');
+            downloadStatus.classList.add('success');
+            downloadStatus.textContent = 'Indexing complete — see persons below.';
+        }
+    }
+}
+
+async function startDownload() {
+    const url = downloadUrlInput.value.trim();
+    if (!url) return;
+
+    downloadBtn.disabled = true;
+    downloadStatus.classList.remove('error', 'success');
+    downloadStatus.textContent = 'Downloading…';
+
+    try {
+        const quality = downloadQualitySelect.value || undefined;
+        const result = await fetchJson('/tiktok/download', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url, quality }),
+        });
+        const count = result.files?.length || 0;
+        downloadStatus.classList.add('success');
+        downloadStatus.textContent = `Saved ${count} file${count === 1 ? '' : 's'}, indexing…`;
+        downloadUrlInput.value = '';
+        downloadIndexingPending = true;
+        await refreshMedia();
+        pollWhileIndexing();
+    } catch (err) {
+        downloadStatus.classList.add('error');
+        downloadStatus.textContent = `Download failed: ${err.message}`;
+    } finally {
+        downloadBtn.disabled = false;
     }
 }
 
@@ -246,9 +390,20 @@ searchInput.addEventListener('input', (e) => {
 });
 
 scanBtn.addEventListener('click', startScan);
+downloadBtn.addEventListener('click', startDownload);
+downloadUrlInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') startDownload();
+});
 
 (async function init() {
+    // Re-sync the auth cookie from a token saved in an earlier session,
+    // before any face-crop/media <img>/<video> tags render — otherwise
+    // they'd 401 silently (broken thumbnails) until the next prompt.
+    const savedToken = getStoredToken();
+    if (savedToken) setStoredToken(savedToken);
+
     await refreshStatus();
     await refreshCoverage();
     await refreshPersons();
+    await refreshMedia();
 })();
