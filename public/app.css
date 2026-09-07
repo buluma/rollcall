@@ -307,14 +307,6 @@ button:disabled { opacity: 0.5; cursor: default; }
     pointer-events: none;
 }
 
-.media-card .media-name {
-    font-size: 11px;
-    color: var(--muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .media-author {
     display: flex;
     align-items: center;
@@ -363,12 +355,26 @@ button:disabled { opacity: 0.5; cursor: default; }
     color: var(--muted);
 }
 
+.media-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
 .media-badge {
     display: inline-block;
     font-size: 11px;
     padding: 2px 8px;
     border-radius: 999px;
     width: fit-content;
+}
+
+.media-delete-btn {
+    padding: 2px 8px;
+    font-size: 11px;
+    flex-shrink: 0;
+    align-self: flex-end;
 }
 
 .media-badge.faces { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }

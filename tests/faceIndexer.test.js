@@ -497,3 +497,164 @@ describe('rebuildPersons defaults a new person\'s name to the TikTok handle thei
         );
     });
 });
+
+describe('deleteMediaFile', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-data-'));
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    const embedding = (fill) => Array(512).fill(fill);
+
+    // Two files clustered onto the same person (multi.jpg + solo-a.jpg), and
+    // a second person with only one file (solo-b.jpg) — set up directly as a
+    // face-index.json fixture (same pattern as the describe blocks above)
+    // rather than going through buildIndex()/rebuildPersons(), since this is
+    // testing deleteMediaFile()'s own bookkeeping, not clustering.
+    function seedIndex() {
+        fs.writeFileSync(path.join(mediaDir, 'multi.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'solo-a.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'solo-b.jpg'), 'bytes');
+
+        const facesDir = path.join(dataDir, '.faces');
+        fs.mkdirSync(facesDir, { recursive: true });
+        fs.writeFileSync(path.join(facesDir, 'face-multi.jpg'), 'crop');
+        fs.writeFileSync(path.join(facesDir, 'face-solo-a.jpg'), 'crop');
+        fs.writeFileSync(path.join(facesDir, 'face-solo-b.jpg'), 'crop');
+        fs.writeFileSync(path.join(facesDir, 'personA.jpg'), 'crop');
+        fs.writeFileSync(path.join(facesDir, 'personB.jpg'), 'crop');
+
+        fs.writeFileSync(
+            path.join(dataDir, 'face-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: ['hash-multi', 'hash-solo-a', 'hash-solo-b'],
+                indexedUrls: [
+                    '/media-files/multi.jpg',
+                    '/media-files/solo-a.jpg',
+                    '/media-files/solo-b.jpg',
+                ],
+                faces: [
+                    {
+                        id: 'face1',
+                        mediaUrl: '/media-files/multi.jpg',
+                        personId: 'personA',
+                        embedding: embedding(0.1),
+                        qualityScore: 0.9,
+                        cropUrl: '/api/media/face/face-multi.jpg',
+                    },
+                    {
+                        id: 'face2',
+                        mediaUrl: '/media-files/solo-a.jpg',
+                        personId: 'personA',
+                        embedding: embedding(0.2),
+                        qualityScore: 0.5,
+                        cropUrl: '/api/media/face/face-solo-a.jpg',
+                    },
+                    {
+                        id: 'face3',
+                        mediaUrl: '/media-files/solo-b.jpg',
+                        personId: 'personB',
+                        embedding: embedding(0.9),
+                        qualityScore: 0.7,
+                        cropUrl: '/api/media/face/face-solo-b.jpg',
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'personA',
+                        name: 'Alice',
+                        faceUrl: '/api/media/face/personA.jpg',
+                        mediaUrls: ['/media-files/multi.jpg', '/media-files/solo-a.jpg'],
+                        faceCount: 2,
+                    },
+                    {
+                        id: 'personB',
+                        name: 'Bob',
+                        faceUrl: '/api/media/face/personB.jpg',
+                        mediaUrls: ['/media-files/solo-b.jpg'],
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
+
+        return { facesDir };
+    }
+
+    test('deletes the file from disk and its face/index entries, keeping the person alive on remaining faces', () => {
+        const { facesDir } = seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
+
+        const result = faceIndexer.deleteMediaFile('/media-files/multi.jpg');
+        expect(result).toEqual({ ok: true, rel: 'multi.jpg' });
+        expect(fs.existsSync(path.join(mediaDir, 'multi.jpg'))).toBe(false);
+
+        const persons = faceIndexer.getPersons();
+        expect(persons).toHaveLength(2); // personA survives (solo-a.jpg face remains)
+        const alice = persons.find((p) => p.id === 'personA');
+        expect(alice.mediaUrls).toEqual(['/media-files/solo-a.jpg']);
+        expect(alice.count).toBe(1);
+
+        expect(faceIndexer.getFaceCoverage().indexed).not.toContain('/media-files/multi.jpg');
+        expect(faceIndexer.getFaceCoverage().detected).not.toContain('/media-files/multi.jpg');
+
+        // The deleted face's own crop file is gone; the surviving face's
+        // crop (still referenced by personA) is untouched.
+        expect(fs.existsSync(path.join(facesDir, 'face-multi.jpg'))).toBe(false);
+        expect(fs.existsSync(path.join(facesDir, 'face-solo-a.jpg'))).toBe(true);
+    });
+
+    test('removes the person entirely (and their face crop) when their last file is deleted', () => {
+        const { facesDir } = seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
+
+        const result = faceIndexer.deleteMediaFile('/media-files/solo-b.jpg');
+        expect(result).toEqual({ ok: true, rel: 'solo-b.jpg' });
+        expect(fs.existsSync(path.join(mediaDir, 'solo-b.jpg'))).toBe(false);
+
+        const persons = faceIndexer.getPersons();
+        expect(persons.map((p) => p.id)).toEqual(['personA']); // personB is gone
+        expect(fs.existsSync(path.join(facesDir, 'personB.jpg'))).toBe(false);
+    });
+
+    test('rejects a url outside /media-files/ without touching disk or the index', () => {
+        seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
+
+        const result = faceIndexer.deleteMediaFile('/etc/passwd');
+        expect(result.ok).toBe(false);
+        expect(result.status).toBe(400);
+        expect(faceIndexer.getPersons()).toHaveLength(2);
+    });
+
+    test('is a no-op-safe success for a file that was never indexed (still deletes it from disk)', () => {
+        fs.writeFileSync(path.join(mediaDir, 'untracked.jpg'), 'bytes');
+        const faceIndexer = require('../lib/faceIndexer');
+
+        const result = faceIndexer.deleteMediaFile('/media-files/untracked.jpg');
+        expect(result).toEqual({ ok: true, rel: 'untracked.jpg' });
+        expect(fs.existsSync(path.join(mediaDir, 'untracked.jpg'))).toBe(false);
+    });
+});

@@ -51,19 +51,38 @@ function renderMediaCard(file) {
     });
     card.appendChild(thumb);
 
-    card.appendChild(renderMediaCardMeta(file));
+    const deleteBtn = document.createElement('button');
+    deleteBtn.className = 'danger media-delete-btn';
+    deleteBtn.textContent = 'Delete';
+    deleteBtn.title = 'Delete this file';
+    deleteBtn.onclick = () => deleteMediaFile(file);
+    card.appendChild(deleteBtn);
 
-    const name = document.createElement('div');
-    name.className = 'media-name';
-    name.textContent = decodeURIComponent(file.url.split('/').pop() || file.url);
-    card.appendChild(name);
+    card.appendChild(renderMediaCardMeta(file));
 
     return card;
 }
 
-(async function init() {
-    resyncStoredToken();
+// Deleting the last file for this person means the person itself is gone
+// too (faceIndexer.deleteMediaFile drops a person with zero faces left) —
+// reload from the server rather than just splicing the card out, so the
+// page's title/meta/grid all stay consistent with what's actually left.
+async function deleteMediaFile(file) {
+    const label = decodeURIComponent(file.url.split('/').pop() || file.url);
+    if (!confirm(`Delete "${label}"? This removes the file from disk and cannot be undone.`)) return;
+    try {
+        await fetchJson('/api/media/media', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: file.url }),
+        });
+        await loadPerson();
+    } catch (err) {
+        alert(`Delete failed: ${err.message}`);
+    }
+}
 
+async function loadPerson() {
     const id = new URLSearchParams(window.location.search).get('id');
     if (!id) {
         titleEl.textContent = 'No person specified';
@@ -71,6 +90,9 @@ function renderMediaCard(file) {
         errorEl.textContent = 'This page needs a ?id= in the URL — go back and click a person’s photo.';
         return;
     }
+
+    errorEl.hidden = true;
+    gridEl.innerHTML = '';
 
     try {
         const person = await fetchJson(`/api/media/persons/${encodeURIComponent(id)}`);
@@ -89,8 +111,13 @@ function renderMediaCard(file) {
             gridEl.appendChild(renderMediaCard(file));
         }
     } catch (err) {
+        // Also the expected path once the last file for this person gets
+        // deleted — the person itself is gone (404), not a real failure.
         titleEl.textContent = 'Could not load person';
         errorEl.hidden = false;
         errorEl.textContent = err.message;
     }
-})();
+}
+
+resyncStoredToken();
+loadPerson();

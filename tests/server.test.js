@@ -77,6 +77,44 @@ describe('standalone server', () => {
         expect(res.body).toMatchObject({ total: 1, offset: 0, limit: 60 });
     });
 
+    it('DELETE /api/media/media removes the file from disk and out of media-list', async () => {
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        fs.writeFileSync(path.join(mediaDir, 'a.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'b.jpg'), 'bytes');
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app)
+            .delete('/api/media/media')
+            .send({ url: '/media-files/a.jpg' });
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ success: true });
+        expect(fs.existsSync(path.join(mediaDir, 'a.jpg'))).toBe(false);
+        expect(fs.existsSync(path.join(mediaDir, 'b.jpg'))).toBe(true);
+
+        const list = await request(app).get('/api/media/media-list');
+        expect(list.body.files).toEqual([{ url: '/media-files/b.jpg', type: 'image' }]);
+    });
+
+    it('DELETE /api/media/media 400s without a url, and for a path escaping the media dir', async () => {
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const noUrl = await request(app).delete('/api/media/media').send({});
+        expect(noUrl.status).toBe(400);
+
+        const traversal = await request(app)
+            .delete('/api/media/media')
+            .send({ url: '/media-files/../../etc/passwd' });
+        expect(traversal.status).toBe(400);
+    });
+
     it('/api/media/media-list paginates via ?limit=&offset=, clamped to sane bounds', async () => {
         process.env.FACE_MEDIA_DIR = mediaDir;
         process.env.FACE_DATA_DIR = dataDir;
@@ -404,6 +442,7 @@ describe('standalone server', () => {
                 renamePerson: jest.fn(),
                 mergePerson: jest.fn(),
                 deletePerson: jest.fn(),
+                deleteMediaFile: jest.fn(),
                 linkPersonJid: jest.fn(),
             }));
             jest.useFakeTimers();
