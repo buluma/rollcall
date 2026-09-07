@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>face-people-indexer</title>
+    <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+    <header>
+        <h1>face-people-indexer</h1>
+        <div id="status-bar" class="status-bar">Loading status…</div>
+    </header>
+
+    <main>
+        <section class="toolbar">
+            <input id="search" type="search" placeholder="Search persons…" />
+            <button id="scan-btn">Scan &amp; index media</button>
+            <span id="coverage" class="coverage"></span>
+        </section>
+
+        <section id="persons-grid" class="persons-grid"></section>
+        <p id="empty-state" class="empty-state" hidden>No persons indexed yet. Set FACE_MEDIA_DIR and click "Scan &amp; index media".</p>
+    </main>
+
+    <script src="/app.js"></script>
+</body>
+</html>

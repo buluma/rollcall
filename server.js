@@ -1,18 +1,23 @@
 'use strict';
 
-// Standalone HTTP server for this package's TikTok routes — meant to run on
-// a Tailscale node and be hit directly by clients like clipboard-vault-android,
-// with no WhatsApp/MessageForge hop in between.
+// Standalone HTTP server for this package — meant to run on a Tailscale node
+// and be hit directly by clients like clipboard-vault-android, with no
+// WhatsApp/MessageForge hop in between. Serves the TikTok resolver routes,
+// and (when FACE_MEDIA_DIR is set) the face-indexing API plus a small
+// built-in persons management UI at "/".
 //
-// Face-indexing routes are NOT mounted here: they need a host-supplied media
-// dir + scanner (see README "Usage"), so host apps keep embedding
-// createFaceRoutes() themselves via index.js. This entrypoint only serves
-// the self-contained TikTok resolver.
+// Host apps that already have their own media scanner should keep embedding
+// createFaceRoutes() themselves via index.js instead of running this server.
 
+const path = require('path');
 const express = require('express');
 const { createTiktokRoutes } = require('./lib/tiktokRoutes');
+const { createFaceRoutes } = require('./lib/faceRoutes');
+const faceIndexer = require('./lib/faceIndexer');
+const { scanMediaDir, MEDIA_EXTS } = require('./lib/mediaScanner');
 
 const PORT = Number(process.env.PORT || 8012);
+const FACE_MEDIA_DIR = process.env.FACE_MEDIA_DIR || null;
 
 // Optional shared-secret auth for exposure beyond localhost (e.g. over
 // Tailscale). Unset by default — Tailscale's own network ACLs are the
@@ -32,6 +37,36 @@ function createApp() {
     app.get('/health', (req, res) => res.json({ ok: true }));
     app.use('/tiktok', requireAuth, createTiktokRoutes());
 
+    if (FACE_MEDIA_DIR) {
+        // Static UI shell is unauthenticated (it's just HTML/CSS/JS, and a
+        // plain browser navigation can't attach a custom header anyway) —
+        // the API calls it makes are what's gated below.
+        app.use(express.static(path.join(__dirname, 'public')));
+
+        // faceIndexer.js bakes person face-crop URLs in as "/api/media/face/..."
+        // (MessageForge's historical mount point) — mount here to match rather
+        // than touch that hardcoded path.
+        app.use(
+            '/api/media',
+            requireAuth,
+            createFaceRoutes({
+                mediaDataDir: FACE_MEDIA_DIR,
+                scanMediaDir,
+                mediaExts: MEDIA_EXTS,
+                facesDir: faceIndexer.FACES_DIR,
+                facesBuildIndex: faceIndexer.buildIndex,
+                facesStatus: faceIndexer.getStatus,
+                getPersons: faceIndexer.getPersons,
+                getFaceCoverage: faceIndexer.getFaceCoverage,
+                renamePerson: faceIndexer.renamePerson,
+                mergePerson: faceIndexer.mergePerson,
+                deletePerson: faceIndexer.deletePerson,
+                linkPersonJid: faceIndexer.linkPersonJid,
+            }),
+        );
+        app.use('/media-files', requireAuth, express.static(FACE_MEDIA_DIR));
+    }
+
     return app;
 }
 
@@ -40,7 +75,10 @@ if (require.main === module) {
     app.listen(PORT, () => {
         console.log(`face-people-indexer standalone server listening on :${PORT}`);
         if (!AUTH_TOKEN) {
-            console.warn('INDEXER_AUTH_TOKEN not set — /tiktok routes are unauthenticated.');
+            console.warn('INDEXER_AUTH_TOKEN not set — routes are unauthenticated.');
+        }
+        if (!FACE_MEDIA_DIR) {
+            console.warn('FACE_MEDIA_DIR not set — face-indexing API and UI are disabled.');
         }
     });
 }

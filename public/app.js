@@ -1,0 +1,246 @@
+'use strict';
+
+const statusBar = document.getElementById('status-bar');
+const coverageEl = document.getElementById('coverage');
+const grid = document.getElementById('persons-grid');
+const emptyState = document.getElementById('empty-state');
+const searchInput = document.getElementById('search');
+const scanBtn = document.getElementById('scan-btn');
+
+let persons = [];
+let searchTerm = '';
+
+function getStoredToken() {
+    try {
+        return localStorage.getItem('indexerToken') || '';
+    } catch {
+        return '';
+    }
+}
+
+function setStoredToken(token) {
+    try {
+        localStorage.setItem('indexerToken', token);
+    } catch {
+        // ignore — token just won't persist across reloads
+    }
+}
+
+async function fetchJson(url, options = {}, retrying = false) {
+    const headers = { ...(options.headers || {}) };
+    const token = getStoredToken();
+    if (token) headers['X-Indexer-Token'] = token;
+
+    const res = await fetch(url, { ...options, headers });
+
+    if (res.status === 401 && !retrying) {
+        const entered = prompt('Indexer requires an auth token (X-Indexer-Token). Enter it:');
+        if (entered) {
+            setStoredToken(entered);
+            return fetchJson(url, options, true);
+        }
+    }
+
+    let body = null;
+    try {
+        body = await res.json();
+    } catch {
+        // no body
+    }
+    if (!res.ok) {
+        throw new Error(body?.error || `HTTP ${res.status}`);
+    }
+    return body;
+}
+
+async function refreshStatus() {
+    try {
+        const status = await fetchJson('/api/media/index-status');
+        statusBar.classList.remove('error');
+        const parts = [`sidecar: ${status.sidecar}`, `model: ${status.model}`];
+        if (status.running) {
+            parts.push(`indexing: ${status.done}/${status.total} (${status.phase})`);
+        } else {
+            parts.push('idle');
+        }
+        if (status.error) parts.push(`last error: ${status.error}`);
+        statusBar.textContent = parts.join(' · ');
+        return status;
+    } catch (err) {
+        statusBar.classList.add('error');
+        statusBar.textContent = `Status unavailable: ${err.message}`;
+        return null;
+    }
+}
+
+async function refreshCoverage() {
+    try {
+        const coverage = await fetchJson('/api/media/face-coverage');
+        coverageEl.textContent = `${coverage.detected.length} of ${coverage.indexed.length} indexed files have faces`;
+    } catch {
+        coverageEl.textContent = '';
+    }
+}
+
+async function refreshPersons() {
+    const data = await fetchJson('/api/media/persons');
+    persons = data.persons || [];
+    renderPersons();
+}
+
+function renderPersons() {
+    const term = searchTerm.trim().toLowerCase();
+    const filtered = term
+        ? persons.filter((p) => (p.name || '').toLowerCase().includes(term))
+        : persons;
+
+    grid.innerHTML = '';
+    emptyState.hidden = persons.length > 0;
+
+    for (const person of filtered) {
+        grid.appendChild(renderPersonCard(person));
+    }
+}
+
+function renderPersonCard(person) {
+    const card = document.createElement('div');
+    card.className = 'person-card';
+
+    const img = document.createElement('img');
+    img.src = person.faceUrl || '';
+    img.alt = person.name || person.id;
+    img.loading = 'lazy';
+    card.appendChild(img);
+
+    const nameRow = document.createElement('div');
+    nameRow.className = 'name-row';
+
+    const nameInput = document.createElement('input');
+    nameInput.type = 'text';
+    nameInput.value = person.name || '';
+    nameInput.placeholder = person.id;
+    nameRow.appendChild(nameInput);
+
+    const saveBtn = document.createElement('button');
+    saveBtn.textContent = 'Save';
+    saveBtn.onclick = () => renamePerson(person.id, nameInput.value);
+    nameRow.appendChild(saveBtn);
+
+    card.appendChild(nameRow);
+
+    const meta = document.createElement('div');
+    meta.className = 'person-meta';
+    const confidence = typeof person.confidence === 'number'
+        ? `${Math.round(person.confidence * 100)}%`
+        : '—';
+    meta.innerHTML = `<span>${person.count} face${person.count === 1 ? '' : 's'}</span><span>confidence ${confidence}</span>`;
+    card.appendChild(meta);
+
+    const actions = document.createElement('div');
+    actions.className = 'person-actions';
+
+    const mergeSelect = document.createElement('select');
+    const placeholderOpt = document.createElement('option');
+    placeholderOpt.textContent = 'Merge into…';
+    placeholderOpt.value = '';
+    mergeSelect.appendChild(placeholderOpt);
+    for (const other of persons) {
+        if (other.id === person.id) continue;
+        const opt = document.createElement('option');
+        opt.value = other.id;
+        opt.textContent = other.name || other.id;
+        mergeSelect.appendChild(opt);
+    }
+    mergeSelect.onchange = () => {
+        if (mergeSelect.value) mergePerson(person.id, mergeSelect.value);
+    };
+    actions.appendChild(mergeSelect);
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.textContent = 'Delete';
+    deleteBtn.className = 'danger';
+    deleteBtn.onclick = () => deletePerson(person.id, person.name || person.id);
+    actions.appendChild(deleteBtn);
+
+    card.appendChild(actions);
+
+    return card;
+}
+
+async function renamePerson(id, name) {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    try {
+        await fetchJson(`/api/media/persons/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: trimmed }),
+        });
+        await refreshPersons();
+    } catch (err) {
+        alert(`Rename failed: ${err.message}`);
+    }
+}
+
+async function mergePerson(sourceId, targetId) {
+    if (!confirm('Merge this person into the selected one? This cannot be undone.')) {
+        renderPersons();
+        return;
+    }
+    try {
+        await fetchJson(`/api/media/persons/${encodeURIComponent(sourceId)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mergeInto: targetId }),
+        });
+        await refreshPersons();
+    } catch (err) {
+        alert(`Merge failed: ${err.message}`);
+    }
+}
+
+async function deletePerson(id, label) {
+    if (!confirm(`Delete "${label}"? This cannot be undone.`)) return;
+    try {
+        await fetchJson(`/api/media/persons/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        await refreshPersons();
+    } catch (err) {
+        alert(`Delete failed: ${err.message}`);
+    }
+}
+
+async function startScan() {
+    scanBtn.disabled = true;
+    try {
+        const result = await fetchJson('/api/media/index-faces', { method: 'POST' });
+        statusBar.textContent = `Indexing started: ${result.total} files queued…`;
+        pollWhileIndexing();
+    } catch (err) {
+        alert(`Could not start indexing: ${err.message}`);
+        scanBtn.disabled = false;
+    }
+}
+
+async function pollWhileIndexing() {
+    const status = await refreshStatus();
+    if (status?.running) {
+        setTimeout(pollWhileIndexing, 2000);
+    } else {
+        scanBtn.disabled = false;
+        await refreshCoverage();
+        await refreshPersons();
+    }
+}
+
+searchInput.addEventListener('input', (e) => {
+    searchTerm = e.target.value;
+    renderPersons();
+});
+
+scanBtn.addEventListener('click', startScan);
+
+(async function init() {
+    await refreshStatus();
+    await refreshCoverage();
+    await refreshPersons();
+})();
