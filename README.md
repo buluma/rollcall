@@ -72,6 +72,59 @@ MessageForge itself is unchanged — it keeps its own in-tree copy of these
 files for now. See `docs/FACE-SIDECAR-MIGRATION.md` in the MessageForge repo
 for the sidecar contract this package implements against.
 
+## Standalone server (TikTok bridge + persons UI)
+
+For clients that talk to this package directly over the network (e.g.
+`clipboard-vault-android` over Tailscale, with no WhatsApp/MessageForge hop),
+run it as its own HTTP server:
+
+```bash
+HOST=100.x.y.z PORT=8012 INDEXER_AUTH_TOKEN=some-shared-secret npm start
+```
+
+By default it binds to `127.0.0.1` only (a bare `npm start` never accidentally
+exposes an unauthenticated API). Set `HOST` to your Tailscale address (or
+`0.0.0.0`) to actually serve remote clients — the process refuses to start
+on a non-loopback `HOST` unless `INDEXER_AUTH_TOKEN` is also set.
+
+This always mounts the TikTok routes:
+
+| Route | Method | Body/Params | Response |
+| --- | --- | --- | --- |
+| `/health` | GET | — | `{ ok: true }` |
+| `/tiktok/resolve` | POST | `{ url, quality?: 'hd' }` | Resolved no-watermark video URL + candidates (no server-side download/storage) |
+| `/tiktok/profile/:username` | GET | — | Public profile stats + recent videos |
+
+If `INDEXER_AUTH_TOKEN` is set, `/tiktok/*` and `/api/media/*` require an
+`X-Indexer-Token` header matching it.
+
+`lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` are ported from
+MessageForge's `plugins/tiktok.js` / `lib/tiktokProfileScraper.js`, stripped
+of the WhatsApp-send / Telegram-relay / local-download bits — this package
+never writes video files to disk, it only resolves URLs.
+
+### Face-indexing UI
+
+Set `FACE_MEDIA_DIR` to a directory of photos/videos to also mount the face
+routes (under `/api/media`, matching `faceIndexer.js`'s baked-in crop-URL
+prefix) plus a small built-in persons management page at `/`:
+
+```bash
+FACE_MEDIA_DIR=/path/to/media FACE_DATA_DIR=/path/to/data npm start
+```
+
+The page (`public/`, plain HTML/CSS/JS, no build step) lets you trigger a
+scan, browse detected persons as a grid of face crops, rename/merge/delete
+them, and search by name. It's served unauthenticated (it's static
+HTML/JS with no data in it); its `fetch()` calls to `/api/media/*` and
+`/media-files/*` carry `INDEXER_AUTH_TOKEN` when set, prompting for it once
+and caching it in `localStorage`.
+
+`lib/mediaScanner.js` is a minimal image/video directory walker for this
+standalone mode — host apps that embed `createFaceRoutes()` directly
+typically already have their own scanner (e.g. MessageForge's
+`lib/mediaRoutes.js`) and should keep using that instead.
+
 ## Testing
 
 ```bash
