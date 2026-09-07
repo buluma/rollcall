@@ -58,7 +58,7 @@ await faceIndexer.buildIndex(allMediaFiles); // [{ url: '/media-files/...', type
 | `FACE_CLUSTER_EPSILON` | `1.05` | DBSCAN eps for person clustering |
 | `FACE_CLUSTER_MIN_POINTS` | `2` | DBSCAN min points |
 | `FACE_PRIMARY_PATH_MODE` | `false` | Send file paths instead of base64 to `/detect` (only if sidecar shares your filesystem) |
-| `FACE_SCAN_VIDEO` | `false` | Whether to sample frames from videos |
+| `FACE_SCAN_VIDEO` | `true` | Whether to sample frames from videos |
 | `FACE_VIDEO_MAX_FRAMES` | `3` | Max frames sampled per video |
 | `FACE_VIDEO_MIN_SPACING_SEC` | `2` | Min spacing between sampled frames |
 
