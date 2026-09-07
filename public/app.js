@@ -20,6 +20,11 @@ const PAGE_SIZE = 60;
 let persons = [];
 let personsOffset = 0;
 let personsTotal = 0;
+// Every person's {id, name} — separate from `persons` (which only ever
+// holds the currently-loaded page once pagination is in play) so the
+// "Merge into…" dropdown can offer every person, not just whoever's on
+// screen. Refreshed whenever `persons` is reset (see refreshPersons).
+let allPersonNames = [];
 let searchTerm = '';
 let searchDebounce = null;
 let mediaFiles = [];
@@ -156,9 +161,16 @@ async function refreshPersons(reset = true) {
     if (!reset) personsLoadMoreBtn.disabled = true;
     try {
         const term = encodeURIComponent(searchTerm.trim());
-        const data = await fetchJson(
-            `/api/media/persons?limit=${PAGE_SIZE}&offset=${offset}&search=${term}`,
-        );
+        // A reset means something meaningful changed (search, mutation,
+        // initial load, post-scan refresh) — refresh the merge dropdown's
+        // full list too, in parallel, so renderPersons() below has it ready
+        // rather than rendering once with stale/empty dropdowns and needing
+        // a second pass. Skipped on "Load more" (reset=false), which never
+        // changes who exists.
+        const [data] = await Promise.all([
+            fetchJson(`/api/media/persons?limit=${PAGE_SIZE}&offset=${offset}&search=${term}`),
+            reset ? refreshAllPersonNames() : Promise.resolve(),
+        ]);
         if (requestId !== personsRequestId) return; // superseded by a newer request
         persons = reset ? data.persons || [] : persons.concat(data.persons || []);
         personsOffset = offset + (data.persons || []).length;
@@ -170,6 +182,16 @@ async function refreshPersons(reset = true) {
         statusBar.textContent = `Could not load persons: ${err.message}`;
     } finally {
         if (requestId === personsRequestId) personsLoadMoreBtn.disabled = false;
+    }
+}
+
+async function refreshAllPersonNames() {
+    try {
+        const data = await fetchJson('/api/media/persons-names');
+        allPersonNames = data.persons || [];
+    } catch {
+        // Non-fatal — the merge dropdown just falls back to whatever it had
+        // (possibly stale/incomplete), rather than blocking the page.
     }
 }
 
@@ -242,7 +264,10 @@ function renderPersonCard(person) {
     placeholderOpt.textContent = 'Merge into…';
     placeholderOpt.value = '';
     mergeSelect.appendChild(placeholderOpt);
-    for (const other of persons) {
+    // allPersonNames, not `persons` — the latter is only the currently
+    // loaded page once pagination is in play; merge needs to offer every
+    // person, not just whoever's on screen.
+    for (const other of allPersonNames) {
         if (other.id === person.id) continue;
         const opt = document.createElement('option');
         opt.value = other.id;
