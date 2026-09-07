@@ -111,9 +111,20 @@ function renderMediaCardMeta(file) {
             avatar.loading = 'lazy';
             row.appendChild(avatar);
         }
-        const label = document.createElement('span');
-        label.textContent = file.author.handle || file.author.name;
-        label.title = [file.author.name, file.author.handle].filter(Boolean).join(' · ');
+        const handle = file.author.handle;
+        const label = document.createElement(handle ? 'a' : 'span');
+        label.textContent = handle || file.author.name;
+        label.title = [file.author.name, handle].filter(Boolean).join(' · ');
+        if (handle) {
+            label.href = `https://www.tiktok.com/${handle.startsWith('@') ? handle : `@${handle}`}`;
+            label.target = '_blank';
+            label.rel = 'noopener noreferrer';
+            // Sits inside a media-card whose thumbnail opens the lightbox on
+            // click — without this the link's own navigation would fire
+            // alongside (or get swallowed by) whatever the card's other
+            // handlers do with the click.
+            label.addEventListener('click', (e) => e.stopPropagation());
+        }
         row.appendChild(label);
         frag.appendChild(row);
     }

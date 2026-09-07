@@ -317,10 +317,20 @@ button:disabled { opacity: 0.5; cursor: default; }
     overflow: hidden;
 }
 
-.media-author span {
+.media-author span,
+.media-author a {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.media-author a {
+    color: inherit;
+    text-decoration: none;
+}
+
+.media-author a:hover {
+    text-decoration: underline;
 }
 
 /* .media-card img has higher specificity (class + type vs. this rule's
