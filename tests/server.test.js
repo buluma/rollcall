@@ -77,5 +77,15 @@ describe('standalone server', () => {
             .get('/api/media/persons')
             .set('X-Indexer-Token', 'secret123');
         expect(withToken.status).toBe(200);
+
+        fs.writeFileSync(path.join(mediaDir, 'photo.jpg'), 'fake-image-bytes');
+
+        const mediaNoToken = await request(app).get('/media-files/photo.jpg');
+        expect(mediaNoToken.status).toBe(401);
+
+        const mediaWithToken = await request(app)
+            .get('/media-files/photo.jpg')
+            .set('X-Indexer-Token', 'secret123');
+        expect(mediaWithToken.status).toBe(200);
     });
 });

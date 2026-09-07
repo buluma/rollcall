@@ -83,9 +83,14 @@ async function refreshCoverage() {
 }
 
 async function refreshPersons() {
-    const data = await fetchJson('/api/media/persons');
-    persons = data.persons || [];
-    renderPersons();
+    try {
+        const data = await fetchJson('/api/media/persons');
+        persons = data.persons || [];
+        renderPersons();
+    } catch (err) {
+        statusBar.classList.add('error');
+        statusBar.textContent = `Could not load persons: ${err.message}`;
+    }
 }
 
 function renderPersons() {
@@ -95,7 +100,10 @@ function renderPersons() {
         : persons;
 
     grid.innerHTML = '';
-    emptyState.hidden = persons.length > 0;
+    emptyState.hidden = filtered.length > 0;
+    emptyState.textContent = persons.length === 0
+        ? 'No persons indexed yet. Set FACE_MEDIA_DIR and click "Scan & index media".'
+        : 'No persons match your search.';
 
     for (const person of filtered) {
         grid.appendChild(renderPersonCard(person));
