@@ -411,16 +411,23 @@ describe('rebuildPersons defaults a new person\'s name to the TikTok handle thei
         // nohandle.jpg: no sourceHandle (e.g. a file dropped into
         // FACE_MEDIA_DIR directly, not downloaded via /tiktok/download) ->
         // falls back.
+        // partialA.jpg (handled) + partialB.jpg (no handle) land in the same
+        // cluster -> not every face traces to the handle, must fall back
+        // too, not silently ignore the handle-less face and use the handle.
         fs.writeFileSync(path.join(mediaDir, 'single.jpg'), 'bytes');
         fs.writeFileSync(path.join(mediaDir, 'multiA.jpg'), 'bytes');
         fs.writeFileSync(path.join(mediaDir, 'multiB.jpg'), 'bytes');
         fs.writeFileSync(path.join(mediaDir, 'nohandle.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'partialA.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'partialB.jpg'), 'bytes');
 
         const files = [
             { url: '/media-files/single.jpg', type: 'image', sourceHandle: '@nze.kookie' },
             { url: '/media-files/multiA.jpg', type: 'image', sourceHandle: '@alice' },
             { url: '/media-files/multiB.jpg', type: 'image', sourceHandle: '@bob' },
             { url: '/media-files/nohandle.jpg', type: 'image' }, // no sourceHandle at all
+            { url: '/media-files/partialA.jpg', type: 'image', sourceHandle: '@carol' },
+            { url: '/media-files/partialB.jpg', type: 'image' }, // no sourceHandle
         ];
 
         jest.doMock('../lib/faceSidecarClient', () => ({
@@ -441,21 +448,27 @@ describe('rebuildPersons defaults a new person\'s name to the TikTok handle thei
                                   ? 0.2
                                   : absPath.endsWith('multiB.jpg')
                                     ? 0.3
-                                    : 0.4,
+                                    : absPath.endsWith('nohandle.jpg')
+                                      ? 0.4
+                                      : absPath.endsWith('partialA.jpg')
+                                        ? 0.5
+                                        : 0.6,
                         ),
                     },
                 ],
             })),
             // Cluster order tracks detection order (single, multiA, multiB,
-            // nohandle) -> face indices 0,1,2,3. Group multiA+multiB (1,2)
-            // into one cluster to force the mixed-handle case; single (0)
-            // and nohandle (3) each get their own single-face cluster.
+            // nohandle, partialA, partialB) -> face indices 0-5. Group
+            // multiA+multiB (1,2) for the mixed-handle case and
+            // partialA+partialB (4,5) for the handle+no-handle case; single
+            // (0) and nohandle (3) each get their own single-face cluster.
             clusterFaces: jest.fn(async (faces) => ({
                 ok: true,
                 clusters: [
                     { memberIdxs: [0], faceCount: 1, centroid: null },
                     { memberIdxs: [1, 2], faceCount: 2, centroid: null },
                     { memberIdxs: [3], faceCount: 1, centroid: null },
+                    { memberIdxs: [4, 5], faceCount: 2, centroid: null },
                 ].filter((c) => c.memberIdxs.every((i) => i < faces.length)),
                 noise: [],
             })),
@@ -465,7 +478,7 @@ describe('rebuildPersons defaults a new person\'s name to the TikTok handle thei
         await faceIndexer.buildIndex(files);
 
         const persons = faceIndexer.getPersons();
-        expect(persons).toHaveLength(3);
+        expect(persons).toHaveLength(4);
         const byMediaUrl = (url) => persons.find((p) => p.mediaUrls.includes(url));
 
         expect(byMediaUrl('/media-files/single.jpg').name).toBe('@nze.kookie');
@@ -474,5 +487,13 @@ describe('rebuildPersons defaults a new person\'s name to the TikTok handle thei
             byMediaUrl('/media-files/multiB.jpg').id,
         ); // confirms they really did land in the same cluster/person
         expect(byMediaUrl('/media-files/nohandle.jpg').name).toMatch(/^Person \d+$/);
+
+        // The bug this regression covers: a handle-less face in the cluster
+        // must not be silently dropped, letting the one present handle win.
+        expect(byMediaUrl('/media-files/partialA.jpg').name).not.toBe('@carol');
+        expect(byMediaUrl('/media-files/partialA.jpg').name).toMatch(/^Person \d+$/);
+        expect(byMediaUrl('/media-files/partialA.jpg').id).toBe(
+            byMediaUrl('/media-files/partialB.jpg').id,
+        );
     });
 });
