@@ -9,12 +9,15 @@
 // Host apps that already have their own media scanner should keep embedding
 // createFaceRoutes() themselves via index.js instead of running this server.
 
+const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const { createTiktokRoutes } = require('./lib/tiktokRoutes');
 const { createFaceRoutes } = require('./lib/faceRoutes');
 const faceIndexer = require('./lib/faceIndexer');
+const faceSidecar = require('./lib/faceSidecarClient');
 const { scanMediaDir, MEDIA_EXTS } = require('./lib/mediaScanner');
+const logger = require('./lib/logger');
 
 const PORT = Number(process.env.PORT || 8012);
 const FACE_MEDIA_DIR = process.env.FACE_MEDIA_DIR || null;
@@ -107,16 +110,16 @@ async function drainIndexQueue() {
                 }
                 lastError = status.error;
                 if (attempt < MAX_INDEX_BATCH_RETRIES) {
-                    console.warn(
-                        `[server] indexing ${batch.length} file(s) failed (${lastError}), ` +
+                    logger.warn(
+                        `indexing ${batch.length} file(s) failed (${lastError}), ` +
                             `retry ${attempt}/${MAX_INDEX_BATCH_RETRIES - 1} in ${INDEX_RETRY_DELAY_MS}ms`,
                     );
                     await new Promise((resolve) => setTimeout(resolve, INDEX_RETRY_DELAY_MS));
                 }
             }
             if (lastError) {
-                console.error(
-                    `[server] giving up on indexing ${batch.length} file(s) after ` +
+                logger.error(
+                    `giving up on indexing ${batch.length} file(s) after ` +
                         `${MAX_INDEX_BATCH_RETRIES} attempts: ${lastError}`,
                 );
             }
@@ -130,7 +133,31 @@ function createApp() {
     const app = express();
     app.use(express.json());
 
-    app.get('/health', (req, res) => res.json({ ok: true }));
+    // Reports whether this process can actually do its job, not just that
+    // Express is up — a bare `{ok:true}` here would've hidden the sidecar
+    // being down (the "whats up with sidecar" incident) behind a green check.
+    app.get('/health', async (req, res) => {
+        const checks = { server: true };
+
+        if (FACE_MEDIA_DIR) {
+            try {
+                fs.accessSync(FACE_MEDIA_DIR, fs.constants.R_OK);
+                checks.mediaDir = true;
+            } catch {
+                checks.mediaDir = false;
+            }
+
+            const sidecarHealth = await faceSidecar.health().catch((err) => ({
+                ok: false,
+                error: err.message,
+            }));
+            checks.sidecar = sidecarHealth.ok === true;
+            if (!checks.sidecar && sidecarHealth.error) checks.sidecarError = sidecarHealth.error;
+        }
+
+        const ok = checks.server && checks.mediaDir !== false && checks.sidecar !== false;
+        res.status(ok ? 200 : 503).json({ ok, checks });
+    });
     app.use(
         '/tiktok',
         requireAuth,
@@ -179,7 +206,7 @@ function createApp() {
 
 if (require.main === module) {
     if (!isLoopbackHost && !AUTH_TOKEN) {
-        console.error(
+        logger.error(
             `Refusing to bind to ${HOST} (non-loopback) without INDEXER_AUTH_TOKEN set. ` +
                 'Set INDEXER_AUTH_TOKEN, or unset HOST to bind to 127.0.0.1 only.',
         );
@@ -188,12 +215,12 @@ if (require.main === module) {
 
     const app = createApp();
     app.listen(PORT, HOST, () => {
-        console.log(`face-people-indexer standalone server listening on ${HOST}:${PORT}`);
+        logger.info(`face-people-indexer standalone server listening on ${HOST}:${PORT}`);
         if (!AUTH_TOKEN) {
-            console.warn('INDEXER_AUTH_TOKEN not set — routes are unauthenticated.');
+            logger.warn('INDEXER_AUTH_TOKEN not set — routes are unauthenticated.');
         }
         if (!FACE_MEDIA_DIR) {
-            console.warn('FACE_MEDIA_DIR not set — face-indexing API and UI are disabled.');
+            logger.warn('FACE_MEDIA_DIR not set — face-indexing API and UI are disabled.');
         }
     });
 }

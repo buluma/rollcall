@@ -91,7 +91,7 @@ This always mounts the TikTok routes:
 
 | Route | Method | Body/Params | Response |
 | --- | --- | --- | --- |
-| `/health` | GET | — | `{ ok: true }` |
+| `/health` | GET | — | `{ ok, checks: { server, mediaDir?, sidecar?, sidecarError? } }` — 503 if `FACE_MEDIA_DIR` is set but unreadable, or the sidecar is unreachable |
 | `/tiktok/resolve` | POST | `{ url, quality?: 'hd' }` | Resolved no-watermark video URL + candidates (no server-side download/storage) |
 | `/tiktok/download` | POST | `{ url, quality?: 'hd' }` | Downloads the resolved video/photos into `FACE_MEDIA_DIR` and kicks off face-indexing on them. 503s if `FACE_MEDIA_DIR` isn't set |
 | `/tiktok/profile/:username` | GET | — | Public profile stats + recent videos |
@@ -133,6 +133,15 @@ and automatically kicks off indexing on the new file(s), same as clicking
 standalone mode — host apps that embed `createFaceRoutes()` directly
 typically already have their own scanner (e.g. MessageForge's
 `lib/mediaRoutes.js`) and should keep using that instead.
+
+## Logging
+
+Set `LOG_FORMAT=json` to make every log line (both this process's own
+request/queue logs and `faceIndexer.js`'s internal ones) a single JSON
+object, easier to grep/ship from a log file or container stdout than the
+default human-readable text. `GET /health` reports whether the sidecar and
+`FACE_MEDIA_DIR` are actually reachable (503 if not), not just that the
+process is up.
 
 ## Testing
 
