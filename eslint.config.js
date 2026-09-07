@@ -18,6 +18,7 @@ const sharedBrowserGlobals = {
     formatDate: 'readonly',
     renderMediaCardMeta: 'readonly',
     extractHashtags: 'readonly',
+    wireHoverPlay: 'readonly',
 };
 
 module.exports = [

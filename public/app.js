@@ -137,10 +137,12 @@ function renderMediaCard(file) {
         video.src = file.url;
         video.preload = 'metadata';
         video.muted = true;
+        video.playsInline = true; // otherwise iOS Safari hijacks hover-play into fullscreen
         // TikTok's own cover frame (lib/mediaMeta.js) — shows instantly
         // instead of waiting on preload=metadata to paint a real frame,
         // and works even for a video the browser hasn't decoded yet.
         if (file.coverUrl) video.poster = file.coverUrl;
+        wireHoverPlay(video);
         thumb.appendChild(video);
     } else {
         const img = document.createElement('img');
