@@ -191,3 +191,97 @@ describe('buildIndex retries a file after a transient detection failure', () => 
         ]);
     });
 });
+
+describe('rebuildPersons does not produce or perpetuate duplicate default names', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-data-'));
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    // Reproduces the bug from the screenshot: two genuinely different
+    // persons ('pA' and 'pB') already share the literal name "Person 3" in
+    // an old index (as could happen before this fix — each rebuild's
+    // default-name counter reset to 1). A fresh rebuild that matches both
+    // back to their existing IDs must not perpetuate the collision.
+    test('a rebuild renames the second of two persons that already share a default name', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'a.jpg'), 'bytes-a');
+        fs.writeFileSync(path.join(mediaDir, 'b.jpg'), 'bytes-b');
+
+        fs.writeFileSync(
+            path.join(dataDir, 'face-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [
+                    { id: 'pA', name: 'Person 3', mediaUrls: ['/media-files/a.jpg'], faceCount: 1 },
+                    { id: 'pB', name: 'Person 3', mediaUrls: ['/media-files/b.jpg'], faceCount: 1 },
+                ],
+            }),
+        );
+
+        const embeddingFor = (n) => new Array(512).fill(n);
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn(async (absPath) => ({
+                ok: true,
+                faces: [
+                    {
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        embedding: embeddingFor(absPath.endsWith('a.jpg') ? 0.1 : 0.2),
+                    },
+                ],
+            })),
+            // One face per cluster, no centroid — forces matchExistingPerson
+            // to match by mediaUrl overlap, which is what actually carries
+            // the pre-existing "Person 3" name forward for both.
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: faces.map((face, i) => ({
+                    memberIdxs: [i],
+                    faceCount: 1,
+                    centroid: null,
+                })),
+                noise: [],
+            })),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex([
+            { url: '/media-files/a.jpg', type: 'image' },
+            { url: '/media-files/b.jpg', type: 'image' },
+        ]);
+
+        const persons = faceIndexer.getPersons();
+        expect(persons).toHaveLength(2);
+        const names = persons.map((p) => p.name).sort();
+        expect(new Set(names).size).toBe(2); // no duplicates
+        expect(names).toEqual(['Person 3', 'Person 4']); // renumbered past the existing max, not restarted at 1
+    });
+});
