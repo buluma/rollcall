@@ -141,6 +141,38 @@ describe('standalone server', () => {
         expect(duplicateKey.status).toBe(400);
     });
 
+    it('/api/media/persons-names returns every person as {id,name}, unpaginated', async () => {
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        const many = Array.from({ length: 201 }, (_, i) => ({
+            id: `p${i}`,
+            name: `Person ${i}`,
+            faceCount: 1,
+        }));
+        fs.writeFileSync(
+            path.join(dataDir, 'face-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: many,
+            }),
+        );
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app).get('/api/media/persons-names');
+        expect(res.status).toBe(200);
+        // Past the DEFAULT_PAGE_SIZE (60) and MAX_PAGE_SIZE (200) /persons
+        // clamps to — this route is intentionally unpaginated.
+        expect(res.body.persons).toHaveLength(201);
+        expect(res.body.persons[0]).toEqual({ id: 'p0', name: 'Person 0' });
+    });
+
     it('/api/media/persons/:id returns the person with mediaUrls resolved to {url,type}, 404s if missing', async () => {
         process.env.FACE_MEDIA_DIR = mediaDir;
         process.env.FACE_DATA_DIR = dataDir;
