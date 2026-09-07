@@ -92,12 +92,24 @@ function formatDate(unixSeconds) {
     }
 }
 
+// ASCII \w only — a TikTok caption's non-Latin hashtags (rare in practice)
+// won't match, same tradeoff as keeping this a plain regex instead of a
+// full Unicode-word-boundary implementation. Deduped, original order kept.
+function extractHashtags(description) {
+    if (!description) return [];
+    return Array.from(new Set(description.match(/#\w+/g) || []));
+}
+
 // Identical between app.js's media grid and person.js's per-person grid
 // (only the badge above it differs, which each page still renders itself)
-// — author (+avatar), stats, post date, caption. All of it is optional:
-// files with no captured metadata (predates this feature, or wasn't
-// downloaded via /tiktok/download) render nothing here, no empty gaps.
-function renderMediaCardMeta(file) {
+// — author (+avatar), stats, post date, caption, hashtags. All of it is
+// optional: files with no captured metadata (predates this feature, or
+// wasn't downloaded via /tiktok/download) render nothing here, no empty
+// gaps. `onTagClick(tag)`, if given, is what makes a hashtag chip clickable
+// — omitted on app.js's paginated main grid (a click there could only ever
+// filter what's already loaded, which would be misleadingly incomplete);
+// person.js passes one, since a person's file list is loaded in full.
+function renderMediaCardMeta(file, onTagClick) {
     const frag = document.createDocumentFragment();
 
     if (file.author && (file.author.name || file.author.handle)) {
@@ -150,6 +162,28 @@ function renderMediaCardMeta(file) {
         desc.textContent = file.description;
         desc.title = file.description;
         frag.appendChild(desc);
+    }
+
+    const tags = extractHashtags(file.description);
+    if (tags.length) {
+        const row = document.createElement('div');
+        row.className = 'media-tags';
+        for (const tag of tags) {
+            const chip = document.createElement(onTagClick ? 'button' : 'span');
+            chip.className = 'tag-chip';
+            chip.textContent = tag;
+            if (onTagClick) {
+                chip.type = 'button';
+                // Same reasoning as the author link above — this sits inside
+                // a card whose thumbnail opens the lightbox on click.
+                chip.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    onTagClick(tag);
+                });
+            }
+            row.appendChild(chip);
+        }
+        frag.appendChild(row);
     }
 
     const dateLabel = formatDate(file.createdAt);
