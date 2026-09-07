@@ -604,7 +604,7 @@ describe('deleteMediaFile', () => {
     }
 
     test('deletes the file from disk and its face/index entries, keeping the person alive on remaining faces', () => {
-        seedIndex();
+        const { facesDir } = seedIndex();
         const faceIndexer = require('../lib/faceIndexer');
 
         const result = faceIndexer.deleteMediaFile('/media-files/multi.jpg');
@@ -619,6 +619,11 @@ describe('deleteMediaFile', () => {
 
         expect(faceIndexer.getFaceCoverage().indexed).not.toContain('/media-files/multi.jpg');
         expect(faceIndexer.getFaceCoverage().detected).not.toContain('/media-files/multi.jpg');
+
+        // The deleted face's own crop file is gone; the surviving face's
+        // crop (still referenced by personA) is untouched.
+        expect(fs.existsSync(path.join(facesDir, 'face-multi.jpg'))).toBe(false);
+        expect(fs.existsSync(path.join(facesDir, 'face-solo-a.jpg'))).toBe(true);
     });
 
     test('removes the person entirely (and their face crop) when their last file is deleted', () => {
