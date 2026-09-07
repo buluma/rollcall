@@ -377,3 +377,123 @@ describe('rebuildPersons does not produce or perpetuate duplicate default names'
         expect(person.nameSource).toBe('custom');
     });
 });
+
+describe('rebuildPersons defaults a new person\'s name to the TikTok handle their video came from', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-data-'));
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    test('single-handle cluster -> named after the handle; mixed/missing handles -> falls back to Person N', async () => {
+        // single.jpg: one file, one handle, one new person -> named "@nze.kookie".
+        // multiA.jpg + multiB.jpg: two different handles' faces land in the
+        // *same* cluster (simulating two people from different accounts'
+        // videos somehow clustering as one person) -> ambiguous, falls back.
+        // nohandle.jpg: no sourceHandle (e.g. a file dropped into
+        // FACE_MEDIA_DIR directly, not downloaded via /tiktok/download) ->
+        // falls back.
+        // partialA.jpg (handled) + partialB.jpg (no handle) land in the same
+        // cluster -> not every face traces to the handle, must fall back
+        // too, not silently ignore the handle-less face and use the handle.
+        fs.writeFileSync(path.join(mediaDir, 'single.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'multiA.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'multiB.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'nohandle.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'partialA.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'partialB.jpg'), 'bytes');
+
+        const files = [
+            { url: '/media-files/single.jpg', type: 'image', sourceHandle: '@nze.kookie' },
+            { url: '/media-files/multiA.jpg', type: 'image', sourceHandle: '@alice' },
+            { url: '/media-files/multiB.jpg', type: 'image', sourceHandle: '@bob' },
+            { url: '/media-files/nohandle.jpg', type: 'image' }, // no sourceHandle at all
+            { url: '/media-files/partialA.jpg', type: 'image', sourceHandle: '@carol' },
+            { url: '/media-files/partialB.jpg', type: 'image' }, // no sourceHandle
+        ];
+
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn(async (absPath) => ({
+                ok: true,
+                faces: [
+                    {
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        embedding: new Array(512).fill(
+                            absPath.endsWith('single.jpg')
+                                ? 0.1
+                                : absPath.endsWith('multiA.jpg')
+                                  ? 0.2
+                                  : absPath.endsWith('multiB.jpg')
+                                    ? 0.3
+                                    : absPath.endsWith('nohandle.jpg')
+                                      ? 0.4
+                                      : absPath.endsWith('partialA.jpg')
+                                        ? 0.5
+                                        : 0.6,
+                        ),
+                    },
+                ],
+            })),
+            // Cluster order tracks detection order (single, multiA, multiB,
+            // nohandle, partialA, partialB) -> face indices 0-5. Group
+            // multiA+multiB (1,2) for the mixed-handle case and
+            // partialA+partialB (4,5) for the handle+no-handle case; single
+            // (0) and nohandle (3) each get their own single-face cluster.
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: [
+                    { memberIdxs: [0], faceCount: 1, centroid: null },
+                    { memberIdxs: [1, 2], faceCount: 2, centroid: null },
+                    { memberIdxs: [3], faceCount: 1, centroid: null },
+                    { memberIdxs: [4, 5], faceCount: 2, centroid: null },
+                ].filter((c) => c.memberIdxs.every((i) => i < faces.length)),
+                noise: [],
+            })),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex(files);
+
+        const persons = faceIndexer.getPersons();
+        expect(persons).toHaveLength(4);
+        const byMediaUrl = (url) => persons.find((p) => p.mediaUrls.includes(url));
+
+        expect(byMediaUrl('/media-files/single.jpg').name).toBe('@nze.kookie');
+        expect(byMediaUrl('/media-files/multiA.jpg').name).toMatch(/^Person \d+$/);
+        expect(byMediaUrl('/media-files/multiA.jpg').id).toBe(
+            byMediaUrl('/media-files/multiB.jpg').id,
+        ); // confirms they really did land in the same cluster/person
+        expect(byMediaUrl('/media-files/nohandle.jpg').name).toMatch(/^Person \d+$/);
+
+        // The bug this regression covers: a handle-less face in the cluster
+        // must not be silently dropped, letting the one present handle win.
+        expect(byMediaUrl('/media-files/partialA.jpg').name).not.toBe('@carol');
+        expect(byMediaUrl('/media-files/partialA.jpg').name).toMatch(/^Person \d+$/);
+        expect(byMediaUrl('/media-files/partialA.jpg').id).toBe(
+            byMediaUrl('/media-files/partialB.jpg').id,
+        );
+    });
+});
