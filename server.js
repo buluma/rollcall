@@ -41,7 +41,19 @@ function createApp() {
     app.use(express.json());
 
     app.get('/health', (req, res) => res.json({ ok: true }));
-    app.use('/tiktok', requireAuth, createTiktokRoutes());
+    app.use(
+        '/tiktok',
+        requireAuth,
+        createTiktokRoutes({
+            downloadDir: FACE_MEDIA_DIR,
+            // Auto-index whatever a manual download just saved, same as the
+            // UI's "Scan & index" button — fire-and-forget, matching
+            // faceRoutes.js's own POST /index-faces pattern.
+            onDownloaded: FACE_MEDIA_DIR
+                ? (files) => faceIndexer.buildIndex(files).catch(() => {})
+                : undefined,
+        }),
+    );
 
     if (FACE_MEDIA_DIR) {
         // Static UI shell is unauthenticated (it's just HTML/CSS/JS, and a

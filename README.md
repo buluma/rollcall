@@ -93,6 +93,7 @@ This always mounts the TikTok routes:
 | --- | --- | --- | --- |
 | `/health` | GET | — | `{ ok: true }` |
 | `/tiktok/resolve` | POST | `{ url, quality?: 'hd' }` | Resolved no-watermark video URL + candidates (no server-side download/storage) |
+| `/tiktok/download` | POST | `{ url, quality?: 'hd' }` | Downloads the resolved video/photos into `FACE_MEDIA_DIR` and kicks off face-indexing on them. 503s if `FACE_MEDIA_DIR` isn't set |
 | `/tiktok/profile/:username` | GET | — | Public profile stats + recent videos |
 
 If `INDEXER_AUTH_TOKEN` is set, `/tiktok/*` and `/api/media/*` require an
@@ -119,6 +120,11 @@ them, and search by name. It's served unauthenticated (it's static
 HTML/JS with no data in it); its `fetch()` calls to `/api/media/*` and
 `/media-files/*` carry `INDEXER_AUTH_TOKEN` when set, prompting for it once
 and caching it in `localStorage`.
+
+It also has a "paste a TikTok link" bar wired to `/tiktok/download`: submitting
+it downloads the resolved video (or photo-post images) into `FACE_MEDIA_DIR`
+and automatically kicks off indexing on the new file(s), same as clicking
+"Scan & index media".
 
 `lib/mediaScanner.js` is a minimal image/video directory walker for this
 standalone mode — host apps that embed `createFaceRoutes()` directly

@@ -19,6 +19,16 @@
             <span id="coverage" class="coverage"></span>
         </section>
 
+        <section class="download-bar">
+            <input id="download-url" type="url" placeholder="Paste a TikTok video/photo link…" />
+            <select id="download-quality">
+                <option value="">Standard</option>
+                <option value="hd">HD</option>
+            </select>
+            <button id="download-btn">Download</button>
+            <span id="download-status" class="download-status"></span>
+        </section>
+
         <section id="persons-grid" class="persons-grid"></section>
         <p id="empty-state" class="empty-state" hidden>No persons indexed yet. Set FACE_MEDIA_DIR and click "Scan &amp; index media".</p>
     </main>

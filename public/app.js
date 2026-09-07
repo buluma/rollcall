@@ -6,6 +6,10 @@ const grid = document.getElementById('persons-grid');
 const emptyState = document.getElementById('empty-state');
 const searchInput = document.getElementById('search');
 const scanBtn = document.getElementById('scan-btn');
+const downloadUrlInput = document.getElementById('download-url');
+const downloadQualitySelect = document.getElementById('download-quality');
+const downloadBtn = document.getElementById('download-btn');
+const downloadStatus = document.getElementById('download-status');
 
 let persons = [];
 let searchTerm = '';
@@ -240,12 +244,44 @@ async function pollWhileIndexing() {
     }
 }
 
+async function startDownload() {
+    const url = downloadUrlInput.value.trim();
+    if (!url) return;
+
+    downloadBtn.disabled = true;
+    downloadStatus.classList.remove('error', 'success');
+    downloadStatus.textContent = 'Downloading…';
+
+    try {
+        const quality = downloadQualitySelect.value || undefined;
+        const result = await fetchJson('/tiktok/download', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url, quality }),
+        });
+        const count = result.files?.length || 0;
+        downloadStatus.classList.add('success');
+        downloadStatus.textContent = `Saved ${count} file${count === 1 ? '' : 's'}, indexing…`;
+        downloadUrlInput.value = '';
+        pollWhileIndexing();
+    } catch (err) {
+        downloadStatus.classList.add('error');
+        downloadStatus.textContent = `Download failed: ${err.message}`;
+    } finally {
+        downloadBtn.disabled = false;
+    }
+}
+
 searchInput.addEventListener('input', (e) => {
     searchTerm = e.target.value;
     renderPersons();
 });
 
 scanBtn.addEventListener('click', startScan);
+downloadBtn.addEventListener('click', startDownload);
+downloadUrlInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') startDownload();
+});
 
 (async function init() {
     await refreshStatus();
