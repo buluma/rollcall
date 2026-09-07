@@ -126,6 +126,49 @@ describe('standalone server', () => {
         expect(rightCookie.status).toBe(200);
     });
 
+    it('/health reports sidecar+mediaDir status when FACE_MEDIA_DIR is set, and 503s when the sidecar is down', async () => {
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: false, error: 'sidecar unreachable' }),
+        }));
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app).get('/health');
+
+        expect(res.status).toBe(503);
+        expect(res.body).toEqual({
+            ok: false,
+            checks: {
+                server: true,
+                mediaDir: true,
+                sidecar: false,
+                sidecarError: 'sidecar unreachable',
+            },
+        });
+    });
+
+    it('/health returns 200 when the sidecar is reachable', async () => {
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+        }));
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app).get('/health');
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({
+            ok: true,
+            checks: { server: true, mediaDir: true, sidecar: true },
+        });
+    });
+
     it('/api/media/media-list 500s (not a silent empty list) when the dir is unreadable', async () => {
         process.env.FACE_MEDIA_DIR = path.join(mediaDir, 'does-not-exist');
         process.env.FACE_DATA_DIR = dataDir;
