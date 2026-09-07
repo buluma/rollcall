@@ -19,9 +19,15 @@ const { scanMediaDir, MEDIA_EXTS } = require('./lib/mediaScanner');
 const PORT = Number(process.env.PORT || 8012);
 const FACE_MEDIA_DIR = process.env.FACE_MEDIA_DIR || null;
 
-// Optional shared-secret auth for exposure beyond localhost (e.g. over
-// Tailscale). Unset by default — Tailscale's own network ACLs are the
-// primary boundary; set INDEXER_AUTH_TOKEN to require an extra header.
+// Defaults to loopback-only so a bare `npm start` never accidentally exposes
+// an unauthenticated API on the LAN/internet. Set HOST to a Tailscale
+// address (or 0.0.0.0) to actually serve clients like clipboard-vault-android
+// — that requires INDEXER_AUTH_TOKEN too (enforced below), since Tailscale's
+// network ACLs alone aren't this process's only line of defense.
+const HOST = process.env.HOST || '127.0.0.1';
+const isLoopbackHost = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
+
+// Shared-secret auth for exposure beyond localhost.
 const AUTH_TOKEN = process.env.INDEXER_AUTH_TOKEN || null;
 
 function requireAuth(req, res, next) {
@@ -71,9 +77,17 @@ function createApp() {
 }
 
 if (require.main === module) {
+    if (!isLoopbackHost && !AUTH_TOKEN) {
+        console.error(
+            `Refusing to bind to ${HOST} (non-loopback) without INDEXER_AUTH_TOKEN set. ` +
+                'Set INDEXER_AUTH_TOKEN, or unset HOST to bind to 127.0.0.1 only.',
+        );
+        process.exit(1);
+    }
+
     const app = createApp();
-    app.listen(PORT, () => {
-        console.log(`face-people-indexer standalone server listening on :${PORT}`);
+    app.listen(PORT, HOST, () => {
+        console.log(`face-people-indexer standalone server listening on ${HOST}:${PORT}`);
         if (!AUTH_TOKEN) {
             console.warn('INDEXER_AUTH_TOKEN not set — routes are unauthenticated.');
         }

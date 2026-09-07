@@ -1,0 +1,126 @@
+'use strict';
+
+jest.mock('axios');
+// Factory mock — see tests/tiktokRoutes.test.js for why (jsdom/ESM under jest).
+jest.mock('../lib/tiktokProfileScraper', () => ({
+    resolveUsername: jest.fn(),
+    fetchPosts: jest.fn(),
+}));
+
+const axios = require('axios');
+const tiktokScraper = require('../lib/tiktokProfileScraper');
+const { resolveVideo } = require('../lib/tiktokClient');
+
+describe('tiktokClient.resolveVideo', () => {
+    beforeEach(() => {
+        jest.resetAllMocks();
+        // TikTok-API strategy has no video id to match against for these
+        // plain (non vm./vt. short-link) test URLs, so it throws internally
+        // and every test below exercises the TikWM fallback.
+    });
+
+    it('prefers the watermark-free "play" URL over "wmplay" from TikWM', async () => {
+        axios.get.mockResolvedValue({
+            data: {
+                data: {
+                    play: 'https://cdn.example/clean.mp4',
+                    wmplay: 'https://cdn.example/watermarked.mp4',
+                    wm: 1,
+                    id: 'abc',
+                },
+            },
+        });
+
+        const result = await resolveVideo('https://www.tiktok.com/@user/video/123');
+
+        expect(result.ok).toBe(true);
+        expect(result.videoUrl).toBe('https://cdn.example/clean.mp4');
+    });
+
+    it('falls back to hdplay when only hdplay is present (not null)', async () => {
+        axios.get.mockResolvedValue({
+            data: {
+                data: {
+                    hdplay: 'https://cdn.example/hd.mp4',
+                    wm: 0,
+                    id: 'abc',
+                },
+            },
+        });
+
+        const result = await resolveVideo('https://www.tiktok.com/@user/video/123');
+
+        expect(result.ok).toBe(true);
+        expect(result.videoUrl).toBe('https://cdn.example/hd.mp4');
+    });
+
+    it('only uses wmplay as a last resort when play/hdplay are absent', async () => {
+        axios.get.mockResolvedValue({
+            data: {
+                data: {
+                    wmplay: 'https://cdn.example/watermarked-only.mp4',
+                    wm: 1,
+                    id: 'abc',
+                },
+            },
+        });
+
+        const result = await resolveVideo('https://www.tiktok.com/@user/video/123');
+
+        expect(result.ok).toBe(true);
+        expect(result.videoUrl).toBe('https://cdn.example/watermarked-only.mp4');
+    });
+
+    it('does not clobber an hd quality pick with wmplay afterward', async () => {
+        axios.get.mockResolvedValue({
+            data: {
+                data: {
+                    play: 'https://cdn.example/sd.mp4',
+                    hdplay: 'https://cdn.example/hd.mp4',
+                    wmplay: 'https://cdn.example/watermarked.mp4',
+                    wm: 1,
+                    id: 'abc',
+                },
+            },
+        });
+
+        const result = await resolveVideo('https://www.tiktok.com/@user/video/123', 'hd');
+
+        expect(result.videoUrl).toBe('https://cdn.example/hd.mp4');
+    });
+
+    it('TikTok-API strategy matches the specific requested video by aweme id', async () => {
+        tiktokScraper.resolveUsername.mockResolvedValue({ ok: true, secUid: 'sec1' });
+        tiktokScraper.fetchPosts.mockResolvedValue({
+            ok: true,
+            videos: [
+                { id: '999', videoUrl: 'https://cdn.example/wrong-video.mp4' },
+                { id: '123', videoUrl: 'https://cdn.example/right-video.mp4' },
+            ],
+        });
+
+        const result = await resolveVideo('https://www.tiktok.com/@user/video/123');
+
+        expect(result.ok).toBe(true);
+        expect(result.videoUrl).toBe('https://cdn.example/right-video.mp4');
+        expect(result.api).toBe('TikTok API');
+        expect(axios.get).not.toHaveBeenCalled();
+    });
+
+    it('falls through to TikWM when the TikTok-API result has no matching aweme id', async () => {
+        tiktokScraper.resolveUsername.mockResolvedValue({ ok: true, secUid: 'sec1' });
+        tiktokScraper.fetchPosts.mockResolvedValue({
+            ok: true,
+            videos: [{ id: '999', videoUrl: 'https://cdn.example/wrong-video.mp4' }],
+        });
+        axios.get.mockResolvedValue({
+            data: { data: { play: 'https://cdn.example/tikwm-fallback.mp4', wm: 0, id: 'abc' } },
+        });
+
+        const result = await resolveVideo('https://www.tiktok.com/@user/video/123');
+
+        expect(result.ok).toBe(true);
+        expect(result.videoUrl).toBe('https://cdn.example/tikwm-fallback.mp4');
+        expect(result.api).toBe('TikWM');
+    });
+});

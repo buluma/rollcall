@@ -79,8 +79,13 @@ For clients that talk to this package directly over the network (e.g.
 run it as its own HTTP server:
 
 ```bash
-PORT=8012 INDEXER_AUTH_TOKEN=some-shared-secret npm start
+HOST=100.x.y.z PORT=8012 INDEXER_AUTH_TOKEN=some-shared-secret npm start
 ```
+
+By default it binds to `127.0.0.1` only (a bare `npm start` never accidentally
+exposes an unauthenticated API). Set `HOST` to your Tailscale address (or
+`0.0.0.0`) to actually serve remote clients — the process refuses to start
+on a non-loopback `HOST` unless `INDEXER_AUTH_TOKEN` is also set.
 
 This always mounts the TikTok routes:
 
@@ -91,8 +96,7 @@ This always mounts the TikTok routes:
 | `/tiktok/profile/:username` | GET | — | Public profile stats + recent videos |
 
 If `INDEXER_AUTH_TOKEN` is set, `/tiktok/*` and `/api/media/*` require an
-`X-Indexer-Token` header matching it. Tailscale's network ACLs are the
-primary boundary; the token is a cheap extra layer.
+`X-Indexer-Token` header matching it.
 
 `lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` are ported from
 MessageForge's `plugins/tiktok.js` / `lib/tiktokProfileScraper.js`, stripped

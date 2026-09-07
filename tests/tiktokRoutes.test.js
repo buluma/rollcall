@@ -75,6 +75,13 @@ describe('tiktokRoutes', () => {
             expect(res.status).toBe(502);
             expect(res.body.ok).toBe(false);
         });
+
+        it('400s (not 500) when url is a non-string truthy value', async () => {
+            const res = await request(buildApp()).post('/tiktok/resolve').send({ url: true });
+            expect(res.status).toBe(400);
+            expect(res.body.ok).toBe(false);
+            expect(tiktokClient.resolveVideo).not.toHaveBeenCalled();
+        });
     });
 
     describe('GET /tiktok/profile/:username', () => {
@@ -102,6 +109,18 @@ describe('tiktokRoutes', () => {
 
             expect(res.status).toBe(404);
             expect(res.body.error).toBe('user_not_found');
+        });
+
+        it('502s (not 404) on non-not-found scraper failures', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: false,
+                error: 'fetch_failed:timeout',
+            });
+
+            const res = await request(buildApp()).get('/tiktok/profile/someuser');
+
+            expect(res.status).toBe(502);
+            expect(res.body.error).toBe('fetch_failed:timeout');
         });
     });
 });
