@@ -18,10 +18,18 @@ services:
       # Host ./data already holds face-index.json, .faces/, .media-thumbs/
       # and media/ in this layout (see FACE_DATA_DIR/FACE_MEDIA_DIR in
       # .env) — bind-mount it as one directory so both container paths
-      # resolve against the same data.
+      # resolve against the same data. The image runs as pwuser (uid/gid
+      # 1001, see Dockerfile) — `chown -R 1001:1001 ./data` once on the
+      # host before first run, or the container can't write to it.
       - ./data:/data
     extra_hosts:
       # host.docker.internal is Docker Desktop-only (Mac/Windows); on Linux
       # this makes the same hostname resolve to the host.
       - "host.docker.internal:host-gateway"
+    security_opt:
+      # The image runs as non-root pwuser (see Dockerfile) — Chromium's own
+      # sandbox needs this profile (from Playwright's repo) to still work
+      # under Docker's default seccomp policy; without it Playwright would
+      # otherwise have to fall back to --no-sandbox.
+      - seccomp:./seccomp_profile.json
     restart: unless-stopped

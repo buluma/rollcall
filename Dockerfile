@@ -14,6 +14,15 @@ RUN npm ci --omit=dev
 
 COPY . .
 
+# Run as the image's built-in non-root user (uid/gid 1001, see
+# https://playwright.dev/docs/docker) rather than root — Chromium refuses
+# its own sandbox under root (Playwright falls back to --no-sandbox), which
+# drops a real security boundary for a process that renders untrusted TikTok
+# profile pages. /app must be writable by pwuser since npm ci above ran (and
+# left node_modules owned by) root.
+RUN chown -R pwuser:pwuser /app
+USER pwuser
+
 # FACE_SIDECAR_URL is intentionally not set here — it defaults to
 # http://127.0.0.1:8011 (lib/config.js), which is wrong once this runs in a
 # container. Point it at the tgdl-faces sidecar reachable from inside the
