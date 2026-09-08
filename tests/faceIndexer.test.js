@@ -1394,3 +1394,67 @@ describe('buildIndex prunes a dead person mediaUrl reachable from nothing else',
         expect(persisted.persons[0].faceCount).toBe(1);
     });
 });
+
+describe('writeFaceCrop produces a real cover-fit thumbnail', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const sharp = require('sharp');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-data-'));
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    // Regression coverage for the canvas → sharp swap: a detected face must
+    // still come out as a real, correctly-sized JPEG crop on disk, not just
+    // a URL string. A previous implementation could pass every other test
+    // in this file (they all inject cropUrl directly into fixtures) while
+    // silently producing garbage or nothing here.
+    test('a detected face is written to disk as a 320x320 JPEG', async () => {
+        const imgPath = path.join(mediaDir, 'photo.jpg');
+        await sharp({
+            create: { width: 400, height: 600, channels: 3, background: { r: 200, g: 150, b: 150 } },
+        })
+            .jpeg()
+            .toFile(imgPath);
+
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: true,
+                faces: [{ x: 100, y: 150, w: 120, h: 160, score: 0.9, embedding: new Array(512).fill(0.1) }],
+            }),
+            clusterFaces: jest.fn().mockResolvedValue({ ok: true, clusters: [], noise: [0] }),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex([{ url: '/media-files/photo.jpg', type: 'image' }]);
+
+        const coverage = faceIndexer.getFaceCoverage();
+        expect(coverage.detected).toContain('/media-files/photo.jpg');
+
+        const cropFiles = fs.readdirSync(path.join(dataDir, '.faces')).filter((f) => f.endsWith('.jpg'));
+        expect(cropFiles.length).toBeGreaterThan(0);
+
+        const cropMeta = await sharp(path.join(dataDir, '.faces', cropFiles[0])).metadata();
+        expect(cropMeta.width).toBe(320);
+        expect(cropMeta.height).toBe(320);
+        expect(cropMeta.format).toBe('jpeg');
+    });
+});
