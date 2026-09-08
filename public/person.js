@@ -110,6 +110,7 @@ function renderGrid() {
 }
 
 function renderMediaCard(file) {
+  emptyStateEl.hidden = true;
   const card = document.createElement("div");
   card.className = "media-card";
 
@@ -192,7 +193,7 @@ function renderMediaCard(file) {
 async function deleteMediaFile(file) {
   const label = decodeURIComponent(file.url.split("/").pop() || file.url);
   if (
-    !confirm(
+    !window.confirm(
       `Delete "${label}"? This removes the file from disk and cannot be undone.`,
     )
   )

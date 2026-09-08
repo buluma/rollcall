@@ -74,8 +74,10 @@ async function refreshStatus() {
 async function refreshCoverage() {
   try {
     const coverage = await fetchJson("/api/media/face-coverage");
-    mediaCoverage = coverage;
-    coverageEl.textContent = `${coverage.detected.length} of ${coverage.indexed.length} indexed files have faces`;
+    if (coverage && coverage.detected && coverage.indexed) {
+      mediaCoverage = coverage;
+    }
+    coverageEl.textContent = `${mediaCoverage.detected.length} of ${mediaCoverage.indexed.length} indexed files have faces`;
   } catch {
     coverageEl.textContent = "";
   }
@@ -493,6 +495,11 @@ function renderFavMediaCard(file) {
   // refreshMedia(true) is the only fetch, not two back to back.
   card.appendChild(
     renderMediaCardMeta(file, (tag) => {
+      // Clear a stale prefix filter (left over from an earlier Albums
+      // click) so it doesn't silently AND with this tag filter and
+      // narrow the results in a way nothing on screen explains.
+      mediaPrefixFilter = null;
+      photoSearchInput.value = "";
       mediaTagFilter = tag;
       switchTab("photos");
     }),
@@ -655,7 +662,9 @@ async function renamePerson(id, name) {
 
 async function mergePerson(sourceId, targetId) {
   if (
-    !confirm("Merge this person into the selected one? This cannot be undone.")
+    !window.confirm(
+      "Merge this person into the selected one? This cannot be undone.",
+    )
   ) {
     renderPersons();
     return;
@@ -673,7 +682,7 @@ async function mergePerson(sourceId, targetId) {
 }
 
 async function deletePerson(id, label) {
-  if (!confirm(`Delete "${label}"? This cannot be undone.`)) return;
+  if (!window.confirm(`Delete "${label}"? This cannot be undone.`)) return;
   try {
     await fetchJson(`/api/media/persons/${encodeURIComponent(id)}`, {
       method: "DELETE",
@@ -687,7 +696,7 @@ async function deletePerson(id, label) {
 async function deleteMediaFile(url) {
   const label = decodeURIComponent(url.split("/").pop() || url);
   if (
-    !confirm(
+    !window.confirm(
       `Delete "${label}"? This removes the file from disk and cannot be undone.`,
     )
   )
@@ -912,49 +921,44 @@ async function fetchAllMedia(search) {
   return files;
 }
 
-function loadAlbums() {
+async function loadAlbums() {
   const term = albumSearchInput.value.trim();
   albumsGrid.innerHTML = "";
   albumsEmptyState.hidden = true;
-  fetchAllMedia(term)
-    .then((files) => {
-      const albums = {};
-      for (const file of files) {
-        const name = decodeURIComponent(file.url.split("/").pop() || file.url);
-        const letter = name.charAt(0).toUpperCase();
-        if (!albums[letter]) albums[letter] = [];
-        albums[letter].push(file);
-      }
-      const keys = Object.keys(albums).sort();
-      if (!keys.length) {
-        albumsEmptyState.hidden = false;
-        return;
-      }
-      for (const letter of keys) {
-        const card = document.createElement("div");
-        card.className = "album-card";
-        card.innerHTML = `<h3>${letter}</h3><p>${albums[letter].length} item${albums[letter].length === 1 ? "" : "s"}</p>`;
-        card.addEventListener("click", () => {
-          activeTab = "photos";
-          sidebarItems.forEach((item) =>
-            item.classList.toggle("active", item.dataset.tab === "photos"),
-          );
-          tabContents.forEach((content) =>
-            content.classList.toggle("active", content.id === "tab-photos"),
-          );
-          // Prefix (startsWith), not a substring search — otherwise
-          // clicking "A" would also pull in e.g. "banana.jpg".
-          photoSearchInput.value = letter;
-          photoSearchTerm = "";
-          mediaPrefixFilter = letter;
-          refreshMedia(true);
-        });
-        albumsGrid.appendChild(card);
-      }
-    })
-    .catch(() => {
-      albumsEmptyState.hidden = false;
+  const files = await fetchAllMedia(term);
+  const albums = {};
+  for (const file of files) {
+    const name = decodeURIComponent(file.url.split("/").pop() || file.url);
+    const letter = name.charAt(0).toUpperCase();
+    if (!albums[letter]) albums[letter] = [];
+    albums[letter].push(file);
+  }
+  const keys = Object.keys(albums).sort();
+  if (!keys.length) {
+    albumsEmptyState.hidden = false;
+    return;
+  }
+  for (const letter of keys) {
+    const card = document.createElement("div");
+    card.className = "album-card";
+    card.innerHTML = `<h3>${letter}</h3><p>${albums[letter].length} item${albums[letter].length === 1 ? "" : "s"}</p>`;
+    card.addEventListener("click", () => {
+      activeTab = "photos";
+      sidebarItems.forEach((item) =>
+        item.classList.toggle("active", item.dataset.tab === "photos"),
+      );
+      tabContents.forEach((content) =>
+        content.classList.toggle("active", content.id === "tab-photos"),
+      );
+      // Prefix (startsWith), not a substring search — otherwise
+      // clicking "A" would also pull in e.g. "banana.jpg".
+      photoSearchInput.value = letter;
+      photoSearchTerm = "";
+      mediaPrefixFilter = letter;
+      refreshMedia(true);
     });
+    albumsGrid.appendChild(card);
+  }
 }
 
 albumSearchInput.addEventListener("input", () => {
