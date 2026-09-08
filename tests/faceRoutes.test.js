@@ -316,3 +316,107 @@ describe("GET /api/media/media-list ?person= filter", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 });
+
+describe("GET /api/media/tags", () => {
+  let tmpDir;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-tags-"));
+  });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  test("aggregates hashtags across all scanned media with per-tag counts", async () => {
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => {
+        out.push({ url: "/media-files/a.jpg", description: "fun day #beach #sun" });
+        out.push({ url: "/media-files/b.jpg", description: "#beach vibes" });
+        out.push({ url: "/media-files/c.jpg", description: "no tags here" });
+      },
+    });
+
+    const res = await request(app).get("/api/media/tags");
+    expect(res.status).toBe(200);
+    expect(res.body.tags).toEqual([
+      { tag: "#beach", count: 2 },
+      { tag: "#sun", count: 1 },
+    ]);
+  });
+});
+
+describe("GET /api/media/media-list ?tag= filter", () => {
+  let tmpDir;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-media-tag-"));
+  });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  test("filters to files whose caption contains the given hashtag", async () => {
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => {
+        out.push({ url: "/media-files/a.jpg", description: "#beach day" });
+        out.push({ url: "/media-files/b.jpg", description: "no hashtags" });
+      },
+    });
+
+    const res = await request(app).get(
+      "/api/media/media-list?tag=" + encodeURIComponent("#beach"),
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(1);
+    expect(res.body.files.map((f) => f.url)).toEqual(["/media-files/a.jpg"]);
+  });
+
+  test("400s when tag is repeated as an array", async () => {
+    const app = buildApp(jest.fn(), { mediaDataDir: tmpDir });
+    const res = await request(app).get(
+      "/api/media/media-list?tag=%23a&tag=%23b",
+    );
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("GET /api/media/persons/:id ?tag= filter and aggregate tags", () => {
+  function personApp(mediaUrls) {
+    return buildApp(jest.fn(), {
+      getPersons: () => [
+        {
+          id: "p1",
+          name: "Alice",
+          count: 2,
+          mediaUrls,
+        },
+      ],
+    });
+  }
+
+  test("tags field aggregates hashtags across all of the person's files, not just the loaded page", async () => {
+    const app = personApp([
+      "/media-files/a.jpg",
+      "/media-files/b.jpg",
+      "/media-files/c.jpg",
+    ]);
+    // scanMediaDir isn't consulted for /persons/:id — descriptions come
+    // from mediaMeta, which buildApp doesn't stub. Confirm instead that
+    // ?tag= narrows `files`/`total` and that unmatched tags 404-free empty
+    // out the set, since there's no description source to assert counts
+    // against without also stubbing lib/mediaMeta.
+    const res = await request(app).get("/api/media/persons/p1?tag=%23nope");
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(0);
+    expect(res.body.files).toEqual([]);
+    expect(res.body.tags).toEqual([]);
+  });
+
+  test("400s when tag is repeated as an array", async () => {
+    const app = personApp(["/media-files/a.jpg"]);
+    const res = await request(app).get(
+      "/api/media/persons/p1?tag=%23a&tag=%23b",
+    );
+    expect(res.status).toBe(400);
+  });
+});

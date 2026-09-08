@@ -7,18 +7,46 @@
     <link rel="stylesheet" href="/app.css" />
 </head>
 <body>
-    <header>
-        <a href="/" class="back-link">&larr; All persons</a>
-        <h1 id="person-title">Loading…</h1>
-        <div id="person-meta" class="status-bar"></div>
-    </header>
+    <nav class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <h1>face-people-indexer</h1>
+            <button class="sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar">&#9664;</button>
+        </div>
+        <div class="sidebar-nav">
+            <a class="sidebar-item active" href="/">
+                <span class="sidebar-icon" aria-hidden="true">&#128100;</span>
+                <span class="sidebar-label">People</span>
+            </a>
+            <a class="sidebar-item" href="/?tab=photos">
+                <span class="sidebar-icon" aria-hidden="true">&#128247;</span>
+                <span class="sidebar-label">Photos</span>
+            </a>
+            <a class="sidebar-item" href="/?tab=albums">
+                <span class="sidebar-icon" aria-hidden="true">&#128193;</span>
+                <span class="sidebar-label">Albums</span>
+            </a>
+            <a class="sidebar-item" href="/?tab=favorites">
+                <span class="sidebar-icon" aria-hidden="true">&#9733;</span>
+                <span class="sidebar-label">Favorites</span>
+            </a>
+        </div>
+    </nav>
 
-    <main>
-        <p id="person-error" class="empty-state" hidden></p>
-        <div id="person-tag-filter" class="tag-filter-bar" hidden></div>
-        <section id="person-media-grid" class="media-grid"></section>
-        <p id="person-empty-state" class="empty-state" hidden>No media found for this person.</p>
-    </main>
+    <div class="main-content" id="main-content">
+        <header>
+            <a href="/" class="back-link">&larr; All persons</a>
+            <h1 id="person-title">Loading…</h1>
+            <div id="person-meta" class="status-bar"></div>
+        </header>
+
+        <main>
+            <p id="person-error" class="empty-state" hidden></p>
+            <div id="person-tag-list" class="tag-list-bar" hidden></div>
+            <div id="person-tag-filter" class="tag-filter-bar" hidden></div>
+            <section id="person-media-grid" class="media-grid"></section>
+            <p id="person-empty-state" class="empty-state" hidden>No media found for this person.</p>
+        </main>
+    </div>
 
     <script src="/common.js"></script>
     <script src="/lightbox.js"></script>

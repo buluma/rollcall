@@ -3,17 +3,28 @@
 const titleEl = document.getElementById("person-title");
 const metaEl = document.getElementById("person-meta");
 const errorEl = document.getElementById("person-error");
+const tagListEl = document.getElementById("person-tag-list");
 const tagFilterEl = document.getElementById("person-tag-filter");
 const gridEl = document.getElementById("person-media-grid");
 const emptyStateEl = document.getElementById("person-empty-state");
 
 let currentFiles = [];
+let currentTags = [];
 let tagFilter = null;
 let favoriteUrls = new Set();
+// Bumped on every loadPerson() call; a response only gets to commit
+// currentFiles/currentTags/the rendered page if it's still the most
+// recently issued request — otherwise two tag clicks in quick succession
+// (or a delete racing a filter change) could let an older, slower
+// response land after a newer one already did.
+let loadPersonRequestId = 0;
 
+// Filtering by tag is server-side (see loadPerson) — the person's media
+// can be paginated, so a client-side filter over just the loaded page
+// would silently miss matches on later pages.
 function setTagFilter(tag) {
   tagFilter = tag;
-  renderGrid();
+  loadPerson();
 }
 
 async function loadFavorites() {
@@ -53,13 +64,6 @@ async function toggleFav(file) {
   }
 }
 
-function visibleFiles() {
-  if (!tagFilter) return currentFiles;
-  return currentFiles.filter((file) =>
-    extractHashtags(file.description).includes(tagFilter),
-  );
-}
-
 function renderTagFilterBar() {
   tagFilterEl.innerHTML = "";
   tagFilterEl.hidden = !tagFilter;
@@ -76,20 +80,37 @@ function renderTagFilterBar() {
   tagFilterEl.appendChild(clearBtn);
 }
 
+// All hashtags used anywhere in this person's captions, each a clickable
+// chip (server-aggregated across every file of theirs, not just the
+// current page — see the `tags` field on GET /persons/:id).
+function renderTagListBar() {
+  tagListEl.innerHTML = "";
+  tagListEl.hidden = currentTags.length === 0;
+  for (const { tag, count } of currentTags) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "tag-chip" + (tag === tagFilter ? " active" : "");
+    chip.textContent = `${tag} (${count})`;
+    chip.onclick = () => setTagFilter(tag === tagFilter ? null : tag);
+    tagListEl.appendChild(chip);
+  }
+}
+
 function renderGrid() {
   gridEl.innerHTML = "";
-  const files = visibleFiles();
-  emptyStateEl.hidden = files.length > 0;
+  emptyStateEl.hidden = currentFiles.length > 0;
   emptyStateEl.textContent = tagFilter
     ? `No media matches ${tagFilter}.`
     : "No media found for this person.";
-  for (const file of files) {
+  for (const file of currentFiles) {
     gridEl.appendChild(renderMediaCard(file));
   }
+  renderTagListBar();
   renderTagFilterBar();
 }
 
 function renderMediaCard(file) {
+  emptyStateEl.hidden = true;
   const card = document.createElement("div");
   card.className = "media-card";
 
@@ -172,7 +193,7 @@ function renderMediaCard(file) {
 async function deleteMediaFile(file) {
   const label = decodeURIComponent(file.url.split("/").pop() || file.url);
   if (
-    !confirm(
+    !window.confirm(
       `Delete "${label}"? This removes the file from disk and cannot be undone.`,
     )
   )
@@ -190,6 +211,7 @@ async function deleteMediaFile(file) {
 }
 
 async function loadPerson() {
+  const requestId = ++loadPersonRequestId;
   const id = new URLSearchParams(window.location.search).get("id");
   if (!id) {
     titleEl.textContent = "No person specified";
@@ -203,9 +225,11 @@ async function loadPerson() {
   gridEl.innerHTML = "";
 
   try {
+    const query = tagFilter ? `?tag=${encodeURIComponent(tagFilter)}` : "";
     const person = await fetchJson(
-      `/api/media/persons/${encodeURIComponent(id)}`,
+      `/api/media/persons/${encodeURIComponent(id)}${query}`,
     );
+    if (requestId !== loadPersonRequestId) return; // superseded by a newer request
     document.title = `${person.name || person.id} — face-people-indexer`;
 
     // person.name is free-text (renamed via the UI, could be anything)
@@ -229,13 +253,15 @@ async function loadPerson() {
         : "—";
     metaEl.textContent =
       `${person.count} face${person.count === 1 ? "" : "s"} · confidence ${confidence} · ` +
-      `${person.files.length} media file${person.files.length === 1 ? "" : "s"}`;
+      `${person.total} media file${person.total === 1 ? "" : "s"}` +
+      (tagFilter ? ` matching ${tagFilter}` : "");
 
     currentFiles = person.files || [];
-    tagFilter = null; // a reload (e.g. after a delete) drops any active filter
+    currentTags = person.tags || [];
     await loadFavorites();
     renderGrid();
   } catch (err) {
+    if (requestId !== loadPersonRequestId) return; // superseded by a newer request
     // Also the expected path once the last file for this person gets
     // deleted — the person itself is gone (404), not a real failure.
     titleEl.textContent = "Could not load person";
@@ -245,4 +271,5 @@ async function loadPerson() {
 }
 
 resyncStoredToken();
+wireSidebarToggle();
 loadPerson();

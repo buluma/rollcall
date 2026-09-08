@@ -7,50 +7,88 @@
     <link rel="stylesheet" href="/app.css" />
 </head>
 <body>
-    <header>
-        <h1>face-people-indexer</h1>
-        <div id="status-bar" class="status-bar">Loading status…</div>
-    </header>
+    <nav class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <h1>face-people-indexer</h1>
+            <button class="sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar">&#9664;</button>
+        </div>
+        <div class="sidebar-nav">
+            <button class="sidebar-item active" data-tab="people">
+                <span class="sidebar-icon" aria-hidden="true">&#128100;</span>
+                <span class="sidebar-label">People</span>
+            </button>
+            <button class="sidebar-item" data-tab="photos">
+                <span class="sidebar-icon" aria-hidden="true">&#128247;</span>
+                <span class="sidebar-label">Photos</span>
+            </button>
+            <button class="sidebar-item" data-tab="albums">
+                <span class="sidebar-icon" aria-hidden="true">&#128193;</span>
+                <span class="sidebar-label">Albums</span>
+            </button>
+            <button class="sidebar-item" data-tab="favorites">
+                <span class="sidebar-icon" aria-hidden="true">&#9733;</span>
+                <span class="sidebar-label">Favorites</span>
+            </button>
+        </div>
+    </nav>
 
-    <main>
-        <section class="toolbar">
-            <input id="search" type="search" placeholder="Search persons…" />
-            <label class="checkbox-label">
-                <input id="hide-singles" type="checkbox" checked />
-                Hide single-face persons
-            </label>
-            <button id="scan-btn">Scan &amp; index media</button>
-            <span id="coverage" class="coverage"></span>
-        </section>
+    <div class="main-content" id="main-content">
+        <header>
+            <div id="status-bar" class="status-bar">Loading status&#8230;</div>
+        </header>
 
-        <section class="download-bar">
-            <input
-                id="download-url"
-                type="url"
-                placeholder="Paste a TikTok video/photo link…"
-                aria-label="TikTok video or photo link"
-            />
-            <select id="download-quality" aria-label="Download quality">
-                <option value="">Standard</option>
-                <option value="hd">HD</option>
-            </select>
-            <button id="download-btn">Download</button>
-            <span id="download-status" class="download-status" role="status"></span>
-        </section>
+        <main>
+            <div class="tab-content active" id="tab-people">
+                <section class="toolbar">
+                    <input id="search" type="search" placeholder="Search persons&#8230;" />
+                    <label class="checkbox-label">
+                        <input id="hide-singles" type="checkbox" checked />
+                        Hide single-face persons
+                    </label>
+                    <button id="scan-btn">Scan &amp; index media</button>
+                    <span id="coverage" class="coverage"></span>
+                </section>
+                <section class="download-bar">
+                    <input id="download-url" type="url" placeholder="Paste a TikTok video/photo link&#8230;" aria-label="TikTok video or photo link" />
+                    <select id="download-quality" aria-label="Download quality">
+                        <option value="">Standard</option>
+                        <option value="hd">HD</option>
+                    </select>
+                    <button id="download-btn">Download</button>
+                    <span id="download-status" class="download-status" role="status"></span>
+                </section>
+                <section id="persons-grid" class="persons-grid"></section>
+                <p id="empty-state" class="empty-state" hidden>No persons indexed yet. Set FACE_MEDIA_DIR and click "Scan &amp; index media".</p>
+                <button id="persons-load-more" class="load-more" hidden>Load more persons</button>
+            </div>
 
-        <section id="persons-grid" class="persons-grid"></section>
-        <p id="empty-state" class="empty-state" hidden>No persons indexed yet. Set FACE_MEDIA_DIR and click "Scan &amp; index media".</p>
-        <button id="persons-load-more" class="load-more" hidden>Load more persons</button>
+            <div class="tab-content" id="tab-photos">
+                <div id="media-date-indicator" class="date-sticky-indicator" hidden></div>
+                <div class="tab-toolbar">
+                    <input id="photo-search" type="search" class="search-input" placeholder="Search media&#8230;" />
+                    <button id="fav-pill" class="favorite-pill">&#9733; Favorites</button>
+                </div>
+                <div id="media-tag-list" class="tag-list-bar" hidden></div>
+                <div id="media-tag-filter" class="tag-filter-bar" hidden></div>
+                <section id="media-grid" class="media-grid"></section>
+                <p id="media-empty-state" class="empty-state" hidden>No media files yet &#8212; download something or drop files into FACE_MEDIA_DIR.</p>
+                <button id="media-load-more" class="load-more" hidden>Load more media</button>
+            </div>
 
-        <h2 class="section-heading">Media library</h2>
-        <section class="toolbar media-toolbar">
-            <button id="fav-filter-btn" class="filter-btn">★ Favorites</button>
-            <button id="all-media-btn" class="filter-btn active">All Media</button>
-        </section>
-        <section id="media-grid" class="media-grid"></section>
-        <p id="media-empty-state" class="empty-state" hidden>No media files yet — download something or drop files into FACE_MEDIA_DIR.</p>
-        <button id="media-load-more" class="load-more" hidden>Load more media</button>
-    </main>
+            <div class="tab-content" id="tab-albums">
+                <div class="tab-toolbar">
+                    <input id="album-search" type="search" class="search-input" placeholder="Search albums&#8230;" />
+                </div>
+                <div class="albums-grid" id="albums-grid"></div>
+                <p id="albums-empty-state" class="empty-state" hidden>No albums to display yet.</p>
+            </div>
+
+            <div class="tab-content" id="tab-favorites">
+                <section id="fav-media-grid" class="media-grid"></section>
+                <p id="fav-empty-state" class="empty-state" hidden>No favorites yet &#8212; click the star on any media card.</p>
+            </div>
+        </main>
+    </div>
 
     <script src="/common.js"></script>
     <script src="/lightbox.js"></script>

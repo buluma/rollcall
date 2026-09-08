@@ -1,5 +1,5 @@
 'use strict';
-/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay */
+/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
@@ -106,9 +106,9 @@ function extractHashtags(description) {
 // optional: files with no captured metadata (predates this feature, or
 // wasn't downloaded via /tiktok/download) render nothing here, no empty
 // gaps. `onTagClick(tag)`, if given, is what makes a hashtag chip clickable
-// — omitted on app.js's paginated main grid (a click there could only ever
-// filter what's already loaded, which would be misleadingly incomplete);
-// person.js passes one, since a person's file list is loaded in full.
+// — both pages pass one; the filter it triggers runs server-side (see
+// setTagFilter() in each page's own script), so it applies across all of
+// that page's matching files, not just whatever's currently loaded.
 function renderMediaCardMeta(file, onTagClick) {
     const frag = document.createDocumentFragment();
 
@@ -232,4 +232,40 @@ function wireHoverPlay(video) {
         video.currentTime = 0;
         video.muted = true; // reset so the next hover attempts sound again
     });
+}
+
+// Collapse/expand for the #sidebar nav (shared by index.html and
+// person.html) — state persists across both pages via one localStorage
+// key, since it's the same physical sidebar element on each.
+function wireSidebarToggle() {
+    const sidebar = document.getElementById('sidebar');
+    const sidebarToggle = document.getElementById('sidebar-toggle');
+    const mainContent = document.getElementById('main-content');
+    if (!sidebar || !sidebarToggle || !mainContent) return;
+
+    let collapsed = false;
+
+    function apply() {
+        sidebar.classList.toggle('collapsed', collapsed);
+        mainContent.classList.toggle('expanded', collapsed);
+        sidebarToggle.textContent = collapsed ? '▶' : '◀';
+    }
+
+    sidebarToggle.addEventListener('click', () => {
+        collapsed = !collapsed;
+        apply();
+        try {
+            localStorage.setItem('sidebarCollapsed', String(collapsed));
+        } catch {
+            // Private browsing / storage disabled — the toggle still works
+            // for this load, it just won't be remembered next time.
+        }
+    });
+
+    try {
+        collapsed = localStorage.getItem('sidebarCollapsed') === 'true';
+    } catch {
+        // localStorage unavailable — just start expanded (the default).
+    }
+    apply();
 }
