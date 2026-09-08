@@ -380,6 +380,69 @@ describe("GET /api/media/media-list ?tag= filter", () => {
   });
 });
 
+describe("GET /api/media/storage-stats", () => {
+  let tmpDir;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-storage-"));
+  });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  test("sums file sizes recursively across subdirectories", async () => {
+    fs.writeFileSync(path.join(tmpDir, "a.jpg"), Buffer.alloc(10));
+    fs.mkdirSync(path.join(tmpDir, "sub"));
+    fs.writeFileSync(path.join(tmpDir, "sub", "b.mp4"), Buffer.alloc(25));
+
+    const app = buildApp(jest.fn(), { mediaDataDir: tmpDir });
+    const res = await request(app).get("/api/media/storage-stats");
+    expect(res.status).toBe(200);
+    expect(res.body.mediaBytes).toBe(35);
+  });
+
+  test("500s when mediaDataDir is unreadable", async () => {
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: path.join(tmpDir, "does-not-exist"),
+    });
+    const res = await request(app).get("/api/media/storage-stats");
+    expect(res.status).toBe(500);
+  });
+
+  // A permissions failure on a nested subdirectory used to be swallowed by
+  // the same catch that (correctly) skips a dir removed mid-walk (ENOENT),
+  // so the response came back 200 with a total silently short by whatever
+  // was under the unreadable subtree instead of the documented 500.
+  test("500s (rather than under-counting) when a nested subdirectory is unreadable", async () => {
+    fs.writeFileSync(path.join(tmpDir, "a.jpg"), Buffer.alloc(10));
+    const lockedDir = path.join(tmpDir, "locked");
+    fs.mkdirSync(lockedDir);
+    fs.writeFileSync(path.join(lockedDir, "b.mp4"), Buffer.alloc(25));
+
+    // Inject a deterministic EACCES on the nested dir's own readdir call
+    // rather than chmod(0o000) — chmod is a no-op against root's own
+    // readdir, which would let this test pass under a root-run CI without
+    // ever exercising the code path it's meant to cover.
+    const realReaddirSync = fs.readdirSync;
+    const spy = jest
+      .spyOn(fs, "readdirSync")
+      .mockImplementation((dir, ...rest) => {
+        if (dir === lockedDir) {
+          const err = new Error("EACCES: permission denied, scandir");
+          err.code = "EACCES";
+          throw err;
+        }
+        return realReaddirSync(dir, ...rest);
+      });
+    try {
+      const app = buildApp(jest.fn(), { mediaDataDir: tmpDir });
+      const res = await request(app).get("/api/media/storage-stats");
+      expect(res.status).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe("GET /api/media/persons/:id ?tag= filter and aggregate tags", () => {
   function personApp(mediaUrls) {
     return buildApp(jest.fn(), {
