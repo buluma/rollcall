@@ -692,6 +692,9 @@ button.tag-chip:hover {
     background: none;
     width: 100%;
     text-align: left;
+    /* person.html renders these as <a> (index.html uses <button>) — an <a>
+       gets the browser's default underline unless reset here. */
+    text-decoration: none;
 }
 .sidebar-item:hover {
     background: var(--bg);
