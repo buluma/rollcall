@@ -485,7 +485,18 @@ function renderFavMediaCard(file) {
   row.appendChild(deleteBtn);
 
   card.appendChild(row);
-  card.appendChild(renderMediaCardMeta(file));
+  // setTagFilter alone would set mediaTagFilter and refresh the Photos
+  // tab's (hidden) grid with no visible effect — switch to it too, same
+  // as clicking a tag on the Photos tab itself but from a tab where that
+  // grid isn't the one on screen. Sets the filter directly (rather than
+  // calling setTagFilter, which also refreshes) so switchTab's own
+  // refreshMedia(true) is the only fetch, not two back to back.
+  card.appendChild(
+    renderMediaCardMeta(file, (tag) => {
+      mediaTagFilter = tag;
+      switchTab("photos");
+    }),
+  );
 
   return card;
 }
