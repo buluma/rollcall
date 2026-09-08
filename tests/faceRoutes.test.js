@@ -380,6 +380,35 @@ describe("GET /api/media/media-list ?tag= filter", () => {
   });
 });
 
+describe("GET /api/media/storage-stats", () => {
+  let tmpDir;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-storage-"));
+  });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  test("sums file sizes recursively across subdirectories", async () => {
+    fs.writeFileSync(path.join(tmpDir, "a.jpg"), Buffer.alloc(10));
+    fs.mkdirSync(path.join(tmpDir, "sub"));
+    fs.writeFileSync(path.join(tmpDir, "sub", "b.mp4"), Buffer.alloc(25));
+
+    const app = buildApp(jest.fn(), { mediaDataDir: tmpDir });
+    const res = await request(app).get("/api/media/storage-stats");
+    expect(res.status).toBe(200);
+    expect(res.body.mediaBytes).toBe(35);
+  });
+
+  test("500s when mediaDataDir is unreadable", async () => {
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: path.join(tmpDir, "does-not-exist"),
+    });
+    const res = await request(app).get("/api/media/storage-stats");
+    expect(res.status).toBe(500);
+  });
+});
+
 describe("GET /api/media/persons/:id ?tag= filter and aggregate tags", () => {
   function personApp(mediaUrls) {
     return buildApp(jest.fn(), {
