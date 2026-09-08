@@ -71,7 +71,7 @@ driving its own retry loop doesn't have to infer one from `getStatus()`:
 | `FACE_SIDECAR_URL` | `http://127.0.0.1:8011` | tgdl-faces sidecar base URL |
 | `FACE_SIDECAR_TIMEOUT_MS` | `60000` | Per-request timeout to the sidecar |
 | `FACE_CLUSTER_TIMEOUT_MS` | `300000` | Timeout for the `/cluster` call |
-| `FACE_CLUSTER_EPSILON` | `1.05` | DBSCAN eps for person clustering |
+| `FACE_CLUSTER_EPSILON` | `0.98` | DBSCAN eps for person clustering |
 | `FACE_CLUSTER_MIN_POINTS` | `2` | DBSCAN min points |
 | `FACE_PRIMARY_PATH_MODE` | `false` | Send file paths instead of base64 to `/detect` (only if sidecar shares your filesystem) |
 | `FACE_SCAN_VIDEO` | `true` | Whether to sample frames from videos |
