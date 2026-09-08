@@ -33,6 +33,33 @@ header {
     border-bottom: 1px solid var(--border);
 }
 
+/* Sticky header — plain on its own (index.html) or as the top of a
+   .sticky-top group that also pins a tag list beneath it (person.html).
+   Both need the same top/z-index/background; a shared .sticky-top class
+   would double up the sticky offset on person.html (header inside a
+   sticky wrapper doesn't need to be sticky itself), so this is kept as
+   two selectors sharing one declaration block instead. */
+header,
+.sticky-top {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--bg);
+}
+
+/* Inside a .sticky-top group, the border moves from header (which would
+   otherwise draw a line between it and the tag list) to the group's own
+   bottom edge. */
+.sticky-top header {
+    border-bottom: none;
+}
+
+.sticky-top .tag-list-bar {
+    margin: 0;
+    padding: 0 24px 12px;
+    border-bottom: 1px solid var(--border);
+}
+
 h1 {
     margin: 0 0 8px;
     font-size: 18px;
