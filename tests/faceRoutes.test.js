@@ -413,22 +413,32 @@ describe("GET /api/media/storage-stats", () => {
   // so the response came back 200 with a total silently short by whatever
   // was under the unreadable subtree instead of the documented 500.
   test("500s (rather than under-counting) when a nested subdirectory is unreadable", async () => {
-    if (process.getuid && process.getuid() === 0) {
-      // chmod 000 doesn't block root's own readdir — skip under root (CI
-      // containers commonly run as root, where this race can't reproduce).
-      return;
-    }
     fs.writeFileSync(path.join(tmpDir, "a.jpg"), Buffer.alloc(10));
     const lockedDir = path.join(tmpDir, "locked");
     fs.mkdirSync(lockedDir);
     fs.writeFileSync(path.join(lockedDir, "b.mp4"), Buffer.alloc(25));
-    fs.chmodSync(lockedDir, 0o000);
+
+    // Inject a deterministic EACCES on the nested dir's own readdir call
+    // rather than chmod(0o000) — chmod is a no-op against root's own
+    // readdir, which would let this test pass under a root-run CI without
+    // ever exercising the code path it's meant to cover.
+    const realReaddirSync = fs.readdirSync;
+    const spy = jest
+      .spyOn(fs, "readdirSync")
+      .mockImplementation((dir, ...rest) => {
+        if (dir === lockedDir) {
+          const err = new Error("EACCES: permission denied, scandir");
+          err.code = "EACCES";
+          throw err;
+        }
+        return realReaddirSync(dir, ...rest);
+      });
     try {
       const app = buildApp(jest.fn(), { mediaDataDir: tmpDir });
       const res = await request(app).get("/api/media/storage-stats");
       expect(res.status).toBe(500);
     } finally {
-      fs.chmodSync(lockedDir, 0o755);
+      spy.mockRestore();
     }
   });
 });
