@@ -15,6 +15,10 @@
     <main>
         <section class="toolbar">
             <input id="search" type="search" placeholder="Search persons…" />
+            <label class="checkbox-label">
+                <input id="hide-singles" type="checkbox" checked />
+                Hide single-face persons
+            </label>
             <button id="scan-btn">Scan &amp; index media</button>
             <span id="coverage" class="coverage"></span>
         </section>
@@ -39,6 +43,10 @@
         <button id="persons-load-more" class="load-more" hidden>Load more persons</button>
 
         <h2 class="section-heading">Media library</h2>
+        <section class="toolbar media-toolbar">
+            <button id="fav-filter-btn" class="filter-btn">★ Favorites</button>
+            <button id="all-media-btn" class="filter-btn active">All Media</button>
+        </section>
         <section id="media-grid" class="media-grid"></section>
         <p id="media-empty-state" class="empty-state" hidden>No media files yet — download something or drop files into FACE_MEDIA_DIR.</p>
         <button id="media-load-more" class="load-more" hidden>Load more media</button>
