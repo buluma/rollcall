@@ -190,6 +190,35 @@ describe('buildIndex retries a file after a transient detection failure', () => 
             '/media-files/transient.jpg',
         ]);
     });
+
+    // A file listed in allMediaFiles but missing on disk at the moment
+    // indexFile() gets to it (write still in flight, deleted between the
+    // scan's file list being built and this file's turn) used to be
+    // reported ok:true with zero faces — permanently marking it indexed
+    // with nothing ever looking at it again.
+    test('a file missing on disk is left eligible for retry, not marked indexed', async () => {
+        const detectFaces = jest.fn().mockResolvedValue({ ok: true, faces: [] });
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces,
+        }));
+
+        // Deliberately not written to mediaDir.
+        const files = [{ url: '/media-files/missing.jpg', type: 'image' }];
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const result = await faceIndexer.buildIndex(files);
+
+        expect(detectFaces).not.toHaveBeenCalled();
+        expect(result.retryable).toBe(true);
+        expect(faceIndexer.getFaceCoverage().indexed).toEqual([]);
+
+        // Once the file actually shows up, a later scan indexes it normally.
+        fs.writeFileSync(path.join(mediaDir, 'missing.jpg'), 'bytes');
+        await faceIndexer.buildIndex(files);
+        expect(detectFaces).toHaveBeenCalledTimes(1);
+        expect(faceIndexer.getFaceCoverage().indexed).toEqual(['/media-files/missing.jpg']);
+    });
 });
 
 describe('rebuildPersons does not produce or perpetuate duplicate default names', () => {
@@ -375,6 +404,64 @@ describe('rebuildPersons does not produce or perpetuate duplicate default names'
         const person = faceIndexer._private.loadIndex().persons.find((p) => p.id === 'p1');
         expect(person.name).toBe('Person 5');
         expect(person.nameSource).toBe('custom');
+    });
+});
+
+describe('rebuildPersons turns DBSCAN noise into singleton persons', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-data-'));
+        process.env.FACE_MEDIA_DIR = mediaDir;
+        process.env.FACE_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    // A single appearance of someone new falls below FACE_CLUSTER_MIN_POINTS
+    // (default 2) and comes back as sidecar "noise" rather than a cluster.
+    // That used to be dropped outright — a face detected on the media card
+    // with nobody to show for it in the persons grid.
+    test('a lone face below min_points still becomes a person, not nothing', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'solo.jpg'), 'bytes');
+
+        const embedding = new Array(512).fill(0.4);
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: true,
+                faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding }],
+            }),
+            // Sidecar found one face and couldn't cluster it with anything
+            // else — reported as noise, not a cluster.
+            clusterFaces: jest.fn(async () => ({
+                ok: true,
+                clusters: [],
+                noise: [0],
+            })),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex([{ url: '/media-files/solo.jpg', type: 'image' }]);
+
+        const persons = faceIndexer.getPersons();
+        expect(persons).toHaveLength(1);
+        expect(persons[0].count).toBe(1);
+        expect(persons[0].mediaUrls).toEqual(['/media-files/solo.jpg']);
     });
 });
 
