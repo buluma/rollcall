@@ -408,6 +408,19 @@ button.tag-chip:hover {
     background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
+.tag-list-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 12px;
+}
+
+.tag-list-bar .tag-chip.active {
+    background: var(--accent);
+    color: var(--accent-contrast, #fff);
+}
+
 .tag-filter-bar {
     display: flex;
     align-items: center;
@@ -575,4 +588,231 @@ button.tag-chip:hover {
     font-size: 12px;
     padding: 4px 10px;
     border-radius: 999px;
+}
+
+/* ── Sidebar ── */
+.sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 200px;
+    height: 100vh;
+    background: var(--card-bg);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    z-index: 50;
+    transition: width 0.2s ease;
+    overflow: hidden;
+}
+.sidebar.collapsed {
+    width: 60px;
+}
+.sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 12px;
+    border-bottom: 1px solid var(--border);
+    min-height: 56px;
+}
+.sidebar-header h1 {
+    font-size: 15px;
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+}
+.sidebar.collapsed .sidebar-header h1 {
+    display: none;
+}
+.sidebar-toggle {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 18px;
+    color: var(--muted);
+    padding: 4px 6px;
+    border-radius: 4px;
+    flex-shrink: 0;
+}
+.sidebar-toggle:hover {
+    color: var(--text);
+    background: var(--bg);
+}
+.sidebar-nav {
+    display: flex;
+    flex-direction: column;
+    padding: 8px;
+    gap: 2px;
+    flex: 1;
+}
+.sidebar-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 14px;
+    color: var(--muted);
+    transition: background 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+    border: none;
+    background: none;
+    width: 100%;
+    text-align: left;
+}
+.sidebar-item:hover {
+    background: var(--bg);
+    color: var(--text);
+}
+.sidebar-item.active {
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+    color: var(--accent);
+    font-weight: 600;
+}
+.sidebar-item .sidebar-icon {
+    font-size: 18px;
+    width: 24px;
+    text-align: center;
+    flex-shrink: 0;
+}
+.sidebar-item .sidebar-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.sidebar.collapsed .sidebar-label {
+    display: none;
+}
+
+/* ── Main content ── */
+.main-content {
+    margin-left: 200px;
+    transition: margin-left 0.2s ease;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+.sidebar.collapsed ~ .main-content,
+.main-content.expanded {
+    margin-left: 60px;
+}
+
+/* ── Tab bar ── */
+.tab-bar {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    padding: 0 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--card-bg);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+.tab-btn {
+    padding: 12px 20px;
+    border: none;
+    background: none;
+    cursor: pointer;
+    font-size: 14px;
+    color: var(--muted);
+    border-bottom: 2px solid transparent;
+    transition: color 0.15s ease, border-color 0.15s ease;
+    white-space: nowrap;
+}
+.tab-btn:hover {
+    color: var(--text);
+}
+.tab-btn.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+    font-weight: 600;
+}
+.tab-content {
+    display: none;
+    padding: 16px 24px 40px;
+    flex: 1;
+}
+.tab-content.active {
+    display: block;
+}
+
+/* ── Toolbar (tab toolbar) ── */
+.tab-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+}
+.tab-toolbar .search-input {
+    flex: 1;
+    max-width: 360px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card-bg);
+    color: var(--text);
+    font-size: 14px;
+}
+.favorite-pill {
+    padding: 6px 16px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--card-bg);
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+}
+.favorite-pill:hover {
+    border-color: var(--accent);
+}
+.favorite-pill.active {
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+/* ── Person grid (in sidebar nav context) ── */
+.people-section {
+    /* existing styles preserved, now just a tab panel */
+}
+
+/* ── Responsive ── */
+@media (max-width: 768px) {
+    .sidebar {
+        width: 60px;
+    }
+    .sidebar-header h1 {
+        display: none;
+    }
+    .sidebar-label {
+        display: none;
+    }
+    .main-content {
+        margin-left: 60px;
+    }
+}
+
+/* ── Cover view for albums ── */
+.albums-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 14px;
+}
+.album-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    cursor: pointer;
+}
+.album-card:hover {
+    border-color: var(--accent);
 }

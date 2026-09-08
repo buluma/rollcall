@@ -13,18 +13,26 @@ const downloadBtn = document.getElementById("download-btn");
 const downloadStatus = document.getElementById("download-status");
 const mediaGrid = document.getElementById("media-grid");
 const mediaEmptyState = document.getElementById("media-empty-state");
+const mediaTagListEl = document.getElementById("media-tag-list");
+const mediaTagFilterEl = document.getElementById("media-tag-filter");
 const personsLoadMoreBtn = document.getElementById("persons-load-more");
 const mediaLoadMoreBtn = document.getElementById("media-load-more");
+const photoSearchInput = document.getElementById("photo-search");
+const favPill = document.getElementById("fav-pill");
+const favMediaGrid = document.getElementById("fav-media-grid");
+const favEmptyState = document.getElementById("fav-empty-state");
+const sidebar = document.getElementById("sidebar");
+const sidebarToggle = document.getElementById("sidebar-toggle");
+const mainContent = document.getElementById("main-content");
+const albumsGrid = document.getElementById("albums-grid");
+const albumsEmptyState = document.getElementById("albums-empty-state");
+const albumSearchInput = document.getElementById("album-search");
 
 const PAGE_SIZE = 60;
 
 let persons = [];
 let personsOffset = 0;
 let personsTotal = 0;
-// Every person's {id, name} — separate from `persons` (which only ever
-// holds the currently-loaded page once pagination is in play) so the
-// "Merge into…" dropdown can offer every person, not just whoever's on
-// screen. Refreshed whenever `persons` is reset (see refreshPersons).
 let allPersonNames = [];
 let searchTerm = "";
 let searchDebounce = null;
@@ -32,27 +40,19 @@ let mediaFiles = [];
 let mediaOffset = 0;
 let mediaTotal = 0;
 let favoriteUrls = new Set();
-let mediaViewMode = "all"; // 'all' | 'favorites';
-// Favorites mode's own data, fetched from /api/media/favorites/media rather
-// than filtered out of mediaFiles (which only ever holds the currently
-// loaded page(s) of the *unfiltered* list) — a favorite outside whatever
-// page happened to be loaded would otherwise render as "no favorites yet"
-// until "Load more" happened to reach it. Same shape of bug persons search
-// had before it moved server-side (see refreshPersons()).
+let mediaViewMode = "all";
 let favoriteMediaFiles = [];
+let photoSearchTerm = "";
+let photoSearchDebounce = null;
+let mediaTags = [];
+let mediaTagFilter = null;
+let activeTab = "people";
+let sidebarCollapsed = false;
 
-// Bumped on every refreshPersons()/refreshMedia() call; a response only gets
-// to mutate state if it's still the most recently issued request for that
-// resource. Without this, a double-clicked "Load more" (two overlapping
-// requests reading the same offset) or a search response that resolves out
-// of order can interleave and corrupt persons/mediaFiles or the offset.
 let personsRequestId = 0;
 let mediaRequestId = 0;
+let favMediaRequestId = 0;
 let mediaCoverage = { indexed: [], detected: [] };
-
-// getStoredToken/setStoredToken/fetchJson/resyncStoredToken now live in
-// common.js (shared with person.js) — loaded before this script, see
-// index.html.
 
 async function refreshStatus() {
   try {
@@ -105,13 +105,9 @@ async function toggleFav(url) {
     } else {
       favoriteUrls.delete(url);
     }
-    // The favorites view's own data (favoriteMediaFiles) doesn't update
-    // itself — re-fetch it so un-starring something while looking at the
-    // Favorites tab actually drops it from view instead of lingering until
-    // the next tab switch.
-    if (mediaViewMode === "favorites") {
-      await refreshMedia(true);
-    } else {
+    if (activeTab === "favorites") {
+      await refreshFavMedia(true);
+    } else if (activeTab === "photos") {
       renderMedia();
     }
   } catch (err) {
@@ -119,43 +115,27 @@ async function toggleFav(url) {
   }
 }
 
-// reset=true starts over from the first page (a fresh scan, a new download,
-// initial load); reset=false appends the next page ("Load more" click) —
-// fetching everything at once stopped scaling once a media dir hit a few
-// hundred files (hundreds of <img>/<video> tags all loading at once).
-// Favorites mode ignores paging entirely (see favoriteMediaFiles above) —
-// there's no "page" of favorites to reset or append to.
 async function refreshMedia(reset = true) {
   const requestId = ++mediaRequestId;
-
   if (mediaViewMode === "favorites") {
-    try {
-      const data = await fetchJson("/api/media/favorites/media");
-      if (requestId !== mediaRequestId) return;
-      favoriteMediaFiles = data.media || [];
-      renderMedia();
-    } catch (err) {
-      if (requestId !== mediaRequestId) return;
-      favoriteMediaFiles = [];
-      mediaGrid.innerHTML = "";
-      mediaEmptyState.hidden = false;
-      mediaEmptyState.textContent = `Could not load favorites: ${err.message}`;
-      mediaLoadMoreBtn.hidden = true;
-    }
     return;
   }
-
   const offset = reset ? 0 : mediaOffset;
   if (!reset) mediaLoadMoreBtn.disabled = true;
   try {
+    const term = encodeURIComponent(photoSearchTerm.trim());
+    const tagParam = mediaTagFilter
+      ? `&tag=${encodeURIComponent(mediaTagFilter)}`
+      : "";
     const data = await fetchJson(
-      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}`,
+      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${tagParam}`,
     );
-    if (requestId !== mediaRequestId) return; // superseded by a newer request
+    if (requestId !== mediaRequestId) return;
     mediaFiles = reset ? data.files || [] : mediaFiles.concat(data.files || []);
     mediaOffset = offset + (data.files || []).length;
     mediaTotal =
       typeof data.total === "number" ? data.total : mediaFiles.length;
+    if (reset) await refreshMediaTags();
     renderMedia();
   } catch (err) {
     if (requestId !== mediaRequestId) return;
@@ -169,6 +149,59 @@ async function refreshMedia(reset = true) {
   }
 }
 
+// Library-wide hashtag list (from every media file's caption, not just
+// what's loaded) — lets the tag list/filter reach files outside the
+// current page, same reasoning as person.js's per-person tag list.
+async function refreshMediaTags() {
+  try {
+    const data = await fetchJson("/api/media/tags");
+    mediaTags = data.tags || [];
+  } catch {
+    mediaTags = [];
+  }
+  renderMediaTagListBar();
+}
+
+// Filtering by tag runs server-side (see refreshMedia's `tag` param) —
+// mirrors why app.js's paginated main grid never got a client-side
+// tag-click filter (see the comment on renderMediaCardMeta's onTagClick).
+function setTagFilter(tag) {
+  mediaTagFilter = mediaTagFilter === tag ? null : tag;
+  refreshMedia(true);
+}
+
+function renderMediaTagListBar() {
+  mediaTagListEl.innerHTML = "";
+  // Tag filtering only applies to the "all media" view — /favorites/media
+  // has no tag param, so the list/filter would be misleading there.
+  mediaTagListEl.hidden =
+    mediaTags.length === 0 || mediaViewMode === "favorites";
+  for (const { tag, count } of mediaTags) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "tag-chip" + (tag === mediaTagFilter ? " active" : "");
+    chip.textContent = `${tag} (${count})`;
+    chip.onclick = () => setTagFilter(tag);
+    mediaTagListEl.appendChild(chip);
+  }
+}
+
+function renderMediaTagFilterBar() {
+  mediaTagFilterEl.innerHTML = "";
+  mediaTagFilterEl.hidden = !mediaTagFilter || mediaViewMode === "favorites";
+  if (mediaTagFilterEl.hidden) return;
+
+  const label = document.createElement("span");
+  label.textContent = `Filtering by ${mediaTagFilter}`;
+  mediaTagFilterEl.appendChild(label);
+
+  const clearBtn = document.createElement("button");
+  clearBtn.type = "button";
+  clearBtn.textContent = "Clear";
+  clearBtn.onclick = () => setTagFilter(null);
+  mediaTagFilterEl.appendChild(clearBtn);
+}
+
 function renderMedia() {
   const filtered =
     mediaViewMode === "favorites" ? favoriteMediaFiles : mediaFiles;
@@ -177,7 +210,9 @@ function renderMedia() {
   mediaEmptyState.textContent =
     mediaViewMode === "favorites"
       ? "No favorites yet — click the star on any media card."
-      : "No media files yet — download something or drop files into FACE_MEDIA_DIR.";
+      : mediaTagFilter
+        ? `No media matches ${mediaTagFilter}.`
+        : "No media files yet — download something or drop files into FACE_MEDIA_DIR.";
 
   for (const file of filtered) {
     mediaGrid.appendChild(renderMediaCard(file));
@@ -185,6 +220,8 @@ function renderMedia() {
 
   mediaLoadMoreBtn.hidden =
     mediaViewMode === "favorites" ? true : mediaOffset >= mediaTotal;
+  renderMediaTagListBar();
+  renderMediaTagFilterBar();
 }
 
 function renderMediaCard(file) {
@@ -194,8 +231,6 @@ function renderMediaCard(file) {
   const thumb = document.createElement("div");
   thumb.className =
     file.type === "video" ? "media-thumb is-video" : "media-thumb";
-  // Full playback happens in the lightbox (autoplay, prev/next) — this
-  // inline element is a click target/thumbnail only, not a player.
   thumb.tabIndex = 0;
   thumb.setAttribute("role", "button");
   thumb.setAttribute(
@@ -212,10 +247,7 @@ function renderMediaCard(file) {
     video.src = file.url;
     video.preload = "metadata";
     video.muted = true;
-    video.playsInline = true; // otherwise iOS Safari hijacks hover-play into fullscreen
-    // TikTok's own cover frame (lib/mediaMeta.js) — shows instantly
-    // instead of waiting on preload=metadata to paint a real frame,
-    // and works even for a video the browser hasn't decoded yet.
+    video.playsInline = true;
     if (file.coverUrl) video.poster = file.coverUrl;
     wireHoverPlay(video);
     thumb.appendChild(video);
@@ -275,15 +307,115 @@ function renderMediaCard(file) {
   row.appendChild(deleteBtn);
 
   card.appendChild(row);
+  // renderMediaCardMeta is common.js's shared version (app.js used to
+  // carry its own identical copy, minus onTagClick support — removed to
+  // pick up clickable tag chips instead of keeping two in sync by hand).
+  card.appendChild(renderMediaCardMeta(file, setTagFilter));
 
+  return card;
+}
+
+async function refreshFavMedia(reset = true) {
+  const requestId = ++favMediaRequestId;
+  if (!reset) return;
+  try {
+    const data = await fetchJson("/api/media/favorites/media");
+    if (requestId !== favMediaRequestId) return;
+    favoriteMediaFiles = data.media || [];
+    renderFavMedia();
+  } catch (err) {
+    if (requestId !== favMediaRequestId) return;
+    favMediaGrid.innerHTML = "";
+    favEmptyState.hidden = false;
+    favEmptyState.textContent = `Could not load favorites: ${err.message}`;
+  }
+}
+
+function renderFavMedia() {
+  favMediaGrid.innerHTML = "";
+  favEmptyState.hidden = favoriteMediaFiles.length > 0;
+  favEmptyState.textContent =
+    "No favorites yet — click the star on any media card.";
+  for (const file of favoriteMediaFiles) {
+    favMediaGrid.appendChild(renderFavMediaCard(file));
+  }
+}
+
+function renderFavMediaCard(file) {
+  const card = document.createElement("div");
+  card.className = "media-card";
+
+  const thumb = document.createElement("div");
+  thumb.className =
+    file.type === "video" ? "media-thumb is-video" : "media-thumb";
+  thumb.tabIndex = 0;
+  thumb.setAttribute("role", "button");
+  thumb.setAttribute(
+    "aria-label",
+    `Open ${file.type === "video" ? "video" : "image"} ${decodeURIComponent(file.url.split("/").pop() || file.url)}`,
+  );
+  const openThisFile = () => {
+    const clickedIndex = favoriteMediaFiles.indexOf(file);
+    openLightbox(favoriteMediaFiles, clickedIndex >= 0 ? clickedIndex : 0);
+  };
+
+  if (file.type === "video") {
+    const video = document.createElement("video");
+    video.src = file.url;
+    video.preload = "metadata";
+    video.muted = true;
+    video.playsInline = true;
+    if (file.coverUrl) video.poster = file.coverUrl;
+    wireHoverPlay(video);
+    thumb.appendChild(video);
+  } else {
+    const img = document.createElement("img");
+    img.src = file.url;
+    img.alt = file.url;
+    img.loading = "lazy";
+    thumb.appendChild(img);
+  }
+  thumb.addEventListener("click", openThisFile);
+  thumb.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openThisFile();
+    }
+  });
+  card.appendChild(thumb);
+
+  const row = document.createElement("div");
+  row.className = "media-row";
+
+  const favBtn = document.createElement("button");
+  favBtn.className = "fav-btn";
+  favBtn.textContent = favoriteUrls.has(file.url) ? "★" : "☆";
+  favBtn.title = favoriteUrls.has(file.url)
+    ? "Remove from favorites"
+    : "Add to favorites";
+  favBtn.onclick = (e) => {
+    e.stopPropagation();
+    toggleFav(file.url);
+    favBtn.textContent = favoriteUrls.has(file.url) ? "★" : "☆";
+    favBtn.title = favoriteUrls.has(file.url)
+      ? "Remove from favorites"
+      : "Add to favorites";
+  };
+  row.appendChild(favBtn);
+
+  const deleteBtn = document.createElement("button");
+  deleteBtn.className = "danger media-delete-btn";
+  deleteBtn.textContent = "Delete";
+  deleteBtn.title = "Delete this file";
+  deleteBtn.onclick = () => deleteMediaFile(file.url);
+  row.appendChild(deleteBtn);
+
+  card.appendChild(row);
   card.appendChild(renderMediaCardMeta(file));
 
   return card;
 }
 
-// Search now runs server-side (see faceRoutes.js's ?search=) rather than
-// filtering an in-memory array — that array only ever holds the loaded
-// page(s), not the full person list, once pagination is in play.
 async function refreshPersons(reset = true) {
   const offset = reset ? 0 : personsOffset;
   const requestId = ++personsRequestId;
@@ -291,19 +423,13 @@ async function refreshPersons(reset = true) {
   try {
     const term = encodeURIComponent(searchTerm.trim());
     const minCount = hideSinglesCheckbox.checked ? "&minCount=2" : "";
-    // A reset means something meaningful changed (search, mutation,
-    // initial load, post-scan refresh) — refresh the merge dropdown's
-    // full list too, in parallel, so renderPersons() below has it ready
-    // rather than rendering once with stale/empty dropdowns and needing
-    // a second pass. Skipped on "Load more" (reset=false), which never
-    // changes who exists.
     const [data] = await Promise.all([
       fetchJson(
         `/api/media/persons?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${minCount}`,
       ),
       reset ? refreshAllPersonNames() : Promise.resolve(),
     ]);
-    if (requestId !== personsRequestId) return; // superseded by a newer request
+    if (requestId !== personsRequestId) return;
     persons = reset ? data.persons || [] : persons.concat(data.persons || []);
     personsOffset = offset + (data.persons || []).length;
     personsTotal = typeof data.total === "number" ? data.total : persons.length;
@@ -317,19 +443,13 @@ async function refreshPersons(reset = true) {
   }
 }
 
-// Own request-id counter, separate from personsRequestId: refreshPersons()
-// checks personsRequestId only after both fetches in its Promise.all
-// settle, by which point this function would already have committed
-// allPersonNames — so two overlapping refreshPersons(reset=true) calls
-// (e.g. a rename firing right as a debounced search resolves) could let an
-// older /persons-names response land after a newer one already did.
 let personNamesRequestId = 0;
 
 async function refreshAllPersonNames() {
   const requestId = ++personNamesRequestId;
   try {
     const data = await fetchJson("/api/media/persons-names");
-    if (requestId !== personNamesRequestId) return; // superseded by a newer request
+    if (requestId !== personNamesRequestId) return;
     allPersonNames = data.persons || [];
   } catch {
     // Non-fatal — the merge dropdown just falls back to whatever it had
@@ -410,9 +530,6 @@ function renderPersonCard(person) {
   placeholderOpt.textContent = "Merge into…";
   placeholderOpt.value = "";
   mergeSelect.appendChild(placeholderOpt);
-  // allPersonNames, not `persons` — the latter is only the currently
-  // loaded page once pagination is in play; merge needs to offer every
-  // person, not just whoever's on screen.
   for (const other of allPersonNames) {
     if (other.id === person.id) continue;
     const opt = document.createElement("option");
@@ -482,9 +599,6 @@ async function deletePerson(id, label) {
   }
 }
 
-// Deleting a file can leave a person with zero faces left (the backend
-// drops that person entirely — see faceIndexer.deleteMediaFile), so this
-// refreshes both grids rather than just splicing the one card out.
 async function deleteMediaFile(url) {
   const label = decodeURIComponent(url.split("/").pop() || url);
   if (
@@ -526,11 +640,6 @@ const MAX_STATUS_FETCH_RETRIES = 5;
 
 async function pollWhileIndexing(staleRetries = 0) {
   const status = await refreshStatus();
-
-  // refreshStatus() returns null when the status fetch itself failed
-  // (network hiccup, cancelled auth prompt, etc) — that's not the same as
-  // "indexing finished successfully", so don't fall through to the
-  // completed-with-no-error branch below on a null status.
   if (status === null) {
     if (staleRetries >= MAX_STATUS_FETCH_RETRIES) {
       scanBtn.disabled = false;
@@ -545,12 +654,10 @@ async function pollWhileIndexing(staleRetries = 0) {
     setTimeout(() => pollWhileIndexing(staleRetries + 1), 2000);
     return;
   }
-
   if (status.running) {
     setTimeout(() => pollWhileIndexing(), 2000);
     return;
   }
-
   scanBtn.disabled = false;
   await refreshCoverage();
   await refreshPersons();
@@ -571,11 +678,9 @@ async function pollWhileIndexing(staleRetries = 0) {
 async function startDownload() {
   const url = downloadUrlInput.value.trim();
   if (!url) return;
-
   downloadBtn.disabled = true;
   downloadStatus.classList.remove("error", "success");
   downloadStatus.textContent = "Downloading…";
-
   try {
     const quality = downloadQualitySelect.value || undefined;
     const result = await fetchJson("/tiktok/download", {
@@ -600,16 +705,32 @@ async function startDownload() {
 
 searchInput.addEventListener("input", (e) => {
   searchTerm = e.target.value;
-  // Debounced so it re-queries the server (search now runs there, not
-  // client-side over an in-memory list) at most once per pause in typing.
   clearTimeout(searchDebounce);
   searchDebounce = setTimeout(() => refreshPersons(true), 300);
 });
-
 hideSinglesCheckbox.addEventListener("change", () => refreshPersons(true));
-
 personsLoadMoreBtn.addEventListener("click", () => refreshPersons(false));
 mediaLoadMoreBtn.addEventListener("click", () => refreshMedia(false));
+
+photoSearchInput.addEventListener("input", (e) => {
+  photoSearchTerm = e.target.value;
+  clearTimeout(photoSearchDebounce);
+  photoSearchDebounce = setTimeout(() => {
+    refreshMedia(true);
+  }, 300);
+});
+
+favPill.addEventListener("click", () => {
+  if (mediaViewMode === "favorites") {
+    mediaViewMode = "all";
+    favPill.classList.remove("active");
+    refreshMedia(true);
+  } else {
+    mediaViewMode = "favorites";
+    favPill.classList.add("active");
+    renderMedia();
+  }
+});
 
 scanBtn.addEventListener("click", startScan);
 downloadBtn.addEventListener("click", startDownload);
@@ -617,33 +738,116 @@ downloadUrlInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") startDownload();
 });
 
-const favFilterBtn = document.getElementById("fav-filter-btn");
-const allMediaBtn = document.getElementById("all-media-btn");
+// ── Sidebar toggle ──
+sidebarToggle.addEventListener("click", () => {
+  sidebarCollapsed = !sidebarCollapsed;
+  sidebar.classList.toggle("collapsed", sidebarCollapsed);
+  mainContent.classList.toggle("expanded", sidebarCollapsed);
+  sidebarToggle.textContent = sidebarCollapsed ? "▶" : "◀";
+  try {
+    localStorage.setItem("sidebarCollapsed", String(sidebarCollapsed));
+  } catch {
+    // Private browsing / storage disabled — the toggle still works for
+    // this load, it just won't be remembered next time.
+  }
+});
 
-function setFilterActive(active) {
-  if (active === "favorites") {
-    favFilterBtn.classList.add("active");
-    allMediaBtn.classList.remove("active");
-  } else {
-    allMediaBtn.classList.add("active");
-    favFilterBtn.classList.remove("active");
+try {
+  const saved = localStorage.getItem("sidebarCollapsed");
+  if (saved === "true") {
+    sidebarCollapsed = true;
+    sidebar.classList.add("collapsed");
+    mainContent.classList.add("expanded");
+    sidebarToggle.textContent = "▶";
+  }
+} catch {
+  // localStorage unavailable — just start expanded (the default).
+}
+
+// ── Tab switching ──
+const sidebarItems = document.querySelectorAll(".sidebar-item");
+const tabContents = document.querySelectorAll(".tab-content");
+
+function switchTab(tab) {
+  activeTab = tab;
+  sidebarItems.forEach((item) => {
+    item.classList.toggle("active", item.dataset.tab === tab);
+  });
+  tabContents.forEach((content) => {
+    content.classList.toggle("active", content.id === `tab-${tab}`);
+  });
+
+  if (tab === "people") {
+    refreshPersons(true);
+  } else if (tab === "photos") {
+    refreshMedia(true);
+  } else if (tab === "favorites") {
+    refreshFavMedia(true);
+  } else if (tab === "albums") {
+    loadAlbums();
   }
 }
 
-favFilterBtn.addEventListener("click", () => {
-  mediaViewMode = mediaViewMode === "favorites" ? "all" : "favorites";
-  setFilterActive(mediaViewMode);
-  refreshMedia(true);
-});
-allMediaBtn.addEventListener("click", () => {
-  mediaViewMode = "all";
-  setFilterActive("all");
-  refreshMedia(true);
+sidebarItems.forEach((item) => {
+  item.addEventListener("click", () => {
+    switchTab(item.dataset.tab);
+  });
 });
 
+// ── Albums (placeholder) ──
+let albumSearchDebounce = null;
+
+function loadAlbums() {
+  const term = encodeURIComponent(albumSearchInput.value.trim());
+  albumsGrid.innerHTML = "";
+  albumsEmptyState.hidden = true;
+  fetchJson(`/api/media/media-list?limit=${PAGE_SIZE}&offset=0&search=${term}`)
+    .then((data) => {
+      const files = data.files || [];
+      const albums = {};
+      for (const file of files) {
+        const name = decodeURIComponent(file.url.split("/").pop() || file.url);
+        const letter = name.charAt(0).toUpperCase();
+        if (!albums[letter]) albums[letter] = [];
+        albums[letter].push(file);
+      }
+      const keys = Object.keys(albums).sort();
+      if (!keys.length) {
+        albumsEmptyState.hidden = false;
+        return;
+      }
+      for (const letter of keys) {
+        const card = document.createElement("div");
+        card.className = "album-card";
+        card.innerHTML = `<h3>${letter}</h3><p>${albums[letter].length} item${albums[letter].length === 1 ? "" : "s"}</p>`;
+        card.addEventListener("click", () => {
+          activeTab = "photos";
+          sidebarItems.forEach((item) =>
+            item.classList.toggle("active", item.dataset.tab === "photos"),
+          );
+          tabContents.forEach((content) =>
+            content.classList.toggle("active", content.id === "tab-photos"),
+          );
+          photoSearchInput.value = letter;
+          photoSearchTerm = letter;
+          refreshMedia(true);
+        });
+        albumsGrid.appendChild(card);
+      }
+    })
+    .catch(() => {
+      albumsEmptyState.hidden = false;
+    });
+}
+
+albumSearchInput.addEventListener("input", () => {
+  clearTimeout(albumSearchDebounce);
+  albumSearchDebounce = setTimeout(loadAlbums, 300);
+});
+
+// ── Init ──
 (async function init() {
   resyncStoredToken();
-
   await refreshStatus();
   await refreshCoverage();
   await loadFavorites();

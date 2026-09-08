@@ -106,9 +106,9 @@ function extractHashtags(description) {
 // optional: files with no captured metadata (predates this feature, or
 // wasn't downloaded via /tiktok/download) render nothing here, no empty
 // gaps. `onTagClick(tag)`, if given, is what makes a hashtag chip clickable
-// — omitted on app.js's paginated main grid (a click there could only ever
-// filter what's already loaded, which would be misleadingly incomplete);
-// person.js passes one, since a person's file list is loaded in full.
+// — both pages pass one; the filter it triggers runs server-side (see
+// setTagFilter() in each page's own script), so it applies across all of
+// that page's matching files, not just whatever's currently loaded.
 function renderMediaCardMeta(file, onTagClick) {
     const frag = document.createDocumentFragment();
 

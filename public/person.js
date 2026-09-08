@@ -3,17 +3,22 @@
 const titleEl = document.getElementById("person-title");
 const metaEl = document.getElementById("person-meta");
 const errorEl = document.getElementById("person-error");
+const tagListEl = document.getElementById("person-tag-list");
 const tagFilterEl = document.getElementById("person-tag-filter");
 const gridEl = document.getElementById("person-media-grid");
 const emptyStateEl = document.getElementById("person-empty-state");
 
 let currentFiles = [];
+let currentTags = [];
 let tagFilter = null;
 let favoriteUrls = new Set();
 
+// Filtering by tag is server-side (see loadPerson) — the person's media
+// can be paginated, so a client-side filter over just the loaded page
+// would silently miss matches on later pages.
 function setTagFilter(tag) {
   tagFilter = tag;
-  renderGrid();
+  loadPerson();
 }
 
 async function loadFavorites() {
@@ -53,13 +58,6 @@ async function toggleFav(file) {
   }
 }
 
-function visibleFiles() {
-  if (!tagFilter) return currentFiles;
-  return currentFiles.filter((file) =>
-    extractHashtags(file.description).includes(tagFilter),
-  );
-}
-
 function renderTagFilterBar() {
   tagFilterEl.innerHTML = "";
   tagFilterEl.hidden = !tagFilter;
@@ -76,16 +74,32 @@ function renderTagFilterBar() {
   tagFilterEl.appendChild(clearBtn);
 }
 
+// All hashtags used anywhere in this person's captions, each a clickable
+// chip (server-aggregated across every file of theirs, not just the
+// current page — see the `tags` field on GET /persons/:id).
+function renderTagListBar() {
+  tagListEl.innerHTML = "";
+  tagListEl.hidden = currentTags.length === 0;
+  for (const { tag, count } of currentTags) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "tag-chip" + (tag === tagFilter ? " active" : "");
+    chip.textContent = `${tag} (${count})`;
+    chip.onclick = () => setTagFilter(tag === tagFilter ? null : tag);
+    tagListEl.appendChild(chip);
+  }
+}
+
 function renderGrid() {
   gridEl.innerHTML = "";
-  const files = visibleFiles();
-  emptyStateEl.hidden = files.length > 0;
+  emptyStateEl.hidden = currentFiles.length > 0;
   emptyStateEl.textContent = tagFilter
     ? `No media matches ${tagFilter}.`
     : "No media found for this person.";
-  for (const file of files) {
+  for (const file of currentFiles) {
     gridEl.appendChild(renderMediaCard(file));
   }
+  renderTagListBar();
   renderTagFilterBar();
 }
 
@@ -203,8 +217,9 @@ async function loadPerson() {
   gridEl.innerHTML = "";
 
   try {
+    const query = tagFilter ? `?tag=${encodeURIComponent(tagFilter)}` : "";
     const person = await fetchJson(
-      `/api/media/persons/${encodeURIComponent(id)}`,
+      `/api/media/persons/${encodeURIComponent(id)}${query}`,
     );
     document.title = `${person.name || person.id} — face-people-indexer`;
 
@@ -229,10 +244,11 @@ async function loadPerson() {
         : "—";
     metaEl.textContent =
       `${person.count} face${person.count === 1 ? "" : "s"} · confidence ${confidence} · ` +
-      `${person.files.length} media file${person.files.length === 1 ? "" : "s"}`;
+      `${person.total} media file${person.total === 1 ? "" : "s"}` +
+      (tagFilter ? ` matching ${tagFilter}` : "");
 
     currentFiles = person.files || [];
-    tagFilter = null; // a reload (e.g. after a delete) drops any active filter
+    currentTags = person.tags || [];
     await loadFavorites();
     renderGrid();
   } catch (err) {
