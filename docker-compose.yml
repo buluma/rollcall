@@ -1,0 +1,39 @@
+services:
+  indexer:
+    build: .
+    ports:
+      - "${PORT:-8012}:8012"
+    environment:
+      # FACE_DATA_DIR / FACE_MEDIA_DIR are fixed container-internal paths
+      # (see Dockerfile) — the host-side location is set once below, via
+      # the volume mount, not duplicated here.
+      HOST: 0.0.0.0
+      PORT: 8012
+      INDEXER_AUTH_TOKEN: ${INDEXER_AUTH_TOKEN:?INDEXER_AUTH_TOKEN required — HOST is non-loopback inside the container}
+      # host.docker.internal reaches the tgdl-faces sidecar running on the
+      # host (see ~/Library/LaunchAgents/com.buluma.tgdl-faces.plist) —
+      # override via .env if the sidecar lives elsewhere.
+      FACE_SIDECAR_URL: ${FACE_SIDECAR_URL:-http://host.docker.internal:8011}
+    volumes:
+      # Host ./data already holds face-index.json, .faces/, .media-thumbs/
+      # and media/ in this layout (see FACE_DATA_DIR/FACE_MEDIA_DIR in
+      # .env) — bind-mount it as one directory so both container paths
+      # resolve against the same data. The image runs as pwuser (uid/gid
+      # 1001, see Dockerfile) — `chown -R 1001:1001 ./data` once on the
+      # host before first run, or the container can't write to it.
+      - ./data:/data
+    extra_hosts:
+      # host.docker.internal is Docker Desktop-only (Mac/Windows); on Linux
+      # this makes the same hostname resolve to the host.
+      - "host.docker.internal:host-gateway"
+    security_opt:
+      # The image runs as non-root pwuser (see Dockerfile) — Chromium's own
+      # sandbox needs this profile (from Playwright's repo) to still work
+      # under Docker's default seccomp policy; without it Playwright would
+      # otherwise have to fall back to --no-sandbox. Docker applies a
+      # seccomp profile to the whole container, not per-process — the
+      # unrestricted clone/setns/unshare rule it contains (needed for
+      # Chromium's namespace sandbox) is in effect for every process in
+      # this container, not just Chromium.
+      - seccomp:./seccomp_profile.json
+    restart: unless-stopped
