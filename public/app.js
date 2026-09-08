@@ -689,6 +689,7 @@ async function deleteMediaFile(url) {
     });
     await refreshCoverage();
     await refreshMedia();
+    if (activeTab === "favorites") await refreshFavMedia(true);
     await refreshPersons();
   } catch (err) {
     alert(`Delete failed: ${err.message}`);
