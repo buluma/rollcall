@@ -407,6 +407,30 @@ describe("GET /api/media/storage-stats", () => {
     const res = await request(app).get("/api/media/storage-stats");
     expect(res.status).toBe(500);
   });
+
+  // A permissions failure on a nested subdirectory used to be swallowed by
+  // the same catch that (correctly) skips a dir removed mid-walk (ENOENT),
+  // so the response came back 200 with a total silently short by whatever
+  // was under the unreadable subtree instead of the documented 500.
+  test("500s (rather than under-counting) when a nested subdirectory is unreadable", async () => {
+    if (process.getuid && process.getuid() === 0) {
+      // chmod 000 doesn't block root's own readdir — skip under root (CI
+      // containers commonly run as root, where this race can't reproduce).
+      return;
+    }
+    fs.writeFileSync(path.join(tmpDir, "a.jpg"), Buffer.alloc(10));
+    const lockedDir = path.join(tmpDir, "locked");
+    fs.mkdirSync(lockedDir);
+    fs.writeFileSync(path.join(lockedDir, "b.mp4"), Buffer.alloc(25));
+    fs.chmodSync(lockedDir, 0o000);
+    try {
+      const app = buildApp(jest.fn(), { mediaDataDir: tmpDir });
+      const res = await request(app).get("/api/media/storage-stats");
+      expect(res.status).toBe(500);
+    } finally {
+      fs.chmodSync(lockedDir, 0o755);
+    }
+  });
 });
 
 describe("GET /api/media/persons/:id ?tag= filter and aggregate tags", () => {
