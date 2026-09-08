@@ -1,0 +1,7 @@
+node_modules
+coverage
+data
+.env
+*.log
+.git
+.github

@@ -1,0 +1,27 @@
+services:
+  indexer:
+    build: .
+    ports:
+      - "${PORT:-8012}:8012"
+    environment:
+      # FACE_DATA_DIR / FACE_MEDIA_DIR are fixed container-internal paths
+      # (see Dockerfile) — the host-side location is set once below, via
+      # the volume mount, not duplicated here.
+      HOST: 0.0.0.0
+      PORT: 8012
+      INDEXER_AUTH_TOKEN: ${INDEXER_AUTH_TOKEN:?INDEXER_AUTH_TOKEN required — HOST is non-loopback inside the container}
+      # host.docker.internal reaches the tgdl-faces sidecar running on the
+      # host (see ~/Library/LaunchAgents/com.buluma.tgdl-faces.plist) —
+      # override via .env if the sidecar lives elsewhere.
+      FACE_SIDECAR_URL: ${FACE_SIDECAR_URL:-http://host.docker.internal:8011}
+    volumes:
+      # Host ./data already holds face-index.json, .faces/, .media-thumbs/
+      # and media/ in this layout (see FACE_DATA_DIR/FACE_MEDIA_DIR in
+      # .env) — bind-mount it as one directory so both container paths
+      # resolve against the same data.
+      - ./data:/data
+    extra_hosts:
+      # host.docker.internal is Docker Desktop-only (Mac/Windows); on Linux
+      # this makes the same hostname resolve to the host.
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
