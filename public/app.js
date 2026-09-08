@@ -33,6 +33,13 @@ let mediaOffset = 0;
 let mediaTotal = 0;
 let favoriteUrls = new Set();
 let mediaViewMode = "all"; // 'all' | 'favorites';
+// Favorites mode's own data, fetched from /api/media/favorites/media rather
+// than filtered out of mediaFiles (which only ever holds the currently
+// loaded page(s) of the *unfiltered* list) — a favorite outside whatever
+// page happened to be loaded would otherwise render as "no favorites yet"
+// until "Load more" happened to reach it. Same shape of bug persons search
+// had before it moved server-side (see refreshPersons()).
+let favoriteMediaFiles = [];
 
 // Bumped on every refreshPersons()/refreshMedia() call; a response only gets
 // to mutate state if it's still the most recently issued request for that
@@ -98,7 +105,15 @@ async function toggleFav(url) {
     } else {
       favoriteUrls.delete(url);
     }
-    renderMedia();
+    // The favorites view's own data (favoriteMediaFiles) doesn't update
+    // itself — re-fetch it so un-starring something while looking at the
+    // Favorites tab actually drops it from view instead of lingering until
+    // the next tab switch.
+    if (mediaViewMode === "favorites") {
+      await refreshMedia(true);
+    } else {
+      renderMedia();
+    }
   } catch (err) {
     alert(`Favorite toggle failed: ${err.message}`);
   }
@@ -108,9 +123,29 @@ async function toggleFav(url) {
 // initial load); reset=false appends the next page ("Load more" click) —
 // fetching everything at once stopped scaling once a media dir hit a few
 // hundred files (hundreds of <img>/<video> tags all loading at once).
+// Favorites mode ignores paging entirely (see favoriteMediaFiles above) —
+// there's no "page" of favorites to reset or append to.
 async function refreshMedia(reset = true) {
-  const offset = reset ? 0 : mediaOffset;
   const requestId = ++mediaRequestId;
+
+  if (mediaViewMode === "favorites") {
+    try {
+      const data = await fetchJson("/api/media/favorites/media");
+      if (requestId !== mediaRequestId) return;
+      favoriteMediaFiles = data.media || [];
+      renderMedia();
+    } catch (err) {
+      if (requestId !== mediaRequestId) return;
+      favoriteMediaFiles = [];
+      mediaGrid.innerHTML = "";
+      mediaEmptyState.hidden = false;
+      mediaEmptyState.textContent = `Could not load favorites: ${err.message}`;
+      mediaLoadMoreBtn.hidden = true;
+    }
+    return;
+  }
+
+  const offset = reset ? 0 : mediaOffset;
   if (!reset) mediaLoadMoreBtn.disabled = true;
   try {
     const data = await fetchJson(
@@ -136,9 +171,7 @@ async function refreshMedia(reset = true) {
 
 function renderMedia() {
   const filtered =
-    mediaViewMode === "favorites"
-      ? mediaFiles.filter((f) => favoriteUrls.has(f.url))
-      : mediaFiles;
+    mediaViewMode === "favorites" ? favoriteMediaFiles : mediaFiles;
   mediaGrid.innerHTML = "";
   mediaEmptyState.hidden = filtered.length > 0;
   mediaEmptyState.textContent =

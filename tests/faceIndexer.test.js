@@ -1527,7 +1527,10 @@ describe("favorites", () => {
 
   test("toggleFavorite rejects invalid URLs", () => {
     const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.toggleFavorite("not-a-url")).toBe(false);
+    // null, not false — false means a valid url was just unfavorited, a
+    // different outcome from "this input was rejected outright" (see
+    // lib/faceRoutes.js's POST /favorites, which 400s only on null).
+    expect(faceIndexer.toggleFavorite("not-a-url")).toBeNull();
   });
 
   test("toggleFavorite persists to face-index.json", () => {
@@ -1551,7 +1554,7 @@ describe("favorites", () => {
     expect(faceIndexer.getFavorites()).toEqual(["/media-files/photo2.jpg"]);
   });
 
-  test("favorites survive a rebuildIndex", () => {
+  test("favorites survive a rebuildIndex", async () => {
     const faceSidecar = require("../lib/faceSidecarClient");
     faceSidecar.detectFaces = jest.fn().mockResolvedValue({
       ok: true,
@@ -1572,8 +1575,20 @@ describe("favorites", () => {
 
     const faceIndexer = require("../lib/faceIndexer");
     faceIndexer.toggleFavorite("/media-files/photo.jpg");
-    faceIndexer.buildIndex([{ url: "/media-files/photo.jpg", type: "image" }]);
+    // Not awaiting buildIndex() here used to let this assertion run before
+    // its (single-threaded but still async, via the detect/cluster awaits)
+    // commit ever happened — the test passed for the wrong reason, never
+    // actually exercising the working-index reconstruction that dropped
+    // favorites (see buildIndex()'s commit block).
+    await faceIndexer.buildIndex([
+      { url: "/media-files/photo.jpg", type: "image" },
+    ]);
     expect(faceIndexer.getFavorites()).toContain("/media-files/photo.jpg");
+
+    const persisted = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "face-index.json"), "utf8"),
+    );
+    expect(persisted.favorites).toContain("/media-files/photo.jpg");
   });
 });
 

@@ -458,10 +458,6 @@ button.tag-chip:hover {
     color: var(--text);
     cursor: pointer;
 }
-    background: var(--card-bg);
-    color: var(--text);
-    cursor: pointer;
-}
 
 .filter-btn:hover {
     border-color: var(--accent);
