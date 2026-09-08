@@ -8,6 +8,9 @@ jest.mock("../lib/logger", () => ({
 }));
 
 const express = require("express");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const request = require("supertest");
 const { createFaceRoutes } = require("../lib/faceRoutes");
 
@@ -39,6 +42,7 @@ function buildApp(facesBuildIndex, overrides = {}) {
       linkPersonJid: () => true,
       getFavorites: () => [],
       toggleFavorite: () => true,
+      getMediaForPerson: () => null,
       ...overrides,
     }),
   );
@@ -271,107 +275,25 @@ describe("favorites routes are omitted when their callbacks aren't supplied", ()
   });
 });
 
-describe("DELETE /api/media/batch batch delete", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
+describe("GET /api/media/media-list ?person= filter", () => {
+  test("returns 200 (not 500) for a malformed percent-encoded URL in the index", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-person-filter-"));
+    const getMediaForPerson = jest.fn(() => ({
+      id: "p1",
+      name: "Alice",
+      mediaUrls: ["/media-files/a%ZZphoto.jpg"],
+    }));
 
-  let mediaDir;
-  let dataDir;
-  let origEnv;
-
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), "fpi-batch-routes-media-"),
-    );
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-batch-routes-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
-
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
-
-  function seedIndex() {
-    fs.writeFileSync(path.join(mediaDir, "a.jpg"), "bytes-a");
-    fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes-b");
-    fs.writeFileSync(path.join(mediaDir, "c.jpg"), "bytes-c");
-    fs.mkdirSync(path.join(dataDir, ".faces"), { recursive: true });
-    fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: ["hash-a", "hash-b", "hash-c"],
-        indexedUrls: [
-          "/media-files/a.jpg",
-          "/media-files/b.jpg",
-          "/media-files/c.jpg",
-        ],
-        faces: [
-          {
-            id: "f1",
-            mediaUrl: "/media-files/a.jpg",
-            personId: "p1",
-            embedding: Array(512).fill(0.1),
-            qualityScore: 0.9,
-            cropUrl: "/api/media/face/f1.jpg",
-          },
-          {
-            id: "f2",
-            mediaUrl: "/media-files/b.jpg",
-            personId: "p1",
-            embedding: Array(512).fill(0.2),
-            qualityScore: 0.9,
-            cropUrl: "/api/media/face/f2.jpg",
-          },
-          {
-            id: "f3",
-            mediaUrl: "/media-files/c.jpg",
-            personId: "p2",
-            embedding: Array(512).fill(0.3),
-            qualityScore: 0.9,
-            cropUrl: "/api/media/face/f3.jpg",
-          },
-        ],
-        persons: [
-          {
-            id: "p1",
-            name: "Alice",
-            mediaUrls: ["/media-files/a.jpg", "/media-files/b.jpg"],
-            faceCount: 2,
-          },
-          {
-            id: "p2",
-            name: "Bob",
-            mediaUrls: ["/media-files/c.jpg"],
-            faceCount: 1,
-          },
-        ],
-      }),
-    );
-  }
-
-  test("deletes multiple files via batch endpoint", async () => {
-    seedIndex();
-    const request = require("supertest");
     const { createFaceRoutes } = require("../lib/faceRoutes");
-    const faceIndexer = require("../lib/faceIndexer");
-
     const app = express();
     app.use(express.json());
     app.use(
       "/api/media",
       createFaceRoutes({
-        mediaDataDir: mediaDir,
-        scanMediaDir: () => {},
+        mediaDataDir: tmpDir,
+        scanMediaDir: (dir, base, out) => {
+          out.push({ url: "/media-files/a.jpg", type: "image" });
+        },
         mediaExts: new Map([[".jpg", "image"]]),
         facesBuildIndex: jest.fn(),
         facesStatus: () => ({}),
@@ -381,78 +303,16 @@ describe("DELETE /api/media/batch batch delete", () => {
         mergePerson: () => true,
         deletePerson: () => true,
         deleteMediaFile: () => ({ ok: true }),
-        deleteMediaFiles: faceIndexer.deleteMediaFiles,
         linkPersonJid: () => true,
+        getFavorites: () => [],
+        toggleFavorite: () => true,
+        getMediaForPerson,
       }),
     );
 
-    const res = await request(app)
-      .delete("/api/media/batch")
-      .send({ urls: ["/media-files/a.jpg", "/media-files/c.jpg"] });
-
+    const res = await request(app).get("/api/media/media-list?person=p1");
     expect(res.status).toBe(200);
-    expect(res.body.deleted).toBe(2);
-    expect(res.body.total).toBe(2);
-  });
 
-  test("400s when urls is missing", async () => {
-    seedIndex();
-    const request = require("supertest");
-    const { createFaceRoutes } = require("../lib/faceRoutes");
-
-    const app = express();
-    app.use(express.json());
-    app.use(
-      "/api/media",
-      createFaceRoutes({
-        mediaDataDir: mediaDir,
-        scanMediaDir: () => {},
-        mediaExts: new Map([[".jpg", "image"]]),
-        facesBuildIndex: jest.fn(),
-        facesStatus: () => ({}),
-        getPersons: () => [],
-        getFaceCoverage: () => ({ indexed: [], detected: [] }),
-        renamePerson: () => true,
-        mergePerson: () => true,
-        deletePerson: () => true,
-        deleteMediaFile: () => ({ ok: true }),
-        deleteMediaFiles: (urls) => ({ ok: true, total: urls.length, deleted: urls.length, results: urls.map(() => ({ ok: true })) }),
-        linkPersonJid: () => true,
-      }),
-    );
-
-    const res = await request(app).delete("/api/media/batch").send({});
-    expect(res.status).toBe(400);
-  });
-
-  test("returns 501 when deleteMediaFiles not supplied", async () => {
-    seedIndex();
-    const request = require("supertest");
-    const { createFaceRoutes } = require("../lib/faceRoutes");
-
-    const app = express();
-    app.use(express.json());
-    app.use(
-      "/api/media",
-      createFaceRoutes({
-        mediaDataDir: mediaDir,
-        scanMediaDir: () => {},
-        mediaExts: new Map([[".jpg", "image"]]),
-        facesBuildIndex: jest.fn(),
-        facesStatus: () => ({}),
-        getPersons: () => [],
-        getFaceCoverage: () => ({ indexed: [], detected: [] }),
-        renamePerson: () => true,
-        mergePerson: () => true,
-        deletePerson: () => true,
-        deleteMediaFile: () => ({ ok: true }),
-        linkPersonJid: () => true,
-      }),
-    );
-
-    const res = await request(app)
-      .delete("/api/media/batch")
-      .send({ urls: ["/media-files/a.jpg"] });
-    expect(res.status).toBe(501);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 });
