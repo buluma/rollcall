@@ -154,6 +154,20 @@ async function drainIndexQueue() {
 
 function createApp() {
   const app = express();
+
+  // Request logging middleware — logs method, URL, status, and response time.
+  // Placed before express.json() so malformed JSON requests are also logged.
+  app.use((req, res, next) => {
+    const start = process.hrtime.bigint();
+    res.on("finish", () => {
+      const duration = Number(process.hrtime.bigint() - start) / 1e6;
+      logger.info(
+        `${req.method} ${req.originalUrl} ${res.statusCode} ${duration}ms`,
+      );
+    });
+    next();
+  });
+
   app.use(express.json());
 
   // Reports whether this process can actually do its job, not just that
@@ -222,7 +236,6 @@ function createApp() {
         mergePerson: faceIndexer.mergePerson,
         deletePerson: faceIndexer.deletePerson,
         deleteMediaFile: faceIndexer.deleteMediaFile,
-        deleteMediaFiles: faceIndexer.deleteMediaFiles,
         linkPersonJid: faceIndexer.linkPersonJid,
         getFavorites: faceIndexer.getFavorites,
         toggleFavorite: faceIndexer.toggleFavorite,
