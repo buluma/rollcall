@@ -65,3 +65,28 @@ describe('POST /index-faces does not drop a batch when buildIndex reports busy',
         ]);
     });
 });
+
+// Each POST /index-faces enqueues a full scanMediaDir() snapshot. Two clicks
+// landing while buildIndex is still busy used to pile up duplicate entries
+// for the same file — buildIndex() doesn't dedupe its input, so the same
+// file would get detected twice in one run.
+describe('POST /index-faces coalesces repeated scans of the same file', () => {
+    test('two scans queued back to back only index the file once', async () => {
+        const facesBuildIndex = jest
+            .fn()
+            .mockResolvedValueOnce({ ok: false, busy: true })
+            .mockResolvedValueOnce({ ok: true, indexed: 1, skipped: [], retryable: false });
+
+        const app = buildApp(facesBuildIndex);
+
+        await request(app).post('/api/media/index-faces');
+        await request(app).post('/api/media/index-faces');
+
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+
+        expect(facesBuildIndex).toHaveBeenCalledTimes(2);
+        for (const call of facesBuildIndex.mock.calls) {
+            expect(call[0]).toEqual([{ url: '/media-files/a.jpg', type: 'image' }]);
+        }
+    });
+});

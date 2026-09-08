@@ -463,6 +463,55 @@ describe('rebuildPersons turns DBSCAN noise into singleton persons', () => {
         expect(persons[0].count).toBe(1);
         expect(persons[0].mediaUrls).toEqual(['/media-files/solo.jpg']);
     });
+
+    // matchExistingPerson() only does embedding-distance matching when
+    // cluster.centroid is set — a singleton noise cluster needs its own
+    // face's embedding as its centroid, or an isolated re-appearance of an
+    // existing person (a new video, no shared mediaUrl) can never re-match
+    // and always mints a duplicate person instead.
+    test('a lone face re-matches an existing person by embedding, not just mediaUrl overlap', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'again.jpg'), 'bytes');
+
+        const embedding = new Array(512).fill(0.4);
+        fs.writeFileSync(
+            path.join(dataDir, 'face-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [
+                    {
+                        id: 'pExisting',
+                        name: 'Alice',
+                        nameSource: 'custom',
+                        mediaUrls: ['/media-files/other.jpg'], // no overlap with the new file
+                        centroid: embedding,
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
+
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: true,
+                faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding }],
+            }),
+            clusterFaces: jest.fn(async () => ({ ok: true, clusters: [], noise: [0] })),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex([{ url: '/media-files/again.jpg', type: 'image' }]);
+
+        const persons = faceIndexer.getPersons();
+        expect(persons).toHaveLength(1);
+        expect(persons[0].id).toBe('pExisting');
+        expect(persons[0].name).toBe('Alice');
+    });
 });
 
 describe('rebuildPersons defaults a new person\'s name to the TikTok handle their video came from', () => {
