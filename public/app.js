@@ -15,6 +15,7 @@ const mediaGrid = document.getElementById("media-grid");
 const mediaEmptyState = document.getElementById("media-empty-state");
 const mediaTagListEl = document.getElementById("media-tag-list");
 const mediaTagFilterEl = document.getElementById("media-tag-filter");
+const mediaDateIndicatorEl = document.getElementById("media-date-indicator");
 const personsLoadMoreBtn = document.getElementById("persons-load-more");
 const mediaLoadMoreBtn = document.getElementById("media-load-more");
 const photoSearchInput = document.getElementById("photo-search");
@@ -195,6 +196,42 @@ function renderMediaTagFilterBar() {
   mediaTagFilterEl.appendChild(clearBtn);
 }
 
+// Grouping key for a day, from file.createdAt (unix seconds) — mediaFiles
+// arrives sorted newest-first by createdAt (see mediaScanner.js), so same-
+// day files are always contiguous and a header only needs inserting when
+// this key changes from the previous file's.
+function mediaDayKey(unixSeconds) {
+  if (typeof unixSeconds !== "number" || !Number.isFinite(unixSeconds)) {
+    return null;
+  }
+  const d = new Date(unixSeconds * 1000);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+function formatDayHeader(unixSeconds) {
+  try {
+    return new Date(unixSeconds * 1000).toLocaleDateString(undefined, {
+      weekday: "long",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  } catch {
+    return null;
+  }
+}
+
+function formatMonthYear(unixSeconds) {
+  try {
+    return new Date(unixSeconds * 1000).toLocaleDateString(undefined, {
+      month: "long",
+      year: "numeric",
+    });
+  } catch {
+    return null;
+  }
+}
+
 function renderMedia() {
   mediaGrid.innerHTML = "";
   mediaEmptyState.hidden = mediaFiles.length > 0;
@@ -202,14 +239,64 @@ function renderMedia() {
     ? `No media matches ${mediaTagFilter}.`
     : "No media files yet — download something or drop files into FACE_MEDIA_DIR.";
 
+  // Files with no captured createdAt (predate the metadata feature, or
+  // weren't downloaded via /tiktok/download) render with no header at
+  // all — same "render nothing" convention renderMediaCardMeta already
+  // follows for other optional fields — rather than inventing an
+  // "Unknown date" bucket that'd be scattered wherever mtime placed them.
+  let lastDayKey = null;
+  const headerEls = [];
   for (const file of mediaFiles) {
+    const dayKey = mediaDayKey(file.createdAt);
+    if (dayKey !== null && dayKey !== lastDayKey) {
+      const header = document.createElement("div");
+      header.className = "media-date-header";
+      header.textContent = formatDayHeader(file.createdAt) || "";
+      header.dataset.monthYear = formatMonthYear(file.createdAt) || "";
+      mediaGrid.appendChild(header);
+      headerEls.push(header);
+      lastDayKey = dayKey;
+    }
     mediaGrid.appendChild(renderMediaCard(file));
   }
+  mediaDateHeaders = headerEls;
+  updateMediaDateIndicator();
 
   mediaLoadMoreBtn.hidden = mediaOffset >= mediaTotal;
   renderMediaTagListBar();
   renderMediaTagFilterBar();
 }
+
+// Sticky "Month Year" indicator, updated from scroll position — shows
+// the month/year of the last date header scrolled past the page header,
+// like Photos apps' sticky section labels. mediaDateHeaders is rebuilt by
+// renderMedia() each time (grid is fully re-rendered, not patched).
+let mediaDateHeaders = [];
+
+function updateMediaDateIndicator() {
+  if (activeTab !== "photos" || !mediaDateHeaders.length) {
+    mediaDateIndicatorEl.hidden = true;
+    return;
+  }
+  const threshold = 80; // roughly the fixed page header's height
+  let current = null;
+  for (const el of mediaDateHeaders) {
+    if (el.getBoundingClientRect().top <= threshold) current = el;
+    else break; // headers are in top-to-bottom DOM/scroll order
+  }
+  if (!current) {
+    mediaDateIndicatorEl.hidden = true;
+    return;
+  }
+  mediaDateIndicatorEl.textContent = current.dataset.monthYear;
+  mediaDateIndicatorEl.hidden = false;
+}
+
+window.addEventListener(
+  "scroll",
+  () => requestAnimationFrame(updateMediaDateIndicator),
+  { passive: true },
+);
 
 function renderMediaCard(file) {
   const card = document.createElement("div");
@@ -773,6 +860,7 @@ function switchTab(tab) {
   tabContents.forEach((content) => {
     content.classList.toggle("active", content.id === `tab-${tab}`);
   });
+  if (tab !== "photos") updateMediaDateIndicator(); // hides it immediately
 
   if (tab === "people") {
     refreshPersons(true);
