@@ -14,19 +14,19 @@
         </div>
         <div class="sidebar-nav">
             <button class="sidebar-item active" data-tab="people">
-                <span class="sidebar-icon">&#128100;</span>
+                <span class="sidebar-icon" aria-hidden="true">&#128100;</span>
                 <span class="sidebar-label">People</span>
             </button>
             <button class="sidebar-item" data-tab="photos">
-                <span class="sidebar-icon">&#128247;</span>
+                <span class="sidebar-icon" aria-hidden="true">&#128247;</span>
                 <span class="sidebar-label">Photos</span>
             </button>
             <button class="sidebar-item" data-tab="albums">
-                <span class="sidebar-icon">&#128193;</span>
+                <span class="sidebar-icon" aria-hidden="true">&#128193;</span>
                 <span class="sidebar-label">Albums</span>
             </button>
             <button class="sidebar-item" data-tab="favorites">
-                <span class="sidebar-icon">&#9733;</span>
+                <span class="sidebar-icon" aria-hidden="true">&#9733;</span>
                 <span class="sidebar-label">Favorites</span>
             </button>
         </div>
@@ -83,9 +83,6 @@
             </div>
 
             <div class="tab-content" id="tab-favorites">
-                <div class="tab-toolbar">
-                    <input id="fav-search" type="search" class="search-input" placeholder="Search favorites&#8230;" />
-                </div>
                 <section id="fav-media-grid" class="media-grid"></section>
                 <p id="fav-empty-state" class="empty-state" hidden>No favorites yet &#8212; click the star on any media card.</p>
             </div>

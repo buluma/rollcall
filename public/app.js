@@ -21,9 +21,6 @@ const photoSearchInput = document.getElementById("photo-search");
 const favPill = document.getElementById("fav-pill");
 const favMediaGrid = document.getElementById("fav-media-grid");
 const favEmptyState = document.getElementById("fav-empty-state");
-const sidebar = document.getElementById("sidebar");
-const sidebarToggle = document.getElementById("sidebar-toggle");
-const mainContent = document.getElementById("main-content");
 const albumsGrid = document.getElementById("albums-grid");
 const albumsEmptyState = document.getElementById("albums-empty-state");
 const albumSearchInput = document.getElementById("album-search");
@@ -40,14 +37,13 @@ let mediaFiles = [];
 let mediaOffset = 0;
 let mediaTotal = 0;
 let favoriteUrls = new Set();
-let mediaViewMode = "all";
 let favoriteMediaFiles = [];
 let photoSearchTerm = "";
 let photoSearchDebounce = null;
+let mediaPrefixFilter = null; // set when arriving from an Albums card click
 let mediaTags = [];
 let mediaTagFilter = null;
 let activeTab = "people";
-let sidebarCollapsed = false;
 
 let personsRequestId = 0;
 let mediaRequestId = 0;
@@ -117,9 +113,6 @@ async function toggleFav(url) {
 
 async function refreshMedia(reset = true) {
   const requestId = ++mediaRequestId;
-  if (mediaViewMode === "favorites") {
-    return;
-  }
   const offset = reset ? 0 : mediaOffset;
   if (!reset) mediaLoadMoreBtn.disabled = true;
   try {
@@ -127,8 +120,11 @@ async function refreshMedia(reset = true) {
     const tagParam = mediaTagFilter
       ? `&tag=${encodeURIComponent(mediaTagFilter)}`
       : "";
+    const prefixParam = mediaPrefixFilter
+      ? `&prefix=${encodeURIComponent(mediaPrefixFilter)}`
+      : "";
     const data = await fetchJson(
-      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${tagParam}`,
+      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${tagParam}${prefixParam}`,
     );
     if (requestId !== mediaRequestId) return;
     mediaFiles = reset ? data.files || [] : mediaFiles.concat(data.files || []);
@@ -172,10 +168,7 @@ function setTagFilter(tag) {
 
 function renderMediaTagListBar() {
   mediaTagListEl.innerHTML = "";
-  // Tag filtering only applies to the "all media" view — /favorites/media
-  // has no tag param, so the list/filter would be misleading there.
-  mediaTagListEl.hidden =
-    mediaTags.length === 0 || mediaViewMode === "favorites";
+  mediaTagListEl.hidden = mediaTags.length === 0;
   for (const { tag, count } of mediaTags) {
     const chip = document.createElement("button");
     chip.type = "button";
@@ -188,7 +181,7 @@ function renderMediaTagListBar() {
 
 function renderMediaTagFilterBar() {
   mediaTagFilterEl.innerHTML = "";
-  mediaTagFilterEl.hidden = !mediaTagFilter || mediaViewMode === "favorites";
+  mediaTagFilterEl.hidden = !mediaTagFilter;
   if (mediaTagFilterEl.hidden) return;
 
   const label = document.createElement("span");
@@ -203,23 +196,17 @@ function renderMediaTagFilterBar() {
 }
 
 function renderMedia() {
-  const filtered =
-    mediaViewMode === "favorites" ? favoriteMediaFiles : mediaFiles;
   mediaGrid.innerHTML = "";
-  mediaEmptyState.hidden = filtered.length > 0;
-  mediaEmptyState.textContent =
-    mediaViewMode === "favorites"
-      ? "No favorites yet — click the star on any media card."
-      : mediaTagFilter
-        ? `No media matches ${mediaTagFilter}.`
-        : "No media files yet — download something or drop files into FACE_MEDIA_DIR.";
+  mediaEmptyState.hidden = mediaFiles.length > 0;
+  mediaEmptyState.textContent = mediaTagFilter
+    ? `No media matches ${mediaTagFilter}.`
+    : "No media files yet — download something or drop files into FACE_MEDIA_DIR.";
 
-  for (const file of filtered) {
+  for (const file of mediaFiles) {
     mediaGrid.appendChild(renderMediaCard(file));
   }
 
-  mediaLoadMoreBtn.hidden =
-    mediaViewMode === "favorites" ? true : mediaOffset >= mediaTotal;
+  mediaLoadMoreBtn.hidden = mediaOffset >= mediaTotal;
   renderMediaTagListBar();
   renderMediaTagFilterBar();
 }
@@ -714,23 +701,20 @@ mediaLoadMoreBtn.addEventListener("click", () => refreshMedia(false));
 
 photoSearchInput.addEventListener("input", (e) => {
   photoSearchTerm = e.target.value;
+  mediaPrefixFilter = null; // typing a real search replaces an album's prefix filter
   clearTimeout(photoSearchDebounce);
   photoSearchDebounce = setTimeout(() => {
     refreshMedia(true);
   }, 300);
 });
 
-favPill.addEventListener("click", () => {
-  if (mediaViewMode === "favorites") {
-    mediaViewMode = "all";
-    favPill.classList.remove("active");
-    refreshMedia(true);
-  } else {
-    mediaViewMode = "favorites";
-    favPill.classList.add("active");
-    renderMedia();
-  }
-});
+// The Photos tab's own favorites toggle used to switch mediaGrid between
+// mediaFiles and favoriteMediaFiles in place, with its own copy of the
+// filtering/rendering — kept drifting out of sync with the dedicated
+// Favorites tab (refreshFavMedia/renderFavMedia) added alongside it, and
+// its card renderer always indexed into mediaFiles even while showing
+// favorites, breaking the lightbox's prev/next. Just route to the tab.
+favPill.addEventListener("click", () => switchTab("favorites"));
 
 scanBtn.addEventListener("click", startScan);
 downloadBtn.addEventListener("click", startDownload);
@@ -738,31 +722,8 @@ downloadUrlInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") startDownload();
 });
 
-// ── Sidebar toggle ──
-sidebarToggle.addEventListener("click", () => {
-  sidebarCollapsed = !sidebarCollapsed;
-  sidebar.classList.toggle("collapsed", sidebarCollapsed);
-  mainContent.classList.toggle("expanded", sidebarCollapsed);
-  sidebarToggle.textContent = sidebarCollapsed ? "▶" : "◀";
-  try {
-    localStorage.setItem("sidebarCollapsed", String(sidebarCollapsed));
-  } catch {
-    // Private browsing / storage disabled — the toggle still works for
-    // this load, it just won't be remembered next time.
-  }
-});
-
-try {
-  const saved = localStorage.getItem("sidebarCollapsed");
-  if (saved === "true") {
-    sidebarCollapsed = true;
-    sidebar.classList.add("collapsed");
-    mainContent.classList.add("expanded");
-    sidebarToggle.textContent = "▶";
-  }
-} catch {
-  // localStorage unavailable — just start expanded (the default).
-}
+// ── Sidebar toggle ── (shared with person.html — see common.js)
+wireSidebarToggle();
 
 // ── Tab switching ──
 const sidebarItems = document.querySelectorAll(".sidebar-item");
@@ -797,13 +758,30 @@ sidebarItems.forEach((item) => {
 // ── Albums (placeholder) ──
 let albumSearchDebounce = null;
 
+// Fetches every page of /media-list (not just the first PAGE_SIZE) so an
+// album's item count — and which files it actually contains — reflects
+// the whole library, not whatever happened to load first.
+async function fetchAllMedia(search) {
+  const files = [];
+  let offset = 0;
+  for (;;) {
+    const data = await fetchJson(
+      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${encodeURIComponent(search)}`,
+    );
+    files.push(...(data.files || []));
+    offset += (data.files || []).length;
+    const total = typeof data.total === "number" ? data.total : files.length;
+    if (!data.files || !data.files.length || offset >= total) break;
+  }
+  return files;
+}
+
 function loadAlbums() {
-  const term = encodeURIComponent(albumSearchInput.value.trim());
+  const term = albumSearchInput.value.trim();
   albumsGrid.innerHTML = "";
   albumsEmptyState.hidden = true;
-  fetchJson(`/api/media/media-list?limit=${PAGE_SIZE}&offset=0&search=${term}`)
-    .then((data) => {
-      const files = data.files || [];
+  fetchAllMedia(term)
+    .then((files) => {
       const albums = {};
       for (const file of files) {
         const name = decodeURIComponent(file.url.split("/").pop() || file.url);
@@ -828,8 +806,11 @@ function loadAlbums() {
           tabContents.forEach((content) =>
             content.classList.toggle("active", content.id === "tab-photos"),
           );
+          // Prefix (startsWith), not a substring search — otherwise
+          // clicking "A" would also pull in e.g. "banana.jpg".
           photoSearchInput.value = letter;
-          photoSearchTerm = letter;
+          photoSearchTerm = "";
+          mediaPrefixFilter = letter;
           refreshMedia(true);
         });
         albumsGrid.appendChild(card);
@@ -853,4 +834,11 @@ albumSearchInput.addEventListener("input", () => {
   await loadFavorites();
   await refreshPersons();
   await refreshMedia();
+
+  // ?tab= lets another page's sidebar link straight into a tab here (e.g.
+  // person.html's "Photos" link) — People stays the default with no param.
+  const requestedTab = new URLSearchParams(window.location.search).get("tab");
+  if (["photos", "albums", "favorites"].includes(requestedTab)) {
+    switchTab(requestedTab);
+  }
 })();

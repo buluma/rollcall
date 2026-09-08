@@ -1,5 +1,5 @@
 'use strict';
-/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay */
+/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
@@ -232,4 +232,40 @@ function wireHoverPlay(video) {
         video.currentTime = 0;
         video.muted = true; // reset so the next hover attempts sound again
     });
+}
+
+// Collapse/expand for the #sidebar nav (shared by index.html and
+// person.html) — state persists across both pages via one localStorage
+// key, since it's the same physical sidebar element on each.
+function wireSidebarToggle() {
+    const sidebar = document.getElementById('sidebar');
+    const sidebarToggle = document.getElementById('sidebar-toggle');
+    const mainContent = document.getElementById('main-content');
+    if (!sidebar || !sidebarToggle || !mainContent) return;
+
+    let collapsed = false;
+
+    function apply() {
+        sidebar.classList.toggle('collapsed', collapsed);
+        mainContent.classList.toggle('expanded', collapsed);
+        sidebarToggle.textContent = collapsed ? '▶' : '◀';
+    }
+
+    sidebarToggle.addEventListener('click', () => {
+        collapsed = !collapsed;
+        apply();
+        try {
+            localStorage.setItem('sidebarCollapsed', String(collapsed));
+        } catch {
+            // Private browsing / storage disabled — the toggle still works
+            // for this load, it just won't be remembered next time.
+        }
+    });
+
+    try {
+        collapsed = localStorage.getItem('sidebarCollapsed') === 'true';
+    } catch {
+        // localStorage unavailable — just start expanded (the default).
+    }
+    apply();
 }

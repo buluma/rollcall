@@ -19,6 +19,7 @@ const sharedBrowserGlobals = {
     renderMediaCardMeta: 'readonly',
     extractHashtags: 'readonly',
     wireHoverPlay: 'readonly',
+    wireSidebarToggle: 'readonly',
 };
 
 module.exports = [

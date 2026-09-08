@@ -12,6 +12,12 @@ let currentFiles = [];
 let currentTags = [];
 let tagFilter = null;
 let favoriteUrls = new Set();
+// Bumped on every loadPerson() call; a response only gets to commit
+// currentFiles/currentTags/the rendered page if it's still the most
+// recently issued request — otherwise two tag clicks in quick succession
+// (or a delete racing a filter change) could let an older, slower
+// response land after a newer one already did.
+let loadPersonRequestId = 0;
 
 // Filtering by tag is server-side (see loadPerson) — the person's media
 // can be paginated, so a client-side filter over just the loaded page
@@ -204,6 +210,7 @@ async function deleteMediaFile(file) {
 }
 
 async function loadPerson() {
+  const requestId = ++loadPersonRequestId;
   const id = new URLSearchParams(window.location.search).get("id");
   if (!id) {
     titleEl.textContent = "No person specified";
@@ -221,6 +228,7 @@ async function loadPerson() {
     const person = await fetchJson(
       `/api/media/persons/${encodeURIComponent(id)}${query}`,
     );
+    if (requestId !== loadPersonRequestId) return; // superseded by a newer request
     document.title = `${person.name || person.id} — face-people-indexer`;
 
     // person.name is free-text (renamed via the UI, could be anything)
@@ -252,6 +260,7 @@ async function loadPerson() {
     await loadFavorites();
     renderGrid();
   } catch (err) {
+    if (requestId !== loadPersonRequestId) return; // superseded by a newer request
     // Also the expected path once the last file for this person gets
     // deleted — the person itself is gone (404), not a real failure.
     titleEl.textContent = "Could not load person";
@@ -261,4 +270,5 @@ async function loadPerson() {
 }
 
 resyncStoredToken();
+wireSidebarToggle();
 loadPerson();
