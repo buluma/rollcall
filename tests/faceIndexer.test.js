@@ -1088,13 +1088,11 @@ describe("buildIndex return value distinguishes busy / fatal / skipped-file outc
   test("a permanently-rejected file is a successful, non-retryable run", async () => {
     jest.doMock("../lib/faceSidecarClient", () => ({
       health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest
-        .fn()
-        .mockResolvedValue({
-          ok: false,
-          error: "image_decode_failed",
-          status: 400,
-        }),
+      detectFaces: jest.fn().mockResolvedValue({
+        ok: false,
+        error: "image_decode_failed",
+        status: 400,
+      }),
       clusterFaces: jest.fn(),
     }));
     fs.writeFileSync(path.join(mediaDir, "corrupt.jpg"), "bytes");
@@ -1675,5 +1673,181 @@ describe("writeFaceCrop produces a real cover-fit thumbnail", () => {
     expect(cropMeta.width).toBe(320);
     expect(cropMeta.height).toBe(320);
     expect(cropMeta.format).toBe("jpeg");
+  });
+});
+
+describe("deleteMediaFiles batch delete", () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+
+  let mediaDir;
+  let dataDir;
+  let origEnv;
+
+  beforeEach(() => {
+    origEnv = { ...process.env };
+    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-batch-media-"));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-batch-data-"));
+    process.env.FACE_MEDIA_DIR = mediaDir;
+    process.env.FACE_DATA_DIR = dataDir;
+    jest.resetModules();
+  });
+
+  afterEach(() => {
+    process.env = origEnv;
+    fs.rmSync(mediaDir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    jest.resetModules();
+  });
+
+  test("deletes multiple files and returns aggregate result", () => {
+    fs.writeFileSync(path.join(mediaDir, "a.jpg"), "bytes-a");
+    fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes-b");
+    fs.writeFileSync(path.join(mediaDir, "c.jpg"), "bytes-c");
+
+    const embedding = (fill) => Array(512).fill(fill);
+    fs.mkdirSync(path.join(dataDir, ".faces"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dataDir, "face-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: ["hash-a", "hash-b", "hash-c"],
+        indexedUrls: [
+          "/media-files/a.jpg",
+          "/media-files/b.jpg",
+          "/media-files/c.jpg",
+        ],
+        faces: [
+          {
+            id: "f1",
+            mediaUrl: "/media-files/a.jpg",
+            personId: "p1",
+            embedding: embedding(0.1),
+            qualityScore: 0.9,
+            cropUrl: "/api/media/face/f1.jpg",
+          },
+          {
+            id: "f2",
+            mediaUrl: "/media-files/b.jpg",
+            personId: "p1",
+            embedding: embedding(0.2),
+            qualityScore: 0.9,
+            cropUrl: "/api/media/face/f2.jpg",
+          },
+          {
+            id: "f3",
+            mediaUrl: "/media-files/c.jpg",
+            personId: "p2",
+            embedding: embedding(0.3),
+            qualityScore: 0.9,
+            cropUrl: "/api/media/face/f3.jpg",
+          },
+        ],
+        persons: [
+          {
+            id: "p1",
+            name: "Alice",
+            mediaUrls: ["/media-files/a.jpg", "/media-files/b.jpg"],
+            faceCount: 2,
+          },
+          {
+            id: "p2",
+            name: "Bob",
+            mediaUrls: ["/media-files/c.jpg"],
+            faceCount: 1,
+          },
+        ],
+      }),
+    );
+
+    const faceIndexer = require("../lib/faceIndexer");
+    const result = faceIndexer.deleteMediaFiles([
+      "/media-files/a.jpg",
+      "/media-files/c.jpg",
+    ]);
+
+    expect(result.ok).toBe(true);
+    expect(result.deleted).toBe(2);
+    expect(result.total).toBe(2);
+    expect(result.results).toHaveLength(2);
+    expect(result.results.every((r) => r.ok)).toBe(true);
+
+    const persons = faceIndexer.getPersons();
+    expect(persons.map((p) => p.id)).toEqual(["p1"]);
+    expect(faceIndexer.getFaceCoverage().indexed).toEqual([
+      "/media-files/b.jpg",
+    ]);
+  });
+
+  test("returns error when urls is not an array", () => {
+    const faceIndexer = require("../lib/faceIndexer");
+    const result = faceIndexer.deleteMediaFiles("not-an-array");
+    expect(result.ok).toBe(false);
+    expect(result.status).toBe(400);
+  });
+
+  test("returns error when urls is empty", () => {
+    const faceIndexer = require("../lib/faceIndexer");
+    const result = faceIndexer.deleteMediaFiles([]);
+    expect(result.ok).toBe(false);
+    expect(result.status).toBe(400);
+  });
+
+  test("handles a mix of valid and invalid URLs gracefully", () => {
+    fs.writeFileSync(path.join(mediaDir, "a.jpg"), "bytes-a");
+    fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes-b");
+
+    const embedding = (fill) => Array(512).fill(fill);
+    fs.mkdirSync(path.join(dataDir, ".faces"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dataDir, "face-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: ["hash-a", "hash-b"],
+        indexedUrls: ["/media-files/a.jpg", "/media-files/b.jpg"],
+        faces: [
+          {
+            id: "f1",
+            mediaUrl: "/media-files/a.jpg",
+            personId: "p1",
+            embedding: embedding(0.1),
+            qualityScore: 0.9,
+            cropUrl: "/api/media/face/f1.jpg",
+          },
+          {
+            id: "f2",
+            mediaUrl: "/media-files/b.jpg",
+            personId: "p1",
+            embedding: embedding(0.2),
+            qualityScore: 0.9,
+            cropUrl: "/api/media/face/f2.jpg",
+          },
+        ],
+        persons: [
+          {
+            id: "p1",
+            name: "Alice",
+            mediaUrls: ["/media-files/a.jpg", "/media-files/b.jpg"],
+            faceCount: 2,
+          },
+        ],
+      }),
+    );
+
+    const faceIndexer = require("../lib/faceIndexer");
+    const result = faceIndexer.deleteMediaFiles([
+      "/media-files/a.jpg",
+      "/media-files/nonexistent.jpg",
+    ]);
+
+    expect(result.ok).toBe(true);
+    expect(result.total).toBe(2);
+    expect(result.results[0].ok).toBe(true);
+    expect(result.results[1].ok).toBe(true);
   });
 });
