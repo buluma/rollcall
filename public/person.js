@@ -132,7 +132,8 @@ function renderMediaCard(file) {
   });
   card.appendChild(thumb);
 
-  card.setAttribute("data-url", file.url);
+  const row = document.createElement("div");
+  row.className = "media-row";
 
   const favBtn = document.createElement("button");
   favBtn.className = "fav-btn";
@@ -148,14 +149,16 @@ function renderMediaCard(file) {
       ? "Remove from favorites"
       : "Add to favorites";
   };
-  card.appendChild(favBtn);
+  row.appendChild(favBtn);
 
   const deleteBtn = document.createElement("button");
   deleteBtn.className = "danger media-delete-btn";
   deleteBtn.textContent = "Delete";
   deleteBtn.title = "Delete this file";
   deleteBtn.onclick = () => deleteMediaFile(file);
-  card.appendChild(deleteBtn);
+  row.appendChild(deleteBtn);
+
+  card.appendChild(row);
 
   card.appendChild(renderMediaCardMeta(file, setTagFilter));
 
