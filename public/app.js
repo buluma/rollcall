@@ -697,7 +697,43 @@ searchInput.addEventListener("input", (e) => {
 });
 hideSinglesCheckbox.addEventListener("change", () => refreshPersons(true));
 personsLoadMoreBtn.addEventListener("click", () => refreshPersons(false));
+
+// Infinite scroll for the persons grid — same approach as the media
+// grid's mediaLoadMoreObserver below (button doubles as sentinel).
+const personsLoadMoreObserver = new IntersectionObserver(
+  (entries) => {
+    if (
+      entries[0].isIntersecting &&
+      !personsLoadMoreBtn.hidden &&
+      !personsLoadMoreBtn.disabled
+    ) {
+      refreshPersons(false);
+    }
+  },
+  { rootMargin: "400px" },
+);
+personsLoadMoreObserver.observe(personsLoadMoreBtn);
 mediaLoadMoreBtn.addEventListener("click", () => refreshMedia(false));
+
+// Infinite scroll for the media grid: the "Load more" button doubles as
+// the scroll sentinel — it stays in the DOM across renderMedia() calls
+// (only its hidden/disabled state changes), so observing it directly
+// avoids needing a separate placeholder element. rootMargin fires the
+// fetch a bit before it's actually on-screen so new cards are ready by
+// the time the user scrolls to them.
+const mediaLoadMoreObserver = new IntersectionObserver(
+  (entries) => {
+    if (
+      entries[0].isIntersecting &&
+      !mediaLoadMoreBtn.hidden &&
+      !mediaLoadMoreBtn.disabled
+    ) {
+      refreshMedia(false);
+    }
+  },
+  { rootMargin: "400px" },
+);
+mediaLoadMoreObserver.observe(mediaLoadMoreBtn);
 
 photoSearchInput.addEventListener("input", (e) => {
   photoSearchTerm = e.target.value;
