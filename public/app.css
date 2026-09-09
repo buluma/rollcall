@@ -85,9 +85,18 @@ h1 {
 
 /* Far right of the title row (same line as the face/confidence/media-count
    text) — one-click rename to whichever TikTok @handle this person's own
-   media actually carries, no typing. See person.js's currentPersonHandle. */
+   media actually carries, no typing. See person.js's currentPersonHandle.
+   #person-download-profile-btn shares this class for the same button
+   styling, but NOT this margin — two auto margins on the same axis split
+   the row's free space between them (each pushes independently) instead
+   of collapsing it, which pulled Rename away from Download Profile
+   instead of sitting next to it. Only the first of the two needs to push;
+   the row's own `gap` handles the spacing between them after that. */
 .autoname-btn {
     margin-left: auto;
+}
+.autoname-btn ~ .autoname-btn {
+    margin-left: 0;
 }
 
 /* person.html's rename-in-place — pencil button toggles #person-title's
