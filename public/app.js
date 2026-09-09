@@ -47,8 +47,19 @@ const dupScanBtn = document.getElementById("dup-scan-btn");
 const dupScanStatusEl = document.getElementById("dup-scan-status");
 const dupGroupsEl = document.getElementById("dup-groups");
 const dupEmptyState = document.getElementById("dup-empty-state");
+const overviewVideo = document.getElementById("overview-video");
+const overviewImage = document.getElementById("overview-image");
+const overviewMuteBtn = document.getElementById("overview-mute-btn");
+const overviewCounter = document.getElementById("overview-counter");
+const overviewPrevBtn = document.getElementById("overview-prev");
+const overviewNextBtn = document.getElementById("overview-next");
+const overviewEmptyState = document.getElementById("overview-empty-state");
 
 const PAGE_SIZE = 60;
+const OVERVIEW_DEFAULT_IMAGE_DURATION = 5000; // ms — flat per-image display time, see plans/overview-media-player.md §3.2
+const OVERVIEW_MAX_VIDEO_DURATION = 15000; // ms — cap so a long video doesn't stall the roll
+const OVERVIEW_STORAGE_KEY = "overview-muted";
+const OVERVIEW_MEDIA_PAGE_SIZE = 200; // server clamps to MAX_PAGE_SIZE regardless (faceRoutes.js)
 
 let persons = [];
 let personsOffset = 0;
@@ -72,6 +83,12 @@ let mediaSelectMode = false;
 let mediaSelectedUrls = new Set();
 let dupGroups = [];
 let dupScanning = false;
+let overviewMediaList = [];
+let overviewCurrentIndex = 0;
+let overviewIsPlaying = false;
+let overviewIsPaused = false; // distinct from stopped — visibilitychange pause keeps position/timing
+let overviewIsMuted = true; // starts muted, see loadOverviewMutePreference()
+let overviewDisplayTimer = null; // setTimeout for the current item's display duration
 
 let personsRequestId = 0;
 let mediaRequestId = 0;
@@ -1567,7 +1584,10 @@ function switchTab(tab) {
     loadAlbums();
   } else if (tab === "duplicates") {
     renderDuplicates();
+  } else if (tab === "overview") {
+    startOverview();
   }
+  if (tab !== "overview" && overviewIsPlaying) stopOverview();
 }
 
 sidebarItems.forEach((item) => {
@@ -1642,6 +1662,192 @@ albumSearchInput.addEventListener("input", () => {
   albumSearchDebounce = setTimeout(loadAlbums, 300);
 });
 
+// ── Overview — rolling media player (public/index.html #tab-overview) ──
+// See plans/overview-media-player.md for the design this follows.
+
+function loadOverviewMutePreference() {
+  try {
+    const stored = localStorage.getItem(OVERVIEW_STORAGE_KEY);
+    // Absent key (first visit) also starts muted — see plan §4.3, browser
+    // autoplay policy requires it.
+    overviewIsMuted = stored === null ? true : stored === "true";
+  } catch {
+    overviewIsMuted = true;
+  }
+}
+
+function saveOverviewMutePreference() {
+  try {
+    localStorage.setItem(OVERVIEW_STORAGE_KEY, String(overviewIsMuted));
+  } catch {
+    // ignore — preference just won't persist across reloads
+  }
+}
+
+// Mirrors fetchAllMedia() (Albums, above) but against the unfiltered list —
+// Overview plays the whole library, not a search/tag/prefix subset.
+async function loadOverviewMedia() {
+  const files = [];
+  let offset = 0;
+  for (;;) {
+    const data = await fetchJson(
+      `/api/media/media-list?limit=${OVERVIEW_MEDIA_PAGE_SIZE}&offset=${offset}`,
+    );
+    files.push(...(data.files || []));
+    offset += (data.files || []).length;
+    const total = typeof data.total === "number" ? data.total : files.length;
+    if (!data.files || !data.files.length || offset >= total) break;
+  }
+  overviewMediaList = files;
+}
+
+function getItemDuration(file) {
+  if (file.type === "video") {
+    // duration is set once metadata loads (renderOverviewItem); until then
+    // fall back to the cap so the timer always has a finite value to arm.
+    const natural = overviewVideo.duration;
+    if (Number.isFinite(natural) && natural > 0) {
+      return Math.min(natural * 1000, OVERVIEW_MAX_VIDEO_DURATION);
+    }
+    return OVERVIEW_MAX_VIDEO_DURATION;
+  }
+  return OVERVIEW_DEFAULT_IMAGE_DURATION;
+}
+
+function updateOverviewMuteBtn() {
+  overviewMuteBtn.textContent = overviewIsMuted ? "\u{1F507}" : "\u{1F50A}";
+  overviewVideo.muted = overviewIsMuted;
+}
+
+function toggleOverviewMute() {
+  overviewIsMuted = !overviewIsMuted;
+  updateOverviewMuteBtn();
+  saveOverviewMutePreference();
+}
+
+// Clears whatever's scheduling the next advance — always called before
+// arming a new timer or leaving the player, so pause/resume/prev/next can't
+// stack timers against each other.
+function clearOverviewTimer() {
+  if (overviewDisplayTimer) {
+    clearTimeout(overviewDisplayTimer);
+    overviewDisplayTimer = null;
+  }
+}
+
+function renderOverviewItem() {
+  const file = overviewMediaList[overviewCurrentIndex];
+  overviewCounter.textContent = `${overviewCurrentIndex + 1} / ${overviewMediaList.length}`;
+  if (!file) return;
+
+  if (file.type === "video") {
+    overviewImage.hidden = true;
+    overviewVideo.hidden = false;
+    overviewVideo.src = file.url;
+    overviewVideo.muted = overviewIsMuted;
+    overviewVideo.currentTime = 0;
+    overviewVideo.onended = handleOverviewVideoEnd;
+    overviewVideo.onloadedmetadata = () => scheduleOverviewAdvance();
+    overviewVideo.play().catch(() => {
+      // Autoplay rejected (e.g. browser policy despite muted) — the display
+      // timer below still advances the player past this item.
+    });
+  } else {
+    overviewVideo.hidden = true;
+    overviewVideo.pause();
+    overviewVideo.removeAttribute("src");
+    overviewImage.hidden = false;
+    overviewImage.src = gridThumbUrl(file.url);
+    scheduleOverviewAdvance();
+  }
+}
+
+function scheduleOverviewAdvance() {
+  clearOverviewTimer();
+  const file = overviewMediaList[overviewCurrentIndex];
+  const duration = getItemDuration(file);
+  overviewDisplayTimer = setTimeout(advanceOverview, duration);
+}
+
+function handleOverviewVideoEnd() {
+  advanceOverview();
+}
+
+function advanceOverview() {
+  clearOverviewTimer();
+  if (!overviewMediaList.length) return;
+  overviewCurrentIndex = (overviewCurrentIndex + 1) % overviewMediaList.length;
+  renderOverviewItem();
+}
+
+function overviewPrev() {
+  if (!overviewMediaList.length) return;
+  overviewCurrentIndex =
+    (overviewCurrentIndex - 1 + overviewMediaList.length) % overviewMediaList.length;
+  renderOverviewItem();
+}
+
+function overviewNext() {
+  advanceOverview();
+}
+
+async function startOverview() {
+  loadOverviewMutePreference();
+  updateOverviewMuteBtn();
+  if (!overviewMediaList.length) {
+    await loadOverviewMedia();
+  }
+  overviewEmptyState.hidden = overviewMediaList.length > 0;
+  if (!overviewMediaList.length) {
+    overviewCounter.textContent = "0 / 0";
+    return;
+  }
+  overviewIsPlaying = true;
+  overviewIsPaused = false;
+  renderOverviewItem();
+}
+
+function stopOverview() {
+  overviewIsPlaying = false;
+  overviewIsPaused = false;
+  clearOverviewTimer();
+  overviewVideo.pause();
+  overviewVideo.hidden = true;
+  overviewImage.hidden = true;
+}
+
+// Visibility loss (not a tab switch) pauses in place — video pauses,
+// display timer clears — rather than stopping outright, so resumeOverview()
+// can pick back up at the same item. See plan §4.5/§4.6.
+function pauseOverview() {
+  if (!overviewIsPlaying || overviewIsPaused) return;
+  overviewIsPaused = true;
+  clearOverviewTimer();
+  if (!overviewVideo.hidden) overviewVideo.pause();
+}
+
+function resumeOverview() {
+  if (!overviewIsPlaying || !overviewIsPaused) return;
+  overviewIsPaused = false;
+  if (!overviewVideo.hidden) {
+    overviewVideo.play().catch(() => {});
+  }
+  scheduleOverviewAdvance();
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (activeTab !== "overview") return;
+  if (document.hidden) {
+    pauseOverview();
+  } else {
+    resumeOverview();
+  }
+});
+
+overviewMuteBtn.addEventListener("click", toggleOverviewMute);
+overviewPrevBtn.addEventListener("click", overviewPrev);
+overviewNextBtn.addEventListener("click", overviewNext);
+
 // ── Init ──
 (async function init() {
   resyncStoredToken();
@@ -1656,7 +1862,7 @@ albumSearchInput.addEventListener("input", () => {
   // person.html's "Library" link) — People stays the default with no param.
   const params = new URLSearchParams(window.location.search);
   const requestedTab = params.get("tab");
-  if (["photos", "albums", "favorites", "duplicates"].includes(requestedTab)) {
+  if (["photos", "albums", "favorites", "duplicates", "overview"].includes(requestedTab)) {
     switchTab(requestedTab);
   }
 

@@ -36,6 +36,10 @@
                 <span class="sidebar-icon" aria-hidden="true">&#128257;</span>
                 <span class="sidebar-label">Duplicates</span>
             </button>
+            <button class="sidebar-item" data-tab="overview">
+                <span class="sidebar-icon" aria-hidden="true">&#127909;</span>
+                <span class="sidebar-label">Overview</span>
+            </button>
         </div>
         <div class="sidebar-footer" id="sidebar-footer">
             <span class="sidebar-icon" aria-hidden="true">&#128190;</span>
@@ -117,6 +121,22 @@
                 </div>
                 <div id="dup-groups"></div>
                 <p id="dup-empty-state" class="empty-state" hidden>No duplicates found &#8212; run a scan to check.</p>
+            </div>
+
+            <div class="tab-content" id="tab-overview">
+                <div class="overview-player">
+                    <div class="overview-media-container" id="overview-media-container">
+                        <video id="overview-video" muted playsinline hidden></video>
+                        <img id="overview-image" alt="" hidden>
+                    </div>
+                    <div class="overview-controls">
+                        <button id="overview-prev" type="button" aria-label="Previous">&#9664;</button>
+                        <button id="overview-mute-btn" type="button" aria-label="Toggle mute">&#128264;</button>
+                        <span id="overview-counter">1 / 0</span>
+                        <button id="overview-next" type="button" aria-label="Next">&#9654;</button>
+                    </div>
+                </div>
+                <p id="overview-empty-state" class="empty-state" hidden>No media to play yet &#8212; download something or drop files into FACE_MEDIA_DIR.</p>
             </div>
         </main>
     </div>
