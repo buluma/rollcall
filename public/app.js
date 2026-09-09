@@ -203,7 +203,16 @@ function setTagFilter(tag) {
 // command palette's "jump to this tag" (see command-palette.js): re-running
 // the same palette search while already filtered by that tag would
 // otherwise clear the filter instead of leaving it alone.
+//
+// Also clears any active search term/Albums prefix filter first — same
+// reasoning as renderFavMediaCard's tag-chip handler above: a leftover one
+// would silently AND with this tag filter and narrow the results in a way
+// nothing on screen explains, since the palette's whole point is "show me
+// everything with this tag."
 function setTagFilterTo(tag) {
+  mediaPrefixFilter = null;
+  photoSearchTerm = "";
+  photoSearchInput.value = "";
   mediaTagFilter = tag;
   refreshMedia(true);
 }
