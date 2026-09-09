@@ -7,6 +7,19 @@ FROM mcr.microsoft.com/playwright:v1.63.0-noble
 
 WORKDIR /app
 
+# ffmpeg/ffprobe: runtime deps for faceIndexer.js's video frame-sampling,
+# dedupScanner.js's video dHash, and thumbnailer.js's video grid thumbnails
+# — none of them bundle their own binary (unlike sharp, which does), they
+# just spawn `ffmpeg`/`ffprobe` off PATH. Playwright's own base image
+# doesn't include either; each of the three call sites above swallows the
+# resulting ENOENT silently (a missing binary reads the same as "this
+# particular frame grab failed," not a startup error), so without this the
+# gap surfaces as spookily-quiet feature failure — no video faces ever
+# detected, no video dedup hashes, no video grid thumbnails — rather than
+# a loud one.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 # Dependencies first so `npm ci` only reruns when package*.json actually
 # changes, not on every source edit.
 COPY package.json package-lock.json ./
