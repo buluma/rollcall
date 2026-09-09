@@ -22,6 +22,7 @@ const sharedBrowserGlobals = {
     wireSidebarToggle: 'readonly',
     buildMediaThumbEl: 'readonly',
     gridThumbUrl: 'readonly',
+    isTypingTarget: 'readonly',
 };
 
 module.exports = [

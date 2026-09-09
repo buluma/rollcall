@@ -6,8 +6,13 @@
 // (video)/pause and prev/next. Scoped down from a much bigger reference
 // implementation (telegram-media-downloader's viewer.js): no scrubber
 // thumbnails, trim editor, PiP, speed menu, or resume-position — just
-// open/close/nav/play-pause. The DOM is built once, lazily, and reused for
-// every open() rather than duplicated into every page's HTML.
+// open/close/nav/play-pause(/favorite). The DOM is built once, lazily, and
+// reused for every open() rather than duplicated into every page's HTML.
+//
+// Keyboard: Escape closes, ←/→ or p/n navigate, Space/k toggles video
+// play/pause, f toggles favorite (only when the caller passed
+// options.favorite to openLightbox() — see its docstring below), Tab
+// stays trapped inside the dialog.
 
 (function () {
     let list = [];
@@ -19,6 +24,13 @@
     let nextBtn = null;
     let closeBtn = null;
     let mediaEl = null;
+    let favBtn = null;
+    // { isFavorite(url) => bool, onToggleFavorite(url) => Promise|void },
+    // set per openLightbox() call — the lightbox has no favorites state of
+    // its own, callers (app.js/person.js) already track that per page.
+    // null when a caller doesn't pass one, hiding the star entirely rather
+    // than showing a button that does nothing.
+    let favoriteOptions = null;
     // Standard WAI-ARIA dialog focus management: remember what had focus
     // before opening (so closing gives it back — e.g. the thumbnail that
     // was clicked/Enter-activated) and trap Tab inside the dialog while
@@ -53,13 +65,18 @@
         nextBtn.textContent = '›';
         nextBtn.addEventListener('click', () => navigate(1));
 
+        favBtn = document.createElement('button');
+        favBtn.className = 'lightbox-fav';
+        favBtn.type = 'button';
+        favBtn.addEventListener('click', toggleFavorite);
+
         stage = document.createElement('div');
         stage.className = 'lightbox-stage';
 
         counterEl = document.createElement('div');
         counterEl.className = 'lightbox-counter';
 
-        root.append(closeBtn, prevBtn, stage, nextBtn, counterEl);
+        root.append(closeBtn, prevBtn, stage, nextBtn, counterEl, favBtn);
         document.body.appendChild(root);
 
         // Backdrop click (anywhere that isn't the media itself or a
@@ -88,11 +105,15 @@
             closeLightbox();
             return;
         }
-        if (e.key === 'ArrowLeft') {
+        // 'p'/'n' are letter-key aliases for the same prev/next the
+        // arrow keys and buttons already do — 'k'/'f' below are aliases
+        // too (play/pause, favorite), matching the YouTube-ish keys some
+        // users expect instead of hunting for the on-screen buttons.
+        if (e.key === 'ArrowLeft' || e.key === 'p') {
             navigate(-1);
             return;
         }
-        if (e.key === 'ArrowRight') {
+        if (e.key === 'ArrowRight' || e.key === 'n') {
             navigate(1);
             return;
         }
@@ -100,18 +121,27 @@
             trapTab(e);
             return;
         }
-        // Skip when a modal button has focus — this listener runs on the
-        // capture phase (see above), which fires before a focused
-        // <button>'s own native Space-activates-click behavior. Without
-        // this check, Space on the close/prev/next button would toggle
-        // video playback instead of activating the button it's actually
-        // focused on.
+        // Skip Space specifically when a modal button has focus — this
+        // listener runs on the capture phase (see above), which fires
+        // before a focused <button>'s own native Space-activates-click
+        // behavior. Without this check, Space on the close/prev/next/fav
+        // button would re-trigger play/pause instead of activating the
+        // button it's actually focused on. 'k'/'f' don't have that native
+        // per-button semantics (only Space/Enter do), so they're not
+        // guarded by it — openLightbox() focuses closeBtn on open, which
+        // would otherwise block both of them right after every open.
         const onModalButton = document.activeElement === closeBtn
             || document.activeElement === prevBtn
-            || document.activeElement === nextBtn;
-        if (e.key === ' ' && !onModalButton && mediaEl && mediaEl.tagName === 'VIDEO') {
+            || document.activeElement === nextBtn
+            || document.activeElement === favBtn;
+        if (e.key === ' ' && onModalButton) return;
+        if ((e.key === ' ' || e.key === 'k') && mediaEl && mediaEl.tagName === 'VIDEO') {
             e.preventDefault();
             togglePlay();
+            return;
+        }
+        if (e.key === 'f' && favoriteOptions) {
+            toggleFavorite();
         }
     }
 
@@ -122,7 +152,7 @@
         // only include mediaEl when it's actually a video — otherwise it'd
         // wrongly become this list's "last" stop even though focus can
         // never actually land on it, breaking the wrap-around below.
-        const els = [closeBtn, prevBtn, nextBtn];
+        const els = [closeBtn, prevBtn, nextBtn, favBtn];
         if (mediaEl && mediaEl.tagName === 'VIDEO') els.push(mediaEl);
         return els.filter((el) => el && !el.hidden && !el.disabled);
     }
@@ -145,6 +175,27 @@
         if (!mediaEl || mediaEl.tagName !== 'VIDEO') return;
         if (mediaEl.paused) mediaEl.play().catch(() => {});
         else mediaEl.pause();
+    }
+
+    function updateFavBtn() {
+        favBtn.hidden = !favoriteOptions;
+        if (!favoriteOptions) return;
+        const file = list[index];
+        const isFav = Boolean(file && favoriteOptions.isFavorite(file.url));
+        favBtn.textContent = isFav ? '★' : '☆';
+        favBtn.setAttribute('aria-label', isFav ? 'Remove from favorites' : 'Add to favorites');
+    }
+
+    // Re-reads isFavorite() after the toggle promise settles rather than
+    // just flipping the star locally — onToggleFavorite() is the actual
+    // source of truth (it PATCHes the server and updates the caller's own
+    // favoriteUrls set), and a failed toggle shouldn't leave the star
+    // showing a state that never actually took.
+    async function toggleFavorite() {
+        const file = list[index];
+        if (!file || !favoriteOptions) return;
+        await favoriteOptions.onToggleFavorite(file.url);
+        if (list[index] === file) updateFavBtn(); // still on the same item
     }
 
     function stopMedia() {
@@ -210,6 +261,7 @@
         nextBtn.hidden = list.length <= 1;
         prevBtn.disabled = index <= 0;
         nextBtn.disabled = index >= list.length - 1;
+        updateFavBtn();
     }
 
     function navigate(dir) {
@@ -224,12 +276,19 @@
      * rest of `files`. `files` is `[{url, type: 'image'|'video'}, ...]` —
      * the same shape media-list/persons-names/etc already return, so
      * callers can pass their existing state array straight through.
+     *
+     * `options.favorite`, if given, is `{ isFavorite(url) => bool,
+     * onToggleFavorite(url) => Promise|void }` — wires up the star
+     * button and the 'f' shortcut against the caller's own favorites
+     * state (app.js/person.js each already track their own). Omit it to
+     * hide the star entirely rather than show one that does nothing.
      */
-    function openLightbox(files, startIndex) {
+    function openLightbox(files, startIndex, options = {}) {
         build();
         previouslyFocused = document.activeElement;
         list = Array.isArray(files) ? files : [];
         index = Math.max(0, Math.min(startIndex || 0, list.length - 1));
+        favoriteOptions = options.favorite || null;
         render();
         root.hidden = false;
         document.body.style.overflow = 'hidden';

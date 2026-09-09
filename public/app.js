@@ -178,6 +178,14 @@ async function toggleFav(url) {
   }
 }
 
+// Passed to openLightbox()'s options.favorite (see lightbox.js) — shared
+// across both call sites below since favoriteUrls/toggleFav are already
+// page-wide state here, not per-grid.
+const lightboxFavoriteOptions = {
+  isFavorite: (url) => favoriteUrls.has(url),
+  onToggleFavorite: (url) => toggleFav(url),
+};
+
 async function refreshMedia(reset = true) {
   const requestId = ++mediaRequestId;
   const offset = reset ? 0 : mediaOffset;
@@ -823,7 +831,9 @@ function renderMediaCard(file) {
   );
   const openThisFile = () => {
     const clickedIndex = mediaFiles.indexOf(file);
-    openLightbox(mediaFiles, clickedIndex >= 0 ? clickedIndex : 0);
+    openLightbox(mediaFiles, clickedIndex >= 0 ? clickedIndex : 0, {
+      favorite: lightboxFavoriteOptions,
+    });
   };
 
   // Select mode swaps the thumbnail's click behavior from "open lightbox"
@@ -955,7 +965,9 @@ function renderFavMediaCard(file) {
   );
   const openThisFile = () => {
     const clickedIndex = favoriteMediaFiles.indexOf(file);
-    openLightbox(favoriteMediaFiles, clickedIndex >= 0 ? clickedIndex : 0);
+    openLightbox(favoriteMediaFiles, clickedIndex >= 0 ? clickedIndex : 0, {
+      favorite: lightboxFavoriteOptions,
+    });
   };
 
   thumb.appendChild(buildMediaThumbEl(file));
@@ -1629,6 +1641,17 @@ sidebarItems.forEach((item) => {
   });
 });
 
+// ── Keyboard shortcuts ──
+// "/" jumps to the People tab's search box from anywhere — same
+// GitHub/Slack-style convention, guarded (isTypingTarget, common.js)
+// against hijacking a literal "/" typed into a real text field.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || isTypingTarget(document.activeElement)) return;
+  e.preventDefault();
+  switchTab("people");
+  searchInput.focus();
+});
+
 // ── Albums ──
 // Every downloaded file is named tiktok-<timestamp>-<hex>.{mp4,jpg} (see
 // lib/tiktokDownload.js) — grouping by first-letter-of-filename (the old
@@ -1903,5 +1926,13 @@ overviewNextBtn.addEventListener("click", overviewNext);
   const requestedTag = params.get("tag");
   if (requestedTag && activeTab === "photos") {
     setTagFilter(requestedTag);
+  }
+
+  // ?focus=search — the "/" shortcut's landing point when triggered from
+  // person.html (which has no local search input of its own, see
+  // person.js). requestedTab above already defaults People into view
+  // (its "if" only switches away from it), so this just needs to focus.
+  if (params.get("focus") === "search") {
+    searchInput.focus();
   }
 })();
