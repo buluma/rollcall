@@ -829,6 +829,106 @@ describe("rebuildPersons respects a pinned face across a real rescan", () => {
     expect(dave.count).toBe(1);
     expect(dave.mediaUrls).toEqual(["/media-files/d2.jpg"]);
   });
+
+  // mergePerson() moves a source person's faces onto the target's personId
+  // but (before this was fixed) never touched pinnedPersonId — a face
+  // pinned to the source stayed "pinned to a person id that no longer
+  // exists" post-merge, which the very next rebuild's stale-pin cleanup
+  // then correctly-but-wrongly treats as abandoned and reclusters by
+  // embedding, silently undoing the original manual reassignment the merge
+  // was supposed to carry forward.
+  test("mergePerson carries a pinned face's pin to the merge target, so it still skips clustering on the next rebuild", async () => {
+    fs.writeFileSync(path.join(mediaDir, "target.jpg"), "bytes-target");
+    fs.writeFileSync(path.join(mediaDir, "pinned.jpg"), "bytes-pinned");
+    fs.writeFileSync(path.join(mediaDir, "new.jpg"), "bytes-new");
+
+    const embeddingTarget = new Array(512).fill(0.95); // deliberately far from embeddingPinned
+    const embeddingPinned = new Array(512).fill(0.05);
+    const embeddingNew = new Array(512).fill(0.5);
+    const hashOf = (rel) =>
+      require("crypto").createHash("sha1").update(rel).digest("hex");
+
+    fs.writeFileSync(
+      path.join(dataDir, "face-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [hashOf("target.jpg"), hashOf("pinned.jpg")],
+        indexedUrls: ["/media-files/target.jpg", "/media-files/pinned.jpg"],
+        faces: [
+          {
+            id: "fTarget",
+            mediaUrl: "/media-files/target.jpg",
+            personId: "personTarget",
+            embedding: embeddingTarget,
+            qualityScore: 0.9,
+          },
+          {
+            id: "fPinned",
+            mediaUrl: "/media-files/pinned.jpg",
+            personId: "personSource",
+            pinnedPersonId: "personSource",
+            embedding: embeddingPinned,
+            qualityScore: 0.9,
+          },
+        ],
+        persons: [
+          {
+            id: "personTarget",
+            name: "Target",
+            mediaUrls: ["/media-files/target.jpg"],
+            centroid: embeddingTarget,
+            faceCount: 1,
+          },
+          {
+            id: "personSource",
+            name: "Source",
+            mediaUrls: ["/media-files/pinned.jpg"],
+            centroid: embeddingPinned,
+            faceCount: 1,
+          },
+        ],
+      }),
+    );
+
+    let clusterFacesCallArg = null;
+    jest.doMock("../lib/faceSidecarClient", () => ({
+      health: jest.fn().mockResolvedValue({ ok: true }),
+      detectFaces: jest.fn().mockResolvedValue({
+        ok: true,
+        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+      }),
+      clusterFaces: jest.fn(async (faces) => {
+        clusterFacesCallArg = faces;
+        return { ok: true, clusters: [], noise: faces.map((_, i) => i) };
+      }),
+    }));
+
+    const faceIndexer = require("../lib/faceIndexer");
+    expect(faceIndexer.mergePerson("personSource", "personTarget")).toBe(true);
+
+    await faceIndexer.buildIndex([
+      { url: "/media-files/target.jpg", type: "image" },
+      { url: "/media-files/pinned.jpg", type: "image" },
+      { url: "/media-files/new.jpg", type: "image" },
+    ]);
+
+    // fPinned's pin followed it to personTarget — it never reached the
+    // clusterer at all, same as before the merge.
+    expect(clusterFacesCallArg.some((f) => f.id === "fPinned")).toBe(false);
+    expect(clusterFacesCallArg).toHaveLength(2); // fTarget + the new face
+
+    const target = faceIndexer
+      .getPersons()
+      .find((p) => p.id === "personTarget");
+    expect(target).toBeDefined();
+    expect(target.count).toBe(2); // fTarget + the still-pinned fPinned
+    expect(target.mediaUrls.sort()).toEqual([
+      "/media-files/pinned.jpg",
+      "/media-files/target.jpg",
+    ]);
+  });
 });
 
 describe("rebuildPersons defaults a new person's name to the TikTok handle their video came from", () => {

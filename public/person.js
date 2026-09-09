@@ -197,24 +197,34 @@ function renderFaces() {
     // "Move to…" — durable (see reassignFace/pinnedPersonId in
     // faceIndexer.js), unlike a plain drag-and-drop would be against this
     // app's clustering. Excludes the current person (already here) and
-    // anyone the person list hasn't loaded a name for.
-    const moveSelect = document.createElement("select");
-    moveSelect.className = "face-move-select";
-    const placeholderOpt = document.createElement("option");
-    placeholderOpt.textContent = "Move to…";
-    placeholderOpt.value = "";
-    moveSelect.appendChild(placeholderOpt);
-    for (const other of allPersonNames) {
-      if (other.id === currentPersonId) continue;
-      const opt = document.createElement("option");
-      opt.value = other.id;
-      opt.textContent = other.name || other.id;
-      moveSelect.appendChild(opt);
+    // anyone the person list hasn't loaded a name for. Skipped entirely
+    // when there's nobody else to move to — a dropdown with only its own
+    // placeholder is a dead end, not a real control.
+    const otherPersons = allPersonNames.filter(
+      (other) => other.id !== currentPersonId,
+    );
+    if (otherPersons.length) {
+      const moveSelect = document.createElement("select");
+      moveSelect.className = "face-move-select";
+      moveSelect.setAttribute(
+        "aria-label",
+        "Move this face to a different person",
+      );
+      const placeholderOpt = document.createElement("option");
+      placeholderOpt.textContent = "Move to…";
+      placeholderOpt.value = "";
+      moveSelect.appendChild(placeholderOpt);
+      for (const other of otherPersons) {
+        const opt = document.createElement("option");
+        opt.value = other.id;
+        opt.textContent = other.name || other.id;
+        moveSelect.appendChild(opt);
+      }
+      moveSelect.addEventListener("change", () => {
+        if (moveSelect.value) reassignFaceDetection(face.id, moveSelect.value);
+      });
+      card.appendChild(moveSelect);
     }
-    moveSelect.addEventListener("change", () => {
-      if (moveSelect.value) reassignFaceDetection(face.id, moveSelect.value);
-    });
-    card.appendChild(moveSelect);
 
     if (face.pinned) {
       const unpinBtn = document.createElement("button");
