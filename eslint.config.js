@@ -62,11 +62,11 @@ module.exports = [
         },
     },
     {
-        // app.js/person.js consume common.js's and lightbox.js's functions
-        // as globals — not those files themselves, which is where they're
-        // declared (declaring them as globals there too would conflict
-        // with their own declarations).
-        files: ['public/app.js', 'public/person.js'],
+        // app.js/person.js/command-palette.js consume common.js's and
+        // lightbox.js's functions as globals — not those files themselves,
+        // which is where they're declared (declaring them as globals there
+        // too would conflict with their own declarations).
+        files: ['public/app.js', 'public/person.js', 'public/command-palette.js'],
         languageOptions: {
             globals: sharedBrowserGlobals,
         },

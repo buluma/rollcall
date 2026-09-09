@@ -1039,8 +1039,19 @@ albumSearchInput.addEventListener("input", () => {
 
   // ?tab= lets another page's sidebar link straight into a tab here (e.g.
   // person.html's "Library" link) — People stays the default with no param.
-  const requestedTab = new URLSearchParams(window.location.search).get("tab");
+  const params = new URLSearchParams(window.location.search);
+  const requestedTab = params.get("tab");
   if (["photos", "albums", "favorites"].includes(requestedTab)) {
     switchTab(requestedTab);
+  }
+
+  // ?tag= is the Photos-tab equivalent — lets the command palette (see
+  // command-palette.js) link straight into a filtered tag from any page
+  // without duplicating its filter-switching logic client-side. Only
+  // meaningful alongside ?tab=photos; harmless no-op otherwise since
+  // setTagFilter's refresh only affects mediaTagFilter/mediaFiles.
+  const requestedTag = params.get("tag");
+  if (requestedTag && activeTab === "photos") {
+    setTagFilter(requestedTag);
   }
 })();
