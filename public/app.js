@@ -45,6 +45,7 @@ let photoSearchDebounce = null;
 let mediaPrefixFilter = null; // set when arriving from an Albums card click
 let mediaTags = [];
 let mediaTagFilter = null;
+let mediaTagsExpanded = false; // collapsed to MEDIA_TAG_COLLAPSE_LIMIT until toggled
 let activeTab = "people";
 
 let personsRequestId = 0;
@@ -191,16 +192,54 @@ function setTagFilter(tag) {
   refreshMedia(true);
 }
 
+// A busy account's captions can produce hundreds of distinct hashtags
+// (mediaTags is already sorted by count desc — see collectTagCounts) —
+// rendering every one turns this bar into a wall of one-off tags. Collapse
+// past MEDIA_TAG_COLLAPSE_LIMIT behind a toggle instead; the currently
+// active filter tag is always kept visible even while collapsed, so
+// clearing it via the tag-filter bar's own "Clear" isn't the only way back.
+const MEDIA_TAG_COLLAPSE_LIMIT = 30;
+
 function renderMediaTagListBar() {
   mediaTagListEl.innerHTML = "";
   mediaTagListEl.hidden = mediaTags.length === 0;
-  for (const { tag, count } of mediaTags) {
+
+  const collapsible =
+    !mediaTagsExpanded && mediaTags.length > MEDIA_TAG_COLLAPSE_LIMIT;
+  const visible = collapsible
+    ? mediaTags
+        .slice(0, MEDIA_TAG_COLLAPSE_LIMIT)
+        .concat(
+          mediaTagFilter &&
+            !mediaTags
+              .slice(0, MEDIA_TAG_COLLAPSE_LIMIT)
+              .some((t) => t.tag === mediaTagFilter)
+            ? mediaTags.filter((t) => t.tag === mediaTagFilter)
+            : [],
+        )
+    : mediaTags;
+
+  for (const { tag, count } of visible) {
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = "tag-chip" + (tag === mediaTagFilter ? " active" : "");
     chip.textContent = `${tag} (${count})`;
     chip.onclick = () => setTagFilter(tag);
     mediaTagListEl.appendChild(chip);
+  }
+
+  if (mediaTags.length > MEDIA_TAG_COLLAPSE_LIMIT) {
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "tag-list-toggle";
+    toggle.textContent = mediaTagsExpanded
+      ? "Show fewer tags"
+      : `Show all ${mediaTags.length} tags`;
+    toggle.onclick = () => {
+      mediaTagsExpanded = !mediaTagsExpanded;
+      renderMediaTagListBar();
+    };
+    mediaTagListEl.appendChild(toggle);
   }
 }
 
