@@ -119,7 +119,7 @@ This always mounts the TikTok routes:
 | `/health` | GET | — | `{ ok, checks: { server, mediaDir?, sidecar?, sidecarError? } }` — 503 if `FACE_MEDIA_DIR` is set but unreadable, or the sidecar is unreachable |
 | `/tiktok/resolve` | POST | `{ url, quality?: 'hd' }` | Resolved no-watermark video URL + candidates (no server-side download/storage) |
 | `/tiktok/download` | POST | `{ url, quality?: 'hd' }` | Downloads the resolved video/photos into `FACE_MEDIA_DIR` and kicks off face-indexing on them. 503s if `FACE_MEDIA_DIR` isn't set |
-| `/tiktok/refresh-meta` | POST | `{ limit?: 1-50, default 15 }` | Re-resolves already-downloaded files' `sourceUrl` and merges fresh stats/description back into media-meta.json — oldest-refreshed first, one request every 1.5s. Meant for a periodic cron hit, not the UI: stats/captions are otherwise captured once at download time and never updated |
+| `/tiktok/refresh-meta` | POST | `{ limit?: 1-50, default 15 }` | Re-resolves already-downloaded files' `sourceUrl` and merges fresh stats, author and description back into media-meta.json — oldest-refreshed first, one request every 1.5s. Meant for a periodic cron hit, not the UI: this metadata is otherwise captured once at download time and never updated |
 | `/tiktok/profile/:username` | GET | — | Public profile stats + recent videos |
 
 If `INDEXER_AUTH_TOKEN` is set, `/tiktok/*` and `/api/media/*` require an
