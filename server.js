@@ -207,6 +207,8 @@ function createApp() {
       // perspective, queued (see queueForIndexing) so it isn't lost if
       // a scan is already running.
       onDownloaded: ROLLCALL_MEDIA_DIR ? queueForIndexing : undefined,
+      // Powers GET /following's inLibrary/personId cross-reference.
+      getPersons: faceIndexer.getPersons,
     }),
   );
 

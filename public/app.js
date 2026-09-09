@@ -47,6 +47,12 @@ const dupScanBtn = document.getElementById("dup-scan-btn");
 const dupScanStatusEl = document.getElementById("dup-scan-status");
 const dupGroupsEl = document.getElementById("dup-groups");
 const dupEmptyState = document.getElementById("dup-empty-state");
+const followingUsernameInput = document.getElementById("following-username");
+const followingLoadBtn = document.getElementById("following-load-btn");
+const followingStatusEl = document.getElementById("following-status");
+const followingListEl = document.getElementById("following-list");
+const followingMoreBtn = document.getElementById("following-more-btn");
+const followingEmptyState = document.getElementById("following-empty-state");
 const overviewVideo = document.getElementById("overview-video");
 const overviewImage = document.getElementById("overview-image");
 const overviewMuteBtn = document.getElementById("overview-mute-btn");
@@ -82,6 +88,12 @@ let mediaSelectMode = false;
 let mediaSelectedUrls = new Set();
 let dupGroups = [];
 let dupScanning = false;
+let followingUsers = [];
+let followingUsername = "";
+let followingCount = 30; // grows by FOLLOWING_PAGE_SIZE per "Load more" — see loadFollowing()
+let followingHasMore = false;
+let followingLoading = false;
+let followingLoaded = false; // distinguishes "never loaded" from "loaded, zero results" for the empty state
 let overviewMediaList = [];
 let overviewCurrentIndex = 0;
 let overviewIsPlaying = false;
@@ -1520,6 +1532,116 @@ async function startProfileDownload() {
   }
 }
 
+// ── Following ──
+// GET /tiktok/following (lib/tiktokRoutes.js) — who a TikTok account
+// follows, via tikwmapi.com's paid /user/following. That API's own
+// `cursor` param is confirmed a no-op (see fetchFollowingViaTikwmApi's
+// docstring), so there's no real page token to walk — "Load more" instead
+// re-requests the *same* call with a bigger `?count=` and the response
+// replaces followingUsers wholesale rather than appending a new page.
+// `reset` clears back down to FOLLOWING_PAGE_SIZE (a fresh "Load
+// following" click, or the first tab-open); otherwise this grows the
+// requested count by one more page's worth.
+const FOLLOWING_PAGE_SIZE = 30;
+async function loadFollowing(reset) {
+  if (followingLoading) return;
+  followingLoading = true;
+  followingLoadBtn.disabled = true;
+  followingMoreBtn.disabled = true;
+  let requestedCount = followingCount;
+  if (reset) {
+    followingUsername = followingUsernameInput.value.trim();
+    requestedCount = FOLLOWING_PAGE_SIZE;
+    // Clear the old handle's cards before the request, not just on
+    // success — a failed reset (typo'd username, API error) must not
+    // leave the previous handle's list on screen looking current under
+    // a "Load failed" status.
+    followingUsers = [];
+    followingHasMore = false;
+    renderFollowing();
+  } else {
+    requestedCount += FOLLOWING_PAGE_SIZE;
+  }
+  followingStatusEl.textContent = "Loading…";
+  try {
+    const params = new URLSearchParams({ count: String(requestedCount) });
+    if (followingUsername) params.set("username", followingUsername);
+    const data = await fetchJson(`/tiktok/following?${params.toString()}`);
+    // Only commit the grown count once the request it was for actually
+    // succeeded — a failed "Load more" must not leave followingCount
+    // bumped past what's actually on screen, or the next click would
+    // skip straight past a size that's never been successfully loaded.
+    followingCount = requestedCount;
+    followingUsername = data.username;
+    if (!followingUsernameInput.value.trim()) {
+      followingUsernameInput.value = followingUsername;
+    }
+    followingUsers = data.users || [];
+    followingHasMore = Boolean(data.hasMore);
+    followingLoaded = true;
+    const inLibraryCount = followingUsers.filter((u) => u.inLibrary).length;
+    const totalSuffix = typeof data.total === "number" ? `/${data.total}` : "";
+    followingStatusEl.textContent = `@${followingUsername}: ${followingUsers.length}${totalSuffix} followed account${followingUsers.length === 1 ? "" : "s"}, ${inLibraryCount} already in library.`;
+    renderFollowing();
+  } catch (err) {
+    followingStatusEl.textContent = `Load failed: ${err.message}`;
+  } finally {
+    followingLoading = false;
+    followingLoadBtn.disabled = false;
+    followingMoreBtn.disabled = false;
+  }
+}
+
+function renderFollowing() {
+  followingListEl.innerHTML = "";
+  followingEmptyState.hidden = !followingLoaded || followingUsers.length > 0;
+  for (const user of followingUsers) {
+    followingListEl.appendChild(renderFollowingCard(user));
+  }
+  followingMoreBtn.hidden = !followingHasMore;
+}
+
+function renderFollowingCard(user) {
+  const card = document.createElement("div");
+  card.className = "following-card";
+  card.classList.toggle("in-library", Boolean(user.inLibrary));
+
+  const badge = document.createElement("span");
+  badge.className = "following-badge";
+  badge.textContent = user.inLibrary ? "In library" : "New";
+  card.appendChild(badge);
+
+  const avatar = document.createElement("img");
+  avatar.className = "following-avatar";
+  avatar.src = user.avatar || "";
+  avatar.alt = user.nickname || user.uniqueId || "";
+  avatar.loading = "lazy";
+  card.appendChild(avatar);
+
+  const name = document.createElement("div");
+  name.className = "following-nickname";
+  name.textContent = user.nickname || user.uniqueId || "Unknown";
+  card.appendChild(name);
+
+  const handle = document.createElement("a");
+  handle.className = "following-handle";
+  handle.textContent = `@${user.uniqueId}`;
+  handle.href = `https://www.tiktok.com/@${user.uniqueId}`;
+  handle.target = "_blank";
+  handle.rel = "noopener noreferrer";
+  card.appendChild(handle);
+
+  if (user.personId) {
+    const personLink = document.createElement("a");
+    personLink.className = "following-person-link";
+    personLink.textContent = user.personName || "View person";
+    personLink.href = `/person.html?id=${encodeURIComponent(user.personId)}`;
+    card.appendChild(personLink);
+  }
+
+  return card;
+}
+
 searchInput.addEventListener("input", (e) => {
   searchTerm = e.target.value;
   clearTimeout(searchDebounce);
@@ -1587,6 +1709,8 @@ mediaSelectToggle.addEventListener("click", () =>
 mediaBulkFavoriteBtn.addEventListener("click", bulkFavoriteSelectedMedia);
 mediaBulkDeleteBtn.addEventListener("click", bulkDeleteSelectedMedia);
 dupScanBtn.addEventListener("click", scanDuplicates);
+followingLoadBtn.addEventListener("click", () => loadFollowing(true));
+followingMoreBtn.addEventListener("click", () => loadFollowing(false));
 
 scanBtn.addEventListener("click", startScan);
 downloadBtn.addEventListener("click", startDownload);
@@ -1629,6 +1753,8 @@ function switchTab(tab) {
     loadAlbums();
   } else if (tab === "duplicates") {
     renderDuplicates();
+  } else if (tab === "following") {
+    if (!followingLoaded) loadFollowing(true);
   } else if (tab === "overview") {
     startOverview();
   }

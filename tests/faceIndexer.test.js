@@ -1477,6 +1477,23 @@ describe("rebuildPersons defaults a new person's name to the TikTok handle their
     expect(byMediaUrl("/media-files/partialA.jpg").id).toBe(
       byMediaUrl("/media-files/partialB.jpg").id,
     );
+
+    // sourceHandles persists every distinct handle a person's faces trace
+    // to, independent of the naming heuristic above — the single-handle
+    // person carries theirs, the mixed-handle person carries both (even
+    // though neither could win the name), and a person with no handled
+    // faces carries an empty list rather than undefined.
+    expect(byMediaUrl("/media-files/single.jpg").sourceHandles).toEqual([
+      "@nze.kookie",
+    ]);
+    expect(byMediaUrl("/media-files/multiA.jpg").sourceHandles).toEqual([
+      "@alice",
+      "@bob",
+    ]);
+    expect(byMediaUrl("/media-files/nohandle.jpg").sourceHandles).toEqual([]);
+    expect(byMediaUrl("/media-files/partialA.jpg").sourceHandles).toEqual([
+      "@carol",
+    ]);
   });
 });
 
