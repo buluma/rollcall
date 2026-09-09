@@ -376,22 +376,7 @@ function renderMediaCard(file) {
     openLightbox(currentFiles, clickedIndex >= 0 ? clickedIndex : 0);
   };
 
-  if (file.type === "video") {
-    const video = document.createElement("video");
-    video.src = file.url;
-    video.preload = "metadata";
-    video.muted = true;
-    video.playsInline = true; // otherwise iOS Safari hijacks hover-play into fullscreen
-    if (file.coverUrl) video.poster = file.coverUrl;
-    wireHoverPlay(video);
-    thumb.appendChild(video);
-  } else {
-    const img = document.createElement("img");
-    img.src = file.url;
-    img.alt = file.url;
-    img.loading = "lazy";
-    thumb.appendChild(img);
-  }
+  thumb.appendChild(buildMediaThumbEl(file));
   thumb.addEventListener("click", openThisFile);
   thumb.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {

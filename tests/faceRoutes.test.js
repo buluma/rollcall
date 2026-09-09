@@ -802,3 +802,97 @@ describe("POST /api/media/duplicates/scan", () => {
     expect(res1.statusCode).toBe(200);
   });
 });
+
+// thumbnailer isn't an injectable dependency of createFaceRoutes (unlike
+// scanMediaDir/getPersons/etc.) — it's required directly, same as
+// mediaMeta.js/dedupScanner.js — so this exercises the real module against
+// real files. FACE_DATA_DIR must point at a temp dir (via jest.resetModules()
+// + a fresh require), same reasoning as the duplicates/scan describe above.
+describe("GET /api/media/thumb/*", () => {
+  const sharp = require("sharp");
+  let mediaDir;
+  let dataDir;
+  let origEnv;
+  let app;
+
+  beforeEach(async () => {
+    origEnv = { ...process.env };
+    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-thumb-route-media-"));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-thumb-route-data-"));
+    process.env.FACE_MEDIA_DIR = mediaDir;
+    process.env.FACE_DATA_DIR = dataDir;
+    jest.resetModules();
+
+    fs.mkdirSync(path.join(mediaDir, "sub"));
+    await sharp({
+      create: { width: 200, height: 200, channels: 3, background: { r: 10, g: 200, b: 40 } },
+    })
+      .jpeg()
+      .toFile(path.join(mediaDir, "sub", "a.jpg"));
+    fs.writeFileSync(path.join(mediaDir, "notes.txt"), "not media");
+
+    const { createFaceRoutes } = require("../lib/faceRoutes");
+    const mediaMeta = require("../lib/mediaMeta");
+    app = express();
+    app.use(
+      "/api/media",
+      createFaceRoutes({
+        mediaDataDir: mediaDir,
+        scanMediaDir: () => {},
+        mediaExts: new Map([[".jpg", "image"]]),
+        mediaThumbsDir: mediaMeta.THUMBS_DIR,
+        facesBuildIndex: jest.fn(),
+        facesStatus: () => ({}),
+        getPersons: () => [],
+        getFaceCoverage: () => ({ indexed: [], detected: [] }),
+        renamePerson: () => true,
+        mergePerson: () => true,
+        deletePerson: () => true,
+        getPersonWithFaces: () => null,
+        rejectFace: () => true,
+        reassignFace: () => true,
+        unpinFace: () => true,
+        deleteMediaFile: () => ({ ok: true }),
+        linkPersonJid: () => true,
+        getFavorites: () => [],
+        toggleFavorite: () => true,
+      }),
+    );
+  });
+
+  afterEach(() => {
+    process.env = origEnv;
+    fs.rmSync(mediaDir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  test("redirects to a generated grid thumbnail for a nested file", async () => {
+    const res = await request(app).get("/api/media/thumb/sub%2Fa.jpg");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toMatch(/^\/api\/media\/media-thumbs\/grid-[0-9a-f]{40}\.jpg$/);
+
+    const thumbPath = path.join(
+      dataDir,
+      ".media-thumbs",
+      path.basename(res.headers.location),
+    );
+    expect(fs.existsSync(thumbPath)).toBe(true);
+  });
+
+  test("falls back to the original file when it doesn't exist", async () => {
+    const res = await request(app).get("/api/media/thumb/missing.jpg");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/media-files/missing.jpg");
+  });
+
+  test("falls back to the original file for an unsupported extension", async () => {
+    const res = await request(app).get("/api/media/thumb/notes.txt");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/media-files/notes.txt");
+  });
+
+  test("400s a path-traversal attempt instead of reading outside mediaDataDir", async () => {
+    const res = await request(app).get("/api/media/thumb/..%2F..%2Fetc%2Fpasswd");
+    expect(res.status).toBe(400);
+  });
+});

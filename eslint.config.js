@@ -20,6 +20,7 @@ const sharedBrowserGlobals = {
     extractHashtags: 'readonly',
     wireHoverPlay: 'readonly',
     wireSidebarToggle: 'readonly',
+    buildMediaThumbEl: 'readonly',
 };
 
 module.exports = [
