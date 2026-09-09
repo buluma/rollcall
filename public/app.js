@@ -1703,12 +1703,10 @@ async function loadOverviewMedia() {
 
 function getItemDuration(file) {
   if (file.type === "video") {
-    // duration is set once metadata loads (renderOverviewItem); until then
-    // fall back to the cap so the timer always has a finite value to arm.
-    const natural = overviewVideo.duration;
-    if (Number.isFinite(natural) && natural > 0) {
-      return Math.min(natural * 1000, OVERVIEW_MAX_VIDEO_DURATION);
-    }
+    // onended (renderOverviewItem) drives normal advancement for a video —
+    // this timer is only the cap / stall watchdog, so it must never arm
+    // earlier than the cap or it races onended at the end of every short
+    // video.
     return OVERVIEW_MAX_VIDEO_DURATION;
   }
   return OVERVIEW_DEFAULT_IMAGE_DURATION;
@@ -1736,6 +1734,7 @@ function clearOverviewTimer() {
 }
 
 function renderOverviewItem() {
+  clearOverviewTimer(); // every entry path re-arms below; overviewPrev doesn't clear on its own
   const file = overviewMediaList[overviewCurrentIndex];
   overviewCounter.textContent = `${overviewCurrentIndex + 1} / ${overviewMediaList.length}`;
   if (!file) return;
@@ -1757,6 +1756,7 @@ function renderOverviewItem() {
     overviewVideo.pause();
     overviewVideo.removeAttribute("src");
     overviewImage.hidden = false;
+    overviewImage.alt = decodeURIComponent(file.url.split("/").pop() || file.url);
     overviewImage.src = gridThumbUrl(file.url);
     scheduleOverviewAdvance();
   }
@@ -1795,13 +1795,24 @@ async function startOverview() {
   loadOverviewMutePreference();
   updateOverviewMuteBtn();
   if (!overviewMediaList.length) {
-    await loadOverviewMedia();
+    try {
+      await loadOverviewMedia();
+    } catch (err) {
+      overviewEmptyState.hidden = false;
+      overviewEmptyState.textContent = `Could not load media: ${err.message}`;
+      overviewCounter.textContent = "0 / 0";
+      return;
+    }
   }
   overviewEmptyState.hidden = overviewMediaList.length > 0;
   if (!overviewMediaList.length) {
     overviewCounter.textContent = "0 / 0";
     return;
   }
+  // The user may have switched tabs while the library loaded — switchTab's
+  // stopOverview() only fires once overviewIsPlaying is already true, so it
+  // ran (if at all) before this function ever set it. Check directly.
+  if (activeTab !== "overview") return;
   overviewIsPlaying = true;
   overviewIsPaused = false;
   renderOverviewItem();
