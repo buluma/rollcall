@@ -508,6 +508,62 @@ button.tag-chip:hover {
     padding: 1px 2px;
 }
 
+#person-faces-toggle {
+    display: block;
+    margin-bottom: 10px;
+}
+/* Same reasoning as .lightbox[hidden]/.bulk-bar[hidden] elsewhere in this
+   file — this ID rule's `display: block` is higher-specificity than the
+   browser's default [hidden] rule, so without this it'd win the cascade
+   and the button would stay visible when JS sets .hidden = true. */
+#person-faces-toggle[hidden] {
+    display: none;
+}
+
+.face-review-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+    gap: 8px;
+    margin-bottom: 16px;
+}
+.face-review-grid[hidden] {
+    display: none;
+}
+
+.face-review-card {
+    position: relative;
+}
+
+.face-review-card img {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+}
+
+.face-reject-btn {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: none;
+    background: var(--danger);
+    color: #fff;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.face-reject-btn:hover {
+    opacity: 0.85;
+}
+
 .tag-filter-bar {
     display: flex;
     align-items: center;

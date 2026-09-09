@@ -38,6 +38,8 @@ function buildApp(facesBuildIndex, overrides = {}) {
       renamePerson: () => true,
       mergePerson: () => true,
       deletePerson: () => true,
+      getPersonWithFaces: () => null,
+      rejectFace: () => true,
       deleteMediaFile: () => ({ ok: true }),
       linkPersonJid: () => true,
       getFavorites: () => [],
@@ -103,6 +105,8 @@ describe("GET /favorites returns favorite media URLs", () => {
         renamePerson: () => true,
         mergePerson: () => true,
         deletePerson: () => true,
+        getPersonWithFaces: () => null,
+        rejectFace: () => true,
         deleteMediaFile: () => ({ ok: true }),
         linkPersonJid: () => true,
         getFavorites,
@@ -136,6 +140,8 @@ describe("GET /favorites returns favorite media URLs", () => {
         renamePerson: () => true,
         mergePerson: () => true,
         deletePerson: () => true,
+        getPersonWithFaces: () => null,
+        rejectFace: () => true,
         deleteMediaFile: () => ({ ok: true }),
         linkPersonJid: () => true,
         getFavorites,
@@ -172,6 +178,8 @@ describe("POST /favorites toggles favorite status", () => {
         renamePerson: () => true,
         mergePerson: () => true,
         deletePerson: () => true,
+        getPersonWithFaces: () => null,
+        rejectFace: () => true,
         deleteMediaFile: () => ({ ok: true }),
         linkPersonJid: () => true,
         getFavorites,
@@ -302,6 +310,8 @@ describe("GET /api/media/media-list ?person= filter", () => {
         renamePerson: () => true,
         mergePerson: () => true,
         deletePerson: () => true,
+        getPersonWithFaces: () => null,
+        rejectFace: () => true,
         deleteMediaFile: () => ({ ok: true }),
         linkPersonJid: () => true,
         getFavorites: () => [],
@@ -480,14 +490,10 @@ describe("GET /api/media/storage-stats", () => {
 describe("GET /api/media/persons/:id ?tag= filter and aggregate tags", () => {
   function personApp(mediaUrls) {
     return buildApp(jest.fn(), {
-      getPersons: () => [
-        {
-          id: "p1",
-          name: "Alice",
-          count: 2,
-          mediaUrls,
-        },
-      ],
+      getPersonWithFaces: (id) =>
+        id === "p1"
+          ? { id: "p1", name: "Alice", count: 2, mediaUrls, faces: [] }
+          : null,
     });
   }
 
@@ -515,5 +521,39 @@ describe("GET /api/media/persons/:id ?tag= filter and aggregate tags", () => {
       "/api/media/persons/p1?tag=%23a&tag=%23b",
     );
     expect(res.status).toBe(400);
+  });
+
+  test("includes the person's individual face crops via getPersonWithFaces", async () => {
+    const app = buildApp(jest.fn(), {
+      getPersonWithFaces: (id) => ({
+        id,
+        name: "Alice",
+        count: 1,
+        mediaUrls: [],
+        faces: [{ id: "face1", cropUrl: "/api/media/face/face1.jpg" }],
+      }),
+    });
+    const res = await request(app).get("/api/media/persons/p1");
+    expect(res.status).toBe(200);
+    expect(res.body.faces).toEqual([
+      { id: "face1", cropUrl: "/api/media/face/face1.jpg" },
+    ]);
+  });
+});
+
+describe("DELETE /api/media/faces/:id", () => {
+  test("removes the face and returns success", async () => {
+    const rejectFace = jest.fn(() => true);
+    const app = buildApp(jest.fn(), { rejectFace });
+    const res = await request(app).delete("/api/media/faces/face1");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true });
+    expect(rejectFace).toHaveBeenCalledWith("face1");
+  });
+
+  test("404s for an unknown face id", async () => {
+    const app = buildApp(jest.fn(), { rejectFace: () => false });
+    const res = await request(app).delete("/api/media/faces/nope");
+    expect(res.status).toBe(404);
   });
 });
