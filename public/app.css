@@ -170,7 +170,7 @@ button:disabled { opacity: 0.5; cursor: default; }
     border-radius: 8px;
 }
 
-#download-url {
+#download-url, #download-profile-username {
     flex: 1;
     min-width: 0;
     padding: 8px 10px;
@@ -522,8 +522,8 @@ button.tag-chip:hover {
 
 .face-review-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    gap: 10px;
     margin-bottom: 16px;
 }
 .face-review-grid[hidden] {
@@ -532,6 +532,9 @@ button.tag-chip:hover {
 
 .face-review-card {
     position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
 }
 
 .face-review-card img {
@@ -562,6 +565,30 @@ button.tag-chip:hover {
 }
 .face-reject-btn:hover {
     opacity: 0.85;
+}
+
+.face-move-select {
+    width: 100%;
+    font-size: 11px;
+    padding: 2px 4px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card-bg);
+    color: var(--text);
+}
+
+.face-unpin-btn {
+    width: 100%;
+    font-size: 11px;
+    padding: 2px 4px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: none;
+    color: var(--accent);
+    cursor: pointer;
+}
+.face-unpin-btn:hover {
+    border-color: var(--accent);
 }
 
 .tag-filter-bar {

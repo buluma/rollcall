@@ -237,6 +237,8 @@ function createApp() {
         deletePerson: faceIndexer.deletePerson,
         getPersonWithFaces: faceIndexer.getPersonWithFaces,
         rejectFace: faceIndexer.rejectFace,
+        reassignFace: faceIndexer.reassignFace,
+        unpinFace: faceIndexer.unpinFace,
         deleteMediaFile: faceIndexer.deleteMediaFile,
         deleteMediaFiles: faceIndexer.deleteMediaFiles,
         linkPersonJid: faceIndexer.linkPersonJid,

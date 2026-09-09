@@ -549,6 +549,8 @@ describe("standalone server", () => {
         deletePerson: jest.fn(),
         getPersonWithFaces: jest.fn(() => null),
         rejectFace: jest.fn(),
+        reassignFace: jest.fn(),
+        unpinFace: jest.fn(),
         deleteMediaFile: jest.fn(),
         linkPersonJid: jest.fn(),
         getFavorites: jest.fn(() => []),

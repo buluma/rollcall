@@ -14,10 +14,21 @@ const facesGridEl = document.getElementById("person-faces-grid");
 let currentFiles = [];
 let currentTags = [];
 let currentFaces = [];
+let currentPersonId = null; // excluded from the face-review "Move to…" picker
+let allPersonNames = []; // for the face-review "Move to…" picker — {id, name}
 let tagFilter = null;
 let tagsExpanded = false; // collapsed to TAG_COLLAPSE_LIMIT until toggled
 let facesExpanded = false; // face-review grid starts collapsed — a moderation tool, not the main view
 let favoriteUrls = new Set();
+
+async function loadPersonNames() {
+  try {
+    const data = await fetchJson("/api/media/persons-names");
+    allPersonNames = data.persons || [];
+  } catch {
+    allPersonNames = [];
+  }
+}
 // Bumped on every loadPerson() call; a response only gets to commit
 // currentFiles/currentTags/the rendered page if it's still the most
 // recently issued request — otherwise two tag clicks in quick succession
@@ -183,6 +194,39 @@ function renderFaces() {
     rejectBtn.addEventListener("click", () => rejectFaceDetection(face.id));
     card.appendChild(rejectBtn);
 
+    // "Move to…" — durable (see reassignFace/pinnedPersonId in
+    // faceIndexer.js), unlike a plain drag-and-drop would be against this
+    // app's clustering. Excludes the current person (already here) and
+    // anyone the person list hasn't loaded a name for.
+    const moveSelect = document.createElement("select");
+    moveSelect.className = "face-move-select";
+    const placeholderOpt = document.createElement("option");
+    placeholderOpt.textContent = "Move to…";
+    placeholderOpt.value = "";
+    moveSelect.appendChild(placeholderOpt);
+    for (const other of allPersonNames) {
+      if (other.id === currentPersonId) continue;
+      const opt = document.createElement("option");
+      opt.value = other.id;
+      opt.textContent = other.name || other.id;
+      moveSelect.appendChild(opt);
+    }
+    moveSelect.addEventListener("change", () => {
+      if (moveSelect.value) reassignFaceDetection(face.id, moveSelect.value);
+    });
+    card.appendChild(moveSelect);
+
+    if (face.pinned) {
+      const unpinBtn = document.createElement("button");
+      unpinBtn.type = "button";
+      unpinBtn.className = "face-unpin-btn";
+      unpinBtn.title =
+        "Let clustering decide again on the next scan, instead of keeping this manual move";
+      unpinBtn.textContent = "Unpin";
+      unpinBtn.addEventListener("click", () => unpinFaceDetection(face.id));
+      card.appendChild(unpinBtn);
+    }
+
     facesGridEl.appendChild(card);
   }
 }
@@ -204,6 +248,34 @@ async function rejectFaceDetection(faceId) {
     await loadPerson();
   } catch (err) {
     alert(`Could not remove face: ${err.message}`);
+  }
+}
+
+async function reassignFaceDetection(faceId, targetPersonId) {
+  try {
+    await fetchJson(`/api/media/faces/${encodeURIComponent(faceId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ personId: targetPersonId }),
+    });
+    // Moving a person's last face away deletes that (now-empty) person —
+    // loadPerson() already handles that as a 404, same as reject/delete.
+    await loadPerson();
+  } catch (err) {
+    alert(`Could not move face: ${err.message}`);
+  }
+}
+
+async function unpinFaceDetection(faceId) {
+  try {
+    await fetchJson(`/api/media/faces/${encodeURIComponent(faceId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ unpin: true }),
+    });
+    await loadPerson();
+  } catch (err) {
+    alert(`Could not unpin face: ${err.message}`);
   }
 }
 
@@ -389,7 +461,9 @@ async function loadPerson() {
     currentFiles = person.files || [];
     currentTags = person.tags || [];
     currentFaces = person.faces || [];
+    currentPersonId = person.id;
     await loadFavorites();
+    await loadPersonNames();
     renderGrid();
     renderFaces();
   } catch (err) {
