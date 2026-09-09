@@ -572,8 +572,14 @@ async function loadTiktokProfile(handle, requestId) {
     const profile = await fetchJson(
       `/tiktok/profile-summary/${encodeURIComponent(name)}`,
     );
+    // Superseded by a newer person load — checked before the cache write
+    // too, not just the render: two overlapping requests for the same
+    // handle (e.g. a tag-filter click landing mid-scrape) could otherwise
+    // let this stale response's cache write clobber a fresher one the
+    // newer request already stored, and the next page view within the
+    // cache TTL would read the stale data back.
+    if (requestId !== loadPersonRequestId) return;
     setCachedTiktokProfile(name, profile);
-    if (requestId !== loadPersonRequestId) return; // superseded by a newer person load
     renderTiktokProfile(profile);
   } catch {
     // best-effort: a broken/rate-limited/private-account scrape just leaves

@@ -85,6 +85,16 @@ function buildSandbox() {
         if (!next) throw new Error(`no pending fetch for ${url}`);
         next.reject(err);
     }
+    // Resolves the `index`-th still-pending call to `url` (0 = oldest,
+    // registration order) instead of always the oldest — lets a test resolve
+    // two overlapping in-flight calls to the same URL out of order.
+    function resolveFetchAt(url, index, body) {
+        const queue = pendingFetches[url] || [];
+        const next = queue[index];
+        if (!next) throw new Error(`no pending fetch at index ${index} for ${url}`);
+        queue[index] = null; // keep positions stable for the other still-pending entry
+        next.resolve({ ok: true, status: 200, json: async () => body });
+    }
 
     const sessionStore = {};
     const sandbox = {
@@ -114,7 +124,7 @@ function buildSandbox() {
         prompt: () => null,
     };
     vm.createContext(sandbox);
-    return { sandbox, elements, resolveFetch, rejectFetch };
+    return { sandbox, elements, sessionStore, resolveFetch, resolveFetchAt, rejectFetch };
 }
 
 function loadPersonScript(sandbox) {
@@ -173,5 +183,48 @@ describe('person.js TikTok profile card', () => {
 
         expect(elements['person-tiktok-profile'].hidden).toBe(true);
         expect(elements['person-tiktok-profile'].innerHTML).toBe('');
+    });
+
+    it('does not let a stale overlapping response clobber a fresher cached profile', async () => {
+        const { sandbox, sessionStore, resolveFetch, resolveFetchAt } = buildSandbox();
+        const url = '/tiktok/profile-summary/alice';
+        const person = {
+            id: 'p1',
+            name: 'Alice',
+            count: 1,
+            total: 1,
+            confidence: 0.9,
+            tags: [],
+            faces: [],
+            files: [{ url: '/media/a.jpg', author: { handle: 'alice' } }],
+        };
+
+        loadPersonScript(sandbox); // request #1, fires its own profile-summary fetch once resolved
+        await flush();
+        resolveFetch('/api/media/persons/p1', person);
+        await flush();
+        await flush();
+
+        // Request #2 — same person, same handle (e.g. a tag-filter click) —
+        // lands and fires its own overlapping profile-summary fetch before
+        // #1's has resolved. Two calls to the same URL are now pending.
+        sandbox.loadPerson();
+        await flush();
+        resolveFetch('/api/media/persons/p1', person);
+        await flush();
+        await flush();
+
+        // #2 (the fresh one) resolves first.
+        resolveFetchAt(url, 1, { ok: true, uniqueId: 'alice', followerCount: 100 });
+        await flush();
+        await flush();
+        expect(JSON.parse(sessionStore['tiktok-profile:alice']).profile.followerCount).toBe(100);
+
+        // #1 (stale — superseded before it resolved) resolves after, with
+        // older data. It must not overwrite what #2 already cached.
+        resolveFetchAt(url, 0, { ok: true, uniqueId: 'alice', followerCount: 1 });
+        await flush();
+        await flush();
+        expect(JSON.parse(sessionStore['tiktok-profile:alice']).profile.followerCount).toBe(100);
     });
 });
