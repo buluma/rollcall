@@ -666,6 +666,24 @@ async function loadPerson() {
   }
 }
 
+// Collapses the TikTok profile card (see app.css's .sticky-top.is-stuck)
+// once .sticky-top is actually pinned to the viewport top — position:sticky
+// gives no "am I stuck" signal on its own, so this watches a zero-height
+// sentinel sitting in normal flow immediately above .sticky-top: once
+// scrolling carries the sentinel out of view, the sticky group must be
+// pinned (it has nowhere left to sit but the viewport top).
+function wireStickyProfileCollapse() {
+  const sentinel = document.getElementById("sticky-sentinel");
+  const stickyTop = document.getElementById("sticky-top");
+  if (!sentinel || !stickyTop || typeof IntersectionObserver === "undefined")
+    return;
+  const observer = new IntersectionObserver(([entry]) => {
+    stickyTop.classList.toggle("is-stuck", !entry.isIntersecting);
+  });
+  observer.observe(sentinel);
+}
+
 resyncStoredToken();
 wireSidebarToggle();
+wireStickyProfileCollapse();
 loadPerson();
