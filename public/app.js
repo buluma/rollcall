@@ -366,11 +366,36 @@ let mediaRows = []; // [{type:'header', label, monthYear} | {type:'cards', files
 // height (optional caption/tags/stats), so this is an approximation, not
 // pixel-perfect — acceptable for a scrollbar/spacer, not for content itself.
 let mediaRowHeights = [];
+// Parallel to mediaRows/mediaRowHeights — identity of the row a stored
+// height was actually measured from. A "load more" append keeps existing
+// row boundaries valid (same order, same column count), so index-only
+// bookkeeping would be enough for that case alone — but a content reset
+// (new search/tag filter/switchTab, all calling refreshMedia(true)) can
+// replace mediaFiles wholesale while the column count stays the same, so
+// `columnsChanged` alone can't detect it. Without a per-row identity check,
+// index i's stale height (e.g. a ~380px card-row height) could silently
+// get reused for a completely different row (e.g. a ~60px header row) that
+// happens to land at the same index in the new list, desyncing the
+// spacers/scrollbar/date-indicator math for every row that hasn't been
+// remounted-and-remeasured yet.
+let mediaRowKeys = [];
 let mediaVisibleStart = 0;
 let mediaVisibleEnd = -1; // inclusive; -1 means nothing mounted yet
 let mediaSpacerTop = null;
 let mediaSpacerBottom = null;
 let mediaColumnsPerRowCache = 1;
+// rowIndex -> that row's mounted DOM elements, in order. Lets
+// renderVisibleMediaRows diff the previous mounted window against the new
+// one and touch only the rows that actually entered/left, instead of
+// tearing down and rebuilding every mounted row on every scroll tick
+// (which would destroy focus on a keyboard-focused thumbnail and restart
+// every <img>/<video>'s load mid-scroll — most of the point of windowing
+// in the first place).
+let mediaRowEls = new Map();
+// Kept sorted ascending, mirrors mediaRowEls' keys — used to find the
+// correct DOM insertion point for a newly-mounted row without scanning
+// mediaGrid's actual children.
+let mediaMountedRowIndices = [];
 
 function mediaColumnsPerRow() {
   // Same formula CSS Grid's own `repeat(auto-fill, minmax(W, 1fr))` uses to
@@ -383,12 +408,27 @@ function mediaColumnsPerRow() {
   return Math.max(1, cols);
 }
 
+function estimateMediaRowHeight(row) {
+  return row.type === "header" ? MEDIA_DEFAULT_ROW_HEIGHT / 6 : MEDIA_DEFAULT_ROW_HEIGHT;
+}
+
+// Identifies a row's actual content, not just its position — a header row
+// by its label (unique per day), a cards row by its first file's url
+// (unique per file, and a row's file composition never changes once built
+// except by appending past its end, which doesn't affect earlier rows).
+// See mediaRowKeys above for why this matters.
+function mediaRowKey(row) {
+  return row.type === "header" ? `h:${row.label}` : `c:${row.files[0].url}`;
+}
+
 // Rebuilds mediaRows from mediaFiles (+ date headers, same placement rule
 // as before: a header before the first file of a new day) chunked into
 // rows of mediaColumnsPerRow() cards apiece. A "load more" append keeps
 // existing row boundaries valid (same order, same column count) so their
 // measured heights carry over; a column-count change (resize) invalidates
-// every row boundary, so heights reset to the estimate.
+// every row boundary, so heights reset to the estimate; a content reset
+// (same column count, different mediaFiles) is caught per-row via
+// mediaRowKey instead.
 function buildMediaRows() {
   const columns = mediaColumnsPerRow();
   const columnsChanged = columns !== mediaColumnsPerRowCache;
@@ -421,20 +461,18 @@ function buildMediaRows() {
   mediaRows = rows;
 
   if (columnsChanged) {
-    mediaRowHeights = mediaRows.map((row) =>
-      row.type === "header"
-        ? MEDIA_DEFAULT_ROW_HEIGHT / 6
-        : MEDIA_DEFAULT_ROW_HEIGHT,
-    );
-  } else {
-    if (mediaRowHeights.length > mediaRows.length) {
-      mediaRowHeights.length = mediaRows.length;
-    }
-    while (mediaRowHeights.length < mediaRows.length) {
-      const row = mediaRows[mediaRowHeights.length];
-      mediaRowHeights.push(
-        row.type === "header" ? MEDIA_DEFAULT_ROW_HEIGHT / 6 : MEDIA_DEFAULT_ROW_HEIGHT,
-      );
+    mediaRowHeights = mediaRows.map(estimateMediaRowHeight);
+    mediaRowKeys = mediaRows.map(mediaRowKey);
+    return;
+  }
+  mediaRowHeights.length = mediaRows.length;
+  mediaRowKeys.length = mediaRows.length;
+  for (let i = 0; i < mediaRows.length; i++) {
+    const row = mediaRows[i];
+    const key = mediaRowKey(row);
+    if (mediaRowKeys[i] !== key) {
+      mediaRowHeights[i] = estimateMediaRowHeight(row);
+      mediaRowKeys[i] = key;
     }
   }
 }
@@ -458,18 +496,94 @@ function ensureMediaSpacers() {
     mediaSpacerBottom = document.createElement("div");
     mediaSpacerBottom.className = "media-grid-spacer";
   }
+  // Re-attach if something cleared mediaGrid out from under us (the empty-
+  // rows branch below does this, and so does refreshMedia()'s error path) —
+  // covers both "never attached yet" and "was attached, got wiped".
+  if (!mediaGrid.contains(mediaSpacerTop)) {
+    mediaGrid.appendChild(mediaSpacerTop);
+    mediaGrid.appendChild(mediaSpacerBottom);
+  }
+}
+
+// Builds row `index`'s DOM (a header div, or one card per file) and inserts
+// it at the correct position — right before the first element of the
+// nearest already-mounted row with a higher index, or the bottom spacer if
+// this is now the highest-index mounted row. Keeps mediaGrid's actual
+// child order matching mediaRows' order without needing to touch any
+// other already-mounted row.
+function mountMediaRow(index) {
+  const row = mediaRows[index];
+  const els = [];
+  if (row.type === "header") {
+    const header = document.createElement("div");
+    header.className = "media-date-header";
+    header.textContent = row.label;
+    els.push(header);
+  } else {
+    for (const file of row.files) els.push(renderMediaCard(file));
+  }
+
+  let insertBefore = mediaSpacerBottom;
+  for (const otherIndex of mediaMountedRowIndices) {
+    if (otherIndex > index) {
+      insertBefore = mediaRowEls.get(otherIndex)[0];
+      break;
+    }
+  }
+  for (const el of els) mediaGrid.insertBefore(el, insertBefore);
+
+  mediaRowEls.set(index, els);
+  const pos = mediaMountedRowIndices.findIndex((x) => x > index);
+  if (pos === -1) mediaMountedRowIndices.push(index);
+  else mediaMountedRowIndices.splice(pos, 0, index);
+  return els;
+}
+
+function unmountMediaRow(index) {
+  const els = mediaRowEls.get(index);
+  if (els) for (const el of els) el.remove();
+  mediaRowEls.delete(index);
+  const pos = mediaMountedRowIndices.indexOf(index);
+  if (pos !== -1) mediaMountedRowIndices.splice(pos, 1);
+}
+
+function unmountAllMediaRows() {
+  for (const els of mediaRowEls.values()) for (const el of els) el.remove();
+  mediaRowEls.clear();
+  mediaMountedRowIndices = [];
+}
+
+// .media-date-header has a margin-top on every entry but the very first
+// row of the whole grid (see app.css) — keyed off the row's own index,
+// not "first mounted", since the first mounted row isn't necessarily row 0
+// once windowed. All cards in a row stretch to the same grid-row height
+// (CSS Grid's default align-items: stretch), so sampling the first is enough.
+function measureMediaRow(index) {
+  const els = mediaRowEls.get(index);
+  if (!els || !els.length) return;
+  const row = mediaRows[index];
+  mediaRowHeights[index] =
+    row.type === "header"
+      ? els[0].offsetHeight + (index > 0 ? 6 : 0)
+      : els[0].offsetHeight + MEDIA_GRID_GAP;
 }
 
 // Mounts real DOM for whichever rows now fall within the viewport (+
 // overscan) and resizes the two spacers so total scroll height stays
-// correct for rows that aren't mounted. `force` skips the "still the same
-// window, nothing to remount" shortcut — needed whenever mediaRows' actual
-// content changed (a fresh search/tag filter can reuse the same start/end
-// indices for entirely different files), not just when the viewport moved.
+// correct for rows that aren't mounted. Diffs the previous mounted window
+// against the new one and only touches rows that actually entered or left
+// — rebuilding every mounted row on every scroll tick would tear down a
+// keyboard-focused thumbnail (focus falls back to <body>, tab order
+// restarts) and restart every <img>/<video>'s load mid-scroll, undoing
+// most of the point of windowing. `force` skips that diff and remounts
+// everything unconditionally — needed whenever mediaRows' actual content
+// changed (a fresh search/tag filter can reuse the same start/end indices
+// for entirely different files, where reusing old DOM would be wrong, not
+// an optimization).
 function renderVisibleMediaRows(force) {
   ensureMediaSpacers();
   if (!mediaRows.length) {
-    mediaGrid.innerHTML = "";
+    unmountAllMediaRows();
     mediaVisibleStart = 0;
     mediaVisibleEnd = -1;
     return;
@@ -501,41 +615,22 @@ function renderVisibleMediaRows(force) {
     return;
   }
 
-  mediaGrid.innerHTML = "";
-  mediaGrid.appendChild(mediaSpacerTop);
-  for (let i = start; i <= end; i++) {
-    const row = mediaRows[i];
-    if (row.type === "header") {
-      const header = document.createElement("div");
-      header.className = "media-date-header";
-      header.textContent = row.label;
-      mediaGrid.appendChild(header);
-    } else {
-      for (const file of row.files) mediaGrid.appendChild(renderMediaCard(file));
+  if (force) {
+    unmountAllMediaRows();
+  } else {
+    for (const index of [...mediaMountedRowIndices]) {
+      if (index < start || index > end) unmountMediaRow(index);
     }
   }
-  mediaGrid.appendChild(mediaSpacerBottom);
 
-  // Measure whichever of these rows just got (re)mounted — mediaGrid's
-  // children, minus the two spacers, are in the same order as mediaRows[
-  // start..end]. All cards in a row stretch to the same grid-row height
-  // (CSS Grid's default align-items: stretch), so sampling the first is
-  // enough.
-  let child = mediaSpacerTop.nextSibling;
-  for (let i = start; i <= end && child; i++) {
-    const row = mediaRows[i];
-    if (row.type === "header") {
-      // .media-date-header has a margin-top on every entry but the first
-      // overall row (see app.css) — approximate via row index, not
-      // "first mounted", since the first mounted row isn't necessarily
-      // the first row of the grid once windowed.
-      mediaRowHeights[i] = child.offsetHeight + (i > 0 ? 6 : 0);
-      child = child.nextSibling;
-    } else {
-      mediaRowHeights[i] = child.offsetHeight + MEDIA_GRID_GAP;
-      for (let c = 0; c < row.files.length && child; c++) child = child.nextSibling;
+  const newlyMounted = [];
+  for (let i = start; i <= end; i++) {
+    if (!mediaRowEls.has(i)) {
+      mountMediaRow(i);
+      newlyMounted.push(i);
     }
   }
+  for (const i of newlyMounted) measureMediaRow(i);
 
   mediaSpacerTop.style.height = `${mediaRowTop(start)}px`;
   mediaSpacerBottom.style.height = `${mediaTotalHeight() - mediaRowTop(end + 1)}px`;
@@ -682,13 +777,21 @@ function updateMediaDateIndicator() {
   mediaDateIndicatorEl.hidden = false;
 }
 
+// Coalesced the same way handleMediaResize is — a browser can dispatch
+// several scroll events per frame, and without the pending-frame guard
+// each one would queue its own rAF callback, running the (not free —
+// mounts/unmounts rows) work multiple times in a single frame.
+let mediaScrollRaf = null;
 window.addEventListener(
   "scroll",
-  () =>
-    requestAnimationFrame(() => {
+  () => {
+    if (mediaScrollRaf) return;
+    mediaScrollRaf = requestAnimationFrame(() => {
+      mediaScrollRaf = null;
       updateMediaDateIndicator();
       if (activeTab === "photos") renderVisibleMediaRows(false);
-    }),
+    });
+  },
   { passive: true },
 );
 
