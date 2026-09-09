@@ -79,6 +79,8 @@ driving its own retry loop doesn't have to infer one from `getStatus()`:
 | `ROLLCALL_SCAN_VIDEO` | `true` | Whether to sample frames from videos |
 | `ROLLCALL_VIDEO_MAX_FRAMES` | `3` | Max frames sampled per video |
 | `ROLLCALL_VIDEO_MIN_SPACING_SEC` | `2` | Min spacing between sampled frames |
+| `TIKWM_API_KEY` | unset | Paid [tikwmapi.com](https://tikwmapi.com) key, metered on a free tier — only powers `POST /tiktok/download-profile`'s video listing (one call per click). Unset means that route's post-listing stays broken (TikTok's own internal API for it is dead) |
+| `TIKWM_API_BASE_URL` | `https://api.tikwmapi.com` | Override for testing |
 | `LOG_FORMAT` | `text` | `json` makes every log line a single JSON object |
 
 Standalone-server-only (`npm start`, see below — ignored when a host app embeds the library):
