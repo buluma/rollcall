@@ -40,6 +40,8 @@ function buildApp(facesBuildIndex, overrides = {}) {
       deletePerson: () => true,
       getPersonWithFaces: () => null,
       rejectFace: () => true,
+      reassignFace: () => true,
+      unpinFace: () => true,
       deleteMediaFile: () => ({ ok: true }),
       linkPersonJid: () => true,
       getFavorites: () => [],
@@ -107,6 +109,8 @@ describe("GET /favorites returns favorite media URLs", () => {
         deletePerson: () => true,
         getPersonWithFaces: () => null,
         rejectFace: () => true,
+        reassignFace: () => true,
+        unpinFace: () => true,
         deleteMediaFile: () => ({ ok: true }),
         linkPersonJid: () => true,
         getFavorites,
@@ -142,6 +146,8 @@ describe("GET /favorites returns favorite media URLs", () => {
         deletePerson: () => true,
         getPersonWithFaces: () => null,
         rejectFace: () => true,
+        reassignFace: () => true,
+        unpinFace: () => true,
         deleteMediaFile: () => ({ ok: true }),
         linkPersonJid: () => true,
         getFavorites,
@@ -180,6 +186,8 @@ describe("POST /favorites toggles favorite status", () => {
         deletePerson: () => true,
         getPersonWithFaces: () => null,
         rejectFace: () => true,
+        reassignFace: () => true,
+        unpinFace: () => true,
         deleteMediaFile: () => ({ ok: true }),
         linkPersonJid: () => true,
         getFavorites,
@@ -312,6 +320,8 @@ describe("GET /api/media/media-list ?person= filter", () => {
         deletePerson: () => true,
         getPersonWithFaces: () => null,
         rejectFace: () => true,
+        reassignFace: () => true,
+        unpinFace: () => true,
         deleteMediaFile: () => ({ ok: true }),
         linkPersonJid: () => true,
         getFavorites: () => [],
@@ -554,6 +564,55 @@ describe("DELETE /api/media/faces/:id", () => {
   test("404s for an unknown face id", async () => {
     const app = buildApp(jest.fn(), { rejectFace: () => false });
     const res = await request(app).delete("/api/media/faces/nope");
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("PATCH /api/media/faces/:id", () => {
+  test("reassigns the face to the given person", async () => {
+    const reassignFace = jest.fn(() => true);
+    const app = buildApp(jest.fn(), { reassignFace });
+    const res = await request(app)
+      .patch("/api/media/faces/face1")
+      .send({ personId: "personB" });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true });
+    expect(reassignFace).toHaveBeenCalledWith("face1", "personB");
+  });
+
+  test("400s without a personId (and isn't treated as an unpin)", async () => {
+    const reassignFace = jest.fn();
+    const app = buildApp(jest.fn(), { reassignFace });
+    const res = await request(app).patch("/api/media/faces/face1").send({});
+    expect(res.status).toBe(400);
+    expect(reassignFace).not.toHaveBeenCalled();
+  });
+
+  test("404s when the face or target person doesn't exist", async () => {
+    const app = buildApp(jest.fn(), { reassignFace: () => false });
+    const res = await request(app)
+      .patch("/api/media/faces/face1")
+      .send({ personId: "nope" });
+    expect(res.status).toBe(404);
+  });
+
+  test("unpin: true calls unpinFace instead of reassignFace, even if personId is also present", async () => {
+    const unpinFace = jest.fn(() => true);
+    const reassignFace = jest.fn();
+    const app = buildApp(jest.fn(), { unpinFace, reassignFace });
+    const res = await request(app)
+      .patch("/api/media/faces/face1")
+      .send({ unpin: true, personId: "personB" });
+    expect(res.status).toBe(200);
+    expect(unpinFace).toHaveBeenCalledWith("face1");
+    expect(reassignFace).not.toHaveBeenCalled();
+  });
+
+  test("404s for unpin: true on a face that was never pinned (or doesn't exist)", async () => {
+    const app = buildApp(jest.fn(), { unpinFace: () => false });
+    const res = await request(app)
+      .patch("/api/media/faces/face1")
+      .send({ unpin: true });
     expect(res.status).toBe(404);
   });
 });

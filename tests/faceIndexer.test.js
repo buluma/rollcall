@@ -551,6 +551,386 @@ describe("rebuildPersons turns DBSCAN noise into singleton persons", () => {
   });
 });
 
+// The actual point of reassignFace()/pinnedPersonId: a manual reassignment
+// must survive the very next rescan that triggers rebuildPersons() (any
+// scan that detects at least one new file — see buildIndex's detectedAny
+// check), not just look right until then. Without the pin, this rebuild's
+// fresh DBSCAN clustering would put fA's embedding back wherever it's
+// actually closest to, silently undoing the reassignment.
+describe("rebuildPersons respects a pinned face across a real rescan", () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+
+  let mediaDir;
+  let dataDir;
+  let origEnv;
+
+  beforeEach(() => {
+    origEnv = { ...process.env };
+    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-pin-media-"));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-pin-data-"));
+    process.env.FACE_MEDIA_DIR = mediaDir;
+    process.env.FACE_DATA_DIR = dataDir;
+    jest.resetModules();
+  });
+
+  afterEach(() => {
+    process.env = origEnv;
+    fs.rmSync(mediaDir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    jest.resetModules();
+  });
+
+  test("a face reassigned away from its natural cluster stays with its pin target instead of reclustering back", async () => {
+    fs.writeFileSync(path.join(mediaDir, "alice.jpg"), "bytes-alice");
+    fs.writeFileSync(path.join(mediaDir, "bob.jpg"), "bytes-bob");
+    fs.writeFileSync(path.join(mediaDir, "new.jpg"), "bytes-new"); // not yet indexed — forces a real rebuild
+
+    const embeddingA = new Array(512).fill(0.1);
+    const embeddingB = new Array(512).fill(0.9);
+    const embeddingNew = new Array(512).fill(0.5);
+    // eligibleFiles() skips a file whose sha1(relPath) is already in
+    // `indexed` — matching the real hash (not a placeholder string) is
+    // what actually makes alice.jpg/bob.jpg "already indexed" here, so
+    // only new.jpg goes through detectFaces below.
+    const hashOf = (rel) =>
+      require("crypto").createHash("sha1").update(rel).digest("hex");
+
+    fs.writeFileSync(
+      path.join(dataDir, "face-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [hashOf("alice.jpg"), hashOf("bob.jpg")],
+        indexedUrls: ["/media-files/alice.jpg", "/media-files/bob.jpg"],
+        faces: [
+          {
+            id: "fA",
+            mediaUrl: "/media-files/alice.jpg",
+            personId: "personA",
+            embedding: embeddingA,
+            qualityScore: 0.9,
+          },
+          {
+            id: "fB",
+            mediaUrl: "/media-files/bob.jpg",
+            personId: "personB",
+            embedding: embeddingB,
+            qualityScore: 0.9,
+          },
+        ],
+        persons: [
+          {
+            id: "personA",
+            name: "Alice",
+            nameSource: "custom",
+            mediaUrls: ["/media-files/alice.jpg"],
+            centroid: embeddingA,
+            faceCount: 1,
+          },
+          {
+            id: "personB",
+            name: "Bob",
+            nameSource: "custom",
+            mediaUrls: ["/media-files/bob.jpg"],
+            centroid: embeddingB,
+            faceCount: 1,
+          },
+        ],
+      }),
+    );
+
+    let clusterFacesCallArg = null;
+    jest.doMock("../lib/faceSidecarClient", () => ({
+      health: jest.fn().mockResolvedValue({ ok: true }),
+      // Only new.jpg is eligible for detection — alice.jpg/bob.jpg are
+      // already indexed above.
+      detectFaces: jest.fn().mockResolvedValue({
+        ok: true,
+        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+      }),
+      clusterFaces: jest.fn(async (faces) => {
+        clusterFacesCallArg = faces;
+        // Everyone as noise/singletons — fB re-matches personB by
+        // (unchanged) embedding distance, the new face mints fresh.
+        return { ok: true, clusters: [], noise: faces.map((_, i) => i) };
+      }),
+    }));
+
+    const faceIndexer = require("../lib/faceIndexer");
+
+    // The manual reassignment this whole test is protecting — a person
+    // curating their library decided fA is actually Bob, not Alice.
+    expect(faceIndexer.reassignFace("fA", "personB")).toBe(true);
+    expect(faceIndexer.getPersons().find((p) => p.id === "personA")).toBeUndefined();
+
+    await faceIndexer.buildIndex([
+      { url: "/media-files/alice.jpg", type: "image" },
+      { url: "/media-files/bob.jpg", type: "image" },
+      { url: "/media-files/new.jpg", type: "image" },
+    ]);
+
+    // The pinned face (fA) never reached the clusterer at all — only fB
+    // and the genuinely-new face did.
+    expect(clusterFacesCallArg).toHaveLength(2);
+    expect(clusterFacesCallArg.some((f) => f.id === "fA")).toBe(false);
+    expect(clusterFacesCallArg.some((f) => f.id === "fB")).toBe(true);
+
+    const persons = faceIndexer.getPersons();
+    expect(persons.find((p) => p.id === "personA")).toBeUndefined(); // stays gone
+    const bob = persons.find((p) => p.id === "personB");
+    expect(bob.name).toBe("Bob"); // identity preserved, not renumbered
+    expect(bob.count).toBe(2); // fB + the pinned fA
+    expect(bob.mediaUrls.sort()).toEqual([
+      "/media-files/alice.jpg",
+      "/media-files/bob.jpg",
+    ]);
+
+    // The genuinely new face still gets its own person, unaffected by the
+    // pin bookkeeping running alongside it.
+    expect(persons).toHaveLength(2); // Bob + the new person from new.jpg
+  });
+
+  test("a stale pin (target person no longer exists) is dropped, letting the face recluster normally instead of getting lost", async () => {
+    fs.writeFileSync(path.join(mediaDir, "a.jpg"), "bytes-a");
+    fs.writeFileSync(path.join(mediaDir, "new.jpg"), "bytes-new");
+
+    const embeddingA = new Array(512).fill(0.1);
+    const embeddingNew = new Array(512).fill(0.5);
+    const hashOf = (rel) =>
+      require("crypto").createHash("sha1").update(rel).digest("hex");
+
+    fs.writeFileSync(
+      path.join(dataDir, "face-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [hashOf("a.jpg")],
+        indexedUrls: ["/media-files/a.jpg"],
+        // fA is pinned to "personB", but personB isn't in `persons` below —
+        // e.g. deletePerson('personB') ran at some point without also
+        // clearing fA's pin (deletePerson only ever resets personId).
+        faces: [
+          {
+            id: "fA",
+            mediaUrl: "/media-files/a.jpg",
+            personId: "personB",
+            pinnedPersonId: "personB",
+            embedding: embeddingA,
+            qualityScore: 0.9,
+          },
+        ],
+        persons: [],
+      }),
+    );
+
+    jest.doMock("../lib/faceSidecarClient", () => ({
+      health: jest.fn().mockResolvedValue({ ok: true }),
+      detectFaces: jest.fn().mockResolvedValue({
+        ok: true,
+        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+      }),
+      clusterFaces: jest.fn(async (faces) => ({
+        ok: true,
+        clusters: [],
+        noise: faces.map((_, i) => i),
+      })),
+    }));
+
+    const faceIndexer = require("../lib/faceIndexer");
+    await faceIndexer.buildIndex([
+      { url: "/media-files/a.jpg", type: "image" },
+      { url: "/media-files/new.jpg", type: "image" },
+    ]);
+
+    const persons = faceIndexer.getPersons();
+    expect(persons.find((p) => p.id === "personB")).toBeUndefined();
+    // fA got a real cluster of its own instead of vanishing — it went
+    // through normal (re)clustering once its stale pin was dropped.
+    const withA = persons.find((p) =>
+      faceIndexer.getPersonWithFaces(p.id).faces.some((f) => f.id === "fA"),
+    );
+    expect(withA).toBeDefined();
+    expect(persons).toHaveLength(2); // fA's new person + new.jpg's
+  });
+
+  test("reconstructs a person from the old index when every one of their faces is a pinned one (none survived normal clustering)", async () => {
+    fs.writeFileSync(path.join(mediaDir, "d2.jpg"), "bytes-d2");
+    fs.writeFileSync(path.join(mediaDir, "new.jpg"), "bytes-new");
+
+    const embeddingD2 = new Array(512).fill(0.3);
+    const embeddingNew = new Array(512).fill(0.5);
+    const hashOf = (rel) =>
+      require("crypto").createHash("sha1").update(rel).digest("hex");
+
+    fs.writeFileSync(
+      path.join(dataDir, "face-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [hashOf("d2.jpg")],
+        indexedUrls: ["/media-files/d2.jpg"],
+        // personD's *only* remaining face (fD2) is a pinned one — e.g.
+        // their one natural-cluster face was rejected earlier, leaving
+        // nothing of theirs eligible for this rebuild's own clustering
+        // pass to rebuild "personD" from.
+        faces: [
+          {
+            id: "fD2",
+            mediaUrl: "/media-files/d2.jpg",
+            personId: "personD",
+            pinnedPersonId: "personD",
+            embedding: embeddingD2,
+            qualityScore: 0.9,
+          },
+        ],
+        persons: [
+          {
+            id: "personD",
+            name: "Dave",
+            nameSource: "custom",
+            mediaUrls: ["/media-files/d2.jpg"],
+            centroid: embeddingD2,
+            faceCount: 1,
+            jid: "1234@example.com",
+          },
+        ],
+      }),
+    );
+
+    jest.doMock("../lib/faceSidecarClient", () => ({
+      health: jest.fn().mockResolvedValue({ ok: true }),
+      detectFaces: jest.fn().mockResolvedValue({
+        ok: true,
+        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+      }),
+      // Only new.jpg's face reaches the clusterer — fD2 is pinned.
+      clusterFaces: jest.fn(async (faces) => ({
+        ok: true,
+        clusters: [],
+        noise: faces.map((_, i) => i),
+      })),
+    }));
+
+    const faceIndexer = require("../lib/faceIndexer");
+    await faceIndexer.buildIndex([
+      { url: "/media-files/d2.jpg", type: "image" },
+      { url: "/media-files/new.jpg", type: "image" },
+    ]);
+
+    const dave = faceIndexer.getPersons().find((p) => p.id === "personD");
+    expect(dave).toBeDefined();
+    expect(dave.name).toBe("Dave"); // identity/jid preserved from the old index
+    expect(dave.jid).toBe("1234@example.com");
+    expect(dave.count).toBe(1);
+    expect(dave.mediaUrls).toEqual(["/media-files/d2.jpg"]);
+  });
+
+  // mergePerson() moves a source person's faces onto the target's personId
+  // but (before this was fixed) never touched pinnedPersonId — a face
+  // pinned to the source stayed "pinned to a person id that no longer
+  // exists" post-merge, which the very next rebuild's stale-pin cleanup
+  // then correctly-but-wrongly treats as abandoned and reclusters by
+  // embedding, silently undoing the original manual reassignment the merge
+  // was supposed to carry forward.
+  test("mergePerson carries a pinned face's pin to the merge target, so it still skips clustering on the next rebuild", async () => {
+    fs.writeFileSync(path.join(mediaDir, "target.jpg"), "bytes-target");
+    fs.writeFileSync(path.join(mediaDir, "pinned.jpg"), "bytes-pinned");
+    fs.writeFileSync(path.join(mediaDir, "new.jpg"), "bytes-new");
+
+    const embeddingTarget = new Array(512).fill(0.95); // deliberately far from embeddingPinned
+    const embeddingPinned = new Array(512).fill(0.05);
+    const embeddingNew = new Array(512).fill(0.5);
+    const hashOf = (rel) =>
+      require("crypto").createHash("sha1").update(rel).digest("hex");
+
+    fs.writeFileSync(
+      path.join(dataDir, "face-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [hashOf("target.jpg"), hashOf("pinned.jpg")],
+        indexedUrls: ["/media-files/target.jpg", "/media-files/pinned.jpg"],
+        faces: [
+          {
+            id: "fTarget",
+            mediaUrl: "/media-files/target.jpg",
+            personId: "personTarget",
+            embedding: embeddingTarget,
+            qualityScore: 0.9,
+          },
+          {
+            id: "fPinned",
+            mediaUrl: "/media-files/pinned.jpg",
+            personId: "personSource",
+            pinnedPersonId: "personSource",
+            embedding: embeddingPinned,
+            qualityScore: 0.9,
+          },
+        ],
+        persons: [
+          {
+            id: "personTarget",
+            name: "Target",
+            mediaUrls: ["/media-files/target.jpg"],
+            centroid: embeddingTarget,
+            faceCount: 1,
+          },
+          {
+            id: "personSource",
+            name: "Source",
+            mediaUrls: ["/media-files/pinned.jpg"],
+            centroid: embeddingPinned,
+            faceCount: 1,
+          },
+        ],
+      }),
+    );
+
+    let clusterFacesCallArg = null;
+    jest.doMock("../lib/faceSidecarClient", () => ({
+      health: jest.fn().mockResolvedValue({ ok: true }),
+      detectFaces: jest.fn().mockResolvedValue({
+        ok: true,
+        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+      }),
+      clusterFaces: jest.fn(async (faces) => {
+        clusterFacesCallArg = faces;
+        return { ok: true, clusters: [], noise: faces.map((_, i) => i) };
+      }),
+    }));
+
+    const faceIndexer = require("../lib/faceIndexer");
+    expect(faceIndexer.mergePerson("personSource", "personTarget")).toBe(true);
+
+    await faceIndexer.buildIndex([
+      { url: "/media-files/target.jpg", type: "image" },
+      { url: "/media-files/pinned.jpg", type: "image" },
+      { url: "/media-files/new.jpg", type: "image" },
+    ]);
+
+    // fPinned's pin followed it to personTarget — it never reached the
+    // clusterer at all, same as before the merge.
+    expect(clusterFacesCallArg.some((f) => f.id === "fPinned")).toBe(false);
+    expect(clusterFacesCallArg).toHaveLength(2); // fTarget + the new face
+
+    const target = faceIndexer
+      .getPersons()
+      .find((p) => p.id === "personTarget");
+    expect(target).toBeDefined();
+    expect(target.count).toBe(2); // fTarget + the still-pinned fPinned
+    expect(target.mediaUrls.sort()).toEqual([
+      "/media-files/pinned.jpg",
+      "/media-files/target.jpg",
+    ]);
+  });
+});
+
 describe("rebuildPersons defaults a new person's name to the TikTok handle their video came from", () => {
   const fs = require("fs");
   const os = require("os");
@@ -859,12 +1239,14 @@ describe("deleteMediaFile", () => {
         cropUrl: "/api/media/face/face-multi.jpg",
         mediaUrl: "/media-files/multi.jpg",
         qualityScore: 0.9,
+        pinned: false,
       },
       {
         id: "face2",
         cropUrl: "/api/media/face/face-solo-a.jpg",
         mediaUrl: "/media-files/solo-a.jpg",
         qualityScore: 0.5,
+        pinned: false,
       },
     ]);
   });
@@ -893,6 +1275,7 @@ describe("deleteMediaFile", () => {
         cropUrl: "/api/media/face/face-multi.jpg",
         mediaUrl: "/media-files/multi.jpg",
         qualityScore: 0.9,
+        pinned: false,
       },
     ]);
 
@@ -977,6 +1360,67 @@ describe("deleteMediaFile", () => {
     const faceIndexer = require("../lib/faceIndexer");
     expect(faceIndexer.rejectFace("nope")).toBe(false);
     expect(faceIndexer.getPersons()).toHaveLength(2);
+  });
+
+  test("reassignFace moves a face to a different person, updating both persons' stats/mediaUrls and pinning it", () => {
+    seedIndex();
+    const faceIndexer = require("../lib/faceIndexer");
+
+    const result = faceIndexer.reassignFace("face2", "personB"); // was personA's solo-a.jpg face
+    expect(result).toBe(true);
+
+    const persons = faceIndexer.getPersons();
+    const alice = persons.find((p) => p.id === "personA");
+    const bob = persons.find((p) => p.id === "personB");
+    expect(alice.count).toBe(1);
+    expect(alice.mediaUrls).toEqual(["/media-files/multi.jpg"]);
+    expect(bob.count).toBe(2);
+    expect(bob.mediaUrls.sort()).toEqual([
+      "/media-files/solo-a.jpg",
+      "/media-files/solo-b.jpg",
+    ]);
+
+    const bobFaces = faceIndexer.getPersonWithFaces("personB").faces;
+    expect(bobFaces.map((f) => f.id).sort()).toEqual(["face2", "face3"]);
+  });
+
+  test("reassignFace removes the old person entirely when it was their last face", () => {
+    const { facesDir } = seedIndex();
+    const faceIndexer = require("../lib/faceIndexer");
+
+    const result = faceIndexer.reassignFace("face3", "personA"); // personB's only face
+    expect(result).toBe(true);
+    expect(faceIndexer.getPersons().map((p) => p.id)).toEqual(["personA"]);
+    expect(fs.existsSync(path.join(facesDir, "personB.jpg"))).toBe(false);
+  });
+
+  test("reassignFace returns false for an unknown face id or an unknown target person id", () => {
+    seedIndex();
+    const faceIndexer = require("../lib/faceIndexer");
+    expect(faceIndexer.reassignFace("nope", "personB")).toBe(false);
+    expect(faceIndexer.reassignFace("face1", "nope")).toBe(false);
+    // Neither call touched anything.
+    expect(faceIndexer.getPersons()).toHaveLength(2);
+  });
+
+  test("unpinFace clears a manual reassignment without moving the face back", () => {
+    seedIndex();
+    const faceIndexer = require("../lib/faceIndexer");
+    faceIndexer.reassignFace("face2", "personB");
+
+    expect(faceIndexer.unpinFace("face2")).toBe(true);
+    // Still with personB right now — unpinning only affects the *next*
+    // rescan's clustering, it doesn't itself recluster anything.
+    expect(
+      faceIndexer.getPersonWithFaces("personB").faces.map((f) => f.id),
+    ).toContain("face2");
+  });
+
+  test("unpinFace returns false for an unknown face id or a face that was never pinned", () => {
+    seedIndex();
+    const faceIndexer = require("../lib/faceIndexer");
+    expect(faceIndexer.unpinFace("nope")).toBe(false);
+    expect(faceIndexer.unpinFace("face1")).toBe(false); // never reassigned
   });
 });
 
