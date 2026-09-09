@@ -9,7 +9,7 @@ jest.mock('../lib/tiktokProfileScraper', () => ({
 
 const axios = require('axios');
 const tiktokScraper = require('../lib/tiktokProfileScraper');
-const { resolveVideo, extractHandle } = require('../lib/tiktokClient');
+const { resolveVideo, extractHandle, extractVideoId } = require('../lib/tiktokClient');
 
 describe('tiktokClient.resolveVideo', () => {
     beforeEach(() => {
@@ -145,5 +145,32 @@ describe('tiktokClient.extractHandle', () => {
     it('returns null for an empty/undefined URL', () => {
         expect(extractHandle('')).toBeNull();
         expect(extractHandle(undefined)).toBeNull();
+    });
+});
+
+describe('tiktokClient.extractVideoId', () => {
+    it('extracts the numeric id from a canonical video URL', () => {
+        expect(
+            extractVideoId(
+                'https://www.tiktok.com/@nze.kookie/video/7659125884741520647?is_from_webapp=1',
+            ),
+        ).toBe('7659125884741520647');
+    });
+
+    it('matches the same id regardless of handle in the URL', () => {
+        const a = extractVideoId('https://www.tiktok.com/@old_handle/video/111');
+        const b = extractVideoId('https://www.tiktok.com/@new_handle/video/111');
+        expect(a).toBe(b);
+        expect(a).toBe('111');
+    });
+
+    it('returns null for a short link or a photo-post URL (no /video/<id> segment)', () => {
+        expect(extractVideoId('https://vt.tiktok.com/ZSabc123/')).toBeNull();
+        expect(extractVideoId('https://www.tiktok.com/@nze.kookie/photo/123')).toBeNull();
+    });
+
+    it('returns null for an empty/undefined URL', () => {
+        expect(extractVideoId('')).toBeNull();
+        expect(extractVideoId(undefined)).toBeNull();
     });
 });

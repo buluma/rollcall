@@ -16,6 +16,13 @@ const downloadUrlInput = document.getElementById("download-url");
 const downloadQualitySelect = document.getElementById("download-quality");
 const downloadBtn = document.getElementById("download-btn");
 const downloadStatus = document.getElementById("download-status");
+const downloadProfileUsernameInput = document.getElementById(
+  "download-profile-username",
+);
+const downloadProfileBtn = document.getElementById("download-profile-btn");
+const downloadProfileStatus = document.getElementById(
+  "download-profile-status",
+);
 const mediaGrid = document.getElementById("media-grid");
 const mediaEmptyState = document.getElementById("media-empty-state");
 const mediaTagListEl = document.getElementById("media-tag-list");
@@ -933,7 +940,14 @@ async function startScan() {
   }
 }
 
-let downloadIndexingPending = false;
+// Which status element to report indexing completion/failure to — the
+// single-download flow's downloadStatus, or the whole-profile flow's
+// downloadProfileStatus — whichever one's download kicked off this
+// indexing run. null when no download-triggered indexing is pending (a
+// plain "Scan & index media" click never sets this, so pollWhileIndexing
+// just leaves the persons/media grids refreshed with no status text to
+// touch).
+let pendingIndexingStatusEl = null;
 const MAX_STATUS_FETCH_RETRIES = 5;
 
 async function pollWhileIndexing(staleRetries = 0) {
@@ -941,10 +955,11 @@ async function pollWhileIndexing(staleRetries = 0) {
   if (status === null) {
     if (staleRetries >= MAX_STATUS_FETCH_RETRIES) {
       scanBtn.disabled = false;
-      if (downloadIndexingPending) {
-        downloadIndexingPending = false;
-        downloadStatus.classList.add("error");
-        downloadStatus.textContent =
+      if (pendingIndexingStatusEl) {
+        const statusEl = pendingIndexingStatusEl;
+        pendingIndexingStatusEl = null;
+        statusEl.classList.add("error");
+        statusEl.textContent =
           "Could not confirm indexing finished — check status above.";
       }
       return;
@@ -960,15 +975,16 @@ async function pollWhileIndexing(staleRetries = 0) {
   await refreshCoverage();
   await refreshPersons();
   await refreshMedia();
-  if (downloadIndexingPending) {
-    downloadIndexingPending = false;
+  if (pendingIndexingStatusEl) {
+    const statusEl = pendingIndexingStatusEl;
+    pendingIndexingStatusEl = null;
     if (status.error) {
-      downloadStatus.classList.add("error");
-      downloadStatus.textContent = `Indexing failed: ${status.error}`;
+      statusEl.classList.add("error");
+      statusEl.textContent = `Indexing failed: ${status.error}`;
     } else {
-      downloadStatus.classList.remove("error");
-      downloadStatus.classList.add("success");
-      downloadStatus.textContent = "Indexing complete — see persons below.";
+      statusEl.classList.remove("error");
+      statusEl.classList.add("success");
+      statusEl.textContent = "Indexing complete — see persons below.";
     }
   }
 }
@@ -990,7 +1006,7 @@ async function startDownload() {
     downloadStatus.classList.add("success");
     downloadStatus.textContent = `Saved ${count} file${count === 1 ? "" : "s"}, indexing…`;
     downloadUrlInput.value = "";
-    downloadIndexingPending = true;
+    pendingIndexingStatusEl = downloadStatus;
     await refreshMedia();
     pollWhileIndexing();
   } catch (err) {
@@ -998,6 +1014,41 @@ async function startDownload() {
     downloadStatus.textContent = `Download failed: ${err.message}`;
   } finally {
     downloadBtn.disabled = false;
+  }
+}
+
+// "Download this whole profile" — backed by POST /tiktok/download-profile
+// (lib/tiktokRoutes.js), which fetches one page of the account's recent
+// posts and downloads whichever aren't already in the library. The request
+// blocks server-side until every video's been attempted (same pacing as
+// /tiktok/refresh-meta), so this can take a while for a busy account —
+// disable the button and show a spinner-ish status rather than pretending
+// it's instant.
+async function startProfileDownload() {
+  const username = downloadProfileUsernameInput.value.trim();
+  if (!username) return;
+  downloadProfileBtn.disabled = true;
+  downloadProfileStatus.classList.remove("error", "success");
+  downloadProfileStatus.textContent = `Downloading @${username}'s profile…`;
+  try {
+    const quality = downloadQualitySelect.value || undefined;
+    const result = await fetchJson("/tiktok/download-profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, quality }),
+    });
+    downloadProfileStatus.classList.add("success");
+    downloadProfileStatus.textContent = `@${result.username}: downloaded ${result.downloaded}, skipped ${result.skipped} already-saved${result.failed.length ? `, ${result.failed.length} failed` : ""}.`;
+    if (result.downloaded > 0) {
+      pendingIndexingStatusEl = downloadProfileStatus;
+      await refreshMedia();
+      pollWhileIndexing();
+    }
+  } catch (err) {
+    downloadProfileStatus.classList.add("error");
+    downloadProfileStatus.textContent = `Profile download failed: ${err.message}`;
+  } finally {
+    downloadProfileBtn.disabled = false;
   }
 }
 
@@ -1073,6 +1124,14 @@ scanBtn.addEventListener("click", startScan);
 downloadBtn.addEventListener("click", startDownload);
 downloadUrlInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") startDownload();
+});
+downloadProfileBtn.addEventListener("click", startProfileDownload);
+downloadProfileUsernameInput.addEventListener("keydown", (e) => {
+  // A disabled button ignores clicks natively, but Enter here calls
+  // startProfileDownload() directly — without this check, mashing Enter
+  // mid-request would fire overlapping requests, bypassing the button's
+  // own in-progress guard.
+  if (e.key === "Enter" && !downloadProfileBtn.disabled) startProfileDownload();
 });
 
 // ── Sidebar toggle ── (shared with person.html — see common.js)
