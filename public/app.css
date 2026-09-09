@@ -109,6 +109,54 @@ h1 a:hover {
 
 .status-bar.error { color: var(--danger); }
 
+/* person.html's TikTok profile card — avatar, bio, follower/heart/video
+   counts fetched live from GET /tiktok/profile-summary/:username. Sits
+   between the title row and the tag list, matching .tag-list-bar's own
+   card-on-sticky-header look rather than inventing a new one. */
+.tiktok-profile-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 10px 0 14px;
+    border-bottom: 1px solid var(--border);
+}
+
+.tiktok-profile-card .tiktok-profile-avatar {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+.tiktok-profile-card .tiktok-profile-body {
+    min-width: 0;
+}
+
+.tiktok-profile-card .tiktok-profile-bio {
+    font-size: 13px;
+    color: var(--muted);
+    margin: 2px 0 6px;
+    white-space: pre-wrap;
+}
+
+.tiktok-profile-card .tiktok-profile-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.tiktok-profile-card .tiktok-profile-stats strong {
+    color: inherit;
+    font-weight: 600;
+}
+
+.tiktok-profile-card .tiktok-profile-verified {
+    color: var(--accent);
+}
+
 main {
     padding: 16px 24px 40px;
 }

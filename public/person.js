@@ -10,6 +10,7 @@ const gridEl = document.getElementById("person-media-grid");
 const emptyStateEl = document.getElementById("person-empty-state");
 const facesToggleEl = document.getElementById("person-faces-toggle");
 const facesGridEl = document.getElementById("person-faces-grid");
+const tiktokProfileEl = document.getElementById("person-tiktok-profile");
 
 let currentFiles = [];
 let currentTags = [];
@@ -456,6 +457,123 @@ async function deleteMediaFile(file) {
   }
 }
 
+// GET /tiktok/profile-summary/:username scrapes the live TikTok profile page
+// (headless-Chromium fallback when the plain fetch gets WAF-gated — see
+// lib/tiktokProfileScraper.js), so it's neither instant nor free. Cached in
+// sessionStorage per handle so switching tag filters or revisiting the same
+// person within a browsing session doesn't re-trigger a scrape each time.
+const TIKTOK_PROFILE_CACHE_TTL_MS = 60 * 60 * 1000; // 1h
+
+function getCachedTiktokProfile(handle) {
+  try {
+    const raw = sessionStorage.getItem(`tiktok-profile:${handle}`);
+    if (!raw) return null;
+    const { fetchedAt, profile } = JSON.parse(raw);
+    if (Date.now() - fetchedAt > TIKTOK_PROFILE_CACHE_TTL_MS) return null;
+    return profile;
+  } catch {
+    return null;
+  }
+}
+
+function setCachedTiktokProfile(handle, profile) {
+  try {
+    sessionStorage.setItem(
+      `tiktok-profile:${handle}`,
+      JSON.stringify({ fetchedAt: Date.now(), profile }),
+    );
+  } catch {
+    // storage full/unavailable (private browsing, quota) — skip caching,
+    // not fatal, just means the next load re-fetches
+  }
+}
+
+function renderTiktokProfile(profile) {
+  tiktokProfileEl.innerHTML = "";
+  if (!profile) {
+    tiktokProfileEl.hidden = true;
+    return;
+  }
+
+  if (profile.avatar) {
+    const avatar = document.createElement("img");
+    avatar.className = "tiktok-profile-avatar";
+    avatar.src = profile.avatar;
+    avatar.alt = "";
+    avatar.loading = "lazy";
+    tiktokProfileEl.appendChild(avatar);
+  }
+
+  const body = document.createElement("div");
+  body.className = "tiktok-profile-body";
+
+  const nameLine = document.createElement("div");
+  nameLine.textContent = profile.nickname || profile.uniqueId || "";
+  if (profile.verified) {
+    const badge = document.createElement("span");
+    badge.className = "tiktok-profile-verified";
+    badge.textContent = " ✓";
+    badge.title = "Verified";
+    nameLine.appendChild(badge);
+  }
+  body.appendChild(nameLine);
+
+  if (profile.signature) {
+    const bio = document.createElement("p");
+    bio.className = "tiktok-profile-bio";
+    bio.textContent = profile.signature;
+    body.appendChild(bio);
+  }
+
+  const stats = document.createElement("div");
+  stats.className = "tiktok-profile-stats";
+  const statFields = [
+    ["followerCount", "followers"],
+    ["followingCount", "following"],
+    ["heartCount", "likes"],
+    ["videoCount", "videos"],
+  ];
+  for (const [field, label] of statFields) {
+    const value = formatCount(profile[field]);
+    if (value == null) continue;
+    const stat = document.createElement("span");
+    const strong = document.createElement("strong");
+    strong.textContent = value;
+    stat.appendChild(strong);
+    stat.append(` ${label}`);
+    stats.appendChild(stat);
+  }
+  if (stats.children.length) body.appendChild(stats);
+
+  tiktokProfileEl.appendChild(body);
+  tiktokProfileEl.hidden = false;
+}
+
+async function loadTiktokProfile(handle) {
+  if (!handle) {
+    renderTiktokProfile(null);
+    return;
+  }
+  const name = handle.replace(/^@/, "");
+  const cached = getCachedTiktokProfile(name);
+  if (cached) {
+    renderTiktokProfile(cached);
+    return;
+  }
+  renderTiktokProfile(null); // hide until it loads — no stale card from a previous page view
+  try {
+    const profile = await fetchJson(
+      `/tiktok/profile-summary/${encodeURIComponent(name)}`,
+    );
+    setCachedTiktokProfile(name, profile);
+    renderTiktokProfile(profile);
+  } catch {
+    // best-effort: a broken/rate-limited/private-account scrape just leaves
+    // the card hidden, same as no handle at all — never blocks the rest of
+    // the page
+  }
+}
+
 async function loadPerson() {
   const requestId = ++loadPersonRequestId;
   const id = new URLSearchParams(window.location.search).get("id");
@@ -502,6 +620,7 @@ async function loadPerson() {
     } else {
       titleEl.textContent = person.name || person.id;
     }
+    loadTiktokProfile(handle);
     const confidence =
       typeof person.confidence === "number"
         ? `${Math.round(person.confidence * 100)}%`
@@ -529,6 +648,7 @@ async function loadPerson() {
     titleSepEl.hidden = true;
     errorEl.hidden = false;
     errorEl.textContent = err.message;
+    renderTiktokProfile(null);
   }
 }
 
