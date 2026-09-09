@@ -109,6 +109,31 @@ function extractHashtags(description) {
 // — both pages pass one; the filter it triggers runs server-side (see
 // setTagFilter() in each page's own script), so it applies across all of
 // that page's matching files, not just whatever's currently loaded.
+// Handle → person id lookup for renderMediaCardMeta's author link below.
+// A person's name defaults to the TikTok @handle their cluster traces back
+// to (see faceIndexer.js's rebuildPersons), so matching the file's handle
+// against /api/media/persons-names (id+name only, already used elsewhere
+// for this exact kind of lightweight lookup) finds "the person this
+// account's videos are of" without any new backend endpoint. Renaming that
+// person breaks the match — falls back to the plain TikTok link, same as
+// no match at all. Fetched once and cached; persons-names doesn't change
+// mid-visit often enough to justify refetching per card.
+let personsByHandlePromise = null;
+function getPersonIdByHandle(handle) {
+    if (!personsByHandlePromise) {
+        personsByHandlePromise = fetchJson('/api/media/persons-names')
+            .then((data) => {
+                const map = new Map();
+                for (const p of data.persons || []) {
+                    if (p.name) map.set(p.name.toLowerCase(), p.id);
+                }
+                return map;
+            })
+            .catch(() => new Map());
+    }
+    return personsByHandlePromise.then((map) => map.get(handle.toLowerCase()) || null);
+}
+
 function renderMediaCardMeta(file, onTagClick) {
     const frag = document.createDocumentFragment();
 
@@ -131,11 +156,23 @@ function renderMediaCardMeta(file, onTagClick) {
             label.href = `https://www.tiktok.com/${handle.startsWith('@') ? handle : `@${handle}`}`;
             label.target = '_blank';
             label.rel = 'noopener noreferrer';
+            // If this handle resolves to a known person below, the href is
+            // swapped to their person page — same-site, so drop the
+            // new-tab/noopener treatment meant for the external fallback.
             // Sits inside a media-card whose thumbnail opens the lightbox on
             // click — without this the link's own navigation would fire
             // alongside (or get swallowed by) whatever the card's other
             // handlers do with the click.
             label.addEventListener('click', (e) => e.stopPropagation());
+            // Swap in the person page once/if the lookup resolves — cheap
+            // enough to just always try, and leaves the TikTok link as the
+            // fallback for the (common) case of no matching person.
+            getPersonIdByHandle(handle).then((personId) => {
+                if (!personId) return;
+                label.href = `/person.html?id=${encodeURIComponent(personId)}`;
+                label.removeAttribute('target');
+                label.removeAttribute('rel');
+            });
         }
         row.appendChild(label);
         frag.appendChild(row);
