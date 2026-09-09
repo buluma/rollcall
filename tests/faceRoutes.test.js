@@ -317,6 +317,40 @@ describe("GET /api/media/media-list ?person= filter", () => {
   });
 });
 
+describe("GET /api/media/media-list ?search= matches metadata, not just filename", () => {
+  let tmpDir;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-search-"));
+  });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  test("matches author name, handle, and caption when the filename doesn't", async () => {
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => {
+        out.push({
+          url: "/media-files/7123.jpg",
+          author: { name: "Pacifica Mora", handle: "@pacifica_mora" },
+        });
+        out.push({
+          url: "/media-files/7124.jpg",
+          description: "throwback with mora and the crew",
+        });
+        out.push({ url: "/media-files/7125.jpg" });
+      },
+    });
+
+    const res = await request(app).get("/api/media/media-list?search=mora");
+    expect(res.status).toBe(200);
+    expect(res.body.files.map((f) => f.url).sort()).toEqual([
+      "/media-files/7123.jpg",
+      "/media-files/7124.jpg",
+    ]);
+  });
+});
+
 describe("GET /api/media/tags", () => {
   let tmpDir;
   beforeEach(() => {
