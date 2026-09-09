@@ -108,6 +108,36 @@ describe("standalone server", () => {
     ]);
   });
 
+  // Regression: server.js's createFaceRoutes() call wired deleteMediaFile
+  // (singular) but not deleteMediaFiles (plural) — the batch route in
+  // lib/faceRoutes.js only mounts for real when the latter is supplied,
+  // so DELETE /api/media/batch 501'd on the actual standalone server
+  // despite faceIndexer.deleteMediaFiles existing and being unit-tested.
+  it("DELETE /api/media/batch removes multiple files from disk and out of media-list", async () => {
+    process.env.FACE_MEDIA_DIR = mediaDir;
+    process.env.FACE_DATA_DIR = dataDir;
+    fs.writeFileSync(path.join(mediaDir, "a.jpg"), "bytes");
+    fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes");
+    fs.writeFileSync(path.join(mediaDir, "c.jpg"), "bytes");
+    const request = require("supertest");
+    const { createApp } = require("../server");
+    const app = createApp();
+
+    const res = await request(app)
+      .delete("/api/media/batch")
+      .send({ urls: ["/media-files/a.jpg", "/media-files/b.jpg"] });
+
+    expect(res.status).toBe(200);
+    expect(fs.existsSync(path.join(mediaDir, "a.jpg"))).toBe(false);
+    expect(fs.existsSync(path.join(mediaDir, "b.jpg"))).toBe(false);
+    expect(fs.existsSync(path.join(mediaDir, "c.jpg"))).toBe(true);
+
+    const list = await request(app).get("/api/media/media-list");
+    expect(list.body.files).toEqual([
+      { url: "/media-files/c.jpg", type: "image" },
+    ]);
+  });
+
   it("DELETE /api/media/media 400s without a url, and for a path escaping the media dir", async () => {
     process.env.FACE_MEDIA_DIR = mediaDir;
     process.env.FACE_DATA_DIR = dataDir;

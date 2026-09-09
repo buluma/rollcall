@@ -236,6 +236,7 @@ function createApp() {
         mergePerson: faceIndexer.mergePerson,
         deletePerson: faceIndexer.deletePerson,
         deleteMediaFile: faceIndexer.deleteMediaFile,
+        deleteMediaFiles: faceIndexer.deleteMediaFiles,
         linkPersonJid: faceIndexer.linkPersonJid,
         getFavorites: faceIndexer.getFavorites,
         toggleFavorite: faceIndexer.toggleFavorite,
