@@ -65,6 +65,24 @@ h1 {
     font-size: 18px;
 }
 
+/* person.html's name + face/confidence/media-count line, side by side
+   with a separator instead of stacked on their own lines. */
+.title-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.title-row h1 {
+    margin: 0;
+}
+
+.title-sep {
+    color: var(--muted);
+}
+
 h1 a {
     color: inherit;
     text-decoration: none;
