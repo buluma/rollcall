@@ -310,6 +310,25 @@ describe('tiktokRoutes', () => {
             });
         });
 
+        it('clamps ?count= to [1, 500] instead of relaying it as-is', async () => {
+            tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
+                ok: true,
+                users: [],
+                hasMore: false,
+                total: 0,
+            });
+
+            await request(buildApp()).get('/tiktok/following?count=99999');
+            expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledWith('shadowwalker652', {
+                count: 500,
+            });
+
+            await request(buildApp()).get('/tiktok/following?count=-5');
+            expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledWith('shadowwalker652', {
+                count: 1,
+            });
+        });
+
         it('flags inLibrary:true for a followed handle with downloaded media on file', async () => {
             tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
                 ok: true,
@@ -329,6 +348,30 @@ describe('tiktokRoutes', () => {
             expect(res.body.users).toEqual([
                 expect.objectContaining({ uniqueId: 'alreadyhave', inLibrary: true, personId: null }),
                 expect.objectContaining({ uniqueId: 'newperson', inLibrary: false, personId: null }),
+            ]);
+        });
+
+        it('matches handles case-insensitively against both sourceHandles and mediaMeta authorHandle', async () => {
+            tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
+                ok: true,
+                users: [
+                    { uid: '1', uniqueId: 'SomeUser', secUid: 'sec1', nickname: 'Some User', avatar: null },
+                    { uid: '2', uniqueId: 'OtherUser', secUid: 'sec2', nickname: 'Other User', avatar: null },
+                ],
+                hasMore: false,
+                total: 2,
+            });
+            mediaMeta.getAllMediaMeta.mockReturnValue({
+                'file1.mp4': { authorHandle: '@otheruser' }, // lowercase, followed handle is 'OtherUser'
+            });
+
+            const res = await request(buildApp({ getPersons: () => [
+                { id: 'person-1', name: 'Alice', sourceHandles: ['@someuser'] }, // lowercase, followed handle is 'SomeUser'
+            ] })).get('/tiktok/following');
+
+            expect(res.body.users).toEqual([
+                expect.objectContaining({ uniqueId: 'SomeUser', inLibrary: true, personId: 'person-1' }),
+                expect.objectContaining({ uniqueId: 'OtherUser', inLibrary: true, personId: null }),
             ]);
         });
 

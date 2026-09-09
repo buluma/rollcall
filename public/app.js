@@ -1548,9 +1548,10 @@ async function loadFollowing(reset) {
   followingLoading = true;
   followingLoadBtn.disabled = true;
   followingMoreBtn.disabled = true;
+  let requestedCount = followingCount;
   if (reset) {
     followingUsername = followingUsernameInput.value.trim();
-    followingCount = FOLLOWING_PAGE_SIZE;
+    requestedCount = FOLLOWING_PAGE_SIZE;
     // Clear the old handle's cards before the request, not just on
     // success — a failed reset (typo'd username, API error) must not
     // leave the previous handle's list on screen looking current under
@@ -1559,13 +1560,18 @@ async function loadFollowing(reset) {
     followingHasMore = false;
     renderFollowing();
   } else {
-    followingCount += FOLLOWING_PAGE_SIZE;
+    requestedCount += FOLLOWING_PAGE_SIZE;
   }
   followingStatusEl.textContent = "Loading…";
   try {
-    const params = new URLSearchParams({ count: String(followingCount) });
+    const params = new URLSearchParams({ count: String(requestedCount) });
     if (followingUsername) params.set("username", followingUsername);
     const data = await fetchJson(`/tiktok/following?${params.toString()}`);
+    // Only commit the grown count once the request it was for actually
+    // succeeded — a failed "Load more" must not leave followingCount
+    // bumped past what's actually on screen, or the next click would
+    // skip straight past a size that's never been successfully loaded.
+    followingCount = requestedCount;
     followingUsername = data.username;
     if (!followingUsernameInput.value.trim()) {
       followingUsernameInput.value = followingUsername;
@@ -1574,7 +1580,8 @@ async function loadFollowing(reset) {
     followingHasMore = Boolean(data.hasMore);
     followingLoaded = true;
     const inLibraryCount = followingUsers.filter((u) => u.inLibrary).length;
-    followingStatusEl.textContent = `@${followingUsername}: ${followingUsers.length}${followingHasMore ? `/${data.total}` : ""} followed account${followingUsers.length === 1 ? "" : "s"}, ${inLibraryCount} already in library.`;
+    const totalSuffix = typeof data.total === "number" ? `/${data.total}` : "";
+    followingStatusEl.textContent = `@${followingUsername}: ${followingUsers.length}${totalSuffix} followed account${followingUsers.length === 1 ? "" : "s"}, ${inLibraryCount} already in library.`;
     renderFollowing();
   } catch (err) {
     followingStatusEl.textContent = `Load failed: ${err.message}`;

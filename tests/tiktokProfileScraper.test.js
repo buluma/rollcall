@@ -282,6 +282,20 @@ describe('tiktokProfileScraper.fetchFollowingViaTikwmApi', () => {
         expect(axios.get).toHaveBeenCalledTimes(1); // never reaches /user/following
     });
 
+    it('returns a distinct user_id_not_found (not api_error:0:...) when /user/info succeeds with no id', async () => {
+        process.env.TIKWM_API_KEY = 'test-key';
+        const { fetchFollowingViaTikwmApi } = require('../lib/tiktokProfileScraper');
+        axios.get.mockResolvedValueOnce({
+            data: { code: 0, msg: 'success', data: { user: {} } },
+        });
+
+        const result = await fetchFollowingViaTikwmApi('someuser');
+
+        expect(result.ok).toBe(false);
+        expect(result.error).toBe('user_id_not_found');
+        expect(axios.get).toHaveBeenCalledTimes(1); // never reaches /user/following
+    });
+
     it('returns ok:false with the API error code/message when /user/following fails (e.g. hidden list)', async () => {
         process.env.TIKWM_API_KEY = 'test-key';
         const { fetchFollowingViaTikwmApi } = require('../lib/tiktokProfileScraper');
