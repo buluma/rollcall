@@ -1637,9 +1637,54 @@ function renderFollowingCard(user) {
     personLink.textContent = user.personName || "View person";
     personLink.href = `/person.html?id=${encodeURIComponent(user.personId)}`;
     card.appendChild(personLink);
+  } else if (!user.inLibrary) {
+    // Not in the library at all yet — one-click "pull them in" via the
+    // same free /tiktok/download-profile flow the People tab's "Download
+    // Profile" button and person.html both use, with no `limit` in the
+    // request body so the route's own default set (currently 15 posts)
+    // applies rather than adding a second place that number is chosen.
+    const downloadBtn = document.createElement("button");
+    downloadBtn.className = "following-download-btn";
+    downloadBtn.type = "button";
+    downloadBtn.textContent = "Download profile";
+    const status = document.createElement("span");
+    status.className = "following-download-status";
+    downloadBtn.addEventListener("click", () =>
+      downloadFollowingProfile(user.uniqueId, downloadBtn, status),
+    );
+    card.appendChild(downloadBtn);
+    card.appendChild(status);
   }
 
   return card;
+}
+
+async function downloadFollowingProfile(username, button, statusEl) {
+  button.disabled = true;
+  statusEl.classList.remove("error", "success");
+  statusEl.textContent = "Downloading…";
+  try {
+    const result = await fetchJson("/tiktok/download-profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username }),
+    });
+    statusEl.classList.add("success");
+    statusEl.textContent = `Downloaded ${result.downloaded}, skipped ${result.skipped}${result.failed.length ? `, ${result.failed.length} failed` : ""}.`;
+    if (result.downloaded > 0) {
+      pendingIndexingStatusEl = statusEl;
+      await refreshMedia();
+      pollWhileIndexing();
+    }
+  } catch (err) {
+    statusEl.classList.add("error");
+    statusEl.textContent = `Download failed: ${err.message}`;
+  } finally {
+    // Re-enable regardless of outcome — same as startProfileDownload's own
+    // finally — indexing (if any got queued above) runs on its own after
+    // this, tracked only by statusEl's text via pendingIndexingStatusEl.
+    button.disabled = false;
+  }
 }
 
 searchInput.addEventListener("input", (e) => {
