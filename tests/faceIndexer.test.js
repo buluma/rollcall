@@ -1067,6 +1067,106 @@ describe("rebuildPersons does not merge two different people who share one video
     expect(carol).toBeTruthy();
     expect(carol.name).not.toBe("Alice");
   });
+
+  // CodeRabbit review follow-up: the majority check above (bestOverlap >
+  // clusterUrls.size / 2) still let a *one-file* newcomer cluster through,
+  // since 1 is trivially "more than half" of a cluster whose own size is
+  // 1 — the exact same identity theft as the test above, just with the
+  // newcomer's cluster shrunk to nothing but the shared file itself.
+  test("a new person whose only file is one shared video doesn't steal an established person's identity", async () => {
+    fs.writeFileSync(path.join(mediaDir, "group-video.jpg"), "bytes-group");
+    fs.writeFileSync(path.join(mediaDir, "alice-solo.jpg"), "bytes-alice");
+    fs.writeFileSync(path.join(mediaDir, "extra.jpg"), "bytes-extra");
+
+    const aliceEmbedding = new Array(512).fill(0.1);
+    const carolEmbedding = new Array(512).fill(0.4);
+    const extraEmbedding = new Array(512).fill(0.7);
+    fs.writeFileSync(
+      path.join(dataDir, "face-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [],
+        indexedUrls: [],
+        // Carol's only detected face so far is the one she shares with
+        // Alice — no second file of her own yet. extra.jpg (a third,
+        // unrelated person) is only here to give this run something new
+        // to detect, which is what actually triggers rebuildPersons().
+        faces: [
+          {
+            id: "fAlice1",
+            mediaUrl: "/media-files/group-video.jpg",
+            embedding: aliceEmbedding,
+            qualityScore: 0.9,
+          },
+          {
+            id: "fAlice2",
+            mediaUrl: "/media-files/alice-solo.jpg",
+            embedding: aliceEmbedding,
+            qualityScore: 0.9,
+          },
+          {
+            id: "fCarolGroup",
+            mediaUrl: "/media-files/group-video.jpg",
+            embedding: carolEmbedding,
+            qualityScore: 0.9,
+          },
+        ],
+        persons: [
+          {
+            id: "pAlice",
+            name: "Alice",
+            nameSource: "custom",
+            mediaUrls: [
+              "/media-files/group-video.jpg",
+              "/media-files/alice-solo.jpg",
+            ],
+            faceCount: 2,
+          },
+        ],
+      }),
+    );
+
+    jest.doMock("../lib/faceSidecarClient", () => ({
+      health: jest.fn().mockResolvedValue({ ok: true }),
+      detectFaces: jest.fn().mockResolvedValue({
+        ok: true,
+        faces: [
+          { x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: extraEmbedding },
+        ],
+      }),
+      // Carol's lone face (idx 2) resolved before Alice's own pair (idx
+      // 0, 1) — same no-ordering-guarantee reasoning as the test above.
+      // extra.jpg (idx 3) is its own unrelated singleton.
+      clusterFaces: jest.fn(async () => ({
+        ok: true,
+        clusters: [
+          { memberIdxs: [2], faceCount: 1, centroid: null },
+          { memberIdxs: [0, 1], faceCount: 2, centroid: null },
+        ],
+        noise: [3],
+      })),
+    }));
+
+    const faceIndexer = require("../lib/faceIndexer");
+    await faceIndexer.buildIndex([
+      { url: "/media-files/extra.jpg", type: "image" },
+    ]);
+
+    const persons = faceIndexer.getPersons();
+    const alice = persons.find((p) => p.id === "pAlice");
+    expect(alice).toBeTruthy();
+    expect(alice.name).toBe("Alice");
+    expect(alice.mediaUrls.sort()).toEqual([
+      "/media-files/alice-solo.jpg",
+      "/media-files/group-video.jpg",
+    ]);
+
+    const carol = persons.find((p) => p.id !== "pAlice");
+    expect(carol).toBeTruthy();
+    expect(carol.name).not.toBe("Alice");
+  });
 });
 
 describe("rebuildPersons defaults a new person's name to the TikTok handle their video came from", () => {
