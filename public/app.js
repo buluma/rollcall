@@ -1038,7 +1038,7 @@ albumSearchInput.addEventListener("input", () => {
   await refreshMedia();
 
   // ?tab= lets another page's sidebar link straight into a tab here (e.g.
-  // person.html's "Photos" link) — People stays the default with no param.
+  // person.html's "Library" link) — People stays the default with no param.
   const requestedTab = new URLSearchParams(window.location.search).get("tab");
   if (["photos", "albums", "favorites"].includes(requestedTab)) {
     switchTab(requestedTab);
