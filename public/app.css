@@ -677,6 +677,97 @@ button.tag-chip:hover {
     border-radius: 999px;
 }
 
+/* ── Command palette (Cmd/Ctrl+K, see command-palette.js) ── */
+.command-palette {
+    position: fixed;
+    inset: 0;
+    z-index: 110;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 12vh;
+}
+
+/* Same reasoning as .lightbox[hidden]/.bulk-bar[hidden] above — this
+   element's own `display: flex` is same-specificity as the browser's
+   default [hidden] rule, so without this it'd stay visible. */
+.command-palette[hidden] {
+    display: none;
+}
+
+.command-palette-box {
+    width: min(560px, 90vw);
+    max-height: 70vh;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.command-palette-input {
+    border: none;
+    border-bottom: 1px solid var(--border);
+    padding: 14px 16px;
+    font-size: 15px;
+    background: transparent;
+    color: var(--text);
+}
+
+.command-palette-input:focus {
+    outline: none;
+}
+
+.command-palette-results {
+    overflow-y: auto;
+    padding: 6px;
+}
+
+.command-palette-section {
+    padding: 6px 10px 2px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+}
+
+.command-palette-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.command-palette-item.active {
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.command-palette-sublabel {
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.command-palette-empty {
+    padding: 16px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+}
+
 /* ── Sidebar ── */
 .sidebar {
     position: fixed;
@@ -726,6 +817,40 @@ button.tag-chip:hover {
     color: var(--text);
     background: var(--bg);
 }
+.sidebar-search-trigger {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 8px 8px 0;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.sidebar-search-trigger:hover {
+    color: var(--text);
+    border-color: var(--accent);
+}
+.sidebar-search-trigger kbd {
+    margin-left: auto;
+    font: inherit;
+    font-size: 10px;
+    padding: 1px 5px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+}
+/* Collapsed sidebar is icon-only (see .sidebar.collapsed .sidebar-label
+   below) — this button has no icon-only form, so just hide it; Cmd/Ctrl+K
+   still opens the palette without it. */
+.sidebar.collapsed .sidebar-search-trigger {
+    display: none;
+}
+
 .sidebar-nav {
     display: flex;
     flex-direction: column;
