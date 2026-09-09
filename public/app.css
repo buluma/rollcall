@@ -83,6 +83,13 @@ h1 {
     color: var(--muted);
 }
 
+/* Far right of the title row (same line as the face/confidence/media-count
+   text) — one-click rename to whichever TikTok @handle this person's own
+   media actually carries, no typing. See person.js's currentPersonHandle. */
+.autoname-btn {
+    margin-left: auto;
+}
+
 /* person.html's rename-in-place — pencil button toggles #person-title's
    row for #person-rename-row (input + Save/Cancel), same idea as the
    People grid's per-card rename (.person-card .name-row) but a full-width

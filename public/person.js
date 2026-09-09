@@ -16,11 +16,13 @@ const renameRowEl = document.getElementById("person-rename-row");
 const renameInput = document.getElementById("person-rename-input");
 const renameSaveBtn = document.getElementById("person-rename-save");
 const renameCancelBtn = document.getElementById("person-rename-cancel");
+const autonameBtn = document.getElementById("person-autoname-btn");
 
 let currentFiles = [];
 let currentTags = [];
 let currentFaces = [];
 let currentPersonName = null; // plain text, independent of titleEl (which may hold a TikTok link)
+let currentPersonHandle = null; // @handle from this person's own media, for the one-click "Rename" button
 let currentPersonId = null; // excluded from the face-review "Move to…" picker
 let allPersonNames = []; // for the face-review "Move to…" picker — {id, name}
 let tagFilter = null;
@@ -630,6 +632,11 @@ async function loadPerson() {
       titleEl.textContent = person.name || person.id;
     }
     loadTiktokProfile(handle, requestId);
+    currentPersonHandle = handle || null;
+    // Nothing to offer once the name already matches this handle — either
+    // rebuildPersons() already defaulted to it (see faceIndexer.js's
+    // defaultName), or a previous click on this same button did.
+    autonameBtn.hidden = !handle || handle === currentPersonName;
     const confidence =
       typeof person.confidence === "number"
         ? `${Math.round(person.confidence * 100)}%`
@@ -691,20 +698,25 @@ function closeRenameRow() {
   renameRowEl.hidden = true;
 }
 
-async function saveRename() {
-  const trimmed = renameInput.value.trim();
-  if (!trimmed || !currentPersonId) return;
+async function patchPersonName(name) {
+  if (!currentPersonId) return;
   try {
     await fetchJson(`/api/media/persons/${encodeURIComponent(currentPersonId)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: trimmed }),
+      body: JSON.stringify({ name }),
     });
-    closeRenameRow();
     await loadPerson();
   } catch (err) {
     alert(`Rename failed: ${err.message}`);
   }
+}
+
+async function saveRename() {
+  const trimmed = renameInput.value.trim();
+  if (!trimmed) return;
+  closeRenameRow();
+  await patchPersonName(trimmed);
 }
 
 renameBtn.addEventListener("click", openRenameRow);
@@ -713,6 +725,14 @@ renameSaveBtn.addEventListener("click", saveRename);
 renameInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") saveRename();
   else if (e.key === "Escape") closeRenameRow();
+});
+
+// Far-right "Rename" button — one click, no typing: sets this person's
+// name straight to whichever TikTok @handle their own media carries (see
+// currentPersonHandle in loadPerson()). Only shown when a handle actually
+// exists and isn't already the name.
+autonameBtn.addEventListener("click", () => {
+  if (currentPersonHandle) patchPersonName(currentPersonHandle);
 });
 
 resyncStoredToken();
