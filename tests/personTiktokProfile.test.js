@@ -65,6 +65,7 @@ const ELEMENT_IDS = [
     'person-rename-input',
     'person-rename-save',
     'person-rename-cancel',
+    'person-autoname-btn',
 ];
 
 function buildSandbox() {
