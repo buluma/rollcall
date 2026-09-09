@@ -49,7 +49,12 @@ async function toggleFav(file) {
     } else {
       favoriteUrls.delete(url);
     }
-    const card = gridEl.querySelector(`[data-url="${url}"]`);
+    // Compare dataset.url in JS rather than interpolating the raw url into
+    // a CSS attribute selector — a url containing a literal `"` would
+    // otherwise break (or, worse, redirect) the selector.
+    const card = Array.from(gridEl.children).find(
+      (el) => el.dataset.url === url,
+    );
     if (card) {
       const btn = card.querySelector(".fav-btn");
       if (btn) {
