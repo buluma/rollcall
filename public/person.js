@@ -12,6 +12,7 @@ const emptyStateEl = document.getElementById("person-empty-state");
 let currentFiles = [];
 let currentTags = [];
 let tagFilter = null;
+let tagsExpanded = false; // collapsed to TAG_COLLAPSE_LIMIT until toggled
 let favoriteUrls = new Set();
 // Bumped on every loadPerson() call; a response only gets to commit
 // currentFiles/currentTags/the rendered page if it's still the most
@@ -86,19 +87,56 @@ function renderTagFilterBar() {
   tagFilterEl.appendChild(clearBtn);
 }
 
+// A prolific account's captions can produce hundreds of distinct hashtags
+// (currentTags is already sorted by count desc — see collectTagCounts) —
+// rendering every one turns this bar into a wall of one-off tags. Collapse
+// past TAG_COLLAPSE_LIMIT behind a toggle instead; the currently active
+// filter tag is always kept visible even while collapsed, so clearing it
+// via the tag-filter bar's own "Clear" isn't the only way back.
+const TAG_COLLAPSE_LIMIT = 30;
+
 // All hashtags used anywhere in this person's captions, each a clickable
 // chip (server-aggregated across every file of theirs, not just the
 // current page — see the `tags` field on GET /persons/:id).
 function renderTagListBar() {
   tagListEl.innerHTML = "";
   tagListEl.hidden = currentTags.length === 0;
-  for (const { tag, count } of currentTags) {
+
+  const collapsible = !tagsExpanded && currentTags.length > TAG_COLLAPSE_LIMIT;
+  const visible = collapsible
+    ? currentTags
+        .slice(0, TAG_COLLAPSE_LIMIT)
+        .concat(
+          tagFilter &&
+            !currentTags
+              .slice(0, TAG_COLLAPSE_LIMIT)
+              .some((t) => t.tag === tagFilter)
+            ? currentTags.filter((t) => t.tag === tagFilter)
+            : [],
+        )
+    : currentTags;
+
+  for (const { tag, count } of visible) {
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = "tag-chip" + (tag === tagFilter ? " active" : "");
     chip.textContent = `${tag} (${count})`;
     chip.onclick = () => setTagFilter(tag === tagFilter ? null : tag);
     tagListEl.appendChild(chip);
+  }
+
+  if (currentTags.length > TAG_COLLAPSE_LIMIT) {
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "tag-list-toggle";
+    toggle.textContent = tagsExpanded
+      ? "Show fewer tags"
+      : `Show all ${currentTags.length} tags`;
+    toggle.onclick = () => {
+      tagsExpanded = !tagsExpanded;
+      renderTagListBar();
+    };
+    tagListEl.appendChild(toggle);
   }
 }
 

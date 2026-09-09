@@ -497,6 +497,17 @@ button.tag-chip:hover {
     color: var(--accent-contrast, #fff);
 }
 
+.tag-list-toggle {
+    background: none;
+    border: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 10px;
+    text-decoration: underline;
+    cursor: pointer;
+    padding: 1px 2px;
+}
+
 .tag-filter-bar {
     display: flex;
     align-items: center;
