@@ -3,7 +3,7 @@
 // Cmd/Ctrl+K command palette, shared by index.html and person.html (like
 // lightbox.js) — jump straight to a person, a tag, or a tab from wherever
 // you are, instead of clicking back to the sidebar first. On index.html
-// (where app.js's switchTab/setTagFilter exist as globals) activating a
+// (where app.js's switchTab/setTagFilterTo exist as globals) activating a
 // result updates the page in place; from person.html — or any future page
 // without those — it falls back to a full navigation, using the ?tab=/
 // ?tag= URL params app.js already reads on init.
@@ -197,10 +197,13 @@
                             close();
                             if (
                                 typeof window.switchTab === 'function' &&
-                                typeof window.setTagFilter === 'function'
+                                typeof window.setTagFilterTo === 'function'
                             ) {
                                 window.switchTab('photos');
-                                window.setTagFilter(t.tag);
+                                // Idempotent set, not app.js's toggling
+                                // setTagFilter — picking the same tag from
+                                // the palette twice should never clear it.
+                                window.setTagFilterTo(t.tag);
                             } else {
                                 window.location.href = `/?tab=photos&tag=${encodeURIComponent(t.tag)}`;
                             }

@@ -1,4 +1,9 @@
 "use strict";
+/* exported setTagFilterTo */
+// setTagFilterTo has no caller inside this file — it exists only for
+// command-palette.js's window.setTagFilterTo(), unlike switchTab/
+// setTagFilter above it (also consumed externally, but not exclusively —
+// this comment keeps eslint's no-unused-vars from flagging it).
 
 const statusBar = document.getElementById("status-bar");
 const coverageEl = document.getElementById("coverage");
@@ -189,6 +194,17 @@ async function refreshMediaTags() {
 // tag-click filter (see the comment on renderMediaCardMeta's onTagClick).
 function setTagFilter(tag) {
   mediaTagFilter = mediaTagFilter === tag ? null : tag;
+  refreshMedia(true);
+}
+
+// Same as setTagFilter but idempotent — always ends up filtered by `tag`,
+// never clears it. setTagFilter's toggle-off-if-already-active behavior is
+// right for a tag chip you can click again to clear, but wrong for the
+// command palette's "jump to this tag" (see command-palette.js): re-running
+// the same palette search while already filtered by that tag would
+// otherwise clear the filter instead of leaving it alone.
+function setTagFilterTo(tag) {
+  mediaTagFilter = tag;
   refreshMedia(true);
 }
 
