@@ -9,7 +9,10 @@ const express = require('express');
 jest.mock('../lib/tiktokClient', () => ({ resolveVideo: jest.fn() }));
 jest.mock('../lib/tiktokProfileScraper', () => ({ getProfileWithPosts: jest.fn() }));
 jest.mock('../lib/tiktokDownload', () => ({ downloadMedia: jest.fn(), refreshMeta: jest.fn() }));
-jest.mock('../lib/mediaMeta', () => ({ getRefreshCandidates: jest.fn(() => []) }));
+jest.mock('../lib/mediaMeta', () => ({
+    getRefreshCandidates: jest.fn(() => []),
+    getAllMediaMeta: jest.fn(() => ({})),
+}));
 
 const tiktokClient = require('../lib/tiktokClient');
 const tiktokScraper = require('../lib/tiktokProfileScraper');
@@ -208,6 +211,214 @@ describe('tiktokRoutes', () => {
 
             expect(res.status).toBe(502);
             expect(res.body.error).toBe('fetch_failed:timeout');
+        });
+    });
+
+    describe('POST /tiktok/download-profile', () => {
+        // jest.resetAllMocks() above (the outer beforeEach) wipes the
+        // top-level factory mock's `() => ({})` default implementation too,
+        // not just call history — every test needs mediaMeta.getAllMediaMeta
+        // to return an object (it's always destructured via Object.values),
+        // so give it back that default here; tests with existing files to
+        // check against override it explicitly.
+        beforeEach(() => {
+            mediaMeta.getAllMediaMeta.mockReturnValue({});
+        });
+
+        it('503s when no downloadDir is configured', async () => {
+            const res = await request(buildApp())
+                .post('/tiktok/download-profile')
+                .send({ username: 'someuser' });
+            expect(res.status).toBe(503);
+            expect(res.body.ok).toBe(false);
+            expect(tiktokScraper.getProfileWithPosts).not.toHaveBeenCalled();
+        });
+
+        it('400s when username missing', async () => {
+            const res = await request(buildApp({ downloadDir: '/tmp/media' }))
+                .post('/tiktok/download-profile')
+                .send({});
+            expect(res.status).toBe(400);
+        });
+
+        it('404s when the profile is not found', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: false,
+                error: 'user_not_found',
+            });
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media' }))
+                .post('/tiktok/download-profile')
+                .send({ username: 'nobody' });
+
+            expect(res.status).toBe(404);
+        });
+
+        it('502s (not 404) on non-not-found scraper failures', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: false,
+                error: 'fetch_failed:timeout',
+            });
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media' }))
+                .post('/tiktok/download-profile')
+                .send({ username: 'someuser' });
+
+            expect(res.status).toBe(502);
+        });
+
+        // Real 1.5s pacing delay between downloads — same trade-off the
+        // /refresh-meta tests above already make.
+        it('downloads new posts, skips already-downloaded ones by sourceUrl, and fires onDownloaded per download', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true,
+                profile: { uniqueId: 'someuser' },
+                videos: [{ id: '111' }, { id: '222' }],
+            });
+            mediaMeta.getAllMediaMeta.mockReturnValue({
+                'existing.mp4': { sourceUrl: 'https://www.tiktok.com/@someuser/video/111' },
+            });
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-2.mp4', type: 'video' }],
+            });
+            const onDownloaded = jest.fn();
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media', onDownloaded }))
+                .post('/tiktok/download-profile')
+                .send({ username: 'someuser' });
+
+            expect(res.status).toBe(200);
+            expect(res.body).toMatchObject({
+                ok: true,
+                username: 'someuser',
+                processed: 2,
+                downloaded: 1,
+                skipped: 1,
+                failed: [],
+            });
+            // Only the new video (222) hits downloadMedia — the already-
+            // downloaded one (111) is skipped without a network call.
+            expect(tiktokDownload.downloadMedia).toHaveBeenCalledTimes(1);
+            expect(tiktokDownload.downloadMedia).toHaveBeenCalledWith(
+                'https://www.tiktok.com/@someuser/video/222',
+                '/tmp/media',
+                { quality: undefined },
+            );
+            expect(onDownloaded).toHaveBeenCalledWith([
+                { url: '/media-files/tiktok-2.mp4', type: 'video' },
+            ]);
+        }, 10000);
+
+        it('reports a per-video download failure without aborting the rest', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true,
+                profile: { uniqueId: 'someuser' },
+                videos: [{ id: '111' }],
+            });
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: false,
+                error: 'no_video_url',
+            });
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media' }))
+                .post('/tiktok/download-profile')
+                .send({ username: 'someuser' });
+
+            expect(res.status).toBe(200);
+            expect(res.body.downloaded).toBe(0);
+            expect(res.body.failed).toEqual([
+                {
+                    ok: false,
+                    error: 'no_video_url',
+                    url: 'https://www.tiktok.com/@someuser/video/111',
+                },
+            ]);
+        });
+
+        it('reports a per-video error (not a 500) when downloadMedia throws', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true,
+                profile: { uniqueId: 'someuser' },
+                videos: [{ id: '111' }],
+            });
+            tiktokDownload.downloadMedia.mockRejectedValue(new Error('EACCES: permission denied'));
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media' }))
+                .post('/tiktok/download-profile')
+                .send({ username: 'someuser' });
+
+            expect(res.status).toBe(200);
+            expect(res.body.failed).toEqual([
+                {
+                    ok: false,
+                    error: 'storage_error: EACCES: permission denied',
+                    url: 'https://www.tiktok.com/@someuser/video/111',
+                },
+            ]);
+        });
+
+        it('clamps limit to [1, 50], defaulting to 15', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true,
+                profile: { uniqueId: 'someuser' },
+                videos: [],
+            });
+
+            await request(buildApp({ downloadDir: '/tmp/media' }))
+                .post('/tiktok/download-profile')
+                .send({ username: 'someuser', limit: 999 });
+            expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledWith('someuser', {
+                count: 50,
+            });
+
+            tiktokScraper.getProfileWithPosts.mockClear();
+            await request(buildApp({ downloadDir: '/tmp/media' }))
+                .post('/tiktok/download-profile')
+                .send({ username: 'someuser' });
+            expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledWith('someuser', {
+                count: 15,
+            });
+        });
+
+        it('rejects a second request while one is in progress (409), and releases the lock once it finishes', async () => {
+            let resolveProfile;
+            tiktokScraper.getProfileWithPosts.mockImplementationOnce(
+                () => new Promise((resolve) => { resolveProfile = resolve; }),
+            );
+
+            const app = buildApp({ downloadDir: '/tmp/media' });
+            const firstReq = request(app)
+                .post('/tiktok/download-profile')
+                .send({ username: 'someuser' });
+            firstReq.catch(() => {});
+            await new Promise((resolve) => {
+                const check = () => {
+                    if (tiktokScraper.getProfileWithPosts.mock.calls.length > 0) resolve();
+                    else setImmediate(check);
+                };
+                check();
+            });
+
+            const secondRes = await request(app)
+                .post('/tiktok/download-profile')
+                .send({ username: 'someuser' });
+            expect(secondRes.status).toBe(409);
+            expect(secondRes.body).toEqual({ ok: false, error: 'download_already_in_progress' });
+
+            resolveProfile({ ok: true, profile: { uniqueId: 'someuser' }, videos: [] });
+            const firstRes = await firstReq;
+            expect(firstRes.status).toBe(200);
+
+            tiktokScraper.getProfileWithPosts.mockResolvedValueOnce({
+                ok: true,
+                profile: { uniqueId: 'someuser' },
+                videos: [],
+            });
+            const thirdRes = await request(app)
+                .post('/tiktok/download-profile')
+                .send({ username: 'someuser' });
+            expect(thirdRes.status).toBe(200);
         });
     });
 
