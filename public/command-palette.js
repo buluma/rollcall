@@ -19,6 +19,7 @@
         { label: 'Go to Library', tab: 'photos' },
         { label: 'Go to Albums', tab: 'albums' },
         { label: 'Go to Favorites', tab: 'favorites' },
+        { label: 'Go to Duplicates', tab: 'duplicates' },
     ];
     const MAX_PER_SECTION = 8;
 

@@ -1059,6 +1059,22 @@ button.tag-chip:hover {
     display: block;
 }
 
+/* ── Duplicates tab ── */
+.dup-scan-status {
+    color: var(--muted);
+    font-size: 13px;
+}
+.dup-group {
+    margin-bottom: 28px;
+}
+.dup-group-heading {
+    margin: 0 0 10px;
+    font-size: 15px;
+}
+.dup-group-grid {
+    margin: 0;
+}
+
 /* ── Toolbar (tab toolbar) ── */
 .tab-toolbar {
     display: flex;

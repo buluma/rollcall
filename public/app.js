@@ -43,6 +43,10 @@ const mediaBulkBarEl = document.getElementById("media-bulk-bar");
 const mediaBulkCountEl = document.getElementById("media-bulk-count");
 const mediaBulkFavoriteBtn = document.getElementById("media-bulk-favorite");
 const mediaBulkDeleteBtn = document.getElementById("media-bulk-delete");
+const dupScanBtn = document.getElementById("dup-scan-btn");
+const dupScanStatusEl = document.getElementById("dup-scan-status");
+const dupGroupsEl = document.getElementById("dup-groups");
+const dupEmptyState = document.getElementById("dup-empty-state");
 
 const PAGE_SIZE = 60;
 
@@ -66,6 +70,8 @@ let mediaTagsExpanded = false; // collapsed to MEDIA_TAG_COLLAPSE_LIMIT until to
 let activeTab = "people";
 let mediaSelectMode = false;
 let mediaSelectedUrls = new Set();
+let dupGroups = [];
+let dupScanning = false;
 
 let personsRequestId = 0;
 let mediaRequestId = 0;
@@ -718,6 +724,126 @@ function renderFavMediaCard(file) {
   return card;
 }
 
+// ── Duplicates ──
+// User-triggered rather than auto-run on tab open: hashing every file (and
+// decoding a frame for every video) isn't free, so a library with thousands
+// of files shouldn't get rehashed every time someone glances at the tab.
+async function scanDuplicates() {
+  if (dupScanning) return;
+  dupScanning = true;
+  dupScanBtn.disabled = true;
+  dupScanStatusEl.textContent = "Scanning…";
+  try {
+    const data = await fetchJson("/api/media/duplicates/scan", {
+      method: "POST",
+    });
+    dupGroups = data.groups || [];
+    dupScanStatusEl.textContent = `Checked ${data.total} files, found ${dupGroups.length} possible duplicate group${dupGroups.length === 1 ? "" : "s"}.`;
+    renderDuplicates();
+  } catch (err) {
+    dupScanStatusEl.textContent = `Scan failed: ${err.message}`;
+  } finally {
+    dupScanning = false;
+    dupScanBtn.disabled = false;
+  }
+}
+
+function renderDuplicates() {
+  dupGroupsEl.innerHTML = "";
+  dupEmptyState.hidden = dupGroups.length > 0;
+  for (const group of dupGroups) {
+    dupGroupsEl.appendChild(renderDuplicateGroup(group));
+  }
+}
+
+function renderDuplicateGroup(group) {
+  const section = document.createElement("div");
+  section.className = "dup-group";
+
+  const heading = document.createElement("h3");
+  heading.className = "dup-group-heading";
+  heading.textContent = `Possible duplicates (${group.files.length})`;
+  section.appendChild(heading);
+
+  const strip = document.createElement("div");
+  strip.className = "media-grid dup-group-grid";
+  for (const file of group.files) {
+    strip.appendChild(renderDuplicateCard(file, group));
+  }
+  section.appendChild(strip);
+
+  return section;
+}
+
+function renderDuplicateCard(file, group) {
+  const card = document.createElement("div");
+  card.className = "media-card";
+
+  const thumb = document.createElement("div");
+  thumb.className =
+    file.type === "video" ? "media-thumb is-video" : "media-thumb";
+  if (file.type === "video") {
+    const video = document.createElement("video");
+    video.src = file.url;
+    video.preload = "metadata";
+    video.muted = true;
+    video.playsInline = true;
+    wireHoverPlay(video);
+    thumb.appendChild(video);
+  } else {
+    const img = document.createElement("img");
+    img.src = file.url;
+    img.alt = file.url;
+    img.loading = "lazy";
+    thumb.appendChild(img);
+  }
+  card.appendChild(thumb);
+
+  const row = document.createElement("div");
+  row.className = "media-row";
+  const deleteBtn = document.createElement("button");
+  deleteBtn.className = "danger media-delete-btn";
+  deleteBtn.textContent = "Delete";
+  deleteBtn.title = "Delete this file";
+  deleteBtn.onclick = () => deleteDuplicateFile(file.url, group);
+  row.appendChild(deleteBtn);
+  card.appendChild(row);
+
+  return card;
+}
+
+// Same confirm+DELETE flow as deleteMediaFile, but also drops the file out
+// of the in-memory group (and the whole group once only one file is left in
+// it — a "duplicate" of nothing) so the Duplicates tab doesn't need a full
+// rescan just to reflect a delete it already knows about.
+async function deleteDuplicateFile(url, group) {
+  const label = decodeURIComponent(url.split("/").pop() || url);
+  if (
+    !window.confirm(
+      `Delete "${label}"? This removes the file from disk and cannot be undone.`,
+    )
+  )
+    return;
+  try {
+    await fetchJson("/api/media/media", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    group.files = group.files.filter((f) => f.url !== url);
+    if (group.files.length < 2) {
+      dupGroups = dupGroups.filter((g) => g.id !== group.id);
+    }
+    renderDuplicates();
+    await refreshCoverage();
+    await refreshMedia();
+    if (activeTab === "favorites") await refreshFavMedia(true);
+    await refreshPersons();
+  } catch (err) {
+    alert(`Delete failed: ${err.message}`);
+  }
+}
+
 async function refreshPersons(reset = true) {
   const offset = reset ? 0 : personsOffset;
   const requestId = ++personsRequestId;
@@ -1119,6 +1245,7 @@ mediaSelectToggle.addEventListener("click", () =>
 );
 mediaBulkFavoriteBtn.addEventListener("click", bulkFavoriteSelectedMedia);
 mediaBulkDeleteBtn.addEventListener("click", bulkDeleteSelectedMedia);
+dupScanBtn.addEventListener("click", scanDuplicates);
 
 scanBtn.addEventListener("click", startScan);
 downloadBtn.addEventListener("click", startDownload);
@@ -1159,6 +1286,8 @@ function switchTab(tab) {
     refreshFavMedia(true);
   } else if (tab === "albums") {
     loadAlbums();
+  } else if (tab === "duplicates") {
+    renderDuplicates();
   }
 }
 
@@ -1248,7 +1377,7 @@ albumSearchInput.addEventListener("input", () => {
   // person.html's "Library" link) — People stays the default with no param.
   const params = new URLSearchParams(window.location.search);
   const requestedTab = params.get("tab");
-  if (["photos", "albums", "favorites"].includes(requestedTab)) {
+  if (["photos", "albums", "favorites", "duplicates"].includes(requestedTab)) {
     switchTab(requestedTab);
   }
 

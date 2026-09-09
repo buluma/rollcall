@@ -32,6 +32,10 @@
                 <span class="sidebar-icon" aria-hidden="true">&#9733;</span>
                 <span class="sidebar-label">Favorites</span>
             </button>
+            <button class="sidebar-item" data-tab="duplicates">
+                <span class="sidebar-icon" aria-hidden="true">&#128257;</span>
+                <span class="sidebar-label">Duplicates</span>
+            </button>
         </div>
         <div class="sidebar-footer" id="sidebar-footer">
             <span class="sidebar-icon" aria-hidden="true">&#128190;</span>
@@ -104,6 +108,15 @@
             <div class="tab-content" id="tab-favorites">
                 <section id="fav-media-grid" class="media-grid"></section>
                 <p id="fav-empty-state" class="empty-state" hidden>No favorites yet &#8212; click the star on any media card.</p>
+            </div>
+
+            <div class="tab-content" id="tab-duplicates">
+                <div class="tab-toolbar">
+                    <button id="dup-scan-btn" type="button">Scan for duplicates</button>
+                    <span id="dup-scan-status" class="dup-scan-status" role="status"></span>
+                </div>
+                <div id="dup-groups"></div>
+                <p id="dup-empty-state" class="empty-state" hidden>No duplicates found &#8212; run a scan to check.</p>
             </div>
         </main>
     </div>
