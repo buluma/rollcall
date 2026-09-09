@@ -8,11 +8,13 @@ const express = require('express');
 // ships ESM-only transitive deps that jest's CJS auto-mock loader chokes on.
 jest.mock('../lib/tiktokClient', () => ({ resolveVideo: jest.fn() }));
 jest.mock('../lib/tiktokProfileScraper', () => ({ getProfileWithPosts: jest.fn() }));
-jest.mock('../lib/tiktokDownload', () => ({ downloadMedia: jest.fn() }));
+jest.mock('../lib/tiktokDownload', () => ({ downloadMedia: jest.fn(), refreshMeta: jest.fn() }));
+jest.mock('../lib/mediaMeta', () => ({ getRefreshCandidates: jest.fn(() => []) }));
 
 const tiktokClient = require('../lib/tiktokClient');
 const tiktokScraper = require('../lib/tiktokProfileScraper');
 const tiktokDownload = require('../lib/tiktokDownload');
+const mediaMeta = require('../lib/mediaMeta');
 const { createTiktokRoutes } = require('../lib/tiktokRoutes');
 
 function buildApp(options) {
@@ -207,5 +209,105 @@ describe('tiktokRoutes', () => {
             expect(res.status).toBe(502);
             expect(res.body.error).toBe('fetch_failed:timeout');
         });
+    });
+
+    describe('POST /tiktok/refresh-meta', () => {
+        // Real 1.5s delay between candidates (see REFRESH_DELAY_MS in
+        // lib/tiktokRoutes.js) — same trade-off tests/faceRoutes.test.js
+        // already makes for its own retry-delay coverage rather than
+        // fighting fake timers against supertest's real sockets.
+        it('processes each stale candidate, pacing requests between them, and summarizes results', async () => {
+            mediaMeta.getRefreshCandidates.mockReturnValue([
+                { relPath: 'a.mp4', sourceUrl: 'https://tiktok.com/a' },
+                { relPath: 'b.mp4', sourceUrl: 'https://tiktok.com/b' },
+            ]);
+            tiktokDownload.refreshMeta
+                .mockResolvedValueOnce({ ok: true, relPath: 'a.mp4' })
+                .mockResolvedValueOnce({ ok: false, relPath: 'b.mp4', error: 'video_not_found' });
+
+            const res = await request(buildApp()).post('/tiktok/refresh-meta').send({ limit: 20 });
+
+            expect(mediaMeta.getRefreshCandidates).toHaveBeenCalledWith(20);
+            expect(tiktokDownload.refreshMeta).toHaveBeenNthCalledWith(
+                1,
+                'a.mp4',
+                'https://tiktok.com/a',
+            );
+            expect(tiktokDownload.refreshMeta).toHaveBeenNthCalledWith(
+                2,
+                'b.mp4',
+                'https://tiktok.com/b',
+            );
+            expect(res.status).toBe(200);
+            expect(res.body).toEqual({
+                ok: true,
+                processed: 2,
+                refreshed: 1,
+                failed: [{ ok: false, relPath: 'b.mp4', error: 'video_not_found' }],
+            });
+        }, 10000);
+
+        it('clamps limit to [1, 50], defaulting to 15', async () => {
+            mediaMeta.getRefreshCandidates.mockReturnValue([]);
+
+            await request(buildApp()).post('/tiktok/refresh-meta').send({ limit: 999 });
+            expect(mediaMeta.getRefreshCandidates).toHaveBeenCalledWith(50);
+
+            mediaMeta.getRefreshCandidates.mockClear();
+            await request(buildApp()).post('/tiktok/refresh-meta').send({});
+            expect(mediaMeta.getRefreshCandidates).toHaveBeenCalledWith(15);
+        });
+
+        it('clamps an explicit limit:0 to the floor of 1 rather than silently falling back to the default', async () => {
+            mediaMeta.getRefreshCandidates.mockReturnValue([]);
+
+            await request(buildApp()).post('/tiktok/refresh-meta').send({ limit: 0 });
+
+            expect(mediaMeta.getRefreshCandidates).toHaveBeenCalledWith(1);
+        });
+
+        it('rejects a second request while one is in progress (409), and releases the lock once it finishes', async () => {
+            let resolveFirstRefresh;
+            mediaMeta.getRefreshCandidates.mockReturnValueOnce([
+                { relPath: 'a.mp4', sourceUrl: 'https://tiktok.com/a' },
+            ]);
+            tiktokDownload.refreshMeta.mockImplementationOnce(
+                () => new Promise((resolve) => { resolveFirstRefresh = resolve; }),
+            );
+
+            const app = buildApp();
+            const firstReq = request(app).post('/tiktok/refresh-meta').send({});
+            // supertest's Test object is a lazy thenable — it doesn't
+            // actually send the request until something .then()s/awaits
+            // it, so kick it off now rather than waiting until `await
+            // firstReq` further down (which would deadlock the poll
+            // loop below: nothing to detect if the request was never sent).
+            firstReq.catch(() => {});
+            // Wait until refreshMeta has actually been invoked — i.e. the
+            // first request's handler has definitely run and taken the
+            // lock — rather than guessing a fixed delay for its socket
+            // round-trip to complete, which was flaky under load.
+            await new Promise((resolve) => {
+                const check = () => {
+                    if (tiktokDownload.refreshMeta.mock.calls.length > 0) resolve();
+                    else setImmediate(check);
+                };
+                check();
+            });
+
+            const secondRes = await request(app).post('/tiktok/refresh-meta').send({});
+            expect(secondRes.status).toBe(409);
+            expect(secondRes.body).toEqual({ ok: false, error: 'refresh_already_in_progress' });
+
+            resolveFirstRefresh({ ok: true, relPath: 'a.mp4' });
+            const firstRes = await firstReq;
+            expect(firstRes.status).toBe(200);
+
+            // Lock released — a request made after the first one finished
+            // succeeds rather than 409ing.
+            mediaMeta.getRefreshCandidates.mockReturnValueOnce([]);
+            const thirdRes = await request(app).post('/tiktok/refresh-meta').send({});
+            expect(thirdRes.status).toBe(200);
+        }, 10000);
     });
 });

@@ -88,6 +88,27 @@ describe('mediaMeta', () => {
 
         expect(mediaMeta.deleteMediaMeta('never-downloaded.mp4')).toBeNull();
     });
+
+    test('getRefreshCandidates() only returns files with a sourceUrl, oldest metaFetchedAt first, respecting limit', () => {
+        const mediaMeta = require('../lib/mediaMeta');
+
+        mediaMeta.setMediaMeta('no-source.mp4', {}); // never downloaded via /tiktok/download
+        mediaMeta.setMediaMeta('never-refreshed.mp4', { sourceUrl: 'https://tiktok.com/a' }); // no metaFetchedAt yet
+        mediaMeta.setMediaMeta('recently-refreshed.mp4', {
+            sourceUrl: 'https://tiktok.com/b',
+            metaFetchedAt: 200,
+        });
+        mediaMeta.setMediaMeta('stale.mp4', { sourceUrl: 'https://tiktok.com/c', metaFetchedAt: 100 });
+
+        expect(mediaMeta.getRefreshCandidates(10)).toEqual([
+            { relPath: 'never-refreshed.mp4', sourceUrl: 'https://tiktok.com/a' },
+            { relPath: 'stale.mp4', sourceUrl: 'https://tiktok.com/c' },
+            { relPath: 'recently-refreshed.mp4', sourceUrl: 'https://tiktok.com/b' },
+        ]);
+        expect(mediaMeta.getRefreshCandidates(1)).toEqual([
+            { relPath: 'never-refreshed.mp4', sourceUrl: 'https://tiktok.com/a' },
+        ]);
+    });
 });
 
 // Split out from the main describe: this one mocks fs itself, so it can't

@@ -22,7 +22,7 @@ jest.mock('../lib/mediaMeta', () => ({
 const tiktokClient = require('../lib/tiktokClient');
 const { downloadToFile } = require('../lib/resilientDownloader');
 const mediaMeta = require('../lib/mediaMeta');
-const { downloadMedia } = require('../lib/tiktokDownload');
+const { downloadMedia, refreshMeta } = require('../lib/tiktokDownload');
 
 describe('tiktokDownload.downloadMedia', () => {
     let mediaDir;
@@ -249,5 +249,68 @@ describe('tiktokDownload.downloadMedia', () => {
 
         expect(result.ok).toBe(false);
         expect(result.error).toMatch(/download_failed/);
+    });
+});
+
+describe('tiktokDownload.refreshMeta', () => {
+    beforeEach(() => {
+        jest.resetAllMocks();
+    });
+
+    it('re-resolves sourceUrl and merges fresh stats/description, not thumbs or post date', async () => {
+        tiktokClient.resolveVideo.mockResolvedValue({
+            ok: true,
+            author: 'Alice',
+            authorHandle: '@alice',
+            description: 'updated caption',
+            likes: 500,
+            plays: 10000,
+            shares: 3,
+            comments: 7,
+            createTime: 999, // must NOT end up in the merged meta — see below
+        });
+
+        const result = await refreshMeta('clip.mp4', 'https://tiktok.com/@alice/video/1');
+
+        expect(result).toEqual({ ok: true, relPath: 'clip.mp4' });
+        expect(tiktokClient.resolveVideo).toHaveBeenCalledWith(
+            'https://tiktok.com/@alice/video/1',
+            undefined,
+        );
+        expect(mediaMeta.setMediaMeta).toHaveBeenCalledWith('clip.mp4', {
+            author: 'Alice',
+            authorHandle: '@alice',
+            description: 'updated caption',
+            stats: {
+                likes: 500,
+                plays: 10000,
+                shares: 3,
+                comments: 7,
+                downloads: null,
+                collects: null,
+            },
+            metaFetchedAt: expect.any(Number),
+        });
+        const merged = mediaMeta.setMediaMeta.mock.calls[0][1];
+        expect(merged).not.toHaveProperty('createdAt');
+        expect(merged).not.toHaveProperty('coverUrl');
+    });
+
+    it('reports failure (and does not touch mediaMeta) when resolveVideo fails', async () => {
+        tiktokClient.resolveVideo.mockResolvedValue({ ok: false, error: 'video_not_found' });
+
+        const result = await refreshMeta('clip.mp4', 'https://tiktok.com/@alice/video/1');
+
+        expect(result).toEqual({ ok: false, relPath: 'clip.mp4', error: 'video_not_found' });
+        expect(mediaMeta.setMediaMeta).not.toHaveBeenCalled();
+    });
+
+    it('reports failure (and does not throw) when resolveVideo itself throws', async () => {
+        tiktokClient.resolveVideo.mockRejectedValue(new Error('network down'));
+
+        const result = await refreshMeta('clip.mp4', 'https://tiktok.com/@alice/video/1');
+
+        expect(result).toEqual({ ok: false, relPath: 'clip.mp4', error: 'network down' });
+        expect(mediaMeta.setMediaMeta).not.toHaveBeenCalled();
     });
 });
