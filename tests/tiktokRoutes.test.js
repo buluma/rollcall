@@ -13,7 +13,10 @@ jest.mock('../lib/tiktokClient', () => ({
     // below exercise the actual id-matching behavior rather than a stub.
     extractVideoId: (url) => (url || '').match(/\/video\/(\d+)/)?.[1] || null,
 }));
-jest.mock('../lib/tiktokProfileScraper', () => ({ getProfileWithPosts: jest.fn() }));
+jest.mock('../lib/tiktokProfileScraper', () => ({
+    getProfileWithPosts: jest.fn(),
+    getProfile: jest.fn(),
+}));
 jest.mock('../lib/tiktokDownload', () => ({ downloadMedia: jest.fn(), refreshMeta: jest.fn() }));
 jest.mock('../lib/mediaMeta', () => ({
     getRefreshCandidates: jest.fn(() => []),
@@ -217,6 +220,51 @@ describe('tiktokRoutes', () => {
 
             expect(res.status).toBe(502);
             expect(res.body.error).toBe('fetch_failed:timeout');
+        });
+    });
+
+    describe('GET /tiktok/profile-summary/:username', () => {
+        it('returns the page-scraped profile summary on success', async () => {
+            tiktokScraper.getProfile.mockResolvedValue({
+                ok: true,
+                uniqueId: 'someuser',
+                nickname: 'Some User',
+                signature: 'bio text',
+                avatar: 'https://example.com/avatar.jpg',
+                verified: false,
+                followerCount: 42,
+                followingCount: 3,
+                heartCount: 100,
+                videoCount: 7,
+            });
+
+            const res = await request(buildApp()).get('/tiktok/profile-summary/someuser');
+
+            expect(res.status).toBe(200);
+            expect(res.body.uniqueId).toBe('someuser');
+            expect(res.body.followerCount).toBe(42);
+            expect(tiktokScraper.getProfile).toHaveBeenCalledWith('someuser');
+        });
+
+        it('404s when profile not found', async () => {
+            tiktokScraper.getProfile.mockResolvedValue({ ok: false, error: 'user_not_found' });
+
+            const res = await request(buildApp()).get('/tiktok/profile-summary/nobody');
+
+            expect(res.status).toBe(404);
+            expect(res.body.error).toBe('user_not_found');
+        });
+
+        it('502s (not 404) on non-not-found scraper failures', async () => {
+            tiktokScraper.getProfile.mockResolvedValue({
+                ok: false,
+                error: 'secUid_not_found',
+            });
+
+            const res = await request(buildApp()).get('/tiktok/profile-summary/someuser');
+
+            expect(res.status).toBe(502);
+            expect(res.body.error).toBe('secUid_not_found');
         });
     });
 
