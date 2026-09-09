@@ -107,6 +107,14 @@ h1 {
     align-items: center;
 }
 
+/* Same reasoning as .lightbox[hidden]/.bulk-bar[hidden]/.command-palette[hidden]
+   elsewhere in this stylesheet — .title-row's own `display: flex` above is
+   same-specificity as the browser's default [hidden] rule, so without this
+   the row stays visible (as flex) even while [hidden] is set. */
+#person-rename-row[hidden] {
+    display: none;
+}
+
 #person-rename-row input[type="text"] {
     padding: 6px 8px;
     border: 1px solid var(--border);
