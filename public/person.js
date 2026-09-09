@@ -225,6 +225,7 @@ async function loadPerson() {
   const id = new URLSearchParams(window.location.search).get("id");
   if (!id) {
     titleEl.textContent = "No person specified";
+    metaEl.textContent = "";
     titleSepEl.hidden = true;
     errorEl.hidden = false;
     errorEl.textContent =
@@ -277,6 +278,7 @@ async function loadPerson() {
     // Also the expected path once the last file for this person gets
     // deleted — the person itself is gone (404), not a real failure.
     titleEl.textContent = "Could not load person";
+    metaEl.textContent = "";
     titleSepEl.hidden = true;
     errorEl.hidden = false;
     errorEl.textContent = err.message;
