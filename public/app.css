@@ -83,6 +83,40 @@ h1 {
     color: var(--muted);
 }
 
+/* person.html's rename-in-place — pencil button toggles #person-title's
+   row for #person-rename-row (input + Save/Cancel), same idea as the
+   People grid's per-card rename (.person-card .name-row) but a full-width
+   row here instead of inline, since this h1 also doubles as the TikTok
+   profile link when the person has a known handle. */
+.rename-btn {
+    background: none;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 15px;
+    padding: 2px 4px;
+    border-radius: 4px;
+}
+
+.rename-btn:hover {
+    color: var(--text);
+    background: var(--card-bg);
+}
+
+#person-rename-row {
+    align-items: center;
+}
+
+#person-rename-row input[type="text"] {
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 16px;
+    min-width: 200px;
+}
+
 h1 a {
     color: inherit;
     text-decoration: none;

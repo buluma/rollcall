@@ -11,10 +11,16 @@ const emptyStateEl = document.getElementById("person-empty-state");
 const facesToggleEl = document.getElementById("person-faces-toggle");
 const facesGridEl = document.getElementById("person-faces-grid");
 const tiktokProfileEl = document.getElementById("person-tiktok-profile");
+const renameBtn = document.getElementById("person-rename-btn");
+const renameRowEl = document.getElementById("person-rename-row");
+const renameInput = document.getElementById("person-rename-input");
+const renameSaveBtn = document.getElementById("person-rename-save");
+const renameCancelBtn = document.getElementById("person-rename-cancel");
 
 let currentFiles = [];
 let currentTags = [];
 let currentFaces = [];
+let currentPersonName = null; // plain text, independent of titleEl (which may hold a TikTok link)
 let currentPersonId = null; // excluded from the face-review "Move to…" picker
 let allPersonNames = []; // for the face-review "Move to…" picker — {id, name}
 let tagFilter = null;
@@ -603,6 +609,9 @@ async function loadPerson() {
     );
     if (requestId !== loadPersonRequestId) return; // superseded by a newer request
     document.title = `${person.name || person.id} — Rollcall`;
+    currentPersonName = person.name || person.id;
+    currentPersonId = person.id;
+    renameBtn.hidden = false;
 
     // person.name is free-text (renamed via the UI, could be anything)
     // — link to TikTok only when one of this person's own files carries
@@ -633,7 +642,6 @@ async function loadPerson() {
     currentFiles = person.files || [];
     currentTags = person.tags || [];
     currentFaces = person.faces || [];
-    currentPersonId = person.id;
     await loadFavorites();
     await loadPersonNames();
     renderGrid();
@@ -667,6 +675,44 @@ function wireStickyProfileCollapse() {
   });
   observer.observe(sentinel);
 }
+
+// Rename-in-place — pencil button next to the title swaps in
+// #person-rename-row (input + Save/Cancel), same PATCH /persons/:id
+// endpoint (and error handling) as app.js's People-grid rename.
+function openRenameRow() {
+  renameInput.value = currentPersonName || "";
+  renameRowEl.hidden = false;
+  renameInput.focus();
+  renameInput.select();
+}
+
+function closeRenameRow() {
+  renameRowEl.hidden = true;
+}
+
+async function saveRename() {
+  const trimmed = renameInput.value.trim();
+  if (!trimmed || !currentPersonId) return;
+  try {
+    await fetchJson(`/api/media/persons/${encodeURIComponent(currentPersonId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: trimmed }),
+    });
+    closeRenameRow();
+    await loadPerson();
+  } catch (err) {
+    alert(`Rename failed: ${err.message}`);
+  }
+}
+
+renameBtn.addEventListener("click", openRenameRow);
+renameCancelBtn.addEventListener("click", closeRenameRow);
+renameSaveBtn.addEventListener("click", saveRename);
+renameInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") saveRename();
+  else if (e.key === "Escape") closeRenameRow();
+});
 
 resyncStoredToken();
 wireSidebarToggle();
