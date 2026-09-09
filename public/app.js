@@ -352,6 +352,16 @@ function setMediaSelectMode(on) {
 }
 
 function updateMediaBulkBar() {
+  // Drop selections for files no longer in mediaFiles — a reset (new
+  // search/tag filter) replaces mediaFiles outright, so a stale selection
+  // from before would otherwise keep counting/deleting files that aren't
+  // even visible anymore. A "load more" append only adds to mediaFiles, so
+  // this never drops a selection still on screen.
+  const currentUrls = new Set(mediaFiles.map((file) => file.url));
+  for (const url of mediaSelectedUrls) {
+    if (!currentUrls.has(url)) mediaSelectedUrls.delete(url);
+  }
+
   const n = mediaSelectedUrls.size;
   mediaBulkBarEl.hidden = !mediaSelectMode || n === 0;
   mediaBulkCountEl.textContent = `${n} selected`;
