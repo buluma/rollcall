@@ -17,12 +17,14 @@ const renameInput = document.getElementById("person-rename-input");
 const renameSaveBtn = document.getElementById("person-rename-save");
 const renameCancelBtn = document.getElementById("person-rename-cancel");
 const autonameBtn = document.getElementById("person-autoname-btn");
+const downloadProfileBtn = document.getElementById("person-download-profile-btn");
+const downloadProfileStatusEl = document.getElementById("person-download-profile-status");
 
 let currentFiles = [];
 let currentTags = [];
 let currentFaces = [];
 let currentPersonName = null; // plain text, independent of titleEl (which may hold a TikTok link)
-let currentPersonHandle = null; // @handle from this person's own media, for the one-click "Rename" button
+let currentPersonHandle = null; // @handle from this person's own media — "Rename" and "Download Profile" both key off it
 let currentPersonId = null; // excluded from the face-review "Move to…" picker
 let allPersonNames = []; // for the face-review "Move to…" picker — {id, name}
 let tagFilter = null;
@@ -637,6 +639,10 @@ async function loadPerson() {
     // rebuildPersons() already defaulted to it (see faceIndexer.js's
     // defaultName), or a previous click on this same button did.
     autonameBtn.hidden = !handle || handle === currentPersonName;
+    // Unlike autonameBtn, this one stays offered regardless of the current
+    // name — downloading the rest of their profile is still useful after
+    // a rename, not just until one happens.
+    downloadProfileBtn.hidden = !handle;
     const confidence =
       typeof person.confidence === "number"
         ? `${Math.round(person.confidence * 100)}%`
@@ -734,6 +740,36 @@ renameInput.addEventListener("keydown", (e) => {
 autonameBtn.addEventListener("click", () => {
   if (currentPersonHandle) patchPersonName(currentPersonHandle);
 });
+
+// "Download Profile" — same POST /tiktok/download-profile the People tab's
+// own download bar uses (see app.js's startProfileDownload), just
+// triggered here with the handle this person's own media already carries
+// instead of a typed username. Blocks server-side until every video in
+// the page's been attempted (see that route's own docstring), so this can
+// take a while for a busy account.
+async function startPersonProfileDownload() {
+  if (!currentPersonHandle) return;
+  const username = currentPersonHandle.replace(/^@/, "");
+  downloadProfileBtn.disabled = true;
+  downloadProfileStatusEl.classList.remove("error", "success");
+  downloadProfileStatusEl.textContent = `Downloading @${username}'s profile…`;
+  try {
+    const result = await fetchJson("/tiktok/download-profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username }),
+    });
+    downloadProfileStatusEl.classList.add("success");
+    downloadProfileStatusEl.textContent = `@${result.username}: downloaded ${result.downloaded}, skipped ${result.skipped} already-saved${result.failed.length ? `, ${result.failed.length} failed` : ""}.`;
+  } catch (err) {
+    downloadProfileStatusEl.classList.add("error");
+    downloadProfileStatusEl.textContent = `Profile download failed: ${err.message}`;
+  } finally {
+    downloadProfileBtn.disabled = false;
+  }
+}
+
+downloadProfileBtn.addEventListener("click", startPersonProfileDownload);
 
 resyncStoredToken();
 wireSidebarToggle();
