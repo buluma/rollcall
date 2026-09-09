@@ -673,7 +673,7 @@ function renderMedia() {
   mediaEmptyState.hidden = mediaFiles.length > 0;
   mediaEmptyState.textContent = mediaTagFilter
     ? `No media matches ${mediaTagFilter}.`
-    : "No media files yet — download something or drop files into FACE_MEDIA_DIR.";
+    : "No media files yet — download something or drop files into ROLLCALL_MEDIA_DIR.";
 
   buildMediaRows();
   renderVisibleMediaRows(true);
@@ -1188,7 +1188,7 @@ function renderPersons() {
     personsTotal === 0
       ? searchTerm.trim() || hideSinglesCheckbox.checked
         ? "No persons match the current filters."
-        : 'No persons indexed yet. Set FACE_MEDIA_DIR and click "Scan & index media".'
+        : 'No persons indexed yet. Set ROLLCALL_MEDIA_DIR and click "Scan & index media".'
       : "No persons match your search.";
 
   for (const person of persons) {

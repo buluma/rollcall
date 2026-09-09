@@ -620,7 +620,7 @@ describe("PATCH /api/media/faces/:id", () => {
 // dedupScanner isn't an injectable dependency of createFaceRoutes (unlike
 // scanMediaDir/getPersons/etc.) — it's required directly, same as
 // mediaMeta.js — so this exercises the real module against real files.
-// FACE_DATA_DIR must point at a temp dir (via jest.resetModules() + a fresh
+// ROLLCALL_DATA_DIR must point at a temp dir (via jest.resetModules() + a fresh
 // require) or dedupScanner's hash cache would otherwise land in this repo's
 // own ./data directory.
 describe("POST /api/media/duplicates/scan", () => {
@@ -633,8 +633,8 @@ describe("POST /api/media/duplicates/scan", () => {
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-dup-route-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-dup-route-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
 
     await sharp({
@@ -806,7 +806,7 @@ describe("POST /api/media/duplicates/scan", () => {
 // thumbnailer isn't an injectable dependency of createFaceRoutes (unlike
 // scanMediaDir/getPersons/etc.) — it's required directly, same as
 // mediaMeta.js/dedupScanner.js — so this exercises the real module against
-// real files. FACE_DATA_DIR must point at a temp dir (via jest.resetModules()
+// real files. ROLLCALL_DATA_DIR must point at a temp dir (via jest.resetModules()
 // + a fresh require), same reasoning as the duplicates/scan describe above.
 describe("GET /api/media/thumb/*", () => {
   const sharp = require("sharp");
@@ -819,8 +819,8 @@ describe("GET /api/media/thumb/*", () => {
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-thumb-route-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-thumb-route-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
 
     fs.mkdirSync(path.join(mediaDir, "sub"));

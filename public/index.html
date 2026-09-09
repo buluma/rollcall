@@ -3,13 +3,13 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>face-people-indexer</title>
+    <title>Rollcall</title>
     <link rel="stylesheet" href="/app.css" />
 </head>
 <body>
     <nav class="sidebar" id="sidebar">
         <div class="sidebar-header">
-            <h1>face-people-indexer</h1>
+            <h1>Rollcall</h1>
             <button class="sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar">&#9664;</button>
         </div>
         <button class="sidebar-search-trigger" id="command-palette-trigger" title="Search people, tags, tabs (Ctrl/Cmd+K)">
@@ -78,7 +78,7 @@
                     <span id="download-profile-status" class="download-status" role="status"></span>
                 </section>
                 <section id="persons-grid" class="persons-grid"></section>
-                <p id="empty-state" class="empty-state" hidden>No persons indexed yet. Set FACE_MEDIA_DIR and click "Scan &amp; index media".</p>
+                <p id="empty-state" class="empty-state" hidden>No persons indexed yet. Set ROLLCALL_MEDIA_DIR and click "Scan &amp; index media".</p>
                 <button id="persons-load-more" class="load-more" hidden>Load more persons</button>
             </div>
 
@@ -97,7 +97,7 @@
                     <button id="media-bulk-delete" type="button" class="danger">Delete</button>
                 </div>
                 <section id="media-grid" class="media-grid"></section>
-                <p id="media-empty-state" class="empty-state" hidden>No media files yet &#8212; download something or drop files into FACE_MEDIA_DIR.</p>
+                <p id="media-empty-state" class="empty-state" hidden>No media files yet &#8212; download something or drop files into ROLLCALL_MEDIA_DIR.</p>
                 <button id="media-load-more" class="load-more" hidden>Load more media</button>
             </div>
 
@@ -136,7 +136,7 @@
                         <button id="overview-next" type="button" aria-label="Next">&#9654;</button>
                     </div>
                 </div>
-                <p id="overview-empty-state" class="empty-state" hidden>No media to play yet &#8212; download something or drop files into FACE_MEDIA_DIR.</p>
+                <p id="overview-empty-state" class="empty-state" hidden>No media to play yet &#8212; download something or drop files into ROLLCALL_MEDIA_DIR.</p>
             </div>
         </main>
     </div>

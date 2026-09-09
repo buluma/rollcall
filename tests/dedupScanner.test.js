@@ -15,8 +15,8 @@ describe("dedupScanner", () => {
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-dedup-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-dedup-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
     dedupScanner = require("../lib/dedupScanner");
 

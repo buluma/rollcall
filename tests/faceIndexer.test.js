@@ -55,6 +55,89 @@ describe("computeFaceQualityScore", () => {
   });
 });
 
+describe("startup migration from face-people-indexer-branded data files", () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+
+  let dataDir;
+  let origEnv;
+
+  beforeEach(() => {
+    origEnv = { ...process.env };
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-migrate-data-"));
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    jest.resetModules();
+  });
+
+  afterEach(() => {
+    process.env = origEnv;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    jest.resetModules();
+  });
+
+  test("renames face-index.json/.faces to rollcall-index.json/.rollcall on require, preserving content", () => {
+    fs.writeFileSync(
+      path.join(dataDir, "face-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [],
+        indexedUrls: [],
+        faces: [],
+        persons: [],
+      }),
+    );
+    fs.mkdirSync(path.join(dataDir, ".faces"));
+    fs.writeFileSync(path.join(dataDir, ".faces", "personA.jpg"), "crop-bytes");
+
+    require("../lib/faceIndexer");
+
+    expect(fs.existsSync(path.join(dataDir, "face-index.json"))).toBe(false);
+    expect(fs.existsSync(path.join(dataDir, ".faces"))).toBe(false);
+    expect(fs.existsSync(path.join(dataDir, "rollcall-index.json"))).toBe(true);
+    expect(
+      fs.readFileSync(path.join(dataDir, ".rollcall", "personA.jpg"), "utf8"),
+    ).toBe("crop-bytes");
+  });
+
+  test("does nothing when only the new names exist", () => {
+    fs.mkdirSync(path.join(dataDir, ".rollcall"));
+    fs.writeFileSync(
+      path.join(dataDir, "rollcall-index.json"),
+      JSON.stringify({ version: 2, model: "buffalo_l", dim: 512 }),
+    );
+
+    expect(() => require("../lib/faceIndexer")).not.toThrow();
+
+    expect(fs.existsSync(path.join(dataDir, "face-index.json"))).toBe(false);
+    expect(fs.existsSync(path.join(dataDir, "rollcall-index.json"))).toBe(true);
+  });
+
+  test("never overwrites an already-migrated rollcall-index.json with a stale legacy one", () => {
+    fs.writeFileSync(
+      path.join(dataDir, "face-index.json"),
+      JSON.stringify({ version: 2, model: "buffalo_l", dim: 512, marker: "legacy" }),
+    );
+    fs.writeFileSync(
+      path.join(dataDir, "rollcall-index.json"),
+      JSON.stringify({ version: 2, model: "buffalo_l", dim: 512, marker: "current" }),
+    );
+
+    require("../lib/faceIndexer");
+
+    const persisted = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "rollcall-index.json"), "utf8"),
+    );
+    expect(persisted.marker).toBe("current");
+    // Legacy file is left alone (not renamed away, not deleted) since the
+    // new name already exists — surfaces the conflict instead of silently
+    // discarding whichever side loses.
+    expect(fs.existsSync(path.join(dataDir, "face-index.json"))).toBe(true);
+  });
+});
+
 describe("buildIndex backfills indexedUrls for a legacy index.json", () => {
   const fs = require("fs");
   const os = require("os");
@@ -69,8 +152,8 @@ describe("buildIndex backfills indexedUrls for a legacy index.json", () => {
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -93,10 +176,10 @@ describe("buildIndex backfills indexedUrls for a legacy index.json", () => {
     const rel = filename;
     const hash = crypto.createHash("sha1").update(rel).digest("hex");
 
-    // A face-index.json written before `indexedUrls` existed: the file
+    // A rollcall-index.json written before `indexedUrls` existed: the file
     // is already marked processed (by hash) but has no URL recorded.
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -120,7 +203,7 @@ describe("buildIndex backfills indexedUrls for a legacy index.json", () => {
     ]);
 
     const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, "face-index.json"), "utf8"),
+      fs.readFileSync(path.join(dataDir, "rollcall-index.json"), "utf8"),
     );
     expect(persisted.indexedUrls).toEqual([`/media-files/${filename}`]);
   });
@@ -139,8 +222,8 @@ describe("buildIndex retries a file after a transient detection failure", () => 
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -243,8 +326,8 @@ describe("rebuildPersons does not produce or perpetuate duplicate default names"
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -265,7 +348,7 @@ describe("rebuildPersons does not produce or perpetuate duplicate default names"
     fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes-b");
 
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -342,7 +425,7 @@ describe("rebuildPersons does not produce or perpetuate duplicate default names"
     fs.writeFileSync(path.join(mediaDir, "legacy.jpg"), "bytes-l");
 
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -413,7 +496,7 @@ describe("rebuildPersons does not produce or perpetuate duplicate default names"
 
   test("renamePerson() marks the new name as custom, exempting it from future dedup", () => {
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -449,8 +532,8 @@ describe("rebuildPersons turns DBSCAN noise into singleton persons", () => {
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -461,7 +544,7 @@ describe("rebuildPersons turns DBSCAN noise into singleton persons", () => {
     jest.resetModules();
   });
 
-  // A single appearance of someone new falls below FACE_CLUSTER_MIN_POINTS
+  // A single appearance of someone new falls below ROLLCALL_CLUSTER_MIN_POINTS
   // (default 2) and comes back as sidecar "noise" rather than a cluster.
   // That used to be dropped outright — a face detected on the media card
   // with nobody to show for it in the persons grid.
@@ -505,7 +588,7 @@ describe("rebuildPersons turns DBSCAN noise into singleton persons", () => {
 
     const embedding = new Array(512).fill(0.4);
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -570,8 +653,8 @@ describe("rebuildPersons respects a pinned face across a real rescan", () => {
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-pin-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-pin-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -598,7 +681,7 @@ describe("rebuildPersons respects a pinned face across a real rescan", () => {
       require("crypto").createHash("sha1").update(rel).digest("hex");
 
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -703,7 +786,7 @@ describe("rebuildPersons respects a pinned face across a real rescan", () => {
       require("crypto").createHash("sha1").update(rel).digest("hex");
 
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -767,7 +850,7 @@ describe("rebuildPersons respects a pinned face across a real rescan", () => {
       require("crypto").createHash("sha1").update(rel).digest("hex");
 
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -849,7 +932,7 @@ describe("rebuildPersons respects a pinned face across a real rescan", () => {
       require("crypto").createHash("sha1").update(rel).digest("hex");
 
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -953,8 +1036,8 @@ describe("rebuildPersons does not merge two different people who share one video
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -975,7 +1058,7 @@ describe("rebuildPersons does not merge two different people who share one video
     const aliceEmbedding = new Array(512).fill(0.1);
     const carolEmbedding = new Array(512).fill(0.4);
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -1082,7 +1165,7 @@ describe("rebuildPersons does not merge two different people who share one video
     const carolEmbedding = new Array(512).fill(0.4);
     const extraEmbedding = new Array(512).fill(0.7);
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -1181,7 +1264,7 @@ describe("rebuildPersons does not merge two different people who share one video
     const strangerEmbedding = new Array(512).fill(0.4);
     const extraEmbedding = new Array(512).fill(0.7);
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -1278,8 +1361,8 @@ describe("rebuildPersons defaults a new person's name to the TikTok handle their
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -1296,7 +1379,7 @@ describe("rebuildPersons defaults a new person's name to the TikTok handle their
     // *same* cluster (simulating two people from different accounts'
     // videos somehow clustering as one person) -> ambiguous, falls back.
     // nohandle.jpg: no sourceHandle (e.g. a file dropped into
-    // FACE_MEDIA_DIR directly, not downloaded via /tiktok/download) ->
+    // ROLLCALL_MEDIA_DIR directly, not downloaded via /tiktok/download) ->
     // falls back.
     // partialA.jpg (handled) + partialB.jpg (no handle) land in the same
     // cluster -> not every face traces to the handle, must fall back
@@ -1410,8 +1493,8 @@ describe("deleteMediaFile", () => {
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -1426,7 +1509,7 @@ describe("deleteMediaFile", () => {
 
   // Two files clustered onto the same person (multi.jpg + solo-a.jpg), and
   // a second person with only one file (solo-b.jpg) — set up directly as a
-  // face-index.json fixture (same pattern as the describe blocks above)
+  // rollcall-index.json fixture (same pattern as the describe blocks above)
   // rather than going through buildIndex()/rebuildPersons(), since this is
   // testing deleteMediaFile()'s own bookkeeping, not clustering.
   function seedIndex() {
@@ -1434,7 +1517,7 @@ describe("deleteMediaFile", () => {
     fs.writeFileSync(path.join(mediaDir, "solo-a.jpg"), "bytes");
     fs.writeFileSync(path.join(mediaDir, "solo-b.jpg"), "bytes");
 
-    const facesDir = path.join(dataDir, ".faces");
+    const facesDir = path.join(dataDir, ".rollcall");
     fs.mkdirSync(facesDir, { recursive: true });
     fs.writeFileSync(path.join(facesDir, "face-multi.jpg"), "crop");
     fs.writeFileSync(path.join(facesDir, "face-solo-a.jpg"), "crop");
@@ -1443,7 +1526,7 @@ describe("deleteMediaFile", () => {
     fs.writeFileSync(path.join(facesDir, "personB.jpg"), "crop");
 
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -1627,13 +1710,13 @@ describe("deleteMediaFile", () => {
   // still references it.
   test("keeps a shared mediaUrl in the person's list when another of their faces still references it", () => {
     fs.writeFileSync(path.join(mediaDir, "multi.jpg"), "bytes");
-    const facesDir = path.join(dataDir, ".faces");
+    const facesDir = path.join(dataDir, ".rollcall");
     fs.mkdirSync(facesDir, { recursive: true });
     fs.writeFileSync(path.join(facesDir, "face-multi-x.jpg"), "crop");
     fs.writeFileSync(path.join(facesDir, "face-multi-y.jpg"), "crop");
     fs.writeFileSync(path.join(facesDir, "personA.jpg"), "crop");
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -1759,7 +1842,7 @@ describe("deleteMediaFile", () => {
 });
 
 // buildIndex spends minutes awaiting the sidecar between loading the index
-// and writing it back. Anything the user does to face-index.json in that
+// and writing it back. Anything the user does to rollcall-index.json in that
 // window (renaming a person from the UI, deleting a media file) used to be
 // silently overwritten by the scan's stale in-memory copy on save.
 describe("buildIndex does not clobber edits made while it was running", () => {
@@ -1776,8 +1859,8 @@ describe("buildIndex does not clobber edits made while it was running", () => {
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-race-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-race-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -1815,7 +1898,7 @@ describe("buildIndex does not clobber edits made while it was running", () => {
     fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes-b");
 
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -1883,7 +1966,7 @@ describe("buildIndex does not clobber edits made while it was running", () => {
     fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes-b");
 
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -1983,8 +2066,8 @@ describe("buildIndex return value distinguishes busy / fatal / skipped-file outc
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-ret-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-ret-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -2093,8 +2176,8 @@ describe("mergePerson keeps faceCount consistent with the faces actually held", 
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-merge-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-merge-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -2121,7 +2204,7 @@ describe("mergePerson keeps faceCount consistent with the faces actually held", 
     });
 
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -2165,7 +2248,7 @@ describe("mergePerson keeps faceCount consistent with the faces actually held", 
 
 // A scan that detects nothing new never reaches the clustering step, so
 // persons are carried over verbatim from the index — including their
-// mediaUrls. Files removed straight out of FACE_MEDIA_DIR (not via
+// mediaUrls. Files removed straight out of ROLLCALL_MEDIA_DIR (not via
 // deleteMediaFile) have to be cleaned up on the way through, or the UI keeps
 // offering broken <img>/<video> tiles forever.
 describe("buildIndex self-heals an index referencing files deleted outside the API", () => {
@@ -2182,8 +2265,8 @@ describe("buildIndex self-heals an index referencing files deleted outside the A
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-heal-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-heal-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -2214,7 +2297,7 @@ describe("buildIndex self-heals an index referencing files deleted outside the A
     fs.writeFileSync(path.join(mediaDir, "kept.jpg"), "bytes-k");
 
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -2294,8 +2377,8 @@ describe("buildIndex prunes a dead person mediaUrl reachable from nothing else",
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-orphan-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-orphan-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -2313,7 +2396,7 @@ describe("buildIndex prunes a dead person mediaUrl reachable from nothing else",
     fs.writeFileSync(path.join(mediaDir, "kept.jpg"), "bytes-k");
 
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -2381,7 +2464,7 @@ describe("buildIndex prunes a dead person mediaUrl reachable from nothing else",
     expect(faceSidecar.clusterFaces).not.toHaveBeenCalled();
 
     const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, "face-index.json"), "utf8"),
+      fs.readFileSync(path.join(dataDir, "rollcall-index.json"), "utf8"),
     );
     expect(persisted.persons).toHaveLength(1);
     expect(persisted.persons[0].mediaUrls).toEqual(["/media-files/kept.jpg"]);
@@ -2402,8 +2485,8 @@ describe("favorites", () => {
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fav-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fav-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -2441,12 +2524,12 @@ describe("favorites", () => {
     expect(faceIndexer.toggleFavorite("not-a-url")).toBeNull();
   });
 
-  test("toggleFavorite persists to face-index.json", () => {
+  test("toggleFavorite persists to rollcall-index.json", () => {
     const faceIndexer = require("../lib/faceIndexer");
     faceIndexer.toggleFavorite("/media-files/photo.jpg");
     faceIndexer.toggleFavorite("/media-files/photo2.jpg");
     const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, "face-index.json"), "utf8"),
+      fs.readFileSync(path.join(dataDir, "rollcall-index.json"), "utf8"),
     );
     expect(persisted.favorites).toEqual([
       "/media-files/photo.jpg",
@@ -2494,7 +2577,7 @@ describe("favorites", () => {
     expect(faceIndexer.getFavorites()).toContain("/media-files/photo.jpg");
 
     const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, "face-index.json"), "utf8"),
+      fs.readFileSync(path.join(dataDir, "rollcall-index.json"), "utf8"),
     );
     expect(persisted.favorites).toContain("/media-files/photo.jpg");
   });
@@ -2514,8 +2597,8 @@ describe("writeFaceCrop produces a real cover-fit thumbnail", () => {
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -2573,12 +2656,12 @@ describe("writeFaceCrop produces a real cover-fit thumbnail", () => {
     expect(coverage.detected).toContain("/media-files/photo.jpg");
 
     const cropFiles = fs
-      .readdirSync(path.join(dataDir, ".faces"))
+      .readdirSync(path.join(dataDir, ".rollcall"))
       .filter((f) => f.endsWith(".jpg"));
     expect(cropFiles.length).toBeGreaterThan(0);
 
     const cropMeta = await sharp(
-      path.join(dataDir, ".faces", cropFiles[0]),
+      path.join(dataDir, ".rollcall", cropFiles[0]),
     ).metadata();
     expect(cropMeta.width).toBe(320);
     expect(cropMeta.height).toBe(320);
@@ -2599,8 +2682,8 @@ describe("deleteMediaFiles batch delete", () => {
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-batch-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-batch-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
   });
 
@@ -2617,9 +2700,9 @@ describe("deleteMediaFiles batch delete", () => {
     fs.writeFileSync(path.join(mediaDir, "c.jpg"), "bytes-c");
 
     const embedding = (fill) => Array(512).fill(fill);
-    fs.mkdirSync(path.join(dataDir, ".faces"), { recursive: true });
+    fs.mkdirSync(path.join(dataDir, ".rollcall"), { recursive: true });
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -2711,9 +2794,9 @@ describe("deleteMediaFiles batch delete", () => {
     fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes-b");
 
     const embedding = (fill) => Array(512).fill(fill);
-    fs.mkdirSync(path.join(dataDir, ".faces"), { recursive: true });
+    fs.mkdirSync(path.join(dataDir, ".rollcall"), { recursive: true });
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",

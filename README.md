@@ -1,6 +1,8 @@
-# face-people-indexer
+# Rollcall
 
-Face detection, embedding, and person-clustering, extracted from
+Face detection, embedding, and person-clustering — every file that comes in
+gets checked against who's already known, clustering recurring faces into a
+roster of people instead of a pile of loose media. Extracted from
 [MessageForge](https://github.com/buluma/messageforge)'s media people-grouping
 feature so it can be reused across host apps (MessageForge, a future
 WhatsApp-alternative bot, `telegram-media-downloader`) without duplicating it
@@ -22,11 +24,11 @@ cp .env.example .env   # every var is optional; the file documents the defaults
 ## Usage
 
 ```js
-const { faceIndexer, mediaMeta, createFaceRoutes } = require('@buluma/face-people-indexer');
+const { faceIndexer, mediaMeta, createFaceRoutes } = require('@buluma/rollcall');
 
 // Point at the sidecar and your media data dir.
-process.env.FACE_SIDECAR_URL = 'http://127.0.0.1:8011';
-process.env.FACE_DATA_DIR = '/path/to/your/data';
+process.env.ROLLCALL_SIDECAR_URL = 'http://127.0.0.1:8011';
+process.env.ROLLCALL_DATA_DIR = '/path/to/your/data';
 
 // Mount the routes on your Express app, e.g. under /api/media:
 app.use('/api/media', createFaceRoutes({
@@ -66,17 +68,17 @@ driving its own retry loop doesn't have to infer one from `getStatus()`:
 
 | Var | Default | Purpose |
 | --- | --- | --- |
-| `FACE_DATA_DIR` | `./data` (cwd) | Where `face-index.json`, `media-meta.json`, `.faces/` crops and `.media-thumbs/` live |
-| `FACE_MEDIA_DIR` | falls back to `FACE_DATA_DIR` | Where `/media-files/<rel>` URLs resolve on disk. Setting it is also what enables the standalone server's face API, UI and `/tiktok/download` |
-| `FACE_SIDECAR_URL` | `http://127.0.0.1:8011` | tgdl-faces sidecar base URL |
-| `FACE_SIDECAR_TIMEOUT_MS` | `60000` | Per-request timeout to the sidecar |
-| `FACE_CLUSTER_TIMEOUT_MS` | `300000` | Timeout for the `/cluster` call |
-| `FACE_CLUSTER_EPSILON` | `0.98` | DBSCAN eps for person clustering |
-| `FACE_CLUSTER_MIN_POINTS` | `2` | DBSCAN min points |
-| `FACE_PRIMARY_PATH_MODE` | `false` | Send file paths instead of base64 to `/detect` (only if sidecar shares your filesystem) |
-| `FACE_SCAN_VIDEO` | `true` | Whether to sample frames from videos |
-| `FACE_VIDEO_MAX_FRAMES` | `3` | Max frames sampled per video |
-| `FACE_VIDEO_MIN_SPACING_SEC` | `2` | Min spacing between sampled frames |
+| `ROLLCALL_DATA_DIR` | `./data` (cwd) | Where `rollcall-index.json`, `media-meta.json`, `.rollcall/` crops and `.media-thumbs/` live |
+| `ROLLCALL_MEDIA_DIR` | falls back to `ROLLCALL_DATA_DIR` | Where `/media-files/<rel>` URLs resolve on disk. Setting it is also what enables the standalone server's face API, UI and `/tiktok/download` |
+| `ROLLCALL_SIDECAR_URL` | `http://127.0.0.1:8011` | tgdl-faces sidecar base URL |
+| `ROLLCALL_SIDECAR_TIMEOUT_MS` | `60000` | Per-request timeout to the sidecar |
+| `ROLLCALL_CLUSTER_TIMEOUT_MS` | `300000` | Timeout for the `/cluster` call |
+| `ROLLCALL_CLUSTER_EPSILON` | `0.98` | DBSCAN eps for person clustering |
+| `ROLLCALL_CLUSTER_MIN_POINTS` | `2` | DBSCAN min points |
+| `ROLLCALL_PRIMARY_PATH_MODE` | `false` | Send file paths instead of base64 to `/detect` (only if sidecar shares your filesystem) |
+| `ROLLCALL_SCAN_VIDEO` | `true` | Whether to sample frames from videos |
+| `ROLLCALL_VIDEO_MAX_FRAMES` | `3` | Max frames sampled per video |
+| `ROLLCALL_VIDEO_MIN_SPACING_SEC` | `2` | Min spacing between sampled frames |
 | `LOG_FORMAT` | `text` | `json` makes every log line a single JSON object |
 
 Standalone-server-only (`npm start`, see below — ignored when a host app embeds the library):
@@ -116,9 +118,9 @@ This always mounts the TikTok routes:
 
 | Route | Method | Body/Params | Response |
 | --- | --- | --- | --- |
-| `/health` | GET | — | `{ ok, checks: { server, mediaDir?, sidecar?, sidecarError? } }` — 503 if `FACE_MEDIA_DIR` is set but unreadable, or the sidecar is unreachable |
+| `/health` | GET | — | `{ ok, checks: { server, mediaDir?, sidecar?, sidecarError? } }` — 503 if `ROLLCALL_MEDIA_DIR` is set but unreadable, or the sidecar is unreachable |
 | `/tiktok/resolve` | POST | `{ url, quality?: 'hd' }` | Resolved no-watermark video URL + candidates (no server-side download/storage) |
-| `/tiktok/download` | POST | `{ url, quality?: 'hd' }` | Downloads the resolved video/photos into `FACE_MEDIA_DIR` and kicks off face-indexing on them. 503s if `FACE_MEDIA_DIR` isn't set |
+| `/tiktok/download` | POST | `{ url, quality?: 'hd' }` | Downloads the resolved video/photos into `ROLLCALL_MEDIA_DIR` and kicks off face-indexing on them. 503s if `ROLLCALL_MEDIA_DIR` isn't set |
 | `/tiktok/refresh-meta` | POST | `{ limit?: 1-50, default 15 }` | Re-resolves already-downloaded files' `sourceUrl` and merges fresh stats, author and description back into media-meta.json — oldest-refreshed first, one request every 1.5s. Meant for a periodic cron hit, not the UI: this metadata is otherwise captured once at download time and never updated |
 | `/tiktok/profile/:username` | GET | — | Public profile stats + recent videos |
 
@@ -131,16 +133,16 @@ of the WhatsApp-send / Telegram-relay / local-download bits — those two
 modules (and the `/tiktok/resolve` / `/tiktok/profile` routes built on them)
 never write to disk, they only resolve URLs. `lib/tiktokDownload.js` and
 `/tiktok/download` are the one exception: they deliberately do download and
-save into `FACE_MEDIA_DIR`, see "Face-indexing UI" below.
+save into `ROLLCALL_MEDIA_DIR`, see "Face-indexing UI" below.
 
 ### Face-indexing UI
 
-Set `FACE_MEDIA_DIR` to a directory of photos/videos to also mount the face
+Set `ROLLCALL_MEDIA_DIR` to a directory of photos/videos to also mount the face
 routes (under `/api/media`, matching `faceIndexer.js`'s baked-in crop-URL
 prefix) plus a small built-in persons management page at `/`:
 
 ```bash
-FACE_MEDIA_DIR=/path/to/media FACE_DATA_DIR=/path/to/data npm start
+ROLLCALL_MEDIA_DIR=/path/to/media ROLLCALL_DATA_DIR=/path/to/data npm start
 ```
 
 The page (`public/`, plain HTML/CSS/JS, no build step) lets you trigger a
@@ -151,7 +153,7 @@ HTML/JS with no data in it); its `fetch()` calls to `/api/media/*` and
 and caching it in `localStorage`.
 
 It also has a "paste a TikTok link" bar wired to `/tiktok/download`: submitting
-it downloads the resolved video (or photo-post images) into `FACE_MEDIA_DIR`
+it downloads the resolved video (or photo-post images) into `ROLLCALL_MEDIA_DIR`
 and automatically kicks off indexing on the new file(s), same as clicking
 "Scan & index media".
 
@@ -166,7 +168,7 @@ Set `LOG_FORMAT=json` to make every log line (both this process's own
 request/queue logs and `faceIndexer.js`'s internal ones) a single JSON
 object, easier to grep/ship from a log file or container stdout than the
 default human-readable text. `GET /health` reports whether the sidecar and
-`FACE_MEDIA_DIR` are actually reachable (503 if not), not just that the
+`ROLLCALL_MEDIA_DIR` are actually reachable (503 if not), not just that the
 process is up.
 
 ## Testing

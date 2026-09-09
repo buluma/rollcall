@@ -1,6 +1,6 @@
 "use strict";
 
-// FACE_DATA_DIR must point at a temp dir (via jest.resetModules() + a fresh
+// ROLLCALL_DATA_DIR must point at a temp dir (via jest.resetModules() + a fresh
 // require) or thumbnailer's THUMBS_DIR (derived from mediaMeta.js's
 // config.DATA_DIR) would otherwise land in this repo's own ./data
 // directory — same reasoning tests/dedupScanner.test.js already documents
@@ -22,8 +22,8 @@ describe("thumbnailer", () => {
     origEnv = { ...process.env };
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-thumb-media-"));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-thumb-data-"));
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.resetModules();
     thumbnailer = require("../lib/thumbnailer");
 

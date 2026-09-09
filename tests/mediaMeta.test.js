@@ -13,7 +13,7 @@ describe('mediaMeta', () => {
     beforeEach(() => {
         origEnv = { ...process.env };
         dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-mm-data-'));
-        process.env.FACE_DATA_DIR = dataDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
         jest.resetModules();
         jest.clearAllMocks();
     });
@@ -120,7 +120,7 @@ describe('mediaMeta writes the store atomically', () => {
     beforeEach(() => {
         origEnv = { ...process.env };
         dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-mm-atomic-'));
-        process.env.FACE_DATA_DIR = dataDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
         jest.resetModules();
         jest.restoreAllMocks();
     });
@@ -134,7 +134,7 @@ describe('mediaMeta writes the store atomically', () => {
 
     // A plain writeFileSync over the live file truncates it first: a crash
     // or a full disk mid-write leaves every media file's metadata destroyed,
-    // not just the record being written. face-index.json already writes via
+    // not just the record being written. rollcall-index.json already writes via
     // a temp file + rename; this store holds equally unrecoverable data
     // (post dates, authors, captions scraped once at download time).
     test('never truncates the live file — writes a temp file and renames it over', () => {

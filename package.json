@@ -1,7 +1,7 @@
 {
-    "name": "@buluma/face-people-indexer",
+    "name": "@buluma/rollcall",
     "version": "0.1.0",
-    "description": "Face detection, embedding, and person-clustering library backed by an external ArcFace sidecar (tgdl-faces contract). Extracted from MessageForge's people-grouping feature.",
+    "description": "Rollcall — face detection, embedding, and person-clustering library backed by an external ArcFace sidecar (tgdl-faces contract). Extracted from MessageForge's people-grouping feature.",
     "main": "index.js",
     "scripts": {
         "start": "node server.js",

@@ -10,8 +10,8 @@ jest.mock('../lib/tiktokClient', () => ({
     extractHandle: jest.fn(() => null),
 }));
 jest.mock('../lib/resilientDownloader', () => ({ downloadToFile: jest.fn() }));
-// Real mediaMeta.js writes to <FACE_DATA_DIR>/media-meta.json — unmocked in
-// this file, that'd default to <repo cwd>/data (no FACE_DATA_DIR is set
+// Real mediaMeta.js writes to <ROLLCALL_DATA_DIR>/media-meta.json — unmocked in
+// this file, that'd default to <repo cwd>/data (no ROLLCALL_DATA_DIR is set
 // here) and pollute the real repo directory on every test run. Mocked
 // wholesale; persistence itself is covered by tests/mediaMeta.test.js.
 jest.mock('../lib/mediaMeta', () => ({
