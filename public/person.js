@@ -8,11 +8,15 @@ const tagListEl = document.getElementById("person-tag-list");
 const tagFilterEl = document.getElementById("person-tag-filter");
 const gridEl = document.getElementById("person-media-grid");
 const emptyStateEl = document.getElementById("person-empty-state");
+const facesToggleEl = document.getElementById("person-faces-toggle");
+const facesGridEl = document.getElementById("person-faces-grid");
 
 let currentFiles = [];
 let currentTags = [];
+let currentFaces = [];
 let tagFilter = null;
 let tagsExpanded = false; // collapsed to TAG_COLLAPSE_LIMIT until toggled
+let facesExpanded = false; // face-review grid starts collapsed — a moderation tool, not the main view
 let favoriteUrls = new Set();
 // Bumped on every loadPerson() call; a response only gets to commit
 // currentFiles/currentTags/the rendered page if it's still the most
@@ -139,6 +143,74 @@ function renderTagListBar() {
     tagListEl.appendChild(toggle);
   }
 }
+
+// Face review — each of this person's individual face detections (not
+// just the one aggregate faceUrl shown up top), with a way to reject a
+// false-positive/wrong-crop detection. Collapsed by default (a moderation
+// tool, not what most visits to this page are for) behind a toggle that
+// doubles as the count. Rejecting a face is durable (see rejectFace() in
+// faceIndexer.js) — reassigning a face to a *different* person isn't
+// offered here yet, since nothing in the clustering pipeline would keep
+// that reassignment from getting silently undone by the next "Scan &
+// index media" rescan (rebuildPersons reclusters every face from its
+// embedding every time, with no concept yet of a manual pin).
+function renderFacesToggle() {
+  facesToggleEl.hidden = currentFaces.length === 0;
+  facesToggleEl.textContent = facesExpanded
+    ? "Hide faces"
+    : `Review ${currentFaces.length} face${currentFaces.length === 1 ? "" : "s"}`;
+}
+
+function renderFaces() {
+  renderFacesToggle();
+  facesGridEl.hidden = !facesExpanded || currentFaces.length === 0;
+  facesGridEl.innerHTML = "";
+  for (const face of currentFaces) {
+    const card = document.createElement("div");
+    card.className = "face-review-card";
+
+    const img = document.createElement("img");
+    img.src = face.cropUrl;
+    img.alt = "";
+    img.loading = "lazy";
+    card.appendChild(img);
+
+    const rejectBtn = document.createElement("button");
+    rejectBtn.type = "button";
+    rejectBtn.className = "face-reject-btn";
+    rejectBtn.title = "Not this person — remove this face detection";
+    rejectBtn.textContent = "×";
+    rejectBtn.addEventListener("click", () => rejectFaceDetection(face.id));
+    card.appendChild(rejectBtn);
+
+    facesGridEl.appendChild(card);
+  }
+}
+
+async function rejectFaceDetection(faceId) {
+  if (
+    !window.confirm(
+      "Remove this face detection? This cannot be undone (it won't come back on a rescan).",
+    )
+  )
+    return;
+  try {
+    await fetchJson(`/api/media/faces/${encodeURIComponent(faceId)}`, {
+      method: "DELETE",
+    });
+    // Rejecting a person's last face deletes the person too — loadPerson()
+    // already handles that as a 404 ("Could not load person"), same as
+    // deleting their last media file does.
+    await loadPerson();
+  } catch (err) {
+    alert(`Could not remove face: ${err.message}`);
+  }
+}
+
+facesToggleEl.addEventListener("click", () => {
+  facesExpanded = !facesExpanded;
+  renderFaces();
+});
 
 function renderGrid() {
   gridEl.innerHTML = "";
@@ -309,8 +381,10 @@ async function loadPerson() {
 
     currentFiles = person.files || [];
     currentTags = person.tags || [];
+    currentFaces = person.faces || [];
     await loadFavorites();
     renderGrid();
+    renderFaces();
   } catch (err) {
     if (requestId !== loadPersonRequestId) return; // superseded by a newer request
     // Also the expected path once the last file for this person gets
