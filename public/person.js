@@ -206,8 +206,12 @@ function buildMoveDatalist() {
     // Two persons can share a display name (both unrenamed, or coincidence)
     // — disambiguate those specific ones with a short id suffix so picking
     // one doesn't silently resolve to whichever happened to be inserted
-    // last into the map.
-    const label = dupNames.has(name) ? `${name} (${other.id.slice(-6)})` : name;
+    // last into the map. The short suffix itself isn't guaranteed unique
+    // (ids share a 6-char random tail from newId() often enough to matter
+    // at hundreds of persons) — fall back to the full id, which is, on the
+    // rare label it still collides with.
+    let label = dupNames.has(name) ? `${name} (${other.id.slice(-6)})` : name;
+    if (moveNameToId.has(label)) label = `${name} (${other.id})`;
     moveNameToId.set(label, other.id);
     const opt = document.createElement("option");
     opt.value = label;
