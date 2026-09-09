@@ -274,15 +274,15 @@ describe('tiktokRoutes', () => {
             mediaMeta.getAllMediaMeta.mockReturnValue({});
         });
 
-        it('defaults to config.TIKWM_FOLLOWING_USERNAME and passes count/cursor through', async () => {
+        it('defaults to config.TIKWM_FOLLOWING_USERNAME and passes count through', async () => {
             tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
                 ok: true,
                 users: [{ uid: '1', uniqueId: 'someuser', secUid: 'sec', nickname: 'Some User', avatar: null }],
                 hasMore: false,
-                cursor: 30,
+                total: 1,
             });
 
-            const res = await request(buildApp()).get('/tiktok/following?count=30&cursor=0');
+            const res = await request(buildApp()).get('/tiktok/following?count=30');
 
             expect(res.status).toBe(200);
             expect(res.body.ok).toBe(true);
@@ -290,7 +290,6 @@ describe('tiktokRoutes', () => {
             expect(res.body.users).toHaveLength(1);
             expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledWith('shadowwalker652', {
                 count: 30,
-                cursor: 0,
             });
         });
 
@@ -302,7 +301,7 @@ describe('tiktokRoutes', () => {
                     { uid: '2', uniqueId: 'newperson', secUid: 'sec2', nickname: 'New Person', avatar: null },
                 ],
                 hasMore: false,
-                cursor: 30,
+                total: 2,
             });
             mediaMeta.getAllMediaMeta.mockReturnValue({
                 'file1.mp4': { authorHandle: '@alreadyhave' },
@@ -321,7 +320,7 @@ describe('tiktokRoutes', () => {
                 ok: true,
                 users: [{ uid: '1', uniqueId: 'knownperson', secUid: 'sec1', nickname: 'Known Person', avatar: null }],
                 hasMore: false,
-                cursor: 30,
+                total: 2,
             });
 
             const res = await request(buildApp({ getPersons: () => [
@@ -343,7 +342,7 @@ describe('tiktokRoutes', () => {
                 ok: true,
                 users: [],
                 hasMore: false,
-                cursor: 30,
+                total: 2,
             });
 
             const res = await request(buildApp()).get('/tiktok/following?username=otheruser');
@@ -352,7 +351,6 @@ describe('tiktokRoutes', () => {
             expect(res.body.username).toBe('otheruser');
             expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledWith('otheruser', {
                 count: undefined,
-                cursor: undefined,
             });
         });
 

@@ -90,7 +90,7 @@ let dupGroups = [];
 let dupScanning = false;
 let followingUsers = [];
 let followingUsername = "";
-let followingCursor = 0;
+let followingCount = 30; // grows by FOLLOWING_PAGE_SIZE per "Load more" — see loadFollowing()
 let followingHasMore = false;
 let followingLoading = false;
 let followingLoaded = false; // distinguishes "never loaded" from "loaded, zero results" for the empty state
@@ -1533,10 +1533,16 @@ async function startProfileDownload() {
 }
 
 // ── Following ──
-// GET /tiktok/following (lib/tiktokRoutes.js) — one page of who a TikTok
-// account follows, via tikwmapi.com's paid /user/following. `reset` clears
-// the list and starts from cursor 0 (a fresh Load following click, or a
-// first tab-open); otherwise this appends the next page (Load more).
+// GET /tiktok/following (lib/tiktokRoutes.js) — who a TikTok account
+// follows, via tikwmapi.com's paid /user/following. That API's own
+// `cursor` param is confirmed a no-op (see fetchFollowingViaTikwmApi's
+// docstring), so there's no real page token to walk — "Load more" instead
+// re-requests the *same* call with a bigger `?count=` and the response
+// replaces followingUsers wholesale rather than appending a new page.
+// `reset` clears back down to FOLLOWING_PAGE_SIZE (a fresh "Load
+// following" click, or the first tab-open); otherwise this grows the
+// requested count by one more page's worth.
+const FOLLOWING_PAGE_SIZE = 30;
 async function loadFollowing(reset) {
   if (followingLoading) return;
   followingLoading = true;
@@ -1544,25 +1550,24 @@ async function loadFollowing(reset) {
   followingMoreBtn.disabled = true;
   if (reset) {
     followingUsername = followingUsernameInput.value.trim();
-    followingUsers = [];
-    followingCursor = 0;
-    followingHasMore = false;
+    followingCount = FOLLOWING_PAGE_SIZE;
+  } else {
+    followingCount += FOLLOWING_PAGE_SIZE;
   }
   followingStatusEl.textContent = "Loading…";
   try {
-    const params = new URLSearchParams({ cursor: String(followingCursor) });
+    const params = new URLSearchParams({ count: String(followingCount) });
     if (followingUsername) params.set("username", followingUsername);
     const data = await fetchJson(`/tiktok/following?${params.toString()}`);
     followingUsername = data.username;
     if (!followingUsernameInput.value.trim()) {
       followingUsernameInput.value = followingUsername;
     }
-    followingUsers = followingUsers.concat(data.users || []);
-    followingCursor = data.cursor;
+    followingUsers = data.users || [];
     followingHasMore = Boolean(data.hasMore);
     followingLoaded = true;
     const inLibraryCount = followingUsers.filter((u) => u.inLibrary).length;
-    followingStatusEl.textContent = `@${followingUsername}: ${followingUsers.length} followed account${followingUsers.length === 1 ? "" : "s"}, ${inLibraryCount} already in library.`;
+    followingStatusEl.textContent = `@${followingUsername}: ${followingUsers.length}${followingHasMore ? `/${data.total}` : ""} followed account${followingUsers.length === 1 ? "" : "s"}, ${inLibraryCount} already in library.`;
     renderFollowing();
   } catch (err) {
     followingStatusEl.textContent = `Load failed: ${err.message}`;
