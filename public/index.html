@@ -71,9 +71,15 @@
                 <div class="tab-toolbar">
                     <input id="photo-search" type="search" class="search-input" placeholder="Search media&#8230;" />
                     <button id="fav-pill" class="favorite-pill">&#9733; Favorites</button>
+                    <button id="media-select-toggle" class="select-toggle">Select</button>
                 </div>
                 <div id="media-tag-list" class="tag-list-bar" hidden></div>
                 <div id="media-tag-filter" class="tag-filter-bar" hidden></div>
+                <div id="media-bulk-bar" class="bulk-bar" hidden>
+                    <span id="media-bulk-count"></span>
+                    <button id="media-bulk-favorite" type="button">&#9733; Favorite</button>
+                    <button id="media-bulk-delete" type="button" class="danger">Delete</button>
+                </div>
                 <section id="media-grid" class="media-grid"></section>
                 <p id="media-empty-state" class="empty-state" hidden>No media files yet &#8212; download something or drop files into FACE_MEDIA_DIR.</p>
                 <button id="media-load-more" class="load-more" hidden>Load more media</button>

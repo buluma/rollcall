@@ -892,6 +892,63 @@ button.tag-chip:hover {
     color: var(--accent);
 }
 
+.select-toggle {
+    padding: 6px 16px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--card-bg);
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 13px;
+    white-space: nowrap;
+}
+.select-toggle:hover {
+    border-color: var(--accent);
+}
+.select-toggle.active {
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.bulk-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    font-size: 13px;
+}
+.bulk-bar button {
+    padding: 4px 12px;
+    font-size: 12px;
+    border-radius: 6px;
+}
+
+/* Same reasoning as .lightbox[hidden] above — .bulk-bar's own `display:
+   flex` is same-specificity as the browser's default [hidden] rule, so
+   without this it'd win the cascade and the bar would stay visible. */
+.bulk-bar[hidden] {
+    display: none;
+}
+
+.media-select-checkbox {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 1;
+    width: 18px;
+    height: 18px;
+    cursor: pointer;
+}
+
+.media-card.selected {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
 /* ── Person grid (in sidebar nav context) ── */
 .people-section {
     /* existing styles preserved, now just a tab panel */

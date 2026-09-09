@@ -26,6 +26,11 @@ const albumsGrid = document.getElementById("albums-grid");
 const albumsEmptyState = document.getElementById("albums-empty-state");
 const albumSearchInput = document.getElementById("album-search");
 const sidebarStorageEl = document.getElementById("sidebar-storage");
+const mediaSelectToggle = document.getElementById("media-select-toggle");
+const mediaBulkBarEl = document.getElementById("media-bulk-bar");
+const mediaBulkCountEl = document.getElementById("media-bulk-count");
+const mediaBulkFavoriteBtn = document.getElementById("media-bulk-favorite");
+const mediaBulkDeleteBtn = document.getElementById("media-bulk-delete");
 
 const PAGE_SIZE = 60;
 
@@ -47,6 +52,8 @@ let mediaTags = [];
 let mediaTagFilter = null;
 let mediaTagsExpanded = false; // collapsed to MEDIA_TAG_COLLAPSE_LIMIT until toggled
 let activeTab = "people";
+let mediaSelectMode = false;
+let mediaSelectedUrls = new Set();
 
 let personsRequestId = 0;
 let mediaRequestId = 0;
@@ -328,6 +335,76 @@ function renderMedia() {
   mediaLoadMoreBtn.hidden = mediaOffset >= mediaTotal;
   renderMediaTagListBar();
   renderMediaTagFilterBar();
+  updateMediaBulkBar();
+}
+
+// Bulk select (Photos tab only — see the "Select" toggle in its toolbar).
+// Backed by the batch-delete endpoint that already existed server-side
+// (DELETE /api/media/batch, lib/faceRoutes.js) with no client ever calling
+// it; bulk favorite has no batch endpoint, so it just fires the existing
+// single-file toggle per selected file that isn't already favorited.
+function setMediaSelectMode(on) {
+  mediaSelectMode = on;
+  if (!on) mediaSelectedUrls.clear();
+  mediaSelectToggle.textContent = on ? "Cancel" : "Select";
+  mediaSelectToggle.classList.toggle("active", on);
+  renderMedia();
+}
+
+function updateMediaBulkBar() {
+  const n = mediaSelectedUrls.size;
+  mediaBulkBarEl.hidden = !mediaSelectMode || n === 0;
+  mediaBulkCountEl.textContent = `${n} selected`;
+}
+
+async function bulkDeleteSelectedMedia() {
+  const urls = Array.from(mediaSelectedUrls);
+  if (!urls.length) return;
+  if (
+    !window.confirm(
+      `Delete ${urls.length} file${urls.length === 1 ? "" : "s"}? This removes them from disk and cannot be undone.`,
+    )
+  )
+    return;
+  try {
+    await fetchJson("/api/media/batch", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ urls }),
+    });
+    setMediaSelectMode(false);
+    await refreshCoverage();
+    await refreshMedia();
+    if (activeTab === "favorites") await refreshFavMedia(true);
+    await refreshPersons();
+  } catch (err) {
+    alert(`Bulk delete failed: ${err.message}`);
+  }
+}
+
+async function bulkFavoriteSelectedMedia() {
+  // Already-favorited selections are skipped rather than toggled off —
+  // this button only ever means "favorite these", never "unfavorite".
+  const toFavorite = Array.from(mediaSelectedUrls).filter(
+    (url) => !favoriteUrls.has(url),
+  );
+  if (!toFavorite.length) return;
+  const results = await Promise.allSettled(
+    toFavorite.map((url) =>
+      fetchJson("/api/media/favorites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      }).then(() => url),
+    ),
+  );
+  let failed = 0;
+  for (const result of results) {
+    if (result.status === "fulfilled") favoriteUrls.add(result.value);
+    else failed++;
+  }
+  setMediaSelectMode(false);
+  if (failed) alert(`${failed} file(s) could not be favorited.`);
 }
 
 // Sticky "Month Year" indicator, updated from scroll position — shows
@@ -379,6 +456,32 @@ function renderMediaCard(file) {
     openLightbox(mediaFiles, clickedIndex >= 0 ? clickedIndex : 0);
   };
 
+  // Select mode swaps the thumbnail's click behavior from "open lightbox"
+  // to "toggle selection" — the checkbox itself is just a visible affordance
+  // for the same action, not a separate control (clicking the checkbox
+  // still stops the click reaching thumb's own listener, since a native
+  // checkbox click would otherwise fire twice: once on the input, once
+  // bubbling to thumb).
+  let checkbox = null;
+  const toggleSelected = () => {
+    if (mediaSelectedUrls.has(file.url)) mediaSelectedUrls.delete(file.url);
+    else mediaSelectedUrls.add(file.url);
+    card.classList.toggle("selected", mediaSelectedUrls.has(file.url));
+    if (checkbox) checkbox.checked = mediaSelectedUrls.has(file.url);
+    updateMediaBulkBar();
+  };
+  if (mediaSelectMode) {
+    checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "media-select-checkbox";
+    checkbox.checked = mediaSelectedUrls.has(file.url);
+    checkbox.setAttribute("aria-label", "Select this file");
+    checkbox.addEventListener("click", (e) => e.stopPropagation());
+    checkbox.addEventListener("change", toggleSelected);
+    thumb.appendChild(checkbox);
+    card.classList.toggle("selected", mediaSelectedUrls.has(file.url));
+  }
+
   if (file.type === "video") {
     const video = document.createElement("video");
     video.src = file.url;
@@ -395,11 +498,15 @@ function renderMediaCard(file) {
     img.loading = "lazy";
     thumb.appendChild(img);
   }
-  thumb.addEventListener("click", openThisFile);
+  thumb.addEventListener("click", () => {
+    if (mediaSelectMode) toggleSelected();
+    else openThisFile();
+  });
   thumb.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      openThisFile();
+      if (mediaSelectMode) toggleSelected();
+      else openThisFile();
     }
   });
   card.appendChild(thumb);
@@ -920,6 +1027,12 @@ photoSearchInput.addEventListener("input", (e) => {
 // its card renderer always indexed into mediaFiles even while showing
 // favorites, breaking the lightbox's prev/next. Just route to the tab.
 favPill.addEventListener("click", () => switchTab("favorites"));
+
+mediaSelectToggle.addEventListener("click", () =>
+  setMediaSelectMode(!mediaSelectMode),
+);
+mediaBulkFavoriteBtn.addEventListener("click", bulkFavoriteSelectedMedia);
+mediaBulkDeleteBtn.addEventListener("click", bulkDeleteSelectedMedia);
 
 scanBtn.addEventListener("click", startScan);
 downloadBtn.addEventListener("click", startDownload);
