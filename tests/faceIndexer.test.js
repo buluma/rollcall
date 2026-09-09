@@ -931,6 +931,144 @@ describe("rebuildPersons respects a pinned face across a real rescan", () => {
   });
 });
 
+// Bug report: manually moving faces around eventually left two frequently
+// co-appearing people (friends who show up in the same videos together)
+// merged under one identity. Root cause: matchExistingPerson()'s mediaUrl
+// overlap fallback used to trigger on a single shared file — exactly what
+// two people who appear in the same video have, even the very first time
+// either of them shows up as their own cluster. It must require the
+// cluster's own media to be *majority* covered by a candidate person's
+// history, not just non-zero overlap, before treating it as that person's
+// identity continuing.
+describe("rebuildPersons does not merge two different people who share one video", () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+
+  let mediaDir;
+  let dataDir;
+  let origEnv;
+
+  beforeEach(() => {
+    origEnv = { ...process.env };
+    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
+    process.env.FACE_MEDIA_DIR = mediaDir;
+    process.env.FACE_DATA_DIR = dataDir;
+    jest.resetModules();
+  });
+
+  afterEach(() => {
+    process.env = origEnv;
+    fs.rmSync(mediaDir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    jest.resetModules();
+  });
+
+  test("a new person appearing alongside an existing person in one shared video doesn't steal that person's identity", async () => {
+    // Alice is an existing person with two of her own faces on file: the
+    // video she and Carol both appear in, plus a video that's only her.
+    fs.writeFileSync(path.join(mediaDir, "carol-solo.jpg"), "bytes-carol");
+    fs.writeFileSync(path.join(mediaDir, "group-video.jpg"), "bytes-group");
+    fs.writeFileSync(path.join(mediaDir, "alice-solo.jpg"), "bytes-alice");
+
+    const aliceEmbedding = new Array(512).fill(0.1);
+    const carolEmbedding = new Array(512).fill(0.4);
+    fs.writeFileSync(
+      path.join(dataDir, "face-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [],
+        indexedUrls: [],
+        // Order matters: this is exactly how rebuildPersons will see them
+        // (existing faces first, then anything newly detected below),
+        // which in turn controls which mocked cluster maps to whom.
+        faces: [
+          {
+            id: "fAlice1",
+            mediaUrl: "/media-files/group-video.jpg",
+            embedding: aliceEmbedding,
+            qualityScore: 0.9,
+          },
+          {
+            id: "fAlice2",
+            mediaUrl: "/media-files/alice-solo.jpg",
+            embedding: aliceEmbedding,
+            qualityScore: 0.9,
+          },
+          {
+            id: "fCarolGroup",
+            mediaUrl: "/media-files/group-video.jpg",
+            embedding: carolEmbedding,
+            qualityScore: 0.9,
+          },
+        ],
+        persons: [
+          {
+            id: "pAlice",
+            name: "Alice",
+            nameSource: "custom",
+            mediaUrls: [
+              "/media-files/group-video.jpg",
+              "/media-files/alice-solo.jpg",
+            ],
+            faceCount: 2,
+          },
+        ],
+      }),
+    );
+
+    jest.doMock("../lib/faceSidecarClient", () => ({
+      health: jest.fn().mockResolvedValue({ ok: true }),
+      detectFaces: jest.fn().mockResolvedValue({
+        ok: true,
+        faces: [
+          { x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: carolEmbedding },
+        ],
+      }),
+      // Carol's cluster (idx 2 + the newly-detected idx 3) is reported
+      // *before* Alice's own (idx 0 + 1) — a real DBSCAN run makes no
+      // ordering promise, and the bug this guards against only shows up
+      // when the newcomer's cluster is resolved first. No centroids, so
+      // matchExistingPerson falls through to the mediaUrl-overlap path for
+      // both.
+      clusterFaces: jest.fn(async () => ({
+        ok: true,
+        clusters: [
+          { memberIdxs: [2, 3], faceCount: 2, centroid: null },
+          { memberIdxs: [0, 1], faceCount: 2, centroid: null },
+        ],
+        noise: [],
+      })),
+    }));
+
+    const faceIndexer = require("../lib/faceIndexer");
+    await faceIndexer.buildIndex([
+      { url: "/media-files/carol-solo.jpg", type: "image" },
+    ]);
+
+    const persons = faceIndexer.getPersons();
+    expect(persons).toHaveLength(2);
+
+    const alice = persons.find((p) => p.id === "pAlice");
+    // Alice keeps her identity — she must not have been shut out of her
+    // own person id by Carol's cluster claiming it first via a single
+    // shared video.
+    expect(alice).toBeTruthy();
+    expect(alice.name).toBe("Alice");
+    expect(alice.mediaUrls.sort()).toEqual([
+      "/media-files/alice-solo.jpg",
+      "/media-files/group-video.jpg",
+    ]);
+
+    const carol = persons.find((p) => p.id !== "pAlice");
+    expect(carol).toBeTruthy();
+    expect(carol.name).not.toBe("Alice");
+  });
+});
+
 describe("rebuildPersons defaults a new person's name to the TikTok handle their video came from", () => {
   const fs = require("fs");
   const os = require("os");
