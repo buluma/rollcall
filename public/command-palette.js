@@ -32,6 +32,8 @@
     let activeIndex = -1;
     let previouslyFocused = null;
     let requestToken = 0; // guards against a slow fetch landing after a newer query
+    let dataPromise = null; // persons-names + tags, fetched once per open() and reused across keystrokes
+    let nextItemId = 0;
 
     function build() {
         if (root) return;
@@ -57,6 +59,7 @@
 
         resultsEl = document.createElement('div');
         resultsEl.className = 'command-palette-results';
+        resultsEl.setAttribute('role', 'listbox');
 
         box.append(input, resultsEl);
         root.appendChild(box);
@@ -87,17 +90,27 @@
         } else if (e.key === 'Enter') {
             e.preventDefault();
             if (results[activeIndex]) results[activeIndex].action();
+        } else if (e.key === 'Tab') {
+            // Only the input is ever a Tab stop — result rows are activated
+            // via arrow keys/click/Enter, not Tab — so this just keeps
+            // focus from leaving the dialog into the page behind it.
+            e.preventDefault();
         }
     }
 
     function setActive(index) {
         if (!results.length) {
             activeIndex = -1;
+            input.removeAttribute('aria-activedescendant');
             return;
         }
         activeIndex = (index + results.length) % results.length;
-        itemEls.forEach((el, i) => el.classList.toggle('active', i === activeIndex));
+        itemEls.forEach((el, i) => {
+            el.classList.toggle('active', i === activeIndex);
+            el.setAttribute('aria-selected', String(i === activeIndex));
+        });
         itemEls[activeIndex]?.scrollIntoView({ block: 'nearest' });
+        input.setAttribute('aria-activedescendant', itemEls[activeIndex].id);
     }
 
     function addSection(title, items) {
@@ -109,6 +122,8 @@
         for (const item of items) {
             const row = document.createElement('button');
             row.type = 'button';
+            row.id = `command-palette-item-${nextItemId++}`;
+            row.setAttribute('role', 'option');
             row.className = 'command-palette-item';
             const label = document.createElement('span');
             label.textContent = item.label;
@@ -150,10 +165,16 @@
         let tagMatches = [];
         if (q) {
             try {
-                const [personsData, tagsData] = await Promise.all([
-                    fetchJson('/api/media/persons-names'),
-                    fetchJson('/api/media/tags'),
-                ]);
+                // Fetched once per open() (see `dataPromise`) and reused for
+                // every keystroke in this session, rather than re-hitting
+                // both endpoints on every character typed.
+                if (!dataPromise) {
+                    dataPromise = Promise.all([
+                        fetchJson('/api/media/persons-names'),
+                        fetchJson('/api/media/tags'),
+                    ]);
+                }
+                const [personsData, tagsData] = await dataPromise;
                 if (token !== requestToken) return; // a newer keystroke already won
                 personMatches = (personsData.persons || [])
                     .filter((p) => p.name && p.name.toLowerCase().includes(q))
@@ -167,7 +188,7 @@
                         },
                     }));
                 tagMatches = (tagsData.tags || [])
-                    .filter((t) => t.tag.toLowerCase().includes(q))
+                    .filter((t) => t.tag && t.tag.toLowerCase().includes(q))
                     .slice(0, MAX_PER_SECTION)
                     .map((t) => ({
                         label: t.tag,
@@ -189,7 +210,9 @@
                 // Search-as-you-type over a flaky connection just shows
                 // whatever matched locally (the static commands) — no
                 // error UI for a background lookup the user didn't
-                // explicitly submit.
+                // explicitly submit. Clear the cache so the next keystroke
+                // retries instead of permanently caching a transient failure.
+                dataPromise = null;
             }
         }
 
@@ -211,6 +234,7 @@
         previouslyFocused = document.activeElement;
         root.hidden = false;
         input.value = '';
+        dataPromise = null; // fresh persons/tags for this session, not last time's
         search('');
         input.focus();
     }
@@ -227,4 +251,13 @@
     // purely for discoverability, so it's queried defensively rather than
     // assumed present.
     document.getElementById('command-palette-trigger')?.addEventListener('click', open);
+    // The actual shortcut is Cmd+K on Mac, Ctrl+K everywhere else (see
+    // onGlobalKeydown's `e.metaKey || e.ctrlKey`) — the hint text matches
+    // whichever one this platform actually has, instead of always showing
+    // ⌘K to Windows/Linux users. navigator.platform is deprecated but still
+    // the simplest cross-browser Mac check; userAgentData isn't available
+    // in every browser this needs to support.
+    const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || '');
+    const hint = document.getElementById('command-palette-shortcut-hint');
+    if (hint) hint.textContent = isMac ? '⌘K' : 'Ctrl+K';
 })();
