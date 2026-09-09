@@ -397,6 +397,36 @@ describe('tiktokRoutes', () => {
             ]);
         });
 
+        it('resolves personId via mediaUrl ownership when sourceHandles is empty (pre-existing person, no rebuild yet)', async () => {
+            tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
+                ok: true,
+                users: [{ uid: '1', uniqueId: 'oldperson', secUid: 'sec1', nickname: 'Old Person', avatar: null }],
+                hasMore: false,
+                total: 1,
+            });
+            mediaMeta.getAllMediaMeta.mockReturnValue({
+                'oldperson_video.mp4': { authorHandle: '@oldperson' },
+            });
+
+            const res = await request(buildApp({ getPersons: () => [
+                {
+                    id: 'person-2',
+                    name: 'Bob',
+                    sourceHandles: [], // indexed before this field existed
+                    mediaUrls: ['/media-files/oldperson_video.mp4'],
+                },
+            ] })).get('/tiktok/following');
+
+            expect(res.body.users).toEqual([
+                expect.objectContaining({
+                    uniqueId: 'oldperson',
+                    inLibrary: true,
+                    personId: 'person-2',
+                    personName: 'Bob',
+                }),
+            ]);
+        });
+
         it('honors a ?username= override', async () => {
             tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
                 ok: true,
