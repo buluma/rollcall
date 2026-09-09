@@ -172,10 +172,59 @@ function renderFacesToggle() {
     : `Review ${currentFaces.length} face${currentFaces.length === 1 ? "" : "s"}`;
 }
 
+// One shared <datalist> of "move to" candidates for every face card on the
+// page — a library can hold hundreds of persons (a plain <select> with
+// hundreds of <option>s is unusable, see the screenshot that prompted
+// this), so each card gets a searchable text input instead, all backed by
+// this single list. Rebuilt fresh each renderFaces() call since
+// allPersonNames/currentPersonId can change between calls.
+const MOVE_DATALIST_ID = "person-move-options";
+let moveNameToId = new Map();
+
+function buildMoveDatalist() {
+  const otherPersons = allPersonNames.filter(
+    (other) => other.id !== currentPersonId,
+  );
+  const seenNames = new Set();
+  const dupNames = new Set();
+  for (const other of otherPersons) {
+    const name = other.name || other.id;
+    if (seenNames.has(name)) dupNames.add(name);
+    seenNames.add(name);
+  }
+
+  let datalist = document.getElementById(MOVE_DATALIST_ID);
+  if (!datalist) {
+    datalist = document.createElement("datalist");
+    datalist.id = MOVE_DATALIST_ID;
+    document.body.appendChild(datalist);
+  }
+  datalist.innerHTML = "";
+  moveNameToId = new Map();
+  for (const other of otherPersons) {
+    const name = other.name || other.id;
+    // Two persons can share a display name (both unrenamed, or coincidence)
+    // — disambiguate those specific ones with a short id suffix so picking
+    // one doesn't silently resolve to whichever happened to be inserted
+    // last into the map. The short suffix itself isn't guaranteed unique
+    // (ids share a 6-char random tail from newId() often enough to matter
+    // at hundreds of persons) — fall back to the full id, which is, on the
+    // rare label it still collides with.
+    let label = dupNames.has(name) ? `${name} (${other.id.slice(-6)})` : name;
+    if (moveNameToId.has(label)) label = `${name} (${other.id})`;
+    moveNameToId.set(label, other.id);
+    const opt = document.createElement("option");
+    opt.value = label;
+    datalist.appendChild(opt);
+  }
+  return otherPersons.length > 0;
+}
+
 function renderFaces() {
   renderFacesToggle();
   facesGridEl.hidden = !facesExpanded || currentFaces.length === 0;
   facesGridEl.innerHTML = "";
+  const hasMoveTargets = buildMoveDatalist();
   for (const face of currentFaces) {
     const card = document.createElement("div");
     card.className = "face-review-card";
@@ -196,34 +245,29 @@ function renderFaces() {
 
     // "Move to…" — durable (see reassignFace/pinnedPersonId in
     // faceIndexer.js), unlike a plain drag-and-drop would be against this
-    // app's clustering. Excludes the current person (already here) and
-    // anyone the person list hasn't loaded a name for. Skipped entirely
-    // when there's nobody else to move to — a dropdown with only its own
-    // placeholder is a dead end, not a real control.
-    const otherPersons = allPersonNames.filter(
-      (other) => other.id !== currentPersonId,
-    );
-    if (otherPersons.length) {
-      const moveSelect = document.createElement("select");
-      moveSelect.className = "face-move-select";
-      moveSelect.setAttribute(
+    // app's clustering. A searchable text input (backed by the shared
+    // datalist built above), not a <select> — a library can hold hundreds
+    // of persons, which makes a flat dropdown of every one of them
+    // unusable. Skipped entirely when there's nobody else to move to.
+    if (hasMoveTargets) {
+      const moveInput = document.createElement("input");
+      moveInput.type = "text";
+      moveInput.className = "face-move-input";
+      moveInput.placeholder = "Move to…";
+      moveInput.setAttribute("list", MOVE_DATALIST_ID);
+      moveInput.setAttribute(
         "aria-label",
         "Move this face to a different person",
       );
-      const placeholderOpt = document.createElement("option");
-      placeholderOpt.textContent = "Move to…";
-      placeholderOpt.value = "";
-      moveSelect.appendChild(placeholderOpt);
-      for (const other of otherPersons) {
-        const opt = document.createElement("option");
-        opt.value = other.id;
-        opt.textContent = other.name || other.id;
-        moveSelect.appendChild(opt);
-      }
-      moveSelect.addEventListener("change", () => {
-        if (moveSelect.value) reassignFaceDetection(face.id, moveSelect.value);
+      // Fires on a datalist pick and on blur-after-typing-an-exact-match —
+      // only actually moves the face once the typed text resolves to a
+      // real person, so mid-typing keystrokes never trigger it.
+      moveInput.addEventListener("change", () => {
+        const targetId = moveNameToId.get(moveInput.value);
+        if (targetId) reassignFaceDetection(face.id, targetId);
+        else moveInput.value = "";
       });
-      card.appendChild(moveSelect);
+      card.appendChild(moveInput);
     }
 
     if (face.pinned) {

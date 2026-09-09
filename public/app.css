@@ -567,7 +567,7 @@ button.tag-chip:hover {
     opacity: 0.85;
 }
 
-.face-move-select {
+.face-move-input {
     width: 100%;
     font-size: 11px;
     padding: 2px 4px;
