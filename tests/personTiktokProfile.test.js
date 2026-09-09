@@ -113,6 +113,7 @@ function buildSandbox() {
             getElementById: (id) => elements[id] || null,
             createElement: (tag) => makeElement(`<${tag}>`),
             cookie: '',
+            addEventListener() {}, // person.js's "/" shortcut listener — unexercised here
         },
         window: { location: { search: '?id=p1' } },
         sessionStorage: {

@@ -64,6 +64,15 @@ async function loadFavorites() {
   }
 }
 
+// Passed to openLightbox()'s options.favorite (see lightbox.js). toggleFav()
+// here takes a file object (it only ever reads file.url, but keeps the
+// same shape as app.js's per-card handler) — wrapped since the lightbox
+// only knows the url.
+const lightboxFavoriteOptions = {
+  isFavorite: (url) => favoriteUrls.has(url),
+  onToggleFavorite: (url) => toggleFav({ url }),
+};
+
 async function toggleFav(file) {
   const url = file.url;
   try {
@@ -384,7 +393,9 @@ function renderMediaCard(file) {
   );
   const openThisFile = () => {
     const clickedIndex = currentFiles.indexOf(file);
-    openLightbox(currentFiles, clickedIndex >= 0 ? clickedIndex : 0);
+    openLightbox(currentFiles, clickedIndex >= 0 ? clickedIndex : 0, {
+      favorite: lightboxFavoriteOptions,
+    });
   };
 
   thumb.appendChild(buildMediaThumbEl(file));
@@ -770,6 +781,15 @@ async function startPersonProfileDownload() {
 }
 
 downloadProfileBtn.addEventListener("click", startPersonProfileDownload);
+
+// "/" jumps to the People tab's search box (see app.js) — this page has
+// no local search input, so it's a full navigation. app.js's init reads
+// ?focus=search to focus it once there.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || isTypingTarget(document.activeElement)) return;
+  e.preventDefault();
+  window.location.href = "/?tab=people&focus=search";
+});
 
 resyncStoredToken();
 wireSidebarToggle();

@@ -1,5 +1,5 @@
 'use strict';
-/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, buildMediaThumbEl, gridThumbUrl */
+/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, buildMediaThumbEl, gridThumbUrl, isTypingTarget */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
@@ -306,6 +306,19 @@ function buildMediaThumbEl(file) {
 }
 
 // Collapse/expand for the #sidebar nav (shared by index.html and
+// Shared guard for page-level single-key shortcuts (app.js's '/', the
+// Overview player's k/n/p/f) — a literal '/' or 'k' typed into a real text
+// field must never be hijacked as a shortcut. Covers <input>/<textarea>,
+// <select> (arrow-key-driven, same reasoning), and anything
+// contenteditable; doesn't check <button>/<a> since those don't consume
+// letter keys as text.
+function isTypingTarget(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    return Boolean(el.isContentEditable);
+}
+
 // person.html) — state persists across both pages via one localStorage
 // key, since it's the same physical sidebar element on each.
 function wireSidebarToggle() {

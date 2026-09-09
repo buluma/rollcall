@@ -834,7 +834,8 @@ button.tag-chip:hover {
 }
 
 .lightbox-close,
-.lightbox-nav {
+.lightbox-nav,
+.lightbox-fav {
     position: absolute;
     background: rgba(0, 0, 0, 0.5);
     color: #fff;
@@ -848,7 +849,8 @@ button.tag-chip:hover {
 }
 
 .lightbox-close:hover,
-.lightbox-nav:hover:not(:disabled) {
+.lightbox-nav:hover:not(:disabled),
+.lightbox-fav:hover {
     background: rgba(0, 0, 0, 0.75);
 }
 
@@ -875,6 +877,21 @@ button.tag-chip:hover {
 
 .lightbox-prev { left: 16px; }
 .lightbox-next { right: 16px; }
+
+/* Top-left, opposite .lightbox-close — same reasoning as .lightbox[hidden]
+   elsewhere in this stylesheet, this element's own `display: flex` above
+   is same-specificity as the browser's default [hidden] rule. */
+.lightbox-fav {
+    top: 16px;
+    left: 16px;
+    width: 40px;
+    height: 40px;
+    font-size: 22px;
+}
+
+.lightbox-fav[hidden] {
+    display: none;
+}
 
 .lightbox-counter {
     position: absolute;
