@@ -895,4 +895,28 @@ describe("GET /api/media/thumb/*", () => {
     const res = await request(app).get("/api/media/thumb/..%2F..%2Fetc%2Fpasswd");
     expect(res.status).toBe(400);
   });
+
+  // The literal-path check above (path.resolve(absPath).startsWith(root))
+  // passes for a symlink living inside mediaDataDir even when the symlink
+  // itself points outside it — the symlink's own path is "in bounds", only
+  // what it resolves to isn't. Confirms the realpathSync re-check actually
+  // catches that instead of letting sharp/ffmpeg read (and publicly serve a
+  // thumbnail of) whatever the symlink points at.
+  test("400s a symlink inside mediaDataDir that escapes to a file outside it", async () => {
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-thumb-outside-"));
+    const outsideFile = path.join(outsideDir, "secret.jpg");
+    await sharp({
+      create: { width: 32, height: 32, channels: 3, background: { r: 1, g: 2, b: 3 } },
+    })
+      .jpeg()
+      .toFile(outsideFile);
+    fs.symlinkSync(outsideFile, path.join(mediaDir, "escape.jpg"));
+
+    try {
+      const res = await request(app).get("/api/media/thumb/escape.jpg");
+      expect(res.status).toBe(400);
+    } finally {
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
 });

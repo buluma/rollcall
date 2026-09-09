@@ -96,4 +96,64 @@ describe("thumbnailer", () => {
     const nestedUrl = await thumbnailer.getOrCreateThumb(nested, "sub/a.jpg", "image");
     expect(flatUrl).not.toBe(nestedUrl);
   });
+
+  // createFaceRoutes() lets a host app mount /media-thumbs at a directory of
+  // its own choosing — getOrCreateThumb has to write there too (not always
+  // mediaMeta.THUMBS_DIR), or the URL it returns 404s against whatever's
+  // actually being served.
+  test("writes to the given thumbsDir instead of the default mediaMeta.THUMBS_DIR", async () => {
+    const customDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-thumb-custom-"));
+    try {
+      const url = await thumbnailer.getOrCreateThumb(srcPath, "a.jpg", "image", customDir);
+      const customPath = path.join(customDir, path.basename(url));
+      const defaultPath = path.join(dataDir, ".media-thumbs", path.basename(url));
+      expect(fs.existsSync(customPath)).toBe(true);
+      expect(fs.existsSync(defaultPath)).toBe(false);
+    } finally {
+      fs.rmSync(customDir, { recursive: true, force: true });
+    }
+  });
+
+  // sharp doesn't auto-orient by EXIF Orientation before resize() — a
+  // source stored "sideways" (raw pixels landscape, tagged as needing a 90°
+  // rotation to display correctly, as most phone photos are) must come out
+  // the same way a viewer would see it, not however the raw bytes happen to
+  // be laid out. Builds a source whose raw pixels are landscape (red left
+  // half / blue right half) tagged with EXIF orientation 6 (rotate 90° CW
+  // to display correctly) — after a correct rotate-then-cover-fit-resize,
+  // rotating red-left/blue-right 90° CW puts red on top and blue on the
+  // bottom, so a top-right sample pixel comes out red only if the rotation
+  // was actually applied; if it wasn't, resize() operated on the raw
+  // (still-landscape) pixels and that same sample lands in the blue half.
+  test("orients the thumbnail by EXIF Orientation before resizing", async () => {
+    const width = 200;
+    const height = 100;
+    const raw = Buffer.alloc(width * height * 3);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 3;
+        if (x < width / 2) {
+          raw[i] = 255; // red left half
+        } else {
+          raw[i + 2] = 255; // blue right half
+        }
+      }
+    }
+    const orientedPath = path.join(mediaDir, "oriented.jpg");
+    await sharp(raw, { raw: { width, height, channels: 3 } })
+      .jpeg()
+      .withMetadata({ orientation: 6 })
+      .toFile(orientedPath);
+
+    const url = await thumbnailer.getOrCreateThumb(orientedPath, "oriented.jpg", "image");
+    const thumbPath = path.join(dataDir, ".media-thumbs", path.basename(url));
+    const { data } = await sharp(thumbPath).raw().toBuffer({ resolveWithObject: true });
+    const size = thumbnailer.THUMB_SIZE;
+    // Top-right sample: red confirms the 90° CW rotation was applied
+    // (top-half red after rotation); blue would mean it wasn't (resize ran
+    // on the raw, still-landscape pixels, where the right half is blue).
+    const idx = (Math.round(size * 0.2) * size + Math.round(size * 0.8)) * 3;
+    expect(data[idx]).toBeGreaterThan(150); // red channel
+    expect(data[idx + 2]).toBeLessThan(100); // blue channel
+  });
 });
