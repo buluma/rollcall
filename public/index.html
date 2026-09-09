@@ -36,6 +36,10 @@
                 <span class="sidebar-icon" aria-hidden="true">&#128257;</span>
                 <span class="sidebar-label">Duplicates</span>
             </button>
+            <button class="sidebar-item" data-tab="following">
+                <span class="sidebar-icon" aria-hidden="true">&#128101;</span>
+                <span class="sidebar-label">Following</span>
+            </button>
             <button class="sidebar-item" data-tab="overview">
                 <span class="sidebar-icon" aria-hidden="true">&#127909;</span>
                 <span class="sidebar-label">Overview</span>
@@ -121,6 +125,17 @@
                 </div>
                 <div id="dup-groups"></div>
                 <p id="dup-empty-state" class="empty-state" hidden>No duplicates found &#8212; run a scan to check.</p>
+            </div>
+
+            <div class="tab-content" id="tab-following">
+                <div class="tab-toolbar">
+                    <input id="following-username" class="search-input" type="text" placeholder="TikTok handle&#8230;" />
+                    <button id="following-load-btn" type="button">Load following</button>
+                    <span id="following-status" class="dup-scan-status" role="status"></span>
+                </div>
+                <div id="following-list" class="following-list"></div>
+                <button id="following-more-btn" type="button" hidden>Load more</button>
+                <p id="following-empty-state" class="empty-state" hidden>No following list loaded yet.</p>
             </div>
 
             <div class="tab-content" id="tab-overview">

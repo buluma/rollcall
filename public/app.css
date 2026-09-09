@@ -1220,6 +1220,83 @@ button.tag-chip:hover {
     margin: 0;
 }
 
+/* ── Following tab ── */
+.following-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 16px;
+}
+.following-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card-bg);
+}
+.following-card.in-library {
+    border-color: var(--accent);
+}
+.following-badge {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 10px;
+    background: var(--border);
+    color: var(--muted);
+}
+.following-card.in-library .following-badge {
+    background: var(--accent);
+    color: #fff;
+}
+.following-avatar {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: var(--border);
+    margin-bottom: 8px;
+}
+.following-nickname {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+}
+.following-handle {
+    font-size: 12px;
+    color: var(--muted);
+    text-decoration: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+}
+.following-handle:hover {
+    text-decoration: underline;
+}
+.following-person-link {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--accent);
+    text-decoration: none;
+}
+.following-person-link:hover {
+    text-decoration: underline;
+}
+#following-more-btn {
+    display: block;
+    margin: 20px auto 0;
+}
+
 /* ── Toolbar (tab toolbar) ── */
 .tab-toolbar {
     display: flex;

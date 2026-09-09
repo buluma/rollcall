@@ -16,6 +16,7 @@ jest.mock('../lib/tiktokClient', () => ({
 jest.mock('../lib/tiktokProfileScraper', () => ({
     getProfileWithPosts: jest.fn(),
     getProfile: jest.fn(),
+    fetchFollowingViaTikwmApi: jest.fn(),
 }));
 jest.mock('../lib/tiktokDownload', () => ({ downloadMedia: jest.fn(), refreshMeta: jest.fn() }));
 jest.mock('../lib/mediaMeta', () => ({
@@ -265,6 +266,117 @@ describe('tiktokRoutes', () => {
 
             expect(res.status).toBe(502);
             expect(res.body.error).toBe('secUid_not_found');
+        });
+    });
+
+    describe('GET /tiktok/following', () => {
+        beforeEach(() => {
+            mediaMeta.getAllMediaMeta.mockReturnValue({});
+        });
+
+        it('defaults to config.TIKWM_FOLLOWING_USERNAME and passes count/cursor through', async () => {
+            tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
+                ok: true,
+                users: [{ uid: '1', uniqueId: 'someuser', secUid: 'sec', nickname: 'Some User', avatar: null }],
+                hasMore: false,
+                cursor: 30,
+            });
+
+            const res = await request(buildApp()).get('/tiktok/following?count=30&cursor=0');
+
+            expect(res.status).toBe(200);
+            expect(res.body.ok).toBe(true);
+            expect(res.body.username).toBe('shadowwalker652');
+            expect(res.body.users).toHaveLength(1);
+            expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledWith('shadowwalker652', {
+                count: 30,
+                cursor: 0,
+            });
+        });
+
+        it('flags inLibrary:true for a followed handle with downloaded media on file', async () => {
+            tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
+                ok: true,
+                users: [
+                    { uid: '1', uniqueId: 'alreadyhave', secUid: 'sec1', nickname: 'Already Have', avatar: null },
+                    { uid: '2', uniqueId: 'newperson', secUid: 'sec2', nickname: 'New Person', avatar: null },
+                ],
+                hasMore: false,
+                cursor: 30,
+            });
+            mediaMeta.getAllMediaMeta.mockReturnValue({
+                'file1.mp4': { authorHandle: '@alreadyhave' },
+            });
+
+            const res = await request(buildApp()).get('/tiktok/following');
+
+            expect(res.body.users).toEqual([
+                expect.objectContaining({ uniqueId: 'alreadyhave', inLibrary: true, personId: null }),
+                expect.objectContaining({ uniqueId: 'newperson', inLibrary: false, personId: null }),
+            ]);
+        });
+
+        it('prefers a matched Person record (sourceHandles) over the mediaMeta fallback, and surfaces personId/personName', async () => {
+            tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
+                ok: true,
+                users: [{ uid: '1', uniqueId: 'knownperson', secUid: 'sec1', nickname: 'Known Person', avatar: null }],
+                hasMore: false,
+                cursor: 30,
+            });
+
+            const res = await request(buildApp({ getPersons: () => [
+                { id: 'person-1', name: 'Alice', sourceHandles: ['@knownperson'] },
+            ] })).get('/tiktok/following');
+
+            expect(res.body.users).toEqual([
+                expect.objectContaining({
+                    uniqueId: 'knownperson',
+                    inLibrary: true,
+                    personId: 'person-1',
+                    personName: 'Alice',
+                }),
+            ]);
+        });
+
+        it('honors a ?username= override', async () => {
+            tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
+                ok: true,
+                users: [],
+                hasMore: false,
+                cursor: 30,
+            });
+
+            const res = await request(buildApp()).get('/tiktok/following?username=otheruser');
+
+            expect(res.status).toBe(200);
+            expect(res.body.username).toBe('otheruser');
+            expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledWith('otheruser', {
+                count: undefined,
+                cursor: undefined,
+            });
+        });
+
+        it('503s when the API key is not configured', async () => {
+            tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
+                ok: false,
+                error: 'tikwm_api_key_not_configured',
+            });
+
+            const res = await request(buildApp()).get('/tiktok/following');
+
+            expect(res.status).toBe(503);
+            expect(res.body.error).toBe('tikwm_api_key_not_configured');
+        });
+
+        it('502s on other scraper failures', async () => {
+            tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
+                ok: false,
+                error: 'api_error:10401:Invalid API key in request',
+            });
+
+            const res = await request(buildApp()).get('/tiktok/following');
+
+            expect(res.status).toBe(502);
         });
     });
 
