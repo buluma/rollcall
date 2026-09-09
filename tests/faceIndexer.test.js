@@ -1167,6 +1167,102 @@ describe("rebuildPersons does not merge two different people who share one video
     expect(carol).toBeTruthy();
     expect(carol.name).not.toBe("Alice");
   });
+
+  // CodeRabbit review follow-up: when *every* file in a candidate person's
+  // history is currently pinned elsewhere, the person-side denominator
+  // (bestPersonUrlCount) hits 0 — and `bestOverlap > 0 / 2` is trivially
+  // true for any positive overlap, silently defeating the whole
+  // majority check for this one degenerate case.
+  test("a person whose entire history is pinned elsewhere can't win an overlap match at all", async () => {
+    fs.writeFileSync(path.join(mediaDir, "only-file.jpg"), "bytes-only");
+    fs.writeFileSync(path.join(mediaDir, "extra.jpg"), "bytes-extra");
+
+    const zedEmbedding = new Array(512).fill(0.1);
+    const strangerEmbedding = new Array(512).fill(0.4);
+    const extraEmbedding = new Array(512).fill(0.7);
+    fs.writeFileSync(
+      path.join(dataDir, "face-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [],
+        indexedUrls: [],
+        faces: [
+          // Zed's only known file, already pinned to him (e.g. by an
+          // earlier reassignFace()) — his mediaUrls total is 1, and it's
+          // entirely covered by a pinned face.
+          {
+            id: "fZedPinned",
+            mediaUrl: "/media-files/only-file.jpg",
+            personId: "pZed",
+            pinnedPersonId: "pZed",
+            embedding: zedEmbedding,
+            qualityScore: 0.9,
+          },
+          // A second, unrelated person's face detected in that same
+          // file — unpinned, so it goes through normal clustering.
+          {
+            id: "fStranger",
+            mediaUrl: "/media-files/only-file.jpg",
+            embedding: strangerEmbedding,
+            qualityScore: 0.9,
+          },
+        ],
+        persons: [
+          {
+            id: "pZed",
+            name: "Zed",
+            nameSource: "custom",
+            mediaUrls: ["/media-files/only-file.jpg"],
+            faceCount: 1,
+          },
+        ],
+      }),
+    );
+
+    jest.doMock("../lib/faceSidecarClient", () => ({
+      health: jest.fn().mockResolvedValue({ ok: true }),
+      detectFaces: jest.fn().mockResolvedValue({
+        ok: true,
+        faces: [
+          { x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: extraEmbedding },
+        ],
+      }),
+      // Only fStranger and the newly-detected extra face reach the
+      // clusterer (fZedPinned is excluded — it's pinned). fStranger
+      // resolves as its own singleton, sharing only-file.jpg with Zed
+      // by pure coincidence of both being in that one video.
+      clusterFaces: jest.fn(async () => ({
+        ok: true,
+        clusters: [{ memberIdxs: [0], faceCount: 1, centroid: null }],
+        noise: [1],
+      })),
+    }));
+
+    const faceIndexer = require("../lib/faceIndexer");
+    await faceIndexer.buildIndex([
+      { url: "/media-files/extra.jpg", type: "image" },
+    ]);
+
+    const persons = faceIndexer.getPersons();
+    const zed = persons.find((p) => p.id === "pZed");
+    expect(zed).toBeTruthy();
+    expect(zed.name).toBe("Zed");
+    expect(zed.mediaUrls).toEqual(["/media-files/only-file.jpg"]);
+    // The bug: fStranger silently merging into Zed doesn't change his
+    // mediaUrls (same file either way) but does bump his face count —
+    // this is the assertion that actually catches it.
+    expect(zed.count).toBe(1);
+
+    // fStranger must show up as their own person, sharing that one file
+    // with Zed rather than having been absorbed into his identity.
+    const stranger = persons.find(
+      (p) => p.id !== "pZed" && p.mediaUrls.includes("/media-files/only-file.jpg"),
+    );
+    expect(stranger).toBeTruthy();
+    expect(stranger.name).not.toBe("Zed");
+  });
 });
 
 describe("rebuildPersons defaults a new person's name to the TikTok handle their video came from", () => {
