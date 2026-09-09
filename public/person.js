@@ -602,7 +602,7 @@ async function loadPerson() {
       `/api/media/persons/${encodeURIComponent(id)}${query}`,
     );
     if (requestId !== loadPersonRequestId) return; // superseded by a newer request
-    document.title = `${person.name || person.id} — face-people-indexer`;
+    document.title = `${person.name || person.id} — Rollcall`;
 
     // person.name is free-text (renamed via the UI, could be anything)
     // — link to TikTok only when one of this person's own files carries

@@ -97,7 +97,7 @@ describe('mediaScanner.scanMediaDir merges in mediaMeta.js metadata', () => {
         origEnv = { ...process.env };
         mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-scanner-media-'));
         dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-scanner-data-'));
-        process.env.FACE_DATA_DIR = dataDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
         jest.resetModules();
     });
 

@@ -27,12 +27,12 @@ describe("standalone server", () => {
   afterEach(() => {
     fs.rmSync(mediaDir, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
-    delete process.env.FACE_MEDIA_DIR;
-    delete process.env.FACE_DATA_DIR;
+    delete process.env.ROLLCALL_MEDIA_DIR;
+    delete process.env.ROLLCALL_DATA_DIR;
     delete process.env.INDEXER_AUTH_TOKEN;
   });
 
-  it("does not mount /api/media or the UI when FACE_MEDIA_DIR is unset", async () => {
+  it("does not mount /api/media or the UI when ROLLCALL_MEDIA_DIR is unset", async () => {
     const request = require("supertest");
     const { createApp } = require("../server");
     const app = createApp();
@@ -47,9 +47,9 @@ describe("standalone server", () => {
     expect(persons.status).toBe(404);
   });
 
-  it("mounts the UI and /api/media when FACE_MEDIA_DIR is set", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+  it("mounts the UI and /api/media when ROLLCALL_MEDIA_DIR is set", async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     const request = require("supertest");
     const { createApp } = require("../server");
     const app = createApp();
@@ -68,8 +68,8 @@ describe("standalone server", () => {
   });
 
   it("/api/media/media-list reflects the media dir without needing a scan", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     fs.writeFileSync(path.join(mediaDir, "a photo #1.jpg"), "bytes");
     const request = require("supertest");
     const { createApp } = require("../server");
@@ -85,8 +85,8 @@ describe("standalone server", () => {
   });
 
   it("DELETE /api/media/media removes the file from disk and out of media-list", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     fs.writeFileSync(path.join(mediaDir, "a.jpg"), "bytes");
     fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes");
     const request = require("supertest");
@@ -114,8 +114,8 @@ describe("standalone server", () => {
   // so DELETE /api/media/batch 501'd on the actual standalone server
   // despite faceIndexer.deleteMediaFiles existing and being unit-tested.
   it("DELETE /api/media/batch removes multiple files from disk and out of media-list", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     fs.writeFileSync(path.join(mediaDir, "a.jpg"), "bytes");
     fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes");
     fs.writeFileSync(path.join(mediaDir, "c.jpg"), "bytes");
@@ -139,8 +139,8 @@ describe("standalone server", () => {
   });
 
   it("DELETE /api/media/media 400s without a url, and for a path escaping the media dir", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     const request = require("supertest");
     const { createApp } = require("../server");
     const app = createApp();
@@ -155,8 +155,8 @@ describe("standalone server", () => {
   });
 
   it("/api/media/media-list paginates via ?limit=&offset=, clamped to sane bounds", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     for (let i = 0; i < 5; i++) {
       fs.writeFileSync(path.join(mediaDir, `photo-${i}.jpg`), "bytes");
     }
@@ -183,10 +183,10 @@ describe("standalone server", () => {
   });
 
   it("/api/media/persons paginates and filters by ?search=", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -225,10 +225,10 @@ describe("standalone server", () => {
   });
 
   it("/api/media/persons filters by ?minCount= (hiding singleton persons)", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -259,15 +259,15 @@ describe("standalone server", () => {
   });
 
   it("/api/media/persons-names returns every person as {id,name}, unpaginated", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     const many = Array.from({ length: 201 }, (_, i) => ({
       id: `p${i}`,
       name: `Person ${i}`,
       faceCount: 1,
     }));
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -291,10 +291,10 @@ describe("standalone server", () => {
   });
 
   it("/api/media/persons/:id returns the person with mediaUrls resolved to {url,type}, 404s if missing", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -333,11 +333,11 @@ describe("standalone server", () => {
   });
 
   it("enriches /api/media/persons/:id files and /api/media/media-list with stored mediaMeta", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     fs.writeFileSync(path.join(mediaDir, "clip.mp4"), "bytes");
     fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
+      path.join(dataDir, "rollcall-index.json"),
       JSON.stringify({
         version: 2,
         model: "buffalo_l",
@@ -409,8 +409,8 @@ describe("standalone server", () => {
   });
 
   it("serves cover/avatar thumbnails at /api/media/media-thumbs/*", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     const thumbsDir = path.join(dataDir, ".media-thumbs");
     fs.mkdirSync(thumbsDir, { recursive: true });
     fs.writeFileSync(path.join(thumbsDir, "x-cover.jpg"), "fake-jpeg-bytes");
@@ -424,8 +424,8 @@ describe("standalone server", () => {
   });
 
   it("gates /api/media and /media-files behind INDEXER_AUTH_TOKEN but leaves the UI open", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     process.env.INDEXER_AUTH_TOKEN = "secret123";
     const request = require("supertest");
     const { createApp } = require("../server");
@@ -454,8 +454,8 @@ describe("standalone server", () => {
   });
 
   it("also accepts the token via cookie, for <img>/<video> requests that cannot set headers", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     process.env.INDEXER_AUTH_TOKEN = "secret123";
     fs.writeFileSync(path.join(mediaDir, "photo.jpg"), "fake-image-bytes");
     const request = require("supertest");
@@ -473,9 +473,9 @@ describe("standalone server", () => {
     expect(rightCookie.status).toBe(200);
   });
 
-  it("/health reports sidecar+mediaDir status when FACE_MEDIA_DIR is set, and 503s when the sidecar is down", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+  it("/health reports sidecar+mediaDir status when ROLLCALL_MEDIA_DIR is set, and 503s when the sidecar is down", async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.doMock("../lib/faceSidecarClient", () => ({
       health: jest
         .fn()
@@ -500,8 +500,8 @@ describe("standalone server", () => {
   });
 
   it("/health returns 200 when the sidecar is reachable", async () => {
-    process.env.FACE_MEDIA_DIR = mediaDir;
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     jest.doMock("../lib/faceSidecarClient", () => ({
       health: jest.fn().mockResolvedValue({ ok: true }),
     }));
@@ -519,8 +519,8 @@ describe("standalone server", () => {
   });
 
   it("/api/media/media-list 500s (not a silent empty list) when the dir is unreadable", async () => {
-    process.env.FACE_MEDIA_DIR = path.join(mediaDir, "does-not-exist");
-    process.env.FACE_DATA_DIR = dataDir;
+    process.env.ROLLCALL_MEDIA_DIR = path.join(mediaDir, "does-not-exist");
+    process.env.ROLLCALL_DATA_DIR = dataDir;
     const request = require("supertest");
     const { createApp } = require("../server");
     const app = createApp();
@@ -566,8 +566,8 @@ describe("standalone server", () => {
     });
 
     it("indexes a download immediately when nothing else is running", async () => {
-      process.env.FACE_MEDIA_DIR = mediaDir;
-      process.env.FACE_DATA_DIR = dataDir;
+      process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+      process.env.ROLLCALL_DATA_DIR = dataDir;
       const request = require("supertest");
       const tiktokDownload = require("../lib/tiktokDownload");
       const faceIndexer = require("../lib/faceIndexer");
@@ -590,8 +590,8 @@ describe("standalone server", () => {
     });
 
     it("queues a download instead of dropping it when a scan is already running", async () => {
-      process.env.FACE_MEDIA_DIR = mediaDir;
-      process.env.FACE_DATA_DIR = dataDir;
+      process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+      process.env.ROLLCALL_DATA_DIR = dataDir;
       const request = require("supertest");
       const tiktokDownload = require("../lib/tiktokDownload");
       const faceIndexer = require("../lib/faceIndexer");
@@ -624,8 +624,8 @@ describe("standalone server", () => {
     });
 
     it("retries a batch that failed (buildIndex resolved with a retryable outcome), then succeeds", async () => {
-      process.env.FACE_MEDIA_DIR = mediaDir;
-      process.env.FACE_DATA_DIR = dataDir;
+      process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+      process.env.ROLLCALL_DATA_DIR = dataDir;
       const request = require("supertest");
       const tiktokDownload = require("../lib/tiktokDownload");
       const faceIndexer = require("../lib/faceIndexer");
@@ -661,8 +661,8 @@ describe("standalone server", () => {
     });
 
     it("gives up after MAX_INDEX_BATCH_RETRIES consecutive failures", async () => {
-      process.env.FACE_MEDIA_DIR = mediaDir;
-      process.env.FACE_DATA_DIR = dataDir;
+      process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+      process.env.ROLLCALL_DATA_DIR = dataDir;
       const request = require("supertest");
       const tiktokDownload = require("../lib/tiktokDownload");
       const faceIndexer = require("../lib/faceIndexer");
@@ -698,8 +698,8 @@ describe("standalone server", () => {
     // that batch can only ever produce the same result — the file is
     // already recorded as processed and won't even be re-attempted.
     it("does not retry a run that merely skipped a permanently-broken file", async () => {
-      process.env.FACE_MEDIA_DIR = mediaDir;
-      process.env.FACE_DATA_DIR = dataDir;
+      process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+      process.env.ROLLCALL_DATA_DIR = dataDir;
       const request = require("supertest");
       const tiktokDownload = require("../lib/tiktokDownload");
       const faceIndexer = require("../lib/faceIndexer");
@@ -742,8 +742,8 @@ describe("standalone server", () => {
     // retry attempt on it would let three such collisions discard the
     // batch entirely — exactly what queueing was meant to prevent.
     it("re-queues a batch that raced a scan instead of burning a retry on it", async () => {
-      process.env.FACE_MEDIA_DIR = mediaDir;
-      process.env.FACE_DATA_DIR = dataDir;
+      process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+      process.env.ROLLCALL_DATA_DIR = dataDir;
       const request = require("supertest");
       const tiktokDownload = require("../lib/tiktokDownload");
       const faceIndexer = require("../lib/faceIndexer");

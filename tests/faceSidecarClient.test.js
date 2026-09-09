@@ -22,7 +22,7 @@ describe('faceSidecarClient', () => {
 
     beforeEach(() => {
         jest.resetModules();
-        process.env.FACE_SIDECAR_URL = 'http://faces.local/';
+        process.env.ROLLCALL_SIDECAR_URL = 'http://faces.local/';
         tempFile = path.join(os.tmpdir(), `face-client-${Date.now()}-${Math.random()}.jpg`);
         fs.writeFileSync(tempFile, Buffer.from('fake-image'));
         global.fetch = jest.fn();
@@ -30,7 +30,7 @@ describe('faceSidecarClient', () => {
     });
 
     afterEach(() => {
-        delete process.env.FACE_SIDECAR_URL;
+        delete process.env.ROLLCALL_SIDECAR_URL;
         delete global.fetch;
         if (tempFile && fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
     });

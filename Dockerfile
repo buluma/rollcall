@@ -36,7 +36,7 @@ COPY . .
 RUN chown -R pwuser:pwuser /app
 USER pwuser
 
-# FACE_SIDECAR_URL is intentionally not set here — it defaults to
+# ROLLCALL_SIDECAR_URL is intentionally not set here — it defaults to
 # http://127.0.0.1:8011 (lib/config.js), which is wrong once this runs in a
 # container. Point it at the tgdl-faces sidecar reachable from inside the
 # container (e.g. http://host.docker.internal:8011 on Docker Desktop) via
@@ -44,8 +44,8 @@ USER pwuser
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8012 \
-    FACE_DATA_DIR=/data \
-    FACE_MEDIA_DIR=/data/media
+    ROLLCALL_DATA_DIR=/data \
+    ROLLCALL_MEDIA_DIR=/data/media
 
 # HOST=0.0.0.0 is a non-loopback bind — server.js refuses to start without
 # INDEXER_AUTH_TOKEN set, so that must be supplied at `docker run` / compose

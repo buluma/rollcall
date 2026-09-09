@@ -3,7 +3,7 @@
 // Standalone HTTP server for this package — meant to run on a Tailscale node
 // and be hit directly by clients like clipboard-vault-android, with no
 // WhatsApp/MessageForge hop in between. Serves the TikTok resolver routes,
-// and (when FACE_MEDIA_DIR is set) the face-indexing API plus a small
+// and (when ROLLCALL_MEDIA_DIR is set) the face-indexing API plus a small
 // built-in persons management UI at "/".
 //
 // Host apps that already have their own media scanner should keep embedding
@@ -21,7 +21,7 @@ const { scanMediaDir, MEDIA_EXTS } = require("./lib/mediaScanner");
 const logger = require("./lib/logger");
 
 const PORT = Number(process.env.PORT || 8012);
-const FACE_MEDIA_DIR = process.env.FACE_MEDIA_DIR || null;
+const ROLLCALL_MEDIA_DIR = process.env.ROLLCALL_MEDIA_DIR || null;
 
 // Defaults to loopback-only so a bare `npm start` never accidentally exposes
 // an unauthenticated API on the LAN/internet. Set HOST to a Tailscale
@@ -176,9 +176,9 @@ function createApp() {
   app.get("/health", async (req, res) => {
     const checks = { server: true };
 
-    if (FACE_MEDIA_DIR) {
+    if (ROLLCALL_MEDIA_DIR) {
       try {
-        fs.accessSync(FACE_MEDIA_DIR, fs.constants.R_OK);
+        fs.accessSync(ROLLCALL_MEDIA_DIR, fs.constants.R_OK);
         checks.mediaDir = true;
       } catch {
         checks.mediaDir = false;
@@ -201,16 +201,16 @@ function createApp() {
     "/tiktok",
     requireAuth,
     createTiktokRoutes({
-      downloadDir: FACE_MEDIA_DIR,
+      downloadDir: ROLLCALL_MEDIA_DIR,
       // Auto-index whatever a manual download just saved, same as the
       // UI's "Scan & index" button — fire-and-forget from the route's
       // perspective, queued (see queueForIndexing) so it isn't lost if
       // a scan is already running.
-      onDownloaded: FACE_MEDIA_DIR ? queueForIndexing : undefined,
+      onDownloaded: ROLLCALL_MEDIA_DIR ? queueForIndexing : undefined,
     }),
   );
 
-  if (FACE_MEDIA_DIR) {
+  if (ROLLCALL_MEDIA_DIR) {
     // Static UI shell is unauthenticated (it's just HTML/CSS/JS, and a
     // plain browser navigation can't attach a custom header anyway) —
     // the API calls it makes are what's gated below.
@@ -223,7 +223,7 @@ function createApp() {
       "/api/media",
       requireAuth,
       createFaceRoutes({
-        mediaDataDir: FACE_MEDIA_DIR,
+        mediaDataDir: ROLLCALL_MEDIA_DIR,
         scanMediaDir,
         mediaExts: MEDIA_EXTS,
         facesDir: faceIndexer.FACES_DIR,
@@ -248,7 +248,7 @@ function createApp() {
         getFavoriteMedia: faceIndexer.getFavoriteMedia,
       }),
     );
-    app.use("/media-files", requireAuth, express.static(FACE_MEDIA_DIR));
+    app.use("/media-files", requireAuth, express.static(ROLLCALL_MEDIA_DIR));
   }
 
   return app;
@@ -266,14 +266,14 @@ if (require.main === module) {
   const app = createApp();
   app.listen(PORT, HOST, () => {
     logger.info(
-      `face-people-indexer standalone server listening on ${HOST}:${PORT}`,
+      `Rollcall standalone server listening on ${HOST}:${PORT}`,
     );
     if (!AUTH_TOKEN) {
       logger.warn("INDEXER_AUTH_TOKEN not set — routes are unauthenticated.");
     }
-    if (!FACE_MEDIA_DIR) {
+    if (!ROLLCALL_MEDIA_DIR) {
       logger.warn(
-        "FACE_MEDIA_DIR not set — face-indexing API and UI are disabled.",
+        "ROLLCALL_MEDIA_DIR not set — face-indexing API and UI are disabled.",
       );
     }
   });
