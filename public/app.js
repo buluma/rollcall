@@ -74,7 +74,6 @@ let favoriteUrls = new Set();
 let favoriteMediaFiles = [];
 let photoSearchTerm = "";
 let photoSearchDebounce = null;
-let mediaPrefixFilter = null; // set when arriving from an Albums card click
 let mediaTags = [];
 let mediaTagFilter = null;
 let mediaTagsExpanded = false; // collapsed to MEDIA_TAG_COLLAPSE_LIMIT until toggled
@@ -188,11 +187,8 @@ async function refreshMedia(reset = true) {
     const tagParam = mediaTagFilter
       ? `&tag=${encodeURIComponent(mediaTagFilter)}`
       : "";
-    const prefixParam = mediaPrefixFilter
-      ? `&prefix=${encodeURIComponent(mediaPrefixFilter)}`
-      : "";
     const data = await fetchJson(
-      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${tagParam}${prefixParam}`,
+      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${tagParam}`,
     );
     if (requestId !== mediaRequestId) return;
     mediaFiles = reset ? data.files || [] : mediaFiles.concat(data.files || []);
@@ -241,13 +237,12 @@ function setTagFilter(tag) {
 // the same palette search while already filtered by that tag would
 // otherwise clear the filter instead of leaving it alone.
 //
-// Also clears any active search term/Albums prefix filter first — same
-// reasoning as renderFavMediaCard's tag-chip handler above: a leftover one
-// would silently AND with this tag filter and narrow the results in a way
+// Also clears any active search term first — same reasoning as
+// renderFavMediaCard's tag-chip handler above: a leftover one would
+// silently AND with this tag filter and narrow the results in a way
 // nothing on screen explains, since the palette's whole point is "show me
 // everything with this tag."
 function setTagFilterTo(tag) {
-  mediaPrefixFilter = null;
   photoSearchTerm = "";
   photoSearchInput.value = "";
   mediaTagFilter = tag;
@@ -1007,10 +1002,6 @@ function renderFavMediaCard(file) {
   // refreshMedia(true) is the only fetch, not two back to back.
   card.appendChild(
     renderMediaCardMeta(file, (tag) => {
-      // Clear a stale prefix filter (left over from an earlier Albums
-      // click) so it doesn't silently AND with this tag filter and
-      // narrow the results in a way nothing on screen explains.
-      mediaPrefixFilter = null;
       photoSearchInput.value = "";
       mediaTagFilter = tag;
       switchTab("photos");
@@ -1521,7 +1512,6 @@ mediaLoadMoreObserver.observe(mediaLoadMoreBtn);
 
 photoSearchInput.addEventListener("input", (e) => {
   photoSearchTerm = e.target.value;
-  mediaPrefixFilter = null; // typing a real search replaces an album's prefix filter
   clearTimeout(photoSearchDebounce);
   photoSearchDebounce = setTimeout(() => {
     refreshMedia(true);
@@ -1596,62 +1586,46 @@ sidebarItems.forEach((item) => {
   });
 });
 
-// ── Albums (placeholder) ──
+// ── Albums ──
+// Every downloaded file is named tiktok-<timestamp>-<hex>.{mp4,jpg} (see
+// lib/tiktokDownload.js) — grouping by first-letter-of-filename (the old
+// behavior here) dumped virtually the whole library into one "T" bucket.
+// Hashtags are the one piece of real per-file metadata already aggregated
+// server-side with counts (GET /api/media/tags, the same endpoint the
+// Library tab's own tag filter bar uses) and give an album real meaning:
+// people/topics that actually recur across the library.
 let albumSearchDebounce = null;
 
-// Fetches every page of /media-list (not just the first PAGE_SIZE) so an
-// album's item count — and which files it actually contains — reflects
-// the whole library, not whatever happened to load first.
-async function fetchAllMedia(search) {
-  const files = [];
-  let offset = 0;
-  for (;;) {
-    const data = await fetchJson(
-      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${encodeURIComponent(search)}`,
-    );
-    files.push(...(data.files || []));
-    offset += (data.files || []).length;
-    const total = typeof data.total === "number" ? data.total : files.length;
-    if (!data.files || !data.files.length || offset >= total) break;
-  }
-  return files;
-}
-
 async function loadAlbums() {
-  const term = albumSearchInput.value.trim();
+  const term = albumSearchInput.value.trim().toLowerCase();
   albumsGrid.innerHTML = "";
   albumsEmptyState.hidden = true;
-  const files = await fetchAllMedia(term);
-  const albums = {};
-  for (const file of files) {
-    const name = decodeURIComponent(file.url.split("/").pop() || file.url);
-    const letter = name.charAt(0).toUpperCase();
-    if (!albums[letter]) albums[letter] = [];
-    albums[letter].push(file);
-  }
-  const keys = Object.keys(albums).sort();
-  if (!keys.length) {
+  let tags = [];
+  try {
+    const data = await fetchJson("/api/media/tags");
+    tags = data.tags || [];
+  } catch (err) {
     albumsEmptyState.hidden = false;
+    albumsEmptyState.textContent = `Could not load albums: ${err.message}`;
     return;
   }
-  for (const letter of keys) {
+  if (term) tags = tags.filter((t) => t.tag.toLowerCase().includes(term));
+  if (!tags.length) {
+    albumsEmptyState.hidden = false;
+    albumsEmptyState.textContent = "No albums to display yet.";
+    return;
+  }
+  for (const { tag, count } of tags) {
     const card = document.createElement("div");
     card.className = "album-card";
-    card.innerHTML = `<h3>${letter}</h3><p>${albums[letter].length} item${albums[letter].length === 1 ? "" : "s"}</p>`;
+    card.innerHTML = `<h3>${tag}</h3><p>${count} item${count === 1 ? "" : "s"}</p>`;
+    // Same two-call sequence command-palette.js's tag-jump already uses —
+    // setTagFilterTo() (unlike setTagFilter()) always ends up filtered by
+    // this tag rather than toggling it off if already active, and clears
+    // any leftover search/prefix filter first.
     card.addEventListener("click", () => {
-      activeTab = "photos";
-      sidebarItems.forEach((item) =>
-        item.classList.toggle("active", item.dataset.tab === "photos"),
-      );
-      tabContents.forEach((content) =>
-        content.classList.toggle("active", content.id === "tab-photos"),
-      );
-      // Prefix (startsWith), not a substring search — otherwise
-      // clicking "A" would also pull in e.g. "banana.jpg".
-      photoSearchInput.value = letter;
-      photoSearchTerm = "";
-      mediaPrefixFilter = letter;
-      refreshMedia(true);
+      switchTab("photos");
+      setTagFilterTo(tag);
     });
     albumsGrid.appendChild(card);
   }
@@ -1684,8 +1658,8 @@ function saveOverviewMutePreference() {
   }
 }
 
-// Mirrors fetchAllMedia() (Albums, above) but against the unfiltered list —
-// Overview plays the whole library, not a search/tag/prefix subset.
+// Fetches every page of /media-list against the unfiltered list — Overview
+// plays the whole library, not a search/tag/prefix subset.
 async function loadOverviewMedia() {
   const files = [];
   let offset = 0;
