@@ -616,3 +616,115 @@ describe("PATCH /api/media/faces/:id", () => {
     expect(res.status).toBe(404);
   });
 });
+
+// dedupScanner isn't an injectable dependency of createFaceRoutes (unlike
+// scanMediaDir/getPersons/etc.) — it's required directly, same as
+// mediaMeta.js — so this exercises the real module against real files.
+// FACE_DATA_DIR must point at a temp dir (via jest.resetModules() + a fresh
+// require) or dedupScanner's hash cache would otherwise land in this repo's
+// own ./data directory.
+describe("POST /api/media/duplicates/scan", () => {
+  const sharp = require("sharp");
+  let mediaDir;
+  let dataDir;
+  let origEnv;
+
+  beforeEach(async () => {
+    origEnv = { ...process.env };
+    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-dup-route-media-"));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-dup-route-data-"));
+    process.env.FACE_MEDIA_DIR = mediaDir;
+    process.env.FACE_DATA_DIR = dataDir;
+    jest.resetModules();
+
+    await sharp({
+      create: { width: 32, height: 32, channels: 3, background: { r: 200, g: 0, b: 0 } },
+    })
+      .jpeg()
+      .toFile(path.join(mediaDir, "a.jpg"));
+    await sharp({
+      create: { width: 32, height: 32, channels: 3, background: { r: 200, g: 0, b: 0 } },
+    })
+      .jpeg()
+      .toFile(path.join(mediaDir, "b.jpg"));
+  });
+
+  afterEach(() => {
+    process.env = origEnv;
+    fs.rmSync(mediaDir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  test("returns groups of visually-duplicate files found in mediaDataDir", async () => {
+    const { createFaceRoutes } = require("../lib/faceRoutes");
+    const app = express();
+    app.use(express.json());
+    app.use(
+      "/api/media",
+      createFaceRoutes({
+        mediaDataDir: mediaDir,
+        scanMediaDir: (dir, base, out) => {
+          out.push({ url: "/media-files/a.jpg", type: "image" });
+          out.push({ url: "/media-files/b.jpg", type: "image" });
+        },
+        mediaExts: new Map([[".jpg", "image"]]),
+        facesBuildIndex: jest.fn(),
+        facesStatus: () => ({}),
+        getPersons: () => [],
+        getFaceCoverage: () => ({ indexed: [], detected: [] }),
+        renamePerson: () => true,
+        mergePerson: () => true,
+        deletePerson: () => true,
+        getPersonWithFaces: () => null,
+        rejectFace: () => true,
+        reassignFace: () => true,
+        unpinFace: () => true,
+        deleteMediaFile: () => ({ ok: true }),
+        linkPersonJid: () => true,
+        getFavorites: () => [],
+        toggleFavorite: () => true,
+      }),
+    );
+
+    const res = await request(app).post("/api/media/duplicates/scan");
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(2);
+    expect(res.body.groups.length).toBe(1);
+    expect(res.body.groups[0].files.map((f) => f.url).sort()).toEqual([
+      "/media-files/a.jpg",
+      "/media-files/b.jpg",
+    ]);
+  });
+
+  test("500s when mediaDataDir is unreadable", async () => {
+    const { createFaceRoutes } = require("../lib/faceRoutes");
+    const app = express();
+    app.use(express.json());
+    app.use(
+      "/api/media",
+      createFaceRoutes({
+        mediaDataDir: path.join(mediaDir, "does-not-exist"),
+        scanMediaDir: () => {},
+        mediaExts: new Map([[".jpg", "image"]]),
+        facesBuildIndex: jest.fn(),
+        facesStatus: () => ({}),
+        getPersons: () => [],
+        getFaceCoverage: () => ({ indexed: [], detected: [] }),
+        renamePerson: () => true,
+        mergePerson: () => true,
+        deletePerson: () => true,
+        getPersonWithFaces: () => null,
+        rejectFace: () => true,
+        reassignFace: () => true,
+        unpinFace: () => true,
+        deleteMediaFile: () => ({ ok: true }),
+        linkPersonJid: () => true,
+        getFavorites: () => [],
+        toggleFavorite: () => true,
+      }),
+    );
+
+    const res = await request(app).post("/api/media/duplicates/scan");
+    expect(res.status).toBe(500);
+  });
+});
