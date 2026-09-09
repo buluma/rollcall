@@ -549,7 +549,13 @@ function renderTiktokProfile(profile) {
   tiktokProfileEl.hidden = false;
 }
 
-async function loadTiktokProfile(handle) {
+// `requestId` is loadPerson()'s own request token (see loadPersonRequestId) —
+// a slow profile-summary scrape can still be in flight when a newer
+// loadPerson() call (another tag-filter click, or this same person reloading
+// after a face reassignment) lands and even fails, in which case this
+// function's eventual render must not clobber whatever that newer call
+// already put on screen. Same guard shape loadPerson() itself uses.
+async function loadTiktokProfile(handle, requestId) {
   if (!handle) {
     renderTiktokProfile(null);
     return;
@@ -557,15 +563,17 @@ async function loadTiktokProfile(handle) {
   const name = handle.replace(/^@/, "");
   const cached = getCachedTiktokProfile(name);
   if (cached) {
-    renderTiktokProfile(cached);
+    if (requestId === loadPersonRequestId) renderTiktokProfile(cached);
     return;
   }
-  renderTiktokProfile(null); // hide until it loads — no stale card from a previous page view
+  // hide until it loads — no stale card from a previous page view
+  if (requestId === loadPersonRequestId) renderTiktokProfile(null);
   try {
     const profile = await fetchJson(
       `/tiktok/profile-summary/${encodeURIComponent(name)}`,
     );
     setCachedTiktokProfile(name, profile);
+    if (requestId !== loadPersonRequestId) return; // superseded by a newer person load
     renderTiktokProfile(profile);
   } catch {
     // best-effort: a broken/rate-limited/private-account scrape just leaves
@@ -620,7 +628,7 @@ async function loadPerson() {
     } else {
       titleEl.textContent = person.name || person.id;
     }
-    loadTiktokProfile(handle);
+    loadTiktokProfile(handle, requestId);
     const confidence =
       typeof person.confidence === "number"
         ? `${Math.round(person.confidence * 100)}%`

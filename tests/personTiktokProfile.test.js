@@ -1,0 +1,177 @@
+'use strict';
+
+// public/person.js is a plain browser <script> (globals, not a CommonJS
+// module) that talks to document/window/fetch directly — there's no jsdom
+// test environment wired into this project (testEnvironment: node, see
+// package.json), so this runs the real file's source in a vm context
+// against a hand-rolled DOM stub covering just the element ids and node
+// methods person.js/common.js actually touch, rather than pulling in a new
+// devDependency for one regression test.
+//
+// Covers: loadTiktokProfile()'s render must not land after a newer
+// loadPerson() call has already superseded it (see loadPersonRequestId) —
+// a slow profile-summary scrape resolving after a *failed* reload of the
+// same person must not pop the stale TikTok card back up over the error
+// state that reload already rendered.
+
+const vm = require('vm');
+const fs = require('fs');
+const path = require('path');
+
+function makeElement(id) {
+    return {
+        id,
+        hidden: false,
+        innerHTML: '',
+        textContent: '',
+        children: [],
+        dataset: {},
+        classList: { add() {}, remove() {}, toggle() {} },
+        style: {},
+        appendChild(child) {
+            this.children.push(child);
+            return child;
+        },
+        append(...nodes) {
+            this.children.push(...nodes);
+        },
+        replaceChildren(...nodes) {
+            this.children = nodes;
+        },
+        addEventListener() {},
+        querySelector() {
+            return null;
+        },
+    };
+}
+
+// Every id person.js/common.js resolve via document.getElementById at
+// module-load time — missing any of these throws immediately (e.g.
+// facesToggleEl.addEventListener at the bottom of person.js).
+const ELEMENT_IDS = [
+    'person-title',
+    'person-meta',
+    'title-sep',
+    'person-error',
+    'person-tag-list',
+    'person-tag-filter',
+    'person-media-grid',
+    'person-empty-state',
+    'person-faces-toggle',
+    'person-faces-grid',
+    'person-tiktok-profile',
+];
+
+function buildSandbox() {
+    const elements = {};
+    for (const id of ELEMENT_IDS) elements[id] = makeElement(id);
+
+    // One deferred pair per in-flight fetch, queued per URL (FIFO) so the
+    // test can resolve/reject each call independently and out of order —
+    // that's the whole point of this race.
+    const pendingFetches = {};
+    function fetchStub(url) {
+        return new Promise((resolve, reject) => {
+            (pendingFetches[url] = pendingFetches[url] || []).push({ resolve, reject });
+        });
+    }
+    function resolveFetch(url, body) {
+        const next = (pendingFetches[url] || []).shift();
+        if (!next) throw new Error(`no pending fetch for ${url}`);
+        next.resolve({ ok: true, status: 200, json: async () => body });
+    }
+    function rejectFetch(url, err) {
+        const next = (pendingFetches[url] || []).shift();
+        if (!next) throw new Error(`no pending fetch for ${url}`);
+        next.reject(err);
+    }
+
+    const sessionStore = {};
+    const sandbox = {
+        console,
+        document: {
+            title: '',
+            body: { appendChild() {} },
+            getElementById: (id) => elements[id] || null,
+            createElement: (tag) => makeElement(`<${tag}>`),
+            cookie: '',
+        },
+        window: { location: { search: '?id=p1' } },
+        sessionStorage: {
+            getItem: (k) => (k in sessionStore ? sessionStore[k] : null),
+            setItem: (k, v) => {
+                sessionStore[k] = v;
+            },
+        },
+        localStorage: {
+            getItem: () => null,
+            setItem: () => {},
+        },
+        fetch: fetchStub,
+        URLSearchParams,
+        alert() {},
+        confirm: () => true,
+        prompt: () => null,
+    };
+    vm.createContext(sandbox);
+    return { sandbox, elements, resolveFetch, rejectFetch };
+}
+
+function loadPersonScript(sandbox) {
+    const commonSrc = fs.readFileSync(path.join(__dirname, '../public/common.js'), 'utf8');
+    const personSrc = fs.readFileSync(path.join(__dirname, '../public/person.js'), 'utf8');
+    vm.runInContext(commonSrc, sandbox, { filename: 'common.js' });
+    vm.runInContext(personSrc, sandbox, { filename: 'person.js' });
+}
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+describe('person.js TikTok profile card', () => {
+    it('does not render a delayed profile onto a person load that already failed', async () => {
+        const { sandbox, elements, resolveFetch, rejectFetch } = buildSandbox();
+        loadPersonScript(sandbox); // fires loadPerson() once, immediately (request #1)
+        await flush();
+
+        // Request #1's person fetch resolves with a file carrying a TikTok
+        // handle — this kicks off loadTiktokProfile('alice', 1), whose own
+        // fetch is left pending (not resolved yet) to simulate a slow scrape.
+        resolveFetch('/api/media/persons/p1', {
+            id: 'p1',
+            name: 'Alice',
+            count: 1,
+            total: 1,
+            confidence: 0.9,
+            tags: [],
+            faces: [],
+            files: [{ url: '/media/a.jpg', author: { handle: 'alice' } }],
+        });
+        await flush();
+        await flush();
+
+        expect(elements['person-tiktok-profile'].hidden).toBe(true); // still loading
+
+        // Request #2 — same person reloads (e.g. a face action) and fails.
+        sandbox.loadPerson();
+        await flush();
+        rejectFetch('/api/media/persons/p1', new Error('network error'));
+        await flush();
+        await flush();
+
+        expect(elements['person-error'].hidden).toBe(false);
+        expect(elements['person-tiktok-profile'].hidden).toBe(true);
+
+        // Request #1's slow profile-summary scrape finally resolves — its
+        // render must be dropped, not popped on top of #2's failure state.
+        resolveFetch('/tiktok/profile-summary/alice', {
+            ok: true,
+            uniqueId: 'alice',
+            nickname: 'Alice',
+            followerCount: 42,
+        });
+        await flush();
+        await flush();
+
+        expect(elements['person-tiktok-profile'].hidden).toBe(true);
+        expect(elements['person-tiktok-profile'].innerHTML).toBe('');
+    });
+});
