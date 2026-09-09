@@ -49,7 +49,12 @@ async function toggleFav(file) {
     } else {
       favoriteUrls.delete(url);
     }
-    const card = gridEl.querySelector(`[data-url="${url}"]`);
+    // Compare dataset.url in JS rather than interpolating the raw url into
+    // a CSS attribute selector — a url containing a literal `"` would
+    // otherwise break (or, worse, redirect) the selector.
+    const card = Array.from(gridEl.children).find(
+      (el) => el.dataset.url === url,
+    );
     if (card) {
       const btn = card.querySelector(".fav-btn");
       if (btn) {
@@ -113,6 +118,11 @@ function renderMediaCard(file) {
   emptyStateEl.hidden = true;
   const card = document.createElement("div");
   card.className = "media-card";
+  // toggleFav() looks the card back up by this after the favorite POST
+  // resolves, to patch its star in place — without it the lookup always
+  // missed, so only the (stale, pre-toggle) synchronous update below ever
+  // ran and the star never actually changed until the page was reloaded.
+  card.dataset.url = file.url;
 
   const thumb = document.createElement("div");
   thumb.className =
@@ -164,11 +174,10 @@ function renderMediaCard(file) {
     : "Add to favorites";
   favBtn.onclick = (e) => {
     e.stopPropagation();
+    // toggleFav() is async and patches this button itself (via
+    // card.dataset.url) once the favorite POST resolves — no synchronous
+    // update here, favoriteUrls hasn't been mutated yet at this point.
     toggleFav(file);
-    favBtn.textContent = favoriteUrls.has(file.url) ? "★" : "☆";
-    favBtn.title = favoriteUrls.has(file.url)
-      ? "Remove from favorites"
-      : "Add to favorites";
   };
   row.appendChild(favBtn);
 
