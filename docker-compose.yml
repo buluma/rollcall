@@ -14,6 +14,10 @@ services:
       # host (see ~/Library/LaunchAgents/com.buluma.tgdl-faces.plist) —
       # override via .env if the sidecar lives elsewhere.
       ROLLCALL_SIDECAR_URL: ${ROLLCALL_SIDECAR_URL:-http://host.docker.internal:8011}
+      # Optional — see .env.example. Unset leaves /tiktok/download-profile's
+      # post-listing broken (TikTok's own internal API for that is dead),
+      # same as before this existed.
+      TIKWM_API_KEY: ${TIKWM_API_KEY:-}
     volumes:
       # Host ./data already holds rollcall-index.json, .rollcall/, .media-thumbs/
       # and media/ in this layout (see ROLLCALL_DATA_DIR/ROLLCALL_MEDIA_DIR in

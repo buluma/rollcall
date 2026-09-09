@@ -364,6 +364,37 @@ describe('tiktokRoutes', () => {
             ]);
         }, 10000);
 
+        // The upstream provider (tikwmapi.com) doesn't strictly honor a low
+        // `count` — a `limit: 1` request can still come back with several
+        // videos (see fetchPostsViaTikwmApi's docstring) — so this route
+        // must re-slice to `limit` itself before downloading, not just
+        // trust the provider to have bounded its own response.
+        it('caps downloads at the requested limit even when the provider returns more videos than asked for', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true,
+                profile: { uniqueId: 'someuser' },
+                videos: [{ id: '111' }, { id: '222' }, { id: '333' }, { id: '444' }],
+            });
+            mediaMeta.getAllMediaMeta.mockReturnValue({});
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-x.mp4', type: 'video' }],
+            });
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media' }))
+                .post('/tiktok/download-profile')
+                .send({ username: 'someuser', limit: 1 });
+
+            expect(res.status).toBe(200);
+            expect(res.body).toMatchObject({ ok: true, processed: 1, downloaded: 1 });
+            expect(tiktokDownload.downloadMedia).toHaveBeenCalledTimes(1);
+            expect(tiktokDownload.downloadMedia).toHaveBeenCalledWith(
+                'https://www.tiktok.com/@someuser/video/111',
+                '/tmp/media',
+                { quality: undefined },
+            );
+        }, 10000);
+
         it('502s (not a masked empty success) when the profile loads but the posts fetch is what actually failed', async () => {
             tiktokScraper.getProfileWithPosts.mockResolvedValue({
                 ok: true, // profileResult.ok || postsResult.ok — profile alone is enough for this
