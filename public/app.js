@@ -1551,6 +1551,13 @@ async function loadFollowing(reset) {
   if (reset) {
     followingUsername = followingUsernameInput.value.trim();
     followingCount = FOLLOWING_PAGE_SIZE;
+    // Clear the old handle's cards before the request, not just on
+    // success — a failed reset (typo'd username, API error) must not
+    // leave the previous handle's list on screen looking current under
+    // a "Load failed" status.
+    followingUsers = [];
+    followingHasMore = false;
+    renderFollowing();
   } else {
     followingCount += FOLLOWING_PAGE_SIZE;
   }

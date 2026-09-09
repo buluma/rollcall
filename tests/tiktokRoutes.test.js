@@ -274,6 +274,23 @@ describe('tiktokRoutes', () => {
             mediaMeta.getAllMediaMeta.mockReturnValue({});
         });
 
+        it('falls back to config.TIKWM_FOLLOWING_USERNAME (not a 500) when ?username= is repeated', async () => {
+            tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
+                ok: true,
+                users: [],
+                hasMore: false,
+                total: 0,
+            });
+
+            const res = await request(buildApp()).get('/tiktok/following?username=a&username=b');
+
+            expect(res.status).toBe(200);
+            expect(res.body.username).toBe('shadowwalker652');
+            expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledWith('shadowwalker652', {
+                count: undefined,
+            });
+        });
+
         it('defaults to config.TIKWM_FOLLOWING_USERNAME and passes count through', async () => {
             tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
                 ok: true,
