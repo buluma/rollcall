@@ -60,6 +60,11 @@ const ELEMENT_IDS = [
     'person-faces-toggle',
     'person-faces-grid',
     'person-tiktok-profile',
+    'person-rename-btn',
+    'person-rename-row',
+    'person-rename-input',
+    'person-rename-save',
+    'person-rename-cancel',
 ];
 
 function buildSandbox() {
