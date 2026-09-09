@@ -1,5 +1,5 @@
 'use strict';
-/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle */
+/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, buildMediaThumbEl */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
@@ -269,6 +269,39 @@ function wireHoverPlay(video) {
         video.currentTime = 0;
         video.muted = true; // reset so the next hover attempts sound again
     });
+}
+
+// /api/media/thumb/<rel> (lib/thumbnailer.js) generates-and-caches a resized
+// grid thumbnail on first request, redirecting to the cached file after —
+// same rel/percent-encoding as /media-files/<rel>, so this is a plain
+// prefix swap. Only for the grid card's own <img>/<video poster>: <video
+// src> still needs the real file to play, and the lightbox's full-size view
+// (lightbox.js) intentionally keeps using file.coverUrl/the original file.
+function gridThumbUrl(fileUrl) {
+    return fileUrl.replace(/^\/media-files\//, '/api/media/thumb/');
+}
+
+// Builds the <img>/<video> thumbnail element shared by every media-card
+// grid (app.js's Photos + Favorites tabs, person.js's per-person grid) —
+// only the thumb source and video's poster/hover-play wiring live here;
+// each caller still builds its own surrounding .media-thumb wrapper and
+// click/selection handlers, which differ per grid.
+function buildMediaThumbEl(file) {
+    if (file.type === 'video') {
+        const video = document.createElement('video');
+        video.src = file.url;
+        video.preload = 'metadata';
+        video.muted = true;
+        video.playsInline = true; // otherwise iOS Safari hijacks hover-play into fullscreen
+        video.poster = gridThumbUrl(file.url);
+        wireHoverPlay(video);
+        return video;
+    }
+    const img = document.createElement('img');
+    img.src = gridThumbUrl(file.url);
+    img.alt = file.url;
+    img.loading = 'lazy';
+    return img;
 }
 
 // Collapse/expand for the #sidebar nav (shared by index.html and

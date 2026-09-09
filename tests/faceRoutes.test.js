@@ -802,3 +802,121 @@ describe("POST /api/media/duplicates/scan", () => {
     expect(res1.statusCode).toBe(200);
   });
 });
+
+// thumbnailer isn't an injectable dependency of createFaceRoutes (unlike
+// scanMediaDir/getPersons/etc.) — it's required directly, same as
+// mediaMeta.js/dedupScanner.js — so this exercises the real module against
+// real files. FACE_DATA_DIR must point at a temp dir (via jest.resetModules()
+// + a fresh require), same reasoning as the duplicates/scan describe above.
+describe("GET /api/media/thumb/*", () => {
+  const sharp = require("sharp");
+  let mediaDir;
+  let dataDir;
+  let origEnv;
+  let app;
+
+  beforeEach(async () => {
+    origEnv = { ...process.env };
+    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-thumb-route-media-"));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-thumb-route-data-"));
+    process.env.FACE_MEDIA_DIR = mediaDir;
+    process.env.FACE_DATA_DIR = dataDir;
+    jest.resetModules();
+
+    fs.mkdirSync(path.join(mediaDir, "sub"));
+    await sharp({
+      create: { width: 200, height: 200, channels: 3, background: { r: 10, g: 200, b: 40 } },
+    })
+      .jpeg()
+      .toFile(path.join(mediaDir, "sub", "a.jpg"));
+    fs.writeFileSync(path.join(mediaDir, "notes.txt"), "not media");
+
+    const { createFaceRoutes } = require("../lib/faceRoutes");
+    const mediaMeta = require("../lib/mediaMeta");
+    app = express();
+    app.use(
+      "/api/media",
+      createFaceRoutes({
+        mediaDataDir: mediaDir,
+        scanMediaDir: () => {},
+        mediaExts: new Map([[".jpg", "image"]]),
+        mediaThumbsDir: mediaMeta.THUMBS_DIR,
+        facesBuildIndex: jest.fn(),
+        facesStatus: () => ({}),
+        getPersons: () => [],
+        getFaceCoverage: () => ({ indexed: [], detected: [] }),
+        renamePerson: () => true,
+        mergePerson: () => true,
+        deletePerson: () => true,
+        getPersonWithFaces: () => null,
+        rejectFace: () => true,
+        reassignFace: () => true,
+        unpinFace: () => true,
+        deleteMediaFile: () => ({ ok: true }),
+        linkPersonJid: () => true,
+        getFavorites: () => [],
+        toggleFavorite: () => true,
+      }),
+    );
+  });
+
+  afterEach(() => {
+    process.env = origEnv;
+    fs.rmSync(mediaDir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  test("redirects to a generated grid thumbnail for a nested file", async () => {
+    const res = await request(app).get("/api/media/thumb/sub%2Fa.jpg");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toMatch(/^\/api\/media\/media-thumbs\/grid-[0-9a-f]{40}\.jpg$/);
+
+    const thumbPath = path.join(
+      dataDir,
+      ".media-thumbs",
+      path.basename(res.headers.location),
+    );
+    expect(fs.existsSync(thumbPath)).toBe(true);
+  });
+
+  test("falls back to the original file when it doesn't exist", async () => {
+    const res = await request(app).get("/api/media/thumb/missing.jpg");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/media-files/missing.jpg");
+  });
+
+  test("falls back to the original file for an unsupported extension", async () => {
+    const res = await request(app).get("/api/media/thumb/notes.txt");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/media-files/notes.txt");
+  });
+
+  test("400s a path-traversal attempt instead of reading outside mediaDataDir", async () => {
+    const res = await request(app).get("/api/media/thumb/..%2F..%2Fetc%2Fpasswd");
+    expect(res.status).toBe(400);
+  });
+
+  // The literal-path check above (path.resolve(absPath).startsWith(root))
+  // passes for a symlink living inside mediaDataDir even when the symlink
+  // itself points outside it — the symlink's own path is "in bounds", only
+  // what it resolves to isn't. Confirms the realpathSync re-check actually
+  // catches that instead of letting sharp/ffmpeg read (and publicly serve a
+  // thumbnail of) whatever the symlink points at.
+  test("400s a symlink inside mediaDataDir that escapes to a file outside it", async () => {
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-thumb-outside-"));
+    const outsideFile = path.join(outsideDir, "secret.jpg");
+    await sharp({
+      create: { width: 32, height: 32, channels: 3, background: { r: 1, g: 2, b: 3 } },
+    })
+      .jpeg()
+      .toFile(outsideFile);
+    fs.symlinkSync(outsideFile, path.join(mediaDir, "escape.jpg"));
+
+    try {
+      const res = await request(app).get("/api/media/thumb/escape.jpg");
+      expect(res.status).toBe(400);
+    } finally {
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+});
