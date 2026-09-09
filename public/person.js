@@ -345,6 +345,13 @@ async function loadPerson() {
 
   errorEl.hidden = true;
   gridEl.innerHTML = "";
+  // Same reasoning as gridEl above — cleared unconditionally before the
+  // fetch, not just on success, so a failure (most commonly this exact
+  // person having just been deleted by rejectFaceDetection() removing
+  // their last face) doesn't leave stale face crops for a person that no
+  // longer exists sitting on screen.
+  currentFaces = [];
+  renderFaces();
 
   try {
     const query = tagFilter ? `?tag=${encodeURIComponent(tagFilter)}` : "";

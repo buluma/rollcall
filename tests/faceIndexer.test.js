@@ -847,11 +847,13 @@ describe("deleteMediaFile", () => {
     expect(fs.existsSync(path.join(mediaDir, "untracked.jpg"))).toBe(false);
   });
 
-  test("getPersonFaces returns each of a person's faces with their own crop info", () => {
+  test("getPersonWithFaces returns the person plus each of their faces' own crop info", () => {
     seedIndex();
     const faceIndexer = require("../lib/faceIndexer");
 
-    expect(faceIndexer.getPersonFaces("personA")).toEqual([
+    const person = faceIndexer.getPersonWithFaces("personA");
+    expect(person).toMatchObject({ id: "personA", name: "Alice" });
+    expect(person.faces).toEqual([
       {
         id: "face1",
         cropUrl: "/api/media/face/face-multi.jpg",
@@ -867,10 +869,10 @@ describe("deleteMediaFile", () => {
     ]);
   });
 
-  test("getPersonFaces returns an empty array for an unknown/faceless person id", () => {
+  test("getPersonWithFaces returns null for an unknown person id", () => {
     seedIndex();
     const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.getPersonFaces("nope")).toEqual([]);
+    expect(faceIndexer.getPersonWithFaces("nope")).toBeNull();
   });
 
   test("rejectFace removes one face, keeps the person alive on remaining faces, and recomputes their stats/crop", () => {
@@ -885,7 +887,7 @@ describe("deleteMediaFile", () => {
     // solo-a.jpg dropped from mediaUrls — no remaining face of personA's
     // references it anymore (multi.jpg's face2 has none).
     expect(alice.mediaUrls).toEqual(["/media-files/multi.jpg"]);
-    expect(faceIndexer.getPersonFaces("personA")).toEqual([
+    expect(faceIndexer.getPersonWithFaces("personA").faces).toEqual([
       {
         id: "face1",
         cropUrl: "/api/media/face/face-multi.jpg",
@@ -898,6 +900,66 @@ describe("deleteMediaFile", () => {
     // untouched — rejectFace removes the detection, not the media.
     expect(fs.existsSync(path.join(facesDir, "face-solo-a.jpg"))).toBe(false);
     expect(fs.existsSync(path.join(mediaDir, "solo-a.jpg"))).toBe(true);
+  });
+
+  // seedIndex() gives every face its own distinct mediaUrl — this covers
+  // the other branch of rejectFace's mediaUrls filter: two faces of the
+  // *same* person sharing one file (e.g. two people's faces both detected
+  // in one video frame, twice for personA by coincidence), where rejecting
+  // one of them must NOT drop that file from mediaUrls since the other
+  // still references it.
+  test("keeps a shared mediaUrl in the person's list when another of their faces still references it", () => {
+    fs.writeFileSync(path.join(mediaDir, "multi.jpg"), "bytes");
+    const facesDir = path.join(dataDir, ".faces");
+    fs.mkdirSync(facesDir, { recursive: true });
+    fs.writeFileSync(path.join(facesDir, "face-multi-x.jpg"), "crop");
+    fs.writeFileSync(path.join(facesDir, "face-multi-y.jpg"), "crop");
+    fs.writeFileSync(path.join(facesDir, "personA.jpg"), "crop");
+    fs.writeFileSync(
+      path.join(dataDir, "face-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: ["hash-multi"],
+        indexedUrls: ["/media-files/multi.jpg"],
+        faces: [
+          {
+            id: "faceX",
+            mediaUrl: "/media-files/multi.jpg",
+            personId: "personA",
+            embedding: embedding(0.1),
+            qualityScore: 0.9,
+            cropUrl: "/api/media/face/face-multi-x.jpg",
+          },
+          {
+            id: "faceY",
+            mediaUrl: "/media-files/multi.jpg",
+            personId: "personA",
+            embedding: embedding(0.15),
+            qualityScore: 0.6,
+            cropUrl: "/api/media/face/face-multi-y.jpg",
+          },
+        ],
+        persons: [
+          {
+            id: "personA",
+            name: "Alice",
+            faceUrl: "/api/media/face/personA.jpg",
+            mediaUrls: ["/media-files/multi.jpg"],
+            faceCount: 2,
+          },
+        ],
+      }),
+    );
+    const faceIndexer = require("../lib/faceIndexer");
+
+    const result = faceIndexer.rejectFace("faceY");
+    expect(result).toBe(true);
+
+    const alice = faceIndexer.getPersons().find((p) => p.id === "personA");
+    expect(alice.count).toBe(1);
+    expect(alice.mediaUrls).toEqual(["/media-files/multi.jpg"]);
   });
 
   test("rejectFace removes the person entirely (and their face crop) when their last face is rejected", () => {
