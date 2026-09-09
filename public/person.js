@@ -610,6 +610,7 @@ async function loadPerson() {
     if (requestId !== loadPersonRequestId) return; // superseded by a newer request
     document.title = `${person.name || person.id} — Rollcall`;
     currentPersonName = person.name || person.id;
+    currentPersonId = person.id;
     renameBtn.hidden = false;
 
     // person.name is free-text (renamed via the UI, could be anything)
@@ -641,7 +642,6 @@ async function loadPerson() {
     currentFiles = person.files || [];
     currentTags = person.tags || [];
     currentFaces = person.faces || [];
-    currentPersonId = person.id;
     await loadFavorites();
     await loadPersonNames();
     renderGrid();
