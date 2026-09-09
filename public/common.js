@@ -209,6 +209,7 @@ function renderMediaCardMeta(file, onTagClick) {
             const chip = document.createElement(onTagClick ? 'button' : 'span');
             chip.className = 'tag-chip';
             chip.textContent = tag;
+            chip.title = tag; // full text on hover — .tag-chip truncates long tags
             if (onTagClick) {
                 chip.type = 'button';
                 // Same reasoning as the author link above — this sits inside
