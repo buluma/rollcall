@@ -367,16 +367,6 @@ button:disabled { opacity: 0.5; cursor: default; }
     gap: 6px;
 }
 
-.person-actions select {
-    flex: 1;
-    min-width: 0;
-    padding: 6px 8px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--card-bg);
-    color: var(--text);
-}
-
 .empty-state {
     color: var(--muted);
     text-align: center;

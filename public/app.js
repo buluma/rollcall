@@ -1173,7 +1173,50 @@ async function refreshAllPersonNames() {
   }
 }
 
+// One shared <datalist> of every person in the library, backing every
+// card's "Merge into…" input — a library can hold hundreds of persons (a
+// plain <select> with hundreds of <option>s per card is unusable, same
+// problem person.js's "Move to…" picker had before it was fixed). Unlike
+// that picker (one page, one excluded "current" person), this page renders
+// many cards at once, each needing to exclude a different id (itself) —
+// so this list includes everyone, and each card's own change handler
+// rejects a resolved id that matches its own person instead.
+const MERGE_DATALIST_ID = "person-merge-options";
+let mergeNameToId = new Map();
+
+function buildMergeDatalist() {
+  const seenNames = new Set();
+  const dupNames = new Set();
+  for (const other of allPersonNames) {
+    const name = other.name || other.id;
+    if (seenNames.has(name)) dupNames.add(name);
+    seenNames.add(name);
+  }
+
+  let datalist = document.getElementById(MERGE_DATALIST_ID);
+  if (!datalist) {
+    datalist = document.createElement("datalist");
+    datalist.id = MERGE_DATALIST_ID;
+    document.body.appendChild(datalist);
+  }
+  datalist.innerHTML = "";
+  mergeNameToId = new Map();
+  for (const other of allPersonNames) {
+    const name = other.name || other.id;
+    // Same disambiguation as person.js's buildMoveDatalist — two persons
+    // can share a display name, so a plain label would silently resolve
+    // to whichever was inserted into the map last.
+    let label = dupNames.has(name) ? `${name} (${other.id.slice(-6)})` : name;
+    if (mergeNameToId.has(label)) label = `${name} (${other.id})`;
+    mergeNameToId.set(label, other.id);
+    const opt = document.createElement("option");
+    opt.value = label;
+    datalist.appendChild(opt);
+  }
+}
+
 function renderPersons() {
+  buildMergeDatalist();
   grid.innerHTML = "";
   emptyState.hidden = persons.length > 0;
   emptyState.textContent =
@@ -1241,22 +1284,21 @@ function renderPersonCard(person) {
   const actions = document.createElement("div");
   actions.className = "person-actions";
 
-  const mergeSelect = document.createElement("select");
-  const placeholderOpt = document.createElement("option");
-  placeholderOpt.textContent = "Merge into…";
-  placeholderOpt.value = "";
-  mergeSelect.appendChild(placeholderOpt);
-  for (const other of allPersonNames) {
-    if (other.id === person.id) continue;
-    const opt = document.createElement("option");
-    opt.value = other.id;
-    opt.textContent = other.name || other.id;
-    mergeSelect.appendChild(opt);
-  }
-  mergeSelect.onchange = () => {
-    if (mergeSelect.value) mergePerson(person.id, mergeSelect.value);
-  };
-  actions.appendChild(mergeSelect);
+  const mergeInput = document.createElement("input");
+  mergeInput.type = "text";
+  mergeInput.placeholder = "Merge into…";
+  mergeInput.setAttribute("list", MERGE_DATALIST_ID);
+  mergeInput.setAttribute("aria-label", `Merge ${person.name || person.id} into another person`);
+  // Same shape as person.js's "Move to…" input: fires only once the typed
+  // text resolves to a real (and different) person, so mid-typing
+  // keystrokes never trigger it — merging someone into themselves is
+  // meaningless, so that resolves but is treated the same as unresolved.
+  mergeInput.addEventListener("change", () => {
+    const targetId = mergeNameToId.get(mergeInput.value);
+    if (targetId && targetId !== person.id) mergePerson(person.id, targetId);
+    else mergeInput.value = "";
+  });
+  actions.appendChild(mergeInput);
 
   const deleteBtn = document.createElement("button");
   deleteBtn.textContent = "Delete";
