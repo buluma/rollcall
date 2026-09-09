@@ -2,6 +2,7 @@
 
 const titleEl = document.getElementById("person-title");
 const metaEl = document.getElementById("person-meta");
+const titleSepEl = document.getElementById("title-sep");
 const errorEl = document.getElementById("person-error");
 const tagListEl = document.getElementById("person-tag-list");
 const tagFilterEl = document.getElementById("person-tag-filter");
@@ -224,6 +225,7 @@ async function loadPerson() {
   const id = new URLSearchParams(window.location.search).get("id");
   if (!id) {
     titleEl.textContent = "No person specified";
+    titleSepEl.hidden = true;
     errorEl.hidden = false;
     errorEl.textContent =
       "This page needs a ?id= in the URL — go back and click a person’s photo.";
@@ -264,6 +266,7 @@ async function loadPerson() {
       `${person.count} face${person.count === 1 ? "" : "s"} · confidence ${confidence} · ` +
       `${person.total} media file${person.total === 1 ? "" : "s"}` +
       (tagFilter ? ` matching ${tagFilter}` : "");
+    titleSepEl.hidden = false;
 
     currentFiles = person.files || [];
     currentTags = person.tags || [];
@@ -274,6 +277,7 @@ async function loadPerson() {
     // Also the expected path once the last file for this person gets
     // deleted — the person itself is gone (404), not a real failure.
     titleEl.textContent = "Could not load person";
+    titleSepEl.hidden = true;
     errorEl.hidden = false;
     errorEl.textContent = err.message;
   }
