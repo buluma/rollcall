@@ -727,4 +727,78 @@ describe("POST /api/media/duplicates/scan", () => {
     const res = await request(app).post("/api/media/duplicates/scan");
     expect(res.status).toBe(500);
   });
+
+  // scanAndGroup() does a full load-cache/hash/save-cache cycle — two
+  // concurrent runs would each start from the same cache snapshot, and
+  // whichever finishes last clobbers the other's freshly computed hashes.
+  // Calls the route handler directly (no HTTP round trip) so the two
+  // "concurrent" calls have deterministic ordering: a handler runs
+  // synchronously up to its first await, so by the time the call
+  // expression below returns, dupeScanRunning is already set for the
+  // second call to see — no network timing to race.
+  test("409s a second scan started while one is already running", async () => {
+    // The top-level `require("../lib/faceRoutes")` used by earlier tests in
+    // this file already cached the real dedupScanner — reset the registry
+    // so mocking it below actually takes effect for this test's require.
+    jest.resetModules();
+    let releaseScan;
+    const scanGate = new Promise((resolve) => {
+      releaseScan = resolve;
+    });
+    jest.doMock("../lib/dedupScanner", () => ({
+      scanAndGroup: jest.fn(() => scanGate.then(() => [])),
+    }));
+
+    const { createFaceRoutes } = require("../lib/faceRoutes");
+    const router = createFaceRoutes({
+      mediaDataDir: mediaDir,
+      scanMediaDir: () => {},
+      mediaExts: new Map([[".jpg", "image"]]),
+      facesBuildIndex: jest.fn(),
+      facesStatus: () => ({}),
+      getPersons: () => [],
+      getFaceCoverage: () => ({ indexed: [], detected: [] }),
+      renamePerson: () => true,
+      mergePerson: () => true,
+      deletePerson: () => true,
+      getPersonWithFaces: () => null,
+      rejectFace: () => true,
+      reassignFace: () => true,
+      unpinFace: () => true,
+      deleteMediaFile: () => ({ ok: true }),
+      linkPersonJid: () => true,
+      getFavorites: () => [],
+      toggleFavorite: () => true,
+    });
+
+    const layer = router.stack.find(
+      (l) => l.route?.path === "/duplicates/scan" && l.route.methods.post,
+    );
+    const handle = layer.route.stack[0].handle;
+
+    function fakeRes() {
+      const res = { statusCode: 200 };
+      res.status = (code) => {
+        res.statusCode = code;
+        return res;
+      };
+      res.json = (body) => {
+        res.body = body;
+        return res;
+      };
+      return res;
+    }
+
+    const res1 = fakeRes();
+    const pending1 = handle({}, res1);
+    const res2 = fakeRes();
+    await handle({}, res2);
+
+    expect(res2.statusCode).toBe(409);
+    expect(res2.body.error).toMatch(/already running/);
+
+    releaseScan();
+    await pending1;
+    expect(res1.statusCode).toBe(200);
+  });
 });

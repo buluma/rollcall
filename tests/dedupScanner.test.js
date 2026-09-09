@@ -98,6 +98,21 @@ describe("dedupScanner", () => {
     expect(Object.keys(cache)).toEqual(["a.jpg"]);
   });
 
+  test("does not cache a failed hash, so a transient failure is retried next scan", async () => {
+    // A file scanMediaDir() saw but that fails to hash (corrupt, unreadable,
+    // missing ffmpeg for a video) must not poison the cache with a null
+    // entry keyed to its current mtime — that would look "fresh" forever
+    // and the file would never be retried once whatever broke is fixed.
+    fs.writeFileSync(path.join(mediaDir, "broken.jpg"), "not a real jpeg");
+    const files = [{ url: "/media-files/broken.jpg", type: "image" }];
+
+    const groups = await dedupScanner.scanAndGroup(mediaDir, files);
+    expect(groups).toEqual([]);
+
+    const cache = JSON.parse(fs.readFileSync(dedupScanner.HASH_FILE, "utf8"));
+    expect(cache["broken.jpg"]).toBeUndefined();
+  });
+
   test("returns no groups when nothing matches", async () => {
     const groups = await dedupScanner.scanAndGroup(mediaDir, [
       { url: "/media-files/c.jpg", type: "image" },
