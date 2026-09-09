@@ -143,6 +143,7 @@ function renderTagListBar() {
     chip.type = "button";
     chip.className = "tag-chip" + (tag === tagFilter ? " active" : "");
     chip.textContent = `${tag} (${count})`;
+    chip.title = `${tag} (${count})`; // full text on hover — .tag-chip truncates long tags
     chip.onclick = () => setTagFilter(tag === tagFilter ? null : tag);
     tagListEl.appendChild(chip);
   }

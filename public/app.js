@@ -281,6 +281,7 @@ function renderMediaTagListBar() {
     chip.type = "button";
     chip.className = "tag-chip" + (tag === mediaTagFilter ? " active" : "");
     chip.textContent = `${tag} (${count})`;
+    chip.title = `${tag} (${count})`; // full text on hover — .tag-chip truncates long tags
     chip.onclick = () => setTagFilter(tag);
     mediaTagListEl.appendChild(chip);
   }
@@ -1618,6 +1619,7 @@ async function loadAlbums() {
   for (const { tag, count } of tags) {
     const card = document.createElement("div");
     card.className = "album-card";
+    card.title = tag; // full text on hover — .album-card h3 truncates long tags
     card.innerHTML = `<h3>${tag}</h3><p>${count} item${count === 1 ? "" : "s"}</p>`;
     // Same two-call sequence command-palette.js's tag-jump already uses —
     // setTagFilterTo() (unlike setTagFilter()) always ends up filtered by

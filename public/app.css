@@ -585,6 +585,17 @@ button:disabled { opacity: 0.5; cursor: default; }
     border: none;
     font: inherit;
     font-size: 10px;
+    /* TikTok captions can carry absurd keyword-stuffed hashtags (a single
+       "word" hundreds of characters long, e.g. #fyppppp...) — with no wrap
+       opportunity inside one flex item, that blows out the whole row/card
+       instead of staying inside it. Cap and ellipsize; chip.title (set at
+       every call site) carries the full text on hover. */
+    display: inline-block;
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: top;
 }
 
 button.tag-chip {
@@ -1317,6 +1328,14 @@ button.tag-chip:hover {
     border-radius: 10px;
     padding: 16px;
     cursor: pointer;
+    overflow: hidden;
+}
+/* Same reasoning as .tag-chip above — an album is titled by the hashtag
+   itself, so an absurdly long one needs the same truncation. */
+.album-card h3 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .album-card:hover {
     border-color: var(--accent);
