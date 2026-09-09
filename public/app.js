@@ -340,34 +340,231 @@ function formatMonthYear(unixSeconds) {
   }
 }
 
-function renderMedia() {
+// ── Virtualized media grid (Photos/Library tab) ──
+// mediaFiles grows into the hundreds/thousands as the library grows —
+// mounting every file's card into the DOM at once (the old behavior:
+// renderMedia() fully rebuilt the grid from scratch on every "load more",
+// keeping every previously-loaded card mounted forever) gets slow and
+// memory-heavy well before that, especially with <video> elements in play.
+// This windows the DOM instead: mediaFiles + date headers are packed into
+// logical "rows" matching how .media-grid's own CSS Grid auto-fill lays
+// them out, and only rows within the viewport (+ overscan) are ever
+// actually mounted. Two spacer elements, sized from measured row heights,
+// stand in for everything else — real DOM node count stays bounded
+// regardless of library size, while scrollbar size/position (and the
+// load-more sentinel's real position below the grid) stay correct.
+const MEDIA_MIN_CARD_WIDTH = 200; // matches .media-grid's minmax(200px, 1fr)
+const MEDIA_GRID_GAP = 14; // matches .media-grid's gap
+const MEDIA_OVERSCAN_ROWS = 4;
+const MEDIA_DEFAULT_ROW_HEIGHT = 360; // refined per-row once actually measured
+
+let mediaRows = []; // [{type:'header', label, monthYear} | {type:'cards', files:[...]}]
+// Parallel to mediaRows — each entry starts as an estimate and gets
+// overwritten with a real measured value the first time that row is
+// mounted, so spacer sizing (and therefore scroll math) gets more accurate
+// the more of the grid the user has actually scrolled past. Rows vary in
+// height (optional caption/tags/stats), so this is an approximation, not
+// pixel-perfect — acceptable for a scrollbar/spacer, not for content itself.
+let mediaRowHeights = [];
+let mediaVisibleStart = 0;
+let mediaVisibleEnd = -1; // inclusive; -1 means nothing mounted yet
+let mediaSpacerTop = null;
+let mediaSpacerBottom = null;
+let mediaColumnsPerRowCache = 1;
+
+function mediaColumnsPerRow() {
+  // Same formula CSS Grid's own `repeat(auto-fill, minmax(W, 1fr))` uses to
+  // decide column count from container width — has to match, or rows here
+  // won't correspond to the grid's actual visual rows.
+  const width = mediaGrid.clientWidth || 0;
+  const cols = Math.floor(
+    (width + MEDIA_GRID_GAP) / (MEDIA_MIN_CARD_WIDTH + MEDIA_GRID_GAP),
+  );
+  return Math.max(1, cols);
+}
+
+// Rebuilds mediaRows from mediaFiles (+ date headers, same placement rule
+// as before: a header before the first file of a new day) chunked into
+// rows of mediaColumnsPerRow() cards apiece. A "load more" append keeps
+// existing row boundaries valid (same order, same column count) so their
+// measured heights carry over; a column-count change (resize) invalidates
+// every row boundary, so heights reset to the estimate.
+function buildMediaRows() {
+  const columns = mediaColumnsPerRow();
+  const columnsChanged = columns !== mediaColumnsPerRowCache;
+  mediaColumnsPerRowCache = columns;
+
+  const rows = [];
+  let currentRowFiles = [];
+  let lastDayKey = null;
+  const flush = () => {
+    if (currentRowFiles.length) {
+      rows.push({ type: "cards", files: currentRowFiles });
+      currentRowFiles = [];
+    }
+  };
+  for (const file of mediaFiles) {
+    const dayKey = mediaDayKey(file.createdAt);
+    if (dayKey !== null && dayKey !== lastDayKey) {
+      flush();
+      rows.push({
+        type: "header",
+        label: formatDayHeader(file.createdAt) || "",
+        monthYear: formatMonthYear(file.createdAt) || "",
+      });
+      lastDayKey = dayKey;
+    }
+    currentRowFiles.push(file);
+    if (currentRowFiles.length === columns) flush();
+  }
+  flush();
+  mediaRows = rows;
+
+  if (columnsChanged) {
+    mediaRowHeights = mediaRows.map((row) =>
+      row.type === "header"
+        ? MEDIA_DEFAULT_ROW_HEIGHT / 6
+        : MEDIA_DEFAULT_ROW_HEIGHT,
+    );
+  } else {
+    if (mediaRowHeights.length > mediaRows.length) {
+      mediaRowHeights.length = mediaRows.length;
+    }
+    while (mediaRowHeights.length < mediaRows.length) {
+      const row = mediaRows[mediaRowHeights.length];
+      mediaRowHeights.push(
+        row.type === "header" ? MEDIA_DEFAULT_ROW_HEIGHT / 6 : MEDIA_DEFAULT_ROW_HEIGHT,
+      );
+    }
+  }
+}
+
+function mediaRowTop(index) {
+  let top = 0;
+  for (let i = 0; i < index; i++) top += mediaRowHeights[i];
+  return top;
+}
+
+function mediaTotalHeight() {
+  return mediaRowHeights.reduce((sum, h) => sum + h, 0);
+}
+
+function ensureMediaSpacers() {
+  if (!mediaSpacerTop) {
+    mediaSpacerTop = document.createElement("div");
+    mediaSpacerTop.className = "media-grid-spacer";
+  }
+  if (!mediaSpacerBottom) {
+    mediaSpacerBottom = document.createElement("div");
+    mediaSpacerBottom.className = "media-grid-spacer";
+  }
+}
+
+// Mounts real DOM for whichever rows now fall within the viewport (+
+// overscan) and resizes the two spacers so total scroll height stays
+// correct for rows that aren't mounted. `force` skips the "still the same
+// window, nothing to remount" shortcut — needed whenever mediaRows' actual
+// content changed (a fresh search/tag filter can reuse the same start/end
+// indices for entirely different files), not just when the viewport moved.
+function renderVisibleMediaRows(force) {
+  ensureMediaSpacers();
+  if (!mediaRows.length) {
+    mediaGrid.innerHTML = "";
+    mediaVisibleStart = 0;
+    mediaVisibleEnd = -1;
+    return;
+  }
+
+  const gridTop = mediaGrid.getBoundingClientRect().top + window.scrollY;
+  const viewTop = window.scrollY - gridTop;
+  const viewBottom = viewTop + window.innerHeight;
+
+  let start = 0;
+  let acc = 0;
+  while (start < mediaRows.length && acc + mediaRowHeights[start] < viewTop) {
+    acc += mediaRowHeights[start];
+    start++;
+  }
+  start = Math.max(0, start - MEDIA_OVERSCAN_ROWS);
+
+  let end = start;
+  acc = mediaRowTop(start);
+  while (end < mediaRows.length && acc < viewBottom) {
+    acc += mediaRowHeights[end];
+    end++;
+  }
+  end = Math.min(mediaRows.length - 1, end - 1 + MEDIA_OVERSCAN_ROWS);
+
+  if (!force && start === mediaVisibleStart && end === mediaVisibleEnd) {
+    mediaSpacerTop.style.height = `${mediaRowTop(mediaVisibleStart)}px`;
+    mediaSpacerBottom.style.height = `${mediaTotalHeight() - mediaRowTop(mediaVisibleEnd + 1)}px`;
+    return;
+  }
+
   mediaGrid.innerHTML = "";
+  mediaGrid.appendChild(mediaSpacerTop);
+  for (let i = start; i <= end; i++) {
+    const row = mediaRows[i];
+    if (row.type === "header") {
+      const header = document.createElement("div");
+      header.className = "media-date-header";
+      header.textContent = row.label;
+      mediaGrid.appendChild(header);
+    } else {
+      for (const file of row.files) mediaGrid.appendChild(renderMediaCard(file));
+    }
+  }
+  mediaGrid.appendChild(mediaSpacerBottom);
+
+  // Measure whichever of these rows just got (re)mounted — mediaGrid's
+  // children, minus the two spacers, are in the same order as mediaRows[
+  // start..end]. All cards in a row stretch to the same grid-row height
+  // (CSS Grid's default align-items: stretch), so sampling the first is
+  // enough.
+  let child = mediaSpacerTop.nextSibling;
+  for (let i = start; i <= end && child; i++) {
+    const row = mediaRows[i];
+    if (row.type === "header") {
+      // .media-date-header has a margin-top on every entry but the first
+      // overall row (see app.css) — approximate via row index, not
+      // "first mounted", since the first mounted row isn't necessarily
+      // the first row of the grid once windowed.
+      mediaRowHeights[i] = child.offsetHeight + (i > 0 ? 6 : 0);
+      child = child.nextSibling;
+    } else {
+      mediaRowHeights[i] = child.offsetHeight + MEDIA_GRID_GAP;
+      for (let c = 0; c < row.files.length && child; c++) child = child.nextSibling;
+    }
+  }
+
+  mediaSpacerTop.style.height = `${mediaRowTop(start)}px`;
+  mediaSpacerBottom.style.height = `${mediaTotalHeight() - mediaRowTop(end + 1)}px`;
+  mediaVisibleStart = start;
+  mediaVisibleEnd = end;
+}
+
+let mediaResizeRaf = null;
+function handleMediaResize() {
+  if (activeTab !== "photos") return;
+  if (mediaResizeRaf) return;
+  mediaResizeRaf = requestAnimationFrame(() => {
+    mediaResizeRaf = null;
+    const columnsBefore = mediaColumnsPerRowCache;
+    buildMediaRows();
+    renderVisibleMediaRows(mediaColumnsPerRowCache !== columnsBefore);
+    updateMediaDateIndicator();
+  });
+}
+window.addEventListener("resize", handleMediaResize, { passive: true });
+
+function renderMedia() {
   mediaEmptyState.hidden = mediaFiles.length > 0;
   mediaEmptyState.textContent = mediaTagFilter
     ? `No media matches ${mediaTagFilter}.`
     : "No media files yet — download something or drop files into FACE_MEDIA_DIR.";
 
-  // Files with no captured createdAt (predate the metadata feature, or
-  // weren't downloaded via /tiktok/download) render with no header at
-  // all — same "render nothing" convention renderMediaCardMeta already
-  // follows for other optional fields — rather than inventing an
-  // "Unknown date" bucket that'd be scattered wherever mtime placed them.
-  let lastDayKey = null;
-  const headerEls = [];
-  for (const file of mediaFiles) {
-    const dayKey = mediaDayKey(file.createdAt);
-    if (dayKey !== null && dayKey !== lastDayKey) {
-      const header = document.createElement("div");
-      header.className = "media-date-header";
-      header.textContent = formatDayHeader(file.createdAt) || "";
-      header.dataset.monthYear = formatMonthYear(file.createdAt) || "";
-      mediaGrid.appendChild(header);
-      headerEls.push(header);
-      lastDayKey = dayKey;
-    }
-    mediaGrid.appendChild(renderMediaCard(file));
-  }
-  mediaDateHeaders = headerEls;
+  buildMediaRows();
+  renderVisibleMediaRows(true);
   updateMediaDateIndicator();
 
   mediaLoadMoreBtn.hidden = mediaOffset >= mediaTotal;
@@ -457,32 +654,41 @@ async function bulkFavoriteSelectedMedia() {
 
 // Sticky "Month Year" indicator, updated from scroll position — shows
 // the month/year of the last date header scrolled past the page header,
-// like Photos apps' sticky section labels. mediaDateHeaders is rebuilt by
-// renderMedia() each time (grid is fully re-rendered, not patched).
-let mediaDateHeaders = [];
-
+// like Photos apps' sticky section labels. Computed from mediaRows/
+// mediaRowHeights (logical data), not from mounted DOM headers — the
+// windowed grid can easily have already unmounted the actual header this
+// needs (it's the one at/above the viewport's top edge, exactly the
+// region overscan drops first as the user scrolls further into a day's
+// section), so scanning real elements the way this used to would go
+// stale mid-scroll.
 function updateMediaDateIndicator() {
-  if (activeTab !== "photos" || !mediaDateHeaders.length) {
+  if (activeTab !== "photos" || !mediaRows.length) {
     mediaDateIndicatorEl.hidden = true;
     return;
   }
-  const threshold = 80; // roughly the fixed page header's height
+  const gridTop = mediaGrid.getBoundingClientRect().top + window.scrollY;
+  const threshold = window.scrollY - gridTop + 80; // roughly the fixed page header's height
   let current = null;
-  for (const el of mediaDateHeaders) {
-    if (el.getBoundingClientRect().top <= threshold) current = el;
-    else break; // headers are in top-to-bottom DOM/scroll order
+  let acc = 0;
+  for (let i = 0; i < mediaRows.length && acc <= threshold; i++) {
+    if (mediaRows[i].type === "header") current = mediaRows[i];
+    acc += mediaRowHeights[i];
   }
   if (!current) {
     mediaDateIndicatorEl.hidden = true;
     return;
   }
-  mediaDateIndicatorEl.textContent = current.dataset.monthYear;
+  mediaDateIndicatorEl.textContent = current.monthYear;
   mediaDateIndicatorEl.hidden = false;
 }
 
 window.addEventListener(
   "scroll",
-  () => requestAnimationFrame(updateMediaDateIndicator),
+  () =>
+    requestAnimationFrame(() => {
+      updateMediaDateIndicator();
+      if (activeTab === "photos") renderVisibleMediaRows(false);
+    }),
   { passive: true },
 );
 

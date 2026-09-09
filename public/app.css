@@ -352,6 +352,15 @@ button:disabled { opacity: 0.5; cursor: default; }
     gap: 14px;
 }
 
+/* Stand in for whichever rows the virtualized media grid isn't currently
+   mounting (see renderVisibleMediaRows in app.js) — height set from JS,
+   just needs to span the full row so it doesn't get treated as a card
+   column. */
+.media-grid-spacer {
+    grid-column: 1 / -1;
+    pointer-events: none;
+}
+
 .media-date-header {
     grid-column: 1 / -1;
     font-size: 14px;
