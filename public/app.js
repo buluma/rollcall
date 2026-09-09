@@ -940,7 +940,14 @@ async function startScan() {
   }
 }
 
-let downloadIndexingPending = false;
+// Which status element to report indexing completion/failure to — the
+// single-download flow's downloadStatus, or the whole-profile flow's
+// downloadProfileStatus — whichever one's download kicked off this
+// indexing run. null when no download-triggered indexing is pending (a
+// plain "Scan & index media" click never sets this, so pollWhileIndexing
+// just leaves the persons/media grids refreshed with no status text to
+// touch).
+let pendingIndexingStatusEl = null;
 const MAX_STATUS_FETCH_RETRIES = 5;
 
 async function pollWhileIndexing(staleRetries = 0) {
@@ -948,10 +955,11 @@ async function pollWhileIndexing(staleRetries = 0) {
   if (status === null) {
     if (staleRetries >= MAX_STATUS_FETCH_RETRIES) {
       scanBtn.disabled = false;
-      if (downloadIndexingPending) {
-        downloadIndexingPending = false;
-        downloadStatus.classList.add("error");
-        downloadStatus.textContent =
+      if (pendingIndexingStatusEl) {
+        const statusEl = pendingIndexingStatusEl;
+        pendingIndexingStatusEl = null;
+        statusEl.classList.add("error");
+        statusEl.textContent =
           "Could not confirm indexing finished — check status above.";
       }
       return;
@@ -967,15 +975,16 @@ async function pollWhileIndexing(staleRetries = 0) {
   await refreshCoverage();
   await refreshPersons();
   await refreshMedia();
-  if (downloadIndexingPending) {
-    downloadIndexingPending = false;
+  if (pendingIndexingStatusEl) {
+    const statusEl = pendingIndexingStatusEl;
+    pendingIndexingStatusEl = null;
     if (status.error) {
-      downloadStatus.classList.add("error");
-      downloadStatus.textContent = `Indexing failed: ${status.error}`;
+      statusEl.classList.add("error");
+      statusEl.textContent = `Indexing failed: ${status.error}`;
     } else {
-      downloadStatus.classList.remove("error");
-      downloadStatus.classList.add("success");
-      downloadStatus.textContent = "Indexing complete — see persons below.";
+      statusEl.classList.remove("error");
+      statusEl.classList.add("success");
+      statusEl.textContent = "Indexing complete — see persons below.";
     }
   }
 }
@@ -997,7 +1006,7 @@ async function startDownload() {
     downloadStatus.classList.add("success");
     downloadStatus.textContent = `Saved ${count} file${count === 1 ? "" : "s"}, indexing…`;
     downloadUrlInput.value = "";
-    downloadIndexingPending = true;
+    pendingIndexingStatusEl = downloadStatus;
     await refreshMedia();
     pollWhileIndexing();
   } catch (err) {
@@ -1031,7 +1040,7 @@ async function startProfileDownload() {
     downloadProfileStatus.classList.add("success");
     downloadProfileStatus.textContent = `@${result.username}: downloaded ${result.downloaded}, skipped ${result.skipped} already-saved${result.failed.length ? `, ${result.failed.length} failed` : ""}.`;
     if (result.downloaded > 0) {
-      downloadIndexingPending = true;
+      pendingIndexingStatusEl = downloadProfileStatus;
       await refreshMedia();
       pollWhileIndexing();
     }
@@ -1118,7 +1127,11 @@ downloadUrlInput.addEventListener("keydown", (e) => {
 });
 downloadProfileBtn.addEventListener("click", startProfileDownload);
 downloadProfileUsernameInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") startProfileDownload();
+  // A disabled button ignores clicks natively, but Enter here calls
+  // startProfileDownload() directly — without this check, mashing Enter
+  // mid-request would fire overlapping requests, bypassing the button's
+  // own in-progress guard.
+  if (e.key === "Enter" && !downloadProfileBtn.disabled) startProfileDownload();
 });
 
 // ── Sidebar toggle ── (shared with person.html — see common.js)

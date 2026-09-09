@@ -6,7 +6,13 @@ const express = require('express');
 // Factory mocks (rather than bare jest.mock(path)) so jest never has to
 // require the real modules — tiktokProfileScraper pulls in jsdom, which
 // ships ESM-only transitive deps that jest's CJS auto-mock loader chokes on.
-jest.mock('../lib/tiktokClient', () => ({ resolveVideo: jest.fn() }));
+jest.mock('../lib/tiktokClient', () => ({
+    resolveVideo: jest.fn(),
+    // Real (not mocked) implementation — pure regex, no dependencies, so
+    // reimplementing it here is safe and lets the download-profile tests
+    // below exercise the actual id-matching behavior rather than a stub.
+    extractVideoId: (url) => (url || '').match(/\/video\/(\d+)/)?.[1] || null,
+}));
 jest.mock('../lib/tiktokProfileScraper', () => ({ getProfileWithPosts: jest.fn() }));
 jest.mock('../lib/tiktokDownload', () => ({ downloadMedia: jest.fn(), refreshMeta: jest.fn() }));
 jest.mock('../lib/mediaMeta', () => ({
@@ -269,7 +275,7 @@ describe('tiktokRoutes', () => {
 
         // Real 1.5s pacing delay between downloads — same trade-off the
         // /refresh-meta tests above already make.
-        it('downloads new posts, skips already-downloaded ones by sourceUrl, and fires onDownloaded per download', async () => {
+        it('downloads new posts, skips already-downloaded ones by video id, and fires onDownloaded per download', async () => {
             tiktokScraper.getProfileWithPosts.mockResolvedValue({
                 ok: true,
                 profile: { uniqueId: 'someuser' },
@@ -309,6 +315,46 @@ describe('tiktokRoutes', () => {
                 { url: '/media-files/tiktok-2.mp4', type: 'video' },
             ]);
         }, 10000);
+
+        it('502s (not a masked empty success) when the profile loads but the posts fetch is what actually failed', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true, // profileResult.ok || postsResult.ok — profile alone is enough for this
+                profile: { uniqueId: 'someuser' },
+                videos: [],
+                errors: { profile: null, posts: 'api_error:undefined' },
+            });
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media' }))
+                .post('/tiktok/download-profile')
+                .send({ username: 'someuser' });
+
+            expect(res.status).toBe(502);
+            expect(res.body).toEqual({ ok: false, error: 'api_error:undefined' });
+            expect(tiktokDownload.downloadMedia).not.toHaveBeenCalled();
+        });
+
+        it('skips an already-downloaded video even when its stored sourceUrl is a different URL for the same video id', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true,
+                profile: { uniqueId: 'someuser' },
+                videos: [{ id: '111' }],
+            });
+            // A short link, an old handle, or just a differently-formatted
+            // URL — none of these string-match the canonical
+            // @someuser/video/111 this run would otherwise build, but it's
+            // still the same video id.
+            mediaMeta.getAllMediaMeta.mockReturnValue({
+                'existing.mp4': { sourceUrl: 'https://www.tiktok.com/@old_handle/video/111' },
+            });
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media' }))
+                .post('/tiktok/download-profile')
+                .send({ username: 'someuser' });
+
+            expect(res.status).toBe(200);
+            expect(res.body).toMatchObject({ downloaded: 0, skipped: 1 });
+            expect(tiktokDownload.downloadMedia).not.toHaveBeenCalled();
+        });
 
         it('reports a per-video download failure without aborting the rest', async () => {
             tiktokScraper.getProfileWithPosts.mockResolvedValue({
