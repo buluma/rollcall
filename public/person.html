@@ -90,6 +90,12 @@
             <p id="person-error" class="empty-state" hidden></p>
             <button id="person-faces-toggle" class="tag-list-toggle" type="button" hidden></button>
             <div id="person-faces-grid" class="face-review-grid" hidden></div>
+            <div id="person-faces-pending-bar" class="bulk-bar" hidden>
+                <span id="person-faces-pending-count"></span>
+                <span class="bulk-bar-hint">Enter to confirm &middot; Esc to cancel</span>
+                <button id="person-faces-confirm-reject" type="button" class="danger">Reject selected</button>
+                <button id="person-faces-cancel-reject" type="button">Cancel</button>
+            </div>
             <div id="person-tag-filter" class="tag-filter-bar" hidden></div>
             <div id="person-bulk-bar" class="bulk-bar" hidden>
                 <span id="person-bulk-count"></span>

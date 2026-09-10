@@ -783,7 +783,7 @@ button.tag-chip:hover {
 
 .face-review-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
     gap: 10px;
     margin-bottom: 16px;
 }
@@ -872,6 +872,27 @@ button.tag-chip:hover {
 }
 .face-review-card.is-cover img {
     border-color: var(--accent);
+}
+
+/* Keyboard review mode (j/k move focus, x marks/unmarks for removal, m
+   jumps to "Move to…") — .is-focused tracks the single card the j/k/x/m
+   keys act on; .is-pending-reject marks ones queued for the one-shot
+   confirm in #person-faces-pending-bar instead of rejectFaceDetection()'s
+   own per-click confirm(). */
+.face-review-card.is-focused img {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.face-review-card.is-pending-reject img {
+    outline: 2px solid var(--danger);
+    outline-offset: 2px;
+    opacity: 0.5;
+}
+
+.bulk-bar-hint {
+    color: var(--muted);
+    font-size: 12px;
 }
 
 .tag-filter-bar {
