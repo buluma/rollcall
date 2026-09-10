@@ -25,6 +25,9 @@ const bulkBarEl = document.getElementById("person-bulk-bar");
 const bulkCountEl = document.getElementById("person-bulk-count");
 const bulkFavoriteBtn = document.getElementById("person-bulk-favorite");
 const bulkDeleteBtn = document.getElementById("person-bulk-delete");
+const prevPersonBtn = document.getElementById("person-prev-btn");
+const nextPersonBtn = document.getElementById("person-next-btn");
+const mergeInput = document.getElementById("person-merge-input");
 
 let currentFiles = [];
 let currentTags = [];
@@ -48,6 +51,103 @@ async function loadPersonNames() {
     allPersonNames = [];
   }
 }
+
+// Prev/next among allPersonNames — the same id+name order the merge and
+// "Move to…" pickers already load (see loadPersonNames above), not
+// whatever search/filter/sort the People grid happened to have when this
+// page was opened from it. Good enough to browse the library without a
+// round trip through the grid; it just isn't guaranteed to match the
+// order that got you here.
+function wirePersonNav() {
+  const index = allPersonNames.findIndex((p) => p.id === currentPersonId);
+  const hasPrev = index > 0;
+  const hasNext = index >= 0 && index < allPersonNames.length - 1;
+  prevPersonBtn.hidden = allPersonNames.length < 2;
+  nextPersonBtn.hidden = allPersonNames.length < 2;
+  prevPersonBtn.disabled = !hasPrev;
+  nextPersonBtn.disabled = !hasNext;
+  prevPersonBtn.onclick = hasPrev
+    ? () => {
+        window.location.href = `/person.html?id=${encodeURIComponent(allPersonNames[index - 1].id)}`;
+      }
+    : null;
+  nextPersonBtn.onclick = hasNext
+    ? () => {
+        window.location.href = `/person.html?id=${encodeURIComponent(allPersonNames[index + 1].id)}`;
+      }
+    : null;
+}
+
+// Header "Merge into…" — same shape as app.js's per-card merge input and
+// this page's own buildMoveDatalist below (searchable text input backed
+// by a shared datalist, not a <select>, since a library can hold hundreds
+// of persons). Unlike the People grid, merging here has somewhere to send
+// the user afterward: their own page is gone once merged, so
+// mergeCurrentPerson() below redirects to the target instead of just
+// refreshing in place.
+const HEADER_MERGE_DATALIST_ID = "person-merge-options";
+let headerMergeNameToId = new Map();
+
+function buildHeaderMergeDatalist() {
+  const otherPersons = allPersonNames.filter((p) => p.id !== currentPersonId);
+  mergeInput.hidden = otherPersons.length === 0;
+  if (otherPersons.length === 0) return;
+
+  const seenNames = new Set();
+  const dupNames = new Set();
+  for (const other of otherPersons) {
+    const name = other.name || other.id;
+    if (seenNames.has(name)) dupNames.add(name);
+    seenNames.add(name);
+  }
+
+  let datalist = document.getElementById(HEADER_MERGE_DATALIST_ID);
+  if (!datalist) {
+    datalist = document.createElement("datalist");
+    datalist.id = HEADER_MERGE_DATALIST_ID;
+    document.body.appendChild(datalist);
+  }
+  datalist.innerHTML = "";
+  headerMergeNameToId = new Map();
+  for (const other of otherPersons) {
+    const name = other.name || other.id;
+    let label = dupNames.has(name) ? `${name} (${other.id.slice(-6)})` : name;
+    if (headerMergeNameToId.has(label)) label = `${name} (${other.id})`;
+    headerMergeNameToId.set(label, other.id);
+    const opt = document.createElement("option");
+    opt.value = label;
+    datalist.appendChild(opt);
+  }
+}
+
+async function mergeCurrentPerson(targetId) {
+  if (
+    !window.confirm(
+      "Merge this person into the selected one? This cannot be undone.",
+    )
+  ) {
+    mergeInput.value = "";
+    return;
+  }
+  try {
+    await fetchJson(`/api/media/persons/${encodeURIComponent(currentPersonId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mergeInto: targetId }),
+    });
+    window.location.href = `/person.html?id=${encodeURIComponent(targetId)}`;
+  } catch (err) {
+    alert(`Merge failed: ${err.message}`);
+    mergeInput.value = "";
+  }
+}
+
+mergeInput.addEventListener("change", () => {
+  const targetId = headerMergeNameToId.get(mergeInput.value);
+  if (targetId && targetId !== currentPersonId) mergeCurrentPerson(targetId);
+  else mergeInput.value = "";
+});
+
 // Bumped on every loadPerson() call; a response only gets to commit
 // currentFiles/currentTags/the rendered page if it's still the most
 // recently issued request — otherwise two tag clicks in quick succession
@@ -813,6 +913,8 @@ async function loadPerson() {
     currentFaces = person.faces || [];
     await loadFavorites();
     await loadPersonNames();
+    wirePersonNav();
+    buildHeaderMergeDatalist();
     renderGrid();
     renderFaces();
   } catch (err) {
@@ -825,6 +927,9 @@ async function loadPerson() {
     errorEl.hidden = false;
     errorEl.textContent = err.message;
     renderTiktokProfile(null);
+    prevPersonBtn.hidden = true;
+    nextPersonBtn.hidden = true;
+    mergeInput.hidden = true;
   }
 }
 
