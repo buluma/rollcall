@@ -1495,6 +1495,47 @@ describe("rebuildPersons defaults a new person's name to the TikTok handle their
       "@carol",
     ]);
   });
+
+  test("reads the handle from file.author.handle too, not just file.sourceHandle", async () => {
+    // mediaScanner.js's scanMediaDir() (the /index-faces rescan path) hands
+    // indexFile() a nested file.author.handle via mediaMeta.applyMediaMeta()
+    // — a different shape than tiktokDownload.js's onDownloaded hook, which
+    // sets a flat file.sourceHandle instead (covered by the test above).
+    // Both must resolve to the same handle so a rescan doesn't lose
+    // attribution a fresh download would have kept.
+    fs.writeFileSync(path.join(mediaDir, "rescanned.jpg"), "bytes");
+
+    const files = [
+      {
+        url: "/media-files/rescanned.jpg",
+        type: "image",
+        author: { name: "Kookie", handle: "@nze.kookie", avatarUrl: null },
+      },
+    ];
+
+    jest.doMock("../lib/faceSidecarClient", () => ({
+      health: jest.fn().mockResolvedValue({ ok: true }),
+      detectFaces: jest.fn(async () => ({
+        ok: true,
+        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.1) }],
+      })),
+      clusterFaces: jest.fn(async (faces) => ({
+        ok: true,
+        clusters: [{ memberIdxs: [0], faceCount: 1, centroid: null }].filter(
+          (c) => c.memberIdxs.every((i) => i < faces.length),
+        ),
+        noise: [],
+      })),
+    }));
+
+    const faceIndexer = require("../lib/faceIndexer");
+    await faceIndexer.buildIndex(files);
+
+    const persons = faceIndexer.getPersons();
+    expect(persons).toHaveLength(1);
+    expect(persons[0].name).toBe("@nze.kookie");
+    expect(persons[0].sourceHandles).toEqual(["@nze.kookie"]);
+  });
 });
 
 describe("deleteMediaFile", () => {
