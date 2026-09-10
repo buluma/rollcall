@@ -26,6 +26,8 @@ const sharedBrowserGlobals = {
     gridThumbUrl: 'readonly',
     isTypingTarget: 'readonly',
     showToast: 'readonly',
+    updateSidebarJobsIndicator: 'readonly',
+    startSidebarJobsPolling: 'readonly',
 };
 
 module.exports = [

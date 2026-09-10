@@ -1,5 +1,5 @@
 'use strict';
-/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, formatBytes, refreshStorageStats, buildMediaThumbEl, gridThumbUrl, isTypingTarget, showToast */
+/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, formatBytes, refreshStorageStats, buildMediaThumbEl, gridThumbUrl, isTypingTarget, showToast, updateSidebarJobsIndicator, startSidebarJobsPolling */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
@@ -421,4 +421,43 @@ function showToast(message, type = 'info') {
     toast.appendChild(dismiss);
     container.appendChild(toast);
     setTimeout(() => toast.remove(), type === 'error' ? 6000 : 4000);
+}
+
+// Indexing progress, visible from the sidebar regardless of which tab or
+// page (index.html/person.html) is currently open — previously only
+// visible on index.html's Library tab (its own status bar and Scan
+// button), so an indexing run started from another tab, another browser
+// session, or a cron-triggered download's own auto-index was invisible
+// unless the user happened to already be looking at Library.
+//
+// A pure DOM update, no fetch of its own — app.js already fetches
+// /api/media/index-status for its header status bar (see refreshStatus())
+// and passes that same result here, so index.html never double-fetches.
+function updateSidebarJobsIndicator(status) {
+    const el = document.getElementById('sidebar-jobs');
+    if (!el) return;
+    if (status && status.running) {
+        el.hidden = false;
+        el.textContent = `Indexing ${status.done}/${status.total}`;
+    } else {
+        el.hidden = true;
+    }
+}
+
+// person.html has no status bar/Scan button of its own to piggyback a
+// status fetch on (unlike app.js's refreshStatus()), so it needs its own
+// lightweight poll to keep the sidebar indicator live. 15s is frequent
+// enough to notice a run start/finish without hammering the endpoint from
+// a page that isn't otherwise doing anything with indexing status.
+function startSidebarJobsPolling() {
+    if (!document.getElementById('sidebar-jobs')) return;
+    async function poll() {
+        try {
+            updateSidebarJobsIndicator(await fetchJson('/api/media/index-status'));
+        } catch {
+            // Transient — leave whatever was showing, the next tick retries.
+        }
+    }
+    poll();
+    setInterval(poll, 15000);
 }
