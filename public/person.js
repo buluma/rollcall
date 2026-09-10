@@ -778,43 +778,21 @@ function renderMediaCard(file) {
     toggleFav(file);
   };
   row.appendChild(favBtn);
-
-  const deleteBtn = document.createElement("button");
-  deleteBtn.className = "danger media-delete-btn";
-  deleteBtn.textContent = "Delete";
-  deleteBtn.title = "Delete this file";
-  deleteBtn.onclick = () => deleteMediaFile(file);
-  row.appendChild(deleteBtn);
+  // No standalone per-card Delete here — same reasoning as app.js's
+  // Library tab: select mode + the bulk-delete bar (updateBulkBar/
+  // #person-bulk-delete) covers single-file deletes too.
 
   card.appendChild(row);
 
-  card.appendChild(renderMediaCardMeta(file, setTagFilter));
+  // Wrapped so app.css can collapse author/stats/caption/tags/date to a
+  // sliver by default and reveal them on hover/focus — same declutter as
+  // app.js's Library cards.
+  const metaWrap = document.createElement("div");
+  metaWrap.className = "media-card-meta";
+  metaWrap.appendChild(renderMediaCardMeta(file, setTagFilter));
+  card.appendChild(metaWrap);
 
   return card;
-}
-
-// Deleting the last file for this person means the person itself is gone
-// too (faceIndexer.deleteMediaFile drops a person with zero faces left) —
-// reload from the server rather than just splicing the card out, so the
-// page's title/meta/grid all stay consistent with what's actually left.
-async function deleteMediaFile(file) {
-  const label = decodeURIComponent(file.url.split("/").pop() || file.url);
-  if (
-    !window.confirm(
-      `Delete "${label}"? This removes the file from disk and cannot be undone.`,
-    )
-  )
-    return;
-  try {
-    await fetchJson("/api/media/media", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: file.url }),
-    });
-    await loadPerson();
-  } catch (err) {
-    alert(`Delete failed: ${err.message}`);
-  }
 }
 
 // GET /tiktok/profile-summary/:username scrapes the live TikTok profile page

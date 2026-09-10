@@ -730,6 +730,26 @@ button:disabled { opacity: 0.5; cursor: default; }
     gap: 4px;
 }
 
+/* Collapses author/stats/caption/tags/date to a sliver by default, revealed
+   on hover/focus — at a few hundred files, all of that always-on turns the
+   grid into a scrolling novel instead of a library. :focus-within (not
+   :focus) so tabbing into a tag chip or the author link inside it keeps the
+   block open, not just a raw :hover on the card itself. max-height (not
+   height) since the block's real height varies file to file — author-only
+   vs. author+stats+caption+tags+date. */
+.media-card-meta {
+    max-height: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: max-height 0.15s ease, opacity 0.1s ease;
+}
+
+.media-card:hover .media-card-meta,
+.media-card:focus-within .media-card-meta {
+    max-height: 220px;
+    opacity: 1;
+}
+
 .tag-chip {
     padding: 1px 6px;
     border-radius: 999px;
