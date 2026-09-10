@@ -112,7 +112,11 @@ function buildHeaderMergeDatalist() {
   for (const other of otherPersons) {
     const name = other.name || other.id;
     let label = dupNames.has(name) ? `${name} (${other.id.slice(-6)})` : name;
-    if (headerMergeNameToId.has(label)) label = `${name} (${other.id})`;
+    // A free-text person name can coincidentally match one of these
+    // generated labels — a single bump isn't guaranteed unique either, so
+    // keep going (extra "id" repeats can't collide with each other, they
+    // only get longer) until it actually is.
+    while (headerMergeNameToId.has(label)) label = `${label} (${other.id})`;
     headerMergeNameToId.set(label, other.id);
     const opt = document.createElement("option");
     opt.value = label;
