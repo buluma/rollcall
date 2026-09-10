@@ -64,11 +64,12 @@ function extractInitialBooleanAttrs(html, id) {
  * its real click/change handlers instead of calling internal functions
  * directly.
  */
-function makeElement(id) {
+function makeElement(id, tagName) {
     const listeners = {};
     let innerHTMLValue = '';
     const el = {
         id,
+        tagName,
         hidden: false,
         disabled: false,
         value: '',
@@ -166,6 +167,21 @@ function makeElement(id) {
         focus() {},
         scrollIntoView() {},
     };
+    // Just enough <video> surface for lightbox.js's play/pause dispatch
+    // (Space/k) and its 'ended'-driven auto-advance — not a real media
+    // element, nothing here actually plays anything.
+    if (tagName === 'VIDEO') {
+        el.paused = true;
+        el.muted = false;
+        el.play = () => {
+            el.paused = false;
+            return Promise.resolve();
+        };
+        el.pause = () => {
+            el.paused = true;
+        };
+        el.load = () => {};
+    }
     return el;
 }
 
@@ -232,6 +248,13 @@ function buildDomSandbox(htmlFileName, overrides = {}) {
         ...overrides.window,
     };
 
+    // Real (not no-op) listener storage — lightbox.js/command-palette.js
+    // both wire their keydown dispatch straight onto `document` at
+    // script-load time (there's no exported handler to call directly), so
+    // a test driving those needs `document.addEventListener` to actually
+    // register and `fireEvent()` (same shape as makeElement's) to invoke
+    // whatever got registered.
+    const documentListeners = {};
     const sandbox = {
         console,
         document: {
@@ -242,14 +265,22 @@ function buildDomSandbox(htmlFileName, overrides = {}) {
             hidden: false,
             fullscreenElement: null,
             getElementById: (id) => elements[id] || null,
-            createElement: (tag) => makeElement(`<${tag}>`),
+            createElement: (tag) => makeElement(`<${tag}>`, tag.toUpperCase()),
             createDocumentFragment: () => makeElement('#fragment'),
             querySelector: () => null,
             querySelectorAll: () => [],
             exitFullscreen: () => Promise.resolve(),
             cookie: '',
-            addEventListener() {},
-            removeEventListener() {},
+            addEventListener(type, handler) {
+                (documentListeners[type] = documentListeners[type] || []).push(handler);
+            },
+            removeEventListener(type, handler) {
+                documentListeners[type] = (documentListeners[type] || []).filter((h) => h !== handler);
+            },
+            fireEvent(type, eventProps = {}) {
+                const event = { type, preventDefault() {}, stopPropagation() {}, ...eventProps };
+                for (const handler of documentListeners[type] || []) handler(event);
+            },
         },
         localStorage: makeStorage(),
         sessionStorage: makeStorage(),
