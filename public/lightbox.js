@@ -14,12 +14,21 @@
 // options.favorite to openLightbox() — see its docstring below), i toggles
 // the metadata panel (author/caption/tags/faces-in-file/source link — same
 // data common.js's renderMediaCardMeta already puts on a grid card, plus a
-// GET /api/media/media-faces lookup this file adds), Tab stays trapped
-// inside the dialog.
+// GET /api/media/media-faces lookup this file adds), d deletes the current
+// file (only when the caller passed options.delete — see its docstring
+// below; the caller's own onDelete does the actual confirm()/request, same
+// as every other delete path in this app), Tab stays trapped inside the
+// dialog.
 
 (function () {
     let list = [];
     let index = 0;
+    // Bumped on every openLightbox() — deleteCurrentFile() awaits a
+    // confirm()+request round trip that can easily outlive the dialog it
+    // started in (close, reopen on a different file list while it's still
+    // pending), so it captures this before awaiting and checks it hasn't
+    // moved on before touching `list`/`index` at all.
+    let openToken = 0;
     let root = null;
     let stage = null;
     let counterEl = null;
@@ -51,6 +60,18 @@
     // null when a caller doesn't pass one, hiding the star entirely rather
     // than showing a button that does nothing.
     let favoriteOptions = null;
+    // { onDelete(url) => Promise<boolean> }, set per openLightbox() call —
+    // same reasoning as favoriteOptions: the lightbox has no delete logic
+    // of its own (no confirm(), no endpoint), it just calls the caller's
+    // own delete path (app.js's deleteMediaFile, person.js's
+    // deleteCurrentPersonMediaFile) and reacts to whether it actually
+    // happened. null when a caller doesn't pass one, disabling the 'd'
+    // shortcut entirely rather than trying a delete that goes nowhere.
+    let deleteOptions = null;
+    // Guards against a second 'd' press starting a second confirm()/request
+    // while the first is still in flight (awaiting the user's answer to the
+    // native confirm dialog counts as "in flight" too).
+    let deleteInFlight = false;
     // Standard WAI-ARIA dialog focus management: remember what had focus
     // before opening (so closing gives it back — e.g. the thumbnail that
     // was clicked/Enter-activated) and trap Tab inside the dialog while
@@ -178,6 +199,10 @@
         }
         if (e.key === 'i') {
             toggleMetaPanel();
+            return;
+        }
+        if (e.key === 'd' && deleteOptions) {
+            deleteCurrentFile();
         }
     }
 
@@ -240,6 +265,51 @@
         if (!file || !favoriteOptions) return;
         await favoriteOptions.onToggleFavorite(file.url);
         if (list[index] === file) updateFavBtn(); // still on the same item
+    }
+
+    // Delegates the actual delete (confirm() + request) to the caller's own
+    // onDelete, then reacts here based on whether it actually happened:
+    // splice this file out of the lightbox's own list and either show the
+    // next one or close if that was the last file. Deliberately doesn't
+    // wait on the caller's own grid to catch up (it reloads/refetches on
+    // its own schedule) — this list is this dialog's own copy, kept in
+    // sync independently so the lightbox doesn't have to know how each
+    // caller manages its state.
+    async function deleteCurrentFile() {
+        const token = openToken;
+        const targetList = list;
+        const file = list[index];
+        if (!file || !deleteOptions || deleteInFlight) return;
+        deleteInFlight = true;
+        let deleted = false;
+        try {
+            deleted = await deleteOptions.onDelete(file.url);
+        } finally {
+            deleteInFlight = false;
+        }
+        // A newer openLightbox() ran while the confirm()/request above was
+        // pending (closed and reopened on a different file list) — that
+        // session's own list/index, not this stale one, so there's nothing
+        // left here that's still safe to touch.
+        if (!deleted || token !== openToken) return;
+        // By identity, not the (possibly stale, if the user navigated
+        // during the pending request above) `index` captured at the top —
+        // this still finds the right entry even if the current pointer has
+        // since moved on to a different file.
+        const removeAt = targetList.indexOf(file);
+        if (removeAt === -1) return; // already gone somehow
+        targetList.splice(removeAt, 1);
+        if (!targetList.length) {
+            closeLightbox();
+            return;
+        }
+        // Keep showing whatever the user has since navigated to (if
+        // anything) rather than snapping back to the deleted file's old
+        // position — only shift the pointer when the removal actually
+        // affects where it points.
+        if (removeAt < index) index -= 1;
+        else if (index >= targetList.length) index = targetList.length - 1;
+        render();
     }
 
     function stopMedia() {
@@ -412,13 +482,24 @@
      * button and the 'f' shortcut against the caller's own favorites
      * state (app.js/person.js each already track their own). Omit it to
      * hide the star entirely rather than show one that does nothing.
+     *
+     * `options.delete`, if given, is `{ onDelete(url) => Promise<boolean> }`
+     * — wires up the 'd' shortcut; onDelete should do its own confirm()
+     * and request (same as every other delete path in this app) and
+     * resolve true only once the file is actually gone, so the lightbox
+     * knows to advance to the next file (or close, if that was the last
+     * one) rather than a cancelled confirm or failed request leaving
+     * nothing to react to. Omit it to disable the shortcut entirely.
      */
     function openLightbox(files, startIndex, options = {}) {
         build();
+        openToken++;
         previouslyFocused = document.activeElement;
         list = Array.isArray(files) ? files : [];
         index = Math.max(0, Math.min(startIndex || 0, list.length - 1));
         favoriteOptions = options.favorite || null;
+        deleteOptions = options.delete || null;
+        deleteInFlight = false;
         metaOpen = false;
         metaPanel.hidden = true;
         root.classList.remove('has-meta');

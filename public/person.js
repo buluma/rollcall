@@ -656,6 +656,35 @@ function updateBulkBar() {
   bulkCountEl.textContent = `${n} selected`;
 }
 
+// Single-file counterpart to bulkDeleteSelected below, for the lightbox's
+// 'd' shortcut (lightbox.js's options.delete.onDelete) — this page has no
+// per-card delete button of its own (only bulk-select), so this is the only
+// single-file delete path here. Returns true only once the file is
+// actually gone, same contract app.js's deleteMediaFile uses, so the
+// lightbox knows whether to advance/close versus a cancelled confirm() or a
+// failed request where nothing changed.
+async function deleteCurrentPersonMediaFile(url) {
+  const label = decodeURIComponent(url.split("/").pop() || url);
+  if (
+    !window.confirm(
+      `Delete "${label}"? This removes the file from disk and cannot be undone.`,
+    )
+  )
+    return false;
+  try {
+    await fetchJson("/api/media/media", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    await loadPerson();
+    return true;
+  } catch (err) {
+    showToast(`Delete failed: ${err.message}`, "error");
+    return false;
+  }
+}
+
 async function bulkDeleteSelected() {
   const urls = Array.from(selectedUrls);
   if (!urls.length) return;
@@ -726,6 +755,7 @@ function renderMediaCard(file) {
     const clickedIndex = currentFiles.indexOf(file);
     openLightbox(currentFiles, clickedIndex >= 0 ? clickedIndex : 0, {
       favorite: lightboxFavoriteOptions,
+      delete: { onDelete: deleteCurrentPersonMediaFile },
     });
   };
 

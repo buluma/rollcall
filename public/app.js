@@ -897,6 +897,7 @@ function renderMediaCard(file) {
     const clickedIndex = mediaFiles.indexOf(file);
     openLightbox(mediaFiles, clickedIndex >= 0 ? clickedIndex : 0, {
       favorite: lightboxFavoriteOptions,
+      delete: { onDelete: deleteMediaFile },
     });
   };
 
@@ -1026,6 +1027,7 @@ function renderFavMediaCard(file) {
     const clickedIndex = favoriteMediaFiles.indexOf(file);
     openLightbox(favoriteMediaFiles, clickedIndex >= 0 ? clickedIndex : 0, {
       favorite: lightboxFavoriteOptions,
+      delete: { onDelete: deleteMediaFile },
     });
   };
 
@@ -1679,6 +1681,10 @@ async function deletePerson(id, label) {
   }
 }
 
+// Returns true only once the file is actually gone — the lightbox's own
+// delete shortcut (lightbox.js's options.delete.onDelete) needs that to
+// know whether to advance/close, versus a cancelled confirm() or a failed
+// request where nothing actually changed.
 async function deleteMediaFile(url) {
   const label = decodeURIComponent(url.split("/").pop() || url);
   if (
@@ -1686,7 +1692,7 @@ async function deleteMediaFile(url) {
       `Delete "${label}"? This removes the file from disk and cannot be undone.`,
     )
   )
-    return;
+    return false;
   try {
     await fetchJson("/api/media/media", {
       method: "DELETE",
@@ -1697,8 +1703,10 @@ async function deleteMediaFile(url) {
     await refreshMedia();
     if (activeTab === "favorites") await refreshFavMedia(true);
     await refreshPersons();
+    return true;
   } catch (err) {
     showToast(`Delete failed: ${err.message}`, "error");
+    return false;
   }
 }
 
