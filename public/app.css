@@ -2096,8 +2096,11 @@ button.tag-chip:hover {
     position: relative;
     width: 100%;
     max-width: 900px;
-    height: 70vh;
-    max-height: 640px;
+    /* No max-height cap (dropped a flat 640px ceiling) — that left real
+       unused space below the player on anything taller than ~915px
+       viewport, since it stopped growing past 640px regardless of how
+       much vertical room the page actually had. */
+    height: 82vh;
     display: flex;
     align-items: center;
     justify-content: center;
