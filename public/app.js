@@ -1338,7 +1338,7 @@ function renderPersons() {
     personsTotal === 0
       ? searchTerm.trim() || hideSinglesCheckbox.checked || favoritesOnlyCheckbox.checked
         ? "No persons match the current filters."
-        : 'No persons indexed yet. Set ROLLCALL_MEDIA_DIR and click "Scan & index media".'
+        : "No persons indexed yet. Add media from the Library tab."
       : "No persons match your search.";
 
   for (const person of persons) {
@@ -1407,6 +1407,7 @@ function renderPersonCard(person) {
   renameBtn.type = "button";
   renameBtn.className = "rename-btn";
   renameBtn.title = `Rename ${person.name || person.id}`;
+  renameBtn.setAttribute("aria-label", `Rename ${person.name || person.id}`);
   renameBtn.innerHTML = "&#9998;";
   nameRow.appendChild(renameBtn);
 
@@ -1468,6 +1469,7 @@ function renderPersonCard(person) {
   moreBtn.type = "button";
   moreBtn.className = "person-more-btn";
   moreBtn.title = `More actions for ${person.name || person.id}`;
+  moreBtn.setAttribute("aria-label", `More actions for ${person.name || person.id}`);
   moreBtn.setAttribute("aria-haspopup", "true");
   moreBtn.setAttribute("aria-expanded", "false");
   moreBtn.textContent = "⋯";
