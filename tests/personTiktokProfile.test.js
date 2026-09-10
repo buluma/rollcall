@@ -77,6 +77,10 @@ const ELEMENT_IDS = [
     'person-prev-btn',
     'person-next-btn',
     'person-merge-input',
+    'person-faces-pending-bar',
+    'person-faces-pending-count',
+    'person-faces-confirm-reject',
+    'person-faces-cancel-reject',
 ];
 
 function buildSandbox() {
