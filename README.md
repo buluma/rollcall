@@ -124,6 +124,8 @@ This always mounts the TikTok routes:
 | `/tiktok/resolve` | POST | `{ url, quality?: 'hd' }` | Resolved no-watermark video URL + candidates (no server-side download/storage) |
 | `/tiktok/download` | POST | `{ url, quality?: 'hd' }` | Downloads the resolved video/photos into `ROLLCALL_MEDIA_DIR` and kicks off face-indexing on them. 503s if `ROLLCALL_MEDIA_DIR` isn't set |
 | `/tiktok/refresh-meta` | POST | `{ limit?: 1-50, default 15 }` | Re-resolves already-downloaded files' `sourceUrl` and merges fresh stats, author and description back into media-meta.json — oldest-refreshed first, one request every 1.5s. Meant for a periodic cron hit, not the UI: this metadata is otherwise captured once at download time and never updated |
+| `/tiktok/download-profile` | POST | `{ username, limit?: 1-300, default 100, quality?: 'hd' }` | Downloads a TikTok profile's recent posts (skips anything already in the library by video id). Needs `TIKWM_API_KEY` for the video listing |
+| `/tiktok/download-favorites` | POST | `{ limit?: 1-300, default 20, quality?: 'hd' }` | Same as `/tiktok/download-profile`, run for every favorited person (People grid's ★) with a known handle — an incremental "anything new since last time" check, not a full backfill, so its default `limit` is much smaller. Meant for a periodic cron hit, not the UI. Shares its in-progress lock with `/tiktok/download-profile` |
 | `/tiktok/profile/:username` | GET | — | Public profile stats + recent videos |
 
 If `INDEXER_AUTH_TOKEN` is set, `/tiktok/*` and `/api/media/*` require an
