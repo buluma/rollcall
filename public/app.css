@@ -441,7 +441,7 @@ button:disabled { opacity: 0.5; cursor: default; }
    list rather than something the grid re-renders around. */
 .duplicate-suggestions {
     margin-bottom: 16px;
-    padding: 10px 12px;
+    padding: 4px 12px;
     background: var(--card-bg);
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -451,10 +451,37 @@ button:disabled { opacity: 0.5; cursor: default; }
     display: none;
 }
 
-.duplicate-suggestions h3 {
-    margin: 0 0 8px;
+/* Collapsed by default (see toggleDuplicateSuggestions() in app.js) — the
+   panel is a nudge to go review something, not something that needs to
+   stay open and push the persons grid down every time the tab loads. */
+.duplicate-suggestions-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 6px 0;
+    background: none;
+    border: none;
     font-size: 13px;
     color: var(--muted);
+    cursor: pointer;
+    text-align: left;
+}
+
+.duplicate-suggestions-chevron {
+    transition: transform 0.15s ease;
+}
+
+.duplicate-suggestions-header[aria-expanded="true"] .duplicate-suggestions-chevron {
+    transform: rotate(90deg);
+}
+
+#duplicate-suggestions-list[hidden] {
+    display: none;
+}
+
+#duplicate-suggestions-list {
+    padding-bottom: 6px;
 }
 
 .duplicate-suggestion-row {

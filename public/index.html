@@ -62,8 +62,11 @@
         <main>
             <div class="tab-content active" id="tab-people">
                 <section id="duplicate-suggestions" class="duplicate-suggestions" hidden>
-                    <h3>Possible duplicates</h3>
-                    <div id="duplicate-suggestions-list"></div>
+                    <button id="duplicate-suggestions-toggle" type="button" class="duplicate-suggestions-header" aria-expanded="false">
+                        <span id="duplicate-suggestions-summary">Possible duplicates</span>
+                        <span class="duplicate-suggestions-chevron" aria-hidden="true">▸</span>
+                    </button>
+                    <div id="duplicate-suggestions-list" hidden></div>
                 </section>
                 <section class="toolbar">
                     <input id="search" type="search" placeholder="Search persons&#8230;" />

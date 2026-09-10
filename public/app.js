@@ -38,6 +38,12 @@ const duplicateSuggestionsSection = document.getElementById(
 const duplicateSuggestionsList = document.getElementById(
   "duplicate-suggestions-list",
 );
+const duplicateSuggestionsToggle = document.getElementById(
+  "duplicate-suggestions-toggle",
+);
+const duplicateSuggestionsSummary = document.getElementById(
+  "duplicate-suggestions-summary",
+);
 const mediaGrid = document.getElementById("media-grid");
 const mediaEmptyState = document.getElementById("media-empty-state");
 const mediaTagListEl = document.getElementById("media-tag-list");
@@ -1455,27 +1461,48 @@ function duplicateSuggestionKey(idA, idB) {
 
 let duplicateSuggestionsRequestId = 0;
 
-async function loadDuplicateSuggestions() {
+// Collapsed by default every time the panel first appears (a fresh
+// People-tab visit) — it's a nudge to go review something, not something
+// that should push the persons grid down unasked. `preserveExpanded` keeps
+// it open across a re-render triggered from *inside* an already-open
+// panel (a Merge or "Not a duplicate" click) — otherwise working through
+// several rows would mean re-clicking the header open after every action.
+async function loadDuplicateSuggestions({ preserveExpanded = false } = {}) {
+  const wasExpanded =
+    preserveExpanded &&
+    duplicateSuggestionsToggle.getAttribute("aria-expanded") === "true";
   const requestId = ++duplicateSuggestionsRequestId;
   try {
     const { suggestions } = await fetchJson("/api/media/duplicate-persons");
     if (requestId !== duplicateSuggestionsRequestId) return; // superseded by a newer call
-    renderDuplicateSuggestions(suggestions || []);
+    renderDuplicateSuggestions(suggestions || [], wasExpanded);
   } catch {
     if (requestId !== duplicateSuggestionsRequestId) return;
     // Non-fatal — this is a nudge, not core functionality. Just hide it,
     // same as a genuinely empty result.
-    renderDuplicateSuggestions([]);
+    renderDuplicateSuggestions([], wasExpanded);
   }
 }
 
-function renderDuplicateSuggestions(suggestions) {
+function toggleDuplicateSuggestions() {
+  const expanded = duplicateSuggestionsToggle.getAttribute("aria-expanded") === "true";
+  duplicateSuggestionsList.hidden = expanded;
+  duplicateSuggestionsToggle.setAttribute("aria-expanded", String(!expanded));
+}
+
+function renderDuplicateSuggestions(suggestions, expanded = false) {
   const dismissed = getDismissedDuplicateSuggestions();
   const visible = suggestions.filter(
     (s) => !dismissed.has(duplicateSuggestionKey(s.personA.id, s.personB.id)),
   );
   duplicateSuggestionsList.innerHTML = "";
   duplicateSuggestionsSection.hidden = visible.length === 0;
+  duplicateSuggestionsSummary.textContent =
+    visible.length === 1
+      ? "1 possible duplicate"
+      : `${visible.length} possible duplicates`;
+  duplicateSuggestionsList.hidden = !expanded;
+  duplicateSuggestionsToggle.setAttribute("aria-expanded", String(expanded));
 
   for (const s of visible) {
     const row = document.createElement("div");
@@ -1508,7 +1535,7 @@ function renderDuplicateSuggestions(suggestions) {
           ? [s.personB.id, s.personA.id]
           : [s.personA.id, s.personB.id];
       await mergePerson(sourceId, targetId);
-      loadDuplicateSuggestions();
+      loadDuplicateSuggestions({ preserveExpanded: true });
     });
 
     const dismissBtn = document.createElement("button");
@@ -1518,7 +1545,7 @@ function renderDuplicateSuggestions(suggestions) {
       dismissDuplicateSuggestion(
         duplicateSuggestionKey(s.personA.id, s.personB.id),
       );
-      renderDuplicateSuggestions(suggestions);
+      renderDuplicateSuggestions(suggestions, true);
     });
 
     row.append(imgA, imgB, names, confidence, mergeBtn, dismissBtn);
@@ -2318,6 +2345,7 @@ downloadUrlInput.addEventListener("keydown", (e) => {
 });
 downloadProfileBtn.addEventListener("click", startProfileDownload);
 downloadHistoryToggle.addEventListener("click", toggleDownloadHistory);
+duplicateSuggestionsToggle.addEventListener("click", toggleDuplicateSuggestions);
 downloadProfileUsernameInput.addEventListener("keydown", (e) => {
   // A disabled button ignores clicks natively, but Enter here calls
   // startProfileDownload() directly — without this check, mashing Enter
