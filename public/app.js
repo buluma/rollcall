@@ -1849,9 +1849,10 @@ async function pollDownloadProfileProgress(statusEl, progressEl, isActive) {
 function formatDownloadHistoryEntry(run) {
   const when = new Date(run.startedAt).toLocaleString();
   const who = run.trigger === "favorites" ? run.username : `@${run.username}`;
-  const outcome = run.ok
-    ? `${run.downloaded} new, ${run.skipped} skipped`
-    : `failed: ${run.error}`;
+  let outcome =
+    `${run.downloaded} new, ${run.skipped} skipped` +
+    (run.failed ? `, ${run.failed} failed` : "");
+  if (run.error) outcome += ` — ${run.error}`;
   return `${when} — ${who}: ${outcome}`;
 }
 

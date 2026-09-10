@@ -884,6 +884,29 @@ describe('tiktokRoutes', () => {
             });
         });
 
+        it('marks a /download-profile run unsuccessful when the profile fetch succeeds but one media download fails', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true,
+                profile: { uniqueId: 'someuser' },
+                videos: [{ id: '111' }, { id: '222' }],
+            });
+            tiktokDownload.downloadMedia
+                .mockResolvedValueOnce({ ok: true, files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }] })
+                .mockResolvedValueOnce({ ok: false, error: 'storage_error: disk full' });
+
+            const app = buildApp({ downloadDir: '/tmp/media' });
+            await request(app).post('/tiktok/download-profile').send({ username: 'someuser' });
+
+            const res = await request(app).get('/tiktok/download-history');
+            expect(res.body.runs[0]).toMatchObject({
+                ok: false,
+                downloaded: 1,
+                skipped: 0,
+                failed: 1,
+                error: 'storage_error: disk full',
+            });
+        }, 10000);
+
         it('caps history at 20 entries, dropping the oldest', async () => {
             tiktokScraper.getProfileWithPosts.mockResolvedValue({
                 ok: true,
@@ -925,6 +948,32 @@ describe('tiktokRoutes', () => {
                 trigger: 'favorites',
                 ok: true,
                 failed: 0,
+            });
+        });
+
+        it('marks a /download-favorites run unsuccessful when a favorited profile succeeds but one media download fails', async () => {
+            const getPersons = () => [
+                { id: 'p1', name: 'Alice', favorite: true, sourceHandles: ['alice'] },
+            ];
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true,
+                profile: { uniqueId: 'alice' },
+                videos: [{ id: '111' }],
+            });
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: false,
+                error: 'storage_error: disk full',
+            });
+
+            const app = buildApp({ downloadDir: '/tmp/media', getPersons });
+            await request(app).post('/tiktok/download-favorites').send({});
+
+            const res = await request(app).get('/tiktok/download-history');
+            expect(res.body.runs[0]).toMatchObject({
+                trigger: 'favorites',
+                ok: false,
+                failed: 1,
+                error: expect.stringContaining('Alice'),
             });
         });
     });
