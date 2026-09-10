@@ -170,7 +170,13 @@ typically already have their own scanner (e.g. MessageForge's
 a TikTok handle became the primary identity key (`lib/faceIndexer.js`'s
 `rebuildPersons()` handle boundary): re-derives every person from the
 already-indexed faces alone (no new detection), splitting any person whose
-faces span more than one handle. A normal scan won't do this on its own —
+faces span more than one handle. Also backfills `sourceHandle` on any face
+record detected before that fix shipped — those permanently carry no
+handle at all, even though their file's `media-meta.json` entry has always
+had the correct one, which without this backfill lets them keep re-matching
+their old (jumbled) person by plain embedding similarity instead of
+consolidating into the correct handle-keyed person. A normal scan won't do
+either of these on its own —
 `buildIndex()` only reruns person-building when something new was actually
 detected, so an already-fully-scanned library with an old jumbled person
 stays jumbled without it. Needs the same `ROLLCALL_DATA_DIR`/

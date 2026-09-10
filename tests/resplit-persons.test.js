@@ -171,6 +171,68 @@ describe('scripts/resplit-persons.js', () => {
         expect(index.persons.some((p) => p.id === 'person_jumbled')).toBe(false);
     });
 
+    test('backfills sourceHandle from mediaMeta so pre-#70 face records actually consolidate into their handle', async () => {
+        // Regression for the real bug found running this live on 2026-09-10:
+        // a face detected before #70 shipped permanently has no
+        // sourceHandle, even though its file's media-meta.json entry has
+        // always had the correct authorHandle. Without backfilling it
+        // first, that face just re-matches its OLD person by plain
+        // embedding distance (same centroid, same id, same default name) —
+        // the migration silently does nothing for it instead of routing it
+        // to the correct handle-keyed person.
+        fs.writeFileSync(path.join(mediaDir, 'z.jpg'), 'bytes');
+        fs.writeFileSync(
+            path.join(dataDir, 'media-meta.json'),
+            JSON.stringify({ 'z.jpg': { authorHandle: '@zed' } }),
+        );
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                persons: [
+                    {
+                        id: 'person_ghost',
+                        name: 'Person 1',
+                        nameSource: 'default',
+                        mediaUrls: ['/media-files/z.jpg'],
+                        centroid: embedding(0.5),
+                        faceCount: 1,
+                        identityHandle: null,
+                        sourceHandles: [],
+                    },
+                ],
+                faces: [
+                    {
+                        id: 'face_ghost',
+                        mediaUrl: '/media-files/z.jpg',
+                        embedding: embedding(0.5),
+                        // No sourceHandle at all — exactly what a pre-#70
+                        // detection left behind.
+                        personId: 'person_ghost',
+                        pinnedPersonId: null,
+                    },
+                ],
+                indexed: [],
+                indexedUrls: [],
+            }),
+        );
+
+        await run(['--apply']);
+
+        const index = readIndex();
+        const ghost = index.persons.find((p) => p.id === 'person_ghost');
+        const zed = index.persons.find((p) => p.identityHandle === '@zed');
+
+        // The bug: without the backfill, `ghost` survives unchanged (same
+        // id, still named "Person 1") and `zed` never exists at all.
+        expect(ghost).toBeUndefined();
+        expect(zed).toBeTruthy();
+        expect(zed.name).toBe('@zed');
+        expect(zed.mediaUrls).toEqual(['/media-files/z.jpg']);
+    });
+
     test('refuses to run against a stale/version-mismatched index instead of writing an empty one over it', async () => {
         // loadIndex() returns an *empty* index for a version/model/dim
         // mismatch (see lib/faceIndexer.js) — without the guard,
