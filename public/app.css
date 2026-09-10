@@ -1312,6 +1312,19 @@ button.tag-chip:hover {
     display: none;
 }
 
+/* Unstyled otherwise (unlike .media-card's own scoped rule) — same latent
+   bug as .overview-caption's, just less visible here since nothing else
+   in this panel forces it to fill the frame; it'd still render at native
+   TikTok-avatar resolution and overflow the panel without this. */
+.lightbox-meta .media-author-avatar {
+    width: 18px;
+    height: 18px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
 .lightbox-meta .media-author,
 .lightbox-meta .media-description {
     color: #f0f0f2;
@@ -2141,6 +2154,23 @@ button.tag-chip:hover {
 
 .overview-caption[hidden] {
     display: none;
+}
+
+/* .overview-media-container img above (meant for the slideshow image
+   itself) also matches this avatar — it's nested inside .overview-caption,
+   which sits inside .overview-media-container — so without this override
+   it renders at native TikTok-avatar resolution scaled to fill the whole
+   frame instead of an 18px circle (same fix as .media-card's own, which
+   is scoped narrowly enough not to need this). */
+.overview-caption .media-author-avatar {
+    width: 18px;
+    height: 18px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+    max-width: none;
+    max-height: none;
 }
 
 .overview-caption .media-author,
