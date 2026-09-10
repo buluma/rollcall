@@ -2196,6 +2196,11 @@ function switchTab(tab) {
 sidebarItems.forEach((item) => {
   item.addEventListener("click", () => {
     switchTab(item.dataset.tab);
+    // On mobile the sidebar is a drawer, not an in-flow column — without
+    // this, picking a tab from it would leave the drawer covering the
+    // newly-selected tab's content instead of showing it. A no-op on
+    // desktop/when the drawer isn't open.
+    closeMobileSidebarDrawer();
   });
 });
 

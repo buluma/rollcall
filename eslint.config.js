@@ -28,6 +28,7 @@ const sharedBrowserGlobals = {
     showToast: 'readonly',
     updateSidebarJobsIndicator: 'readonly',
     startSidebarJobsPolling: 'readonly',
+    closeMobileSidebarDrawer: 'readonly',
 };
 
 module.exports = [

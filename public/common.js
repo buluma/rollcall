@@ -1,5 +1,5 @@
 'use strict';
-/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, formatBytes, refreshStorageStats, buildMediaThumbEl, gridThumbUrl, isTypingTarget, showToast, updateSidebarJobsIndicator, startSidebarJobsPolling */
+/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, formatBytes, refreshStorageStats, buildMediaThumbEl, gridThumbUrl, isTypingTarget, showToast, updateSidebarJobsIndicator, startSidebarJobsPolling, closeMobileSidebarDrawer */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
@@ -345,30 +345,64 @@ function isTypingTarget(el) {
 
 // person.html) — state persists across both pages via one localStorage
 // key, since it's the same physical sidebar element on each.
+//
+// Below the 768px breakpoint (see app.css), the same toggle button drives a
+// completely different mode: a full-width overlay drawer (.mobile-open)
+// with a backdrop to dismiss it, rather than the desktop collapsed/expanded
+// icon-rail-vs-full-width split — there's no room on a phone to just push
+// page content aside the way the desktop expanded state does. 'collapsed'
+// only means anything on desktop; it's explicitly cleared whenever the
+// mobile branch runs so the two states can never both apply to the sidebar
+// at once.
+const SIDEBAR_MOBILE_QUERY = '(max-width: 768px)';
+
 function wireSidebarToggle() {
     const sidebar = document.getElementById('sidebar');
     const sidebarToggle = document.getElementById('sidebar-toggle');
     const mainContent = document.getElementById('main-content');
+    const backdrop = document.getElementById('sidebar-backdrop');
     if (!sidebar || !sidebarToggle || !mainContent) return;
 
-    let collapsed = false;
+    const isMobile = () => window.matchMedia(SIDEBAR_MOBILE_QUERY).matches;
+    let collapsed = false; // desktop-only preference, persisted below
 
     function apply() {
-        sidebar.classList.toggle('collapsed', collapsed);
-        mainContent.classList.toggle('expanded', collapsed);
-        sidebarToggle.textContent = collapsed ? '▶' : '◀';
+        if (isMobile()) {
+            sidebar.classList.remove('collapsed');
+            mainContent.classList.remove('expanded');
+            const open = sidebar.classList.contains('mobile-open');
+            if (backdrop) backdrop.hidden = !open;
+            sidebarToggle.textContent = open ? '◀' : '▶';
+        } else {
+            sidebar.classList.remove('mobile-open');
+            if (backdrop) backdrop.hidden = true;
+            sidebar.classList.toggle('collapsed', collapsed);
+            mainContent.classList.toggle('expanded', collapsed);
+            sidebarToggle.textContent = collapsed ? '▶' : '◀';
+        }
     }
 
     sidebarToggle.addEventListener('click', () => {
-        collapsed = !collapsed;
-        apply();
-        try {
-            localStorage.setItem('sidebarCollapsed', String(collapsed));
-        } catch {
-            // Private browsing / storage disabled — the toggle still works
-            // for this load, it just won't be remembered next time.
+        if (isMobile()) {
+            sidebar.classList.toggle('mobile-open');
+        } else {
+            collapsed = !collapsed;
+            try {
+                localStorage.setItem('sidebarCollapsed', String(collapsed));
+            } catch {
+                // Private browsing / storage disabled — the toggle still
+                // works for this load, it just won't be remembered next time.
+            }
         }
+        apply();
     });
+
+    backdrop?.addEventListener('click', closeMobileSidebarDrawer);
+
+    // A resize crossing the breakpoint (rotating a device, resizing a
+    // desktop browser window) shouldn't leave the drawer/backdrop stuck in
+    // whichever mode was active a moment ago.
+    window.addEventListener('resize', apply);
 
     try {
         collapsed = localStorage.getItem('sidebarCollapsed') === 'true';
@@ -376,6 +410,24 @@ function wireSidebarToggle() {
         // localStorage unavailable — just start expanded (the default).
     }
     apply();
+}
+
+// Called after a same-page tab switch on index.html (app.js's sidebarItems
+// click handler) so picking a destination from the mobile drawer actually
+// shows it — without this, the drawer would stay open covering whatever
+// tab was just selected underneath it. A no-op on desktop (the drawer
+// classes/backdrop are never applied there) and harmless if the drawer
+// wasn't open to begin with.
+function closeMobileSidebarDrawer() {
+    const sidebar = document.getElementById('sidebar');
+    const backdrop = document.getElementById('sidebar-backdrop');
+    const sidebarToggle = document.getElementById('sidebar-toggle');
+    if (!sidebar) return;
+    sidebar.classList.remove('mobile-open');
+    if (backdrop) backdrop.hidden = true;
+    if (sidebarToggle && window.matchMedia(SIDEBAR_MOBILE_QUERY).matches) {
+        sidebarToggle.textContent = '▶';
+    }
 }
 
 // Non-blocking replacement for alert() — a failed favorite/rename/delete/
