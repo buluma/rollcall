@@ -790,6 +790,7 @@ async function loadPerson() {
     // rebuildPersons() already defaulted to it (see faceIndexer.js's
     // defaultName), or a previous click on this same button did.
     autonameBtn.hidden = !handle || handle === currentPersonName;
+    if (handle) autonameBtn.textContent = `Use ${handle}`;
     // Unlike autonameBtn, this one stays offered regardless of the current
     // name — downloading the rest of their profile is still useful after
     // a rename, not just until one happens.
