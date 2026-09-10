@@ -1827,6 +1827,14 @@ button.tag-chip:hover {
     left: 0;
     right: 0;
     bottom: 0;
+    /* A long caption's hashtags are unbounded (same reasoning as
+       .media-card-meta elsewhere in this file) — capped rather than
+       left free to grow over most of the media, especially on the
+       narrower/shorter viewports .overview-media-container itself
+       already shrinks to. Scrolls internally past the cap instead of
+       clipping. */
+    max-height: 45%;
+    overflow-y: auto;
     background: linear-gradient(to top, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0));
     color: #f0f0f2;
     padding: 32px 16px 12px;

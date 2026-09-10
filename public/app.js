@@ -2478,8 +2478,21 @@ overviewNextBtn.addEventListener("click", overviewNext);
 // ArrowRight/n, Space/k) — scoped to the Overview tab only, guarded against
 // hijacking a literal keypress in a real text field the same way the "/"
 // handler above is.
+const OVERVIEW_CONTROL_BTNS = [
+  overviewPrevBtn,
+  overviewNextBtn,
+  overviewMuteBtn,
+  overviewShuffleBtn,
+];
 document.addEventListener("keydown", (e) => {
   if (activeTab !== "overview" || isTypingTarget(document.activeElement)) return;
+  // Same reasoning as lightbox.js's onModalButton check: a focused button's
+  // own native Space-activates-click behavior fires *before* this listener
+  // (bubble phase), so without this, Space while focus is sitting on e.g.
+  // the just-clicked Shuffle button would both re-trigger that button's own
+  // click *and* toggle play/pause here. Only Space (not the letter aliases,
+  // which have no native per-button activation semantics) needs the guard.
+  if (e.key === " " && OVERVIEW_CONTROL_BTNS.includes(document.activeElement)) return;
   if (e.key === "ArrowLeft" || e.key === "p") {
     overviewPrev();
   } else if (e.key === "ArrowRight" || e.key === "n") {
