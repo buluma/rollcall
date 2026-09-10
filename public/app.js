@@ -28,6 +28,10 @@ const downloadProfileStatus = document.getElementById(
 const downloadProfileProgress = document.getElementById(
   "download-profile-progress",
 );
+const downloadHistoryToggle = document.getElementById(
+  "download-history-toggle",
+);
+const downloadHistoryList = document.getElementById("download-history-list");
 const mediaGrid = document.getElementById("media-grid");
 const mediaEmptyState = document.getElementById("media-empty-state");
 const mediaTagListEl = document.getElementById("media-tag-list");
@@ -1837,6 +1841,53 @@ async function pollDownloadProfileProgress(statusEl, progressEl, isActive) {
   }
 }
 
+// "Recent runs" panel, backed by GET /tiktok/download-history
+// (lib/tiktokRoutes.js's in-memory downloadHistory ring buffer, newest
+// first) — covers both a manual "Download profile" click and a
+// cron-triggered /download-favorites tick, since neither shows up
+// anywhere else once its own request/poll cycle ends.
+function formatDownloadHistoryEntry(run) {
+  const when = new Date(run.startedAt).toLocaleString();
+  const who = run.trigger === "favorites" ? run.username : `@${run.username}`;
+  let outcome =
+    `${run.downloaded} new, ${run.skipped} skipped` +
+    (run.failed ? `, ${run.failed} failed` : "");
+  if (run.error) outcome += ` — ${run.error}`;
+  return `${when} — ${who}: ${outcome}`;
+}
+
+function renderDownloadHistory(runs) {
+  downloadHistoryList.innerHTML = "";
+  if (!runs.length) {
+    const li = document.createElement("li");
+    li.textContent = "No runs yet.";
+    downloadHistoryList.appendChild(li);
+    return;
+  }
+  for (const run of runs) {
+    const li = document.createElement("li");
+    li.textContent = formatDownloadHistoryEntry(run);
+    if (!run.ok) li.classList.add("failed");
+    downloadHistoryList.appendChild(li);
+  }
+}
+
+async function toggleDownloadHistory() {
+  const opening = downloadHistoryList.hidden;
+  downloadHistoryList.hidden = !opening;
+  if (!opening) return;
+  try {
+    const { runs } = await fetchJson("/tiktok/download-history");
+    renderDownloadHistory(runs);
+  } catch (err) {
+    downloadHistoryList.innerHTML = "";
+    const li = document.createElement("li");
+    li.textContent = `Couldn't load run history: ${err.message}`;
+    li.classList.add("failed");
+    downloadHistoryList.appendChild(li);
+  }
+}
+
 // "Download this whole profile" — backed by POST /tiktok/download-profile
 // (lib/tiktokRoutes.js), which fetches one page of the account's recent
 // posts and downloads whichever aren't already in the library. The request
@@ -2150,6 +2201,7 @@ downloadUrlInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") startDownload();
 });
 downloadProfileBtn.addEventListener("click", startProfileDownload);
+downloadHistoryToggle.addEventListener("click", toggleDownloadHistory);
 downloadProfileUsernameInput.addEventListener("keydown", (e) => {
   // A disabled button ignores clicks natively, but Enter here calls
   // startProfileDownload() directly — without this check, mashing Enter
