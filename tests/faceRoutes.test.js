@@ -35,6 +35,7 @@ function buildApp(facesBuildIndex, overrides = {}) {
       }),
       getPersons: () => [],
       getFaceCoverage: () => ({ indexed: [], detected: [] }),
+      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
       renamePerson: () => true,
       mergePerson: () => true,
       deletePerson: () => true,
@@ -105,6 +106,7 @@ describe("GET /favorites returns favorite media URLs", () => {
         facesStatus: () => ({}),
         getPersons: () => [],
         getFaceCoverage: () => ({ indexed: [], detected: [] }),
+      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
         renamePerson: () => true,
         mergePerson: () => true,
         deletePerson: () => true,
@@ -143,6 +145,7 @@ describe("GET /favorites returns favorite media URLs", () => {
         facesStatus: () => ({}),
         getPersons: () => [],
         getFaceCoverage: () => ({ indexed: [], detected: [] }),
+      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
         renamePerson: () => true,
         mergePerson: () => true,
         deletePerson: () => true,
@@ -184,6 +187,7 @@ describe("POST /favorites toggles favorite status", () => {
         facesStatus: () => ({}),
         getPersons: () => [],
         getFaceCoverage: () => ({ indexed: [], detected: [] }),
+      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
         renamePerson: () => true,
         mergePerson: () => true,
         deletePerson: () => true,
@@ -295,6 +299,45 @@ describe("favorites routes are omitted when their callbacks aren't supplied", ()
   });
 });
 
+describe("GET /api/media/duplicate-persons", () => {
+  test("returns suggestions from getDuplicatePersonSuggestions", async () => {
+    const getDuplicatePersonSuggestions = jest.fn(() => ({
+      suggestions: [
+        {
+          personA: { id: "p1", name: "Alice", faceUrl: null, faceCount: 3 },
+          personB: { id: "p2", name: "@alice_alt", faceUrl: null, faceCount: 2 },
+          distance: 0.1,
+          confidence: 0.95,
+        },
+      ],
+      capped: false,
+    }));
+    const app = buildApp(jest.fn(), { getDuplicatePersonSuggestions });
+
+    const res = await request(app).get("/api/media/duplicate-persons");
+
+    expect(res.status).toBe(200);
+    expect(res.body.capped).toBe(false);
+    expect(res.body.suggestions).toHaveLength(1);
+    expect(res.body.suggestions[0]).toMatchObject({
+      personA: { id: "p1", name: "Alice" },
+      personB: { id: "p2", name: "@alice_alt" },
+    });
+    expect(getDuplicatePersonSuggestions).toHaveBeenCalledTimes(1);
+  });
+
+  test("500s if getDuplicatePersonSuggestions throws", async () => {
+    const app = buildApp(jest.fn(), {
+      getDuplicatePersonSuggestions: () => {
+        throw new Error("index unreadable");
+      },
+    });
+
+    const res = await request(app).get("/api/media/duplicate-persons");
+    expect(res.status).toBe(500);
+  });
+});
+
 describe("GET /api/media/media-list ?person= filter", () => {
   test("returns 200 (not 500) for a malformed percent-encoded URL in the index", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-person-filter-"));
@@ -319,6 +362,7 @@ describe("GET /api/media/media-list ?person= filter", () => {
         facesStatus: () => ({}),
         getPersons: () => [],
         getFaceCoverage: () => ({ indexed: [], detected: [] }),
+      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
         renamePerson: () => true,
         mergePerson: () => true,
         deletePerson: () => true,
@@ -800,6 +844,7 @@ describe("POST /api/media/duplicates/scan", () => {
         facesStatus: () => ({}),
         getPersons: () => [],
         getFaceCoverage: () => ({ indexed: [], detected: [] }),
+      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
         renamePerson: () => true,
         mergePerson: () => true,
         deletePerson: () => true,
@@ -839,6 +884,7 @@ describe("POST /api/media/duplicates/scan", () => {
         facesStatus: () => ({}),
         getPersons: () => [],
         getFaceCoverage: () => ({ indexed: [], detected: [] }),
+      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
         renamePerson: () => true,
         mergePerson: () => true,
         deletePerson: () => true,
@@ -888,6 +934,7 @@ describe("POST /api/media/duplicates/scan", () => {
       facesStatus: () => ({}),
       getPersons: () => [],
       getFaceCoverage: () => ({ indexed: [], detected: [] }),
+      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
       renamePerson: () => true,
       mergePerson: () => true,
       deletePerson: () => true,
@@ -976,6 +1023,7 @@ describe("GET /api/media/thumb/*", () => {
         facesStatus: () => ({}),
         getPersons: () => [],
         getFaceCoverage: () => ({ indexed: [], detected: [] }),
+      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
         renamePerson: () => true,
         mergePerson: () => true,
         deletePerson: () => true,
