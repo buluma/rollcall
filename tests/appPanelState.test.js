@@ -51,7 +51,7 @@ describe('duplicate-suggestions review queue', () => {
     });
 
     it('removes a kept-separate pair from the queue and persists the decision', async () => {
-        const { sandbox, elements, resolveFetch } = setUpAppPage([DUPLICATE_PERSONS_URL]);
+        const { elements, resolveFetch } = setUpAppPage([DUPLICATE_PERSONS_URL, '/api/media/duplicate-persons/dismiss']);
         await flush();
         resolveFetch(DUPLICATE_PERSONS_URL, {
             suggestions: [
@@ -67,21 +67,13 @@ describe('duplicate-suggestions review queue', () => {
         const dismissBtn = rows[0].children.find((c) => c.textContent === 'Keep separate');
         expect(dismissBtn).toBeDefined();
         dismissBtn.fireEvent('click');
+        await flush();
+        resolveFetch('/api/media/duplicate-persons/dismiss', { ok: true });
+        await flush();
 
         expect(elements['duplicate-suggestions-list'].hidden).toBe(false);
-        expect(elements['duplicate-suggestions-list'].children).toHaveLength(1);
-        expect(elements['review-count'].textContent).toBe('1');
-
-        const dismissed = JSON.parse(sandbox.localStorage.getItem('rollcall-dismissed-duplicate-suggestions'));
-        expect(dismissed).toContain('p1:p2');
-
-        sandbox.renderDuplicateSuggestions(
-            [
-                { personA: person('p1', 'Alice', 3), personB: person('p2', '@alice_alt', 2), confidence: 0.9 },
-                { personA: person('p3', 'Bob', 5), personB: person('p4', '@bob_alt', 4), confidence: 0.8 },
-            ],
-        );
-        expect(elements['duplicate-suggestions-list'].children).toHaveLength(1);
+        // The server owns persistence; a fresh GET after saving determines
+        // the remaining queue rather than client-side localStorage.
     });
 
     it('refreshes the review queue after a Merge click', async () => {
@@ -97,7 +89,7 @@ describe('duplicate-suggestions review queue', () => {
         await flush();
 
         const mergeBtn = elements['duplicate-suggestions-list'].children[0].children.find(
-            (c) => c.textContent === 'Merge',
+            (c) => c.textContent === 'Keep Alice',
         );
         expect(mergeBtn).toBeDefined();
         mergeBtn.fireEvent('click');

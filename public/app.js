@@ -1422,48 +1422,11 @@ function buildMergeDatalist() {
   }
 }
 
-// "Possible duplicates" nudge, backed by GET /api/media/duplicate-persons
-// (lib/faceIndexer.js's getDuplicatePersonSuggestions) — a suggestion,
-// never an automatic merge (see that function's own docstring on the
-// handle-first identity model). Dismissal is client-side only, keyed by
-// the pair's sorted person ids, so it doesn't need a backend schema
-// change — it just won't follow the user to a different browser/device.
-const DUPLICATE_SUGGESTIONS_DISMISSED_KEY =
-  "rollcall-dismissed-duplicate-suggestions";
-
-function getDismissedDuplicateSuggestions() {
-  try {
-    return new Set(
-      JSON.parse(localStorage.getItem(DUPLICATE_SUGGESTIONS_DISMISSED_KEY) || "[]"),
-    );
-  } catch {
-    return new Set();
-  }
-}
-
-function dismissDuplicateSuggestion(key) {
-  const dismissed = getDismissedDuplicateSuggestions();
-  dismissed.add(key);
-  try {
-    localStorage.setItem(
-      DUPLICATE_SUGGESTIONS_DISMISSED_KEY,
-      JSON.stringify([...dismissed]),
-    );
-  } catch {
-    // localStorage unavailable (private mode, etc.) — dismiss just won't
-    // survive a reload, no worse than not having this feature at all.
-  }
-}
-
-function duplicateSuggestionKey(idA, idB) {
-  return [idA, idB].sort().join(":");
-}
-
 let duplicateSuggestionsRequestId = 0;
 
 // A review queue, rather than a collapsed aside on People: it gives likely
 // duplicates a dedicated decision surface while leaving routine browsing
-// uncluttered. Dismissal remains client-side, keyed by the pair's ids.
+// uncluttered. "Keep separate" is persisted by the server with the index.
 async function loadDuplicateSuggestions() {
   const requestId = ++duplicateSuggestionsRequestId;
   try {
@@ -1479,10 +1442,7 @@ async function loadDuplicateSuggestions() {
 }
 
 function renderDuplicateSuggestions(suggestions) {
-  const dismissed = getDismissedDuplicateSuggestions();
-  const visible = suggestions.filter(
-    (s) => !dismissed.has(duplicateSuggestionKey(s.personA.id, s.personB.id)),
-  );
+  const visible = suggestions;
   duplicateSuggestionsList.innerHTML = "";
   duplicateSuggestionsSection.hidden = visible.length === 0;
   reviewEmptyState.hidden = visible.length !== 0;
@@ -1506,34 +1466,41 @@ function renderDuplicateSuggestions(suggestions) {
 
     const confidence = document.createElement("span");
     confidence.className = "duplicate-suggestion-confidence";
-    confidence.textContent = `${Math.round(s.confidence * 100)}% match`;
+    confidence.textContent = `${Math.round(s.confidence * 100)}% match · ${s.personA.faceCount} vs ${s.personB.faceCount} faces`;
 
-    const mergeBtn = document.createElement("button");
-    mergeBtn.type = "button";
-    mergeBtn.textContent = "Merge";
-    mergeBtn.addEventListener("click", async () => {
-      // Merge the smaller person into the larger — the People card's own
-      // "Merge into…" input leaves the direction to the user's judgement;
-      // this defaults it since it's a one-click suggestion, not a form.
-      const [sourceId, targetId] =
-        s.personA.faceCount >= s.personB.faceCount
-          ? [s.personB.id, s.personA.id]
-          : [s.personA.id, s.personB.id];
-      await mergePerson(sourceId, targetId);
+    const mergeA = document.createElement("button");
+    mergeA.type = "button";
+    mergeA.textContent = `Keep ${s.personA.name}`;
+    mergeA.title = `Merge ${s.personB.name} into ${s.personA.name}`;
+    mergeA.addEventListener("click", async () => {
+      await mergePerson(s.personB.id, s.personA.id);
+      loadDuplicateSuggestions();
+    });
+    const mergeB = document.createElement("button");
+    mergeB.type = "button";
+    mergeB.textContent = `Keep ${s.personB.name}`;
+    mergeB.title = `Merge ${s.personA.name} into ${s.personB.name}`;
+    mergeB.addEventListener("click", async () => {
+      await mergePerson(s.personA.id, s.personB.id);
       loadDuplicateSuggestions();
     });
 
     const dismissBtn = document.createElement("button");
     dismissBtn.type = "button";
     dismissBtn.textContent = "Keep separate";
-    dismissBtn.addEventListener("click", () => {
-      dismissDuplicateSuggestion(
-        duplicateSuggestionKey(s.personA.id, s.personB.id),
-      );
-      renderDuplicateSuggestions(suggestions);
+    dismissBtn.addEventListener("click", async () => {
+      try {
+        await fetchJson("/api/media/duplicate-persons/dismiss", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ personAId: s.personA.id, personBId: s.personB.id }),
+        });
+        loadDuplicateSuggestions();
+      } catch (err) {
+        showToast(`Could not save review decision: ${err.message}`, "error");
+      }
     });
 
-    row.append(imgA, imgB, names, confidence, mergeBtn, dismissBtn);
+    row.append(imgA, imgB, names, confidence, mergeA, mergeB, dismissBtn);
     duplicateSuggestionsList.appendChild(row);
   }
 }
@@ -1875,7 +1842,10 @@ function setAddMediaBackgroundInert(isInert) {
     if (!element) continue;
     if (isInert) {
       if (!addMediaBackgroundState.has(element)) {
-        addMediaBackgroundState.set(element, element.getAttribute("aria-hidden"));
+        addMediaBackgroundState.set(element, {
+          inert: Boolean(element.inert),
+          ariaHidden: element.getAttribute("aria-hidden"),
+        });
       }
       element.inert = true;
       element.setAttribute("aria-hidden", "true");
