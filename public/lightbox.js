@@ -23,6 +23,12 @@
 (function () {
     let list = [];
     let index = 0;
+    // Bumped on every openLightbox() — deleteCurrentFile() awaits a
+    // confirm()+request round trip that can easily outlive the dialog it
+    // started in (close, reopen on a different file list while it's still
+    // pending), so it captures this before awaiting and checks it hasn't
+    // moved on before touching `list`/`index` at all.
+    let openToken = 0;
     let root = null;
     let stage = null;
     let counterEl = null;
@@ -270,6 +276,8 @@
     // sync independently so the lightbox doesn't have to know how each
     // caller manages its state.
     async function deleteCurrentFile() {
+        const token = openToken;
+        const targetList = list;
         const file = list[index];
         if (!file || !deleteOptions || deleteInFlight) return;
         deleteInFlight = true;
@@ -279,13 +287,28 @@
         } finally {
             deleteInFlight = false;
         }
-        if (!deleted) return; // cancelled the confirm, or the request failed
-        list.splice(index, 1);
-        if (!list.length) {
+        // A newer openLightbox() ran while the confirm()/request above was
+        // pending (closed and reopened on a different file list) — that
+        // session's own list/index, not this stale one, so there's nothing
+        // left here that's still safe to touch.
+        if (!deleted || token !== openToken) return;
+        // By identity, not the (possibly stale, if the user navigated
+        // during the pending request above) `index` captured at the top —
+        // this still finds the right entry even if the current pointer has
+        // since moved on to a different file.
+        const removeAt = targetList.indexOf(file);
+        if (removeAt === -1) return; // already gone somehow
+        targetList.splice(removeAt, 1);
+        if (!targetList.length) {
             closeLightbox();
             return;
         }
-        if (index >= list.length) index = list.length - 1;
+        // Keep showing whatever the user has since navigated to (if
+        // anything) rather than snapping back to the deleted file's old
+        // position — only shift the pointer when the removal actually
+        // affects where it points.
+        if (removeAt < index) index -= 1;
+        else if (index >= targetList.length) index = targetList.length - 1;
         render();
     }
 
@@ -470,6 +493,7 @@
      */
     function openLightbox(files, startIndex, options = {}) {
         build();
+        openToken++;
         previouslyFocused = document.activeElement;
         list = Array.isArray(files) ? files : [];
         index = Math.max(0, Math.min(startIndex || 0, list.length - 1));
