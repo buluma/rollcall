@@ -164,9 +164,20 @@ describe('tiktokClient.extractVideoId', () => {
         expect(a).toBe('111');
     });
 
-    it('returns null for a short link or a photo-post URL (no /video/<id> segment)', () => {
+    it('also extracts the id from a canonical photo-post URL', () => {
+        // TikTok redirects a short link to /photo/<id> for a photo post,
+        // not /video/<id> — the id itself is drawn from the same id space
+        // either way (confirmed live: a /video/<id> URL built for a photo
+        // post downloads it correctly), so this must match too or a photo
+        // post downloaded via a short link can never be recognized as
+        // already-downloaded on a later run (see tiktokDownload.js's
+        // downloadMedia, which persists resolveShareUrl()'s canonical URL
+        // as sourceUrl specifically so this matches it).
+        expect(extractVideoId('https://www.tiktok.com/@nze.kookie/photo/123')).toBe('123');
+    });
+
+    it('returns null for a short link (never resolved to its canonical form)', () => {
         expect(extractVideoId('https://vt.tiktok.com/ZSabc123/')).toBeNull();
-        expect(extractVideoId('https://www.tiktok.com/@nze.kookie/photo/123')).toBeNull();
     });
 
     it('returns null for an empty/undefined URL', () => {

@@ -146,6 +146,64 @@ describe('tiktokDownload.downloadMedia', () => {
         expect(result.files[0].sourceHandle).toBeNull();
     });
 
+    it('persists the canonical (resolved) URL as sourceUrl, not the raw short link', async () => {
+        // A short link has no extractable video/photo id at all — storing it
+        // as sourceUrl used to make downloadProfilePosts()'s
+        // alreadyDownloadedIds dedup never recognize this file as
+        // already-downloaded on a later /download-profile or
+        // /download-favorites run.
+        tiktokClient.resolveVideo.mockResolvedValue({
+            ok: true,
+            videoUrl: 'https://cdn.example/clean.mp4',
+        });
+        tiktokClient.resolveShareUrl.mockResolvedValue(
+            'https://www.tiktok.com/@nze.kookie/video/111',
+        );
+        downloadToFile.mockResolvedValue({ ok: true });
+
+        await downloadMedia('https://vt.tiktok.com/x', mediaDir);
+
+        expect(mediaMeta.setMediaMeta).toHaveBeenCalledWith(
+            expect.any(String),
+            expect.objectContaining({ sourceUrl: 'https://www.tiktok.com/@nze.kookie/video/111' }),
+        );
+    });
+
+    it('persists the canonical URL as sourceUrl for every image of a photo post too', async () => {
+        tiktokClient.resolveVideo.mockResolvedValue({
+            ok: true,
+            isPhotoPost: true,
+            images: ['https://cdn.example/1.jpg', 'https://cdn.example/2.jpg'],
+        });
+        tiktokClient.resolveShareUrl.mockResolvedValue(
+            'https://www.tiktok.com/@nze.kookie/photo/222',
+        );
+        downloadToFile.mockResolvedValue({ ok: true });
+
+        await downloadMedia('https://vt.tiktok.com/x', mediaDir);
+
+        expect(mediaMeta.setMediaMeta).toHaveBeenCalledTimes(2);
+        for (const call of mediaMeta.setMediaMeta.mock.calls) {
+            expect(call[1].sourceUrl).toBe('https://www.tiktok.com/@nze.kookie/photo/222');
+        }
+    });
+
+    it('falls back to the raw input URL as sourceUrl when resolveShareUrl fails', async () => {
+        tiktokClient.resolveVideo.mockResolvedValue({
+            ok: true,
+            videoUrl: 'https://cdn.example/clean.mp4',
+        });
+        tiktokClient.resolveShareUrl.mockRejectedValue(new Error('short_link_unresolved'));
+        downloadToFile.mockResolvedValue({ ok: true });
+
+        await downloadMedia('https://vt.tiktok.com/x', mediaDir);
+
+        expect(mediaMeta.setMediaMeta).toHaveBeenCalledWith(
+            expect.any(String),
+            expect.objectContaining({ sourceUrl: 'https://vt.tiktok.com/x' }),
+        );
+    });
+
     it('persists metadata (author/stats/cover/date) for a downloaded video', async () => {
         tiktokClient.resolveVideo.mockResolvedValue({
             ok: true,
