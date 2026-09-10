@@ -1,12 +1,9 @@
 'use strict';
 
 // public/person.js is a plain browser <script> (globals, not a CommonJS
-// module) that talks to document/window/fetch directly — there's no jsdom
-// test environment wired into this project (testEnvironment: node, see
-// package.json), so this runs the real file's source in a vm context
-// against a hand-rolled DOM stub covering just the element ids and node
-// methods person.js/common.js actually touch, rather than pulling in a new
-// devDependency for one regression test.
+// module) that talks to document/window/fetch directly — see
+// tests/helpers/browserStub.js's own top-of-file comment for why this
+// stays on a stub DOM rather than real jsdom.
 //
 // Covers: loadTiktokProfile()'s render must not land after a newer
 // loadPerson() call has already superseded it (see loadPersonRequestId) —
@@ -14,79 +11,9 @@
 // same person must not pop the stale TikTok card back up over the error
 // state that reload already rendered.
 
-const vm = require('vm');
-const fs = require('fs');
-const path = require('path');
+const { buildDomSandbox, loadScripts } = require('./helpers/browserStub');
 
-function makeElement(id) {
-    return {
-        id,
-        hidden: false,
-        innerHTML: '',
-        textContent: '',
-        children: [],
-        dataset: {},
-        classList: { add() {}, remove() {}, toggle() {} },
-        style: {},
-        appendChild(child) {
-            this.children.push(child);
-            return child;
-        },
-        append(...nodes) {
-            this.children.push(...nodes);
-        },
-        replaceChildren(...nodes) {
-            this.children = nodes;
-        },
-        addEventListener() {},
-        querySelector() {
-            return null;
-        },
-    };
-}
-
-// Every id person.js/common.js resolve via document.getElementById at
-// module-load time — missing any of these throws immediately (e.g.
-// facesToggleEl.addEventListener at the bottom of person.js).
-const ELEMENT_IDS = [
-    'person-title',
-    'person-meta',
-    'title-sep',
-    'person-error',
-    'person-tag-list',
-    'person-tag-filter',
-    'person-media-grid',
-    'person-empty-state',
-    'person-faces-toggle',
-    'person-faces-grid',
-    'person-tiktok-profile',
-    'person-rename-btn',
-    'person-rename-row',
-    'person-rename-input',
-    'person-rename-save',
-    'person-rename-cancel',
-    'person-autoname-btn',
-    'person-download-profile-btn',
-    'person-download-profile-status',
-    'person-favorite-btn',
-    'person-select-toggle',
-    'person-bulk-bar',
-    'person-bulk-count',
-    'person-bulk-favorite',
-    'person-bulk-delete',
-    'person-prev-btn',
-    'person-next-btn',
-    'person-merge-input',
-    'person-faces-pending-bar',
-    'person-faces-pending-count',
-    'person-faces-confirm-reject',
-    'person-faces-cancel-reject',
-];
-
-function buildSandbox() {
-    const elements = {};
-    for (const id of ELEMENT_IDS) elements[id] = makeElement(id);
-
+function setUpPersonPage() {
     // One deferred pair per in-flight fetch, queued per URL (FIFO) so the
     // test can resolve/reject each call independently and out of order —
     // that's the whole point of this race.
@@ -117,51 +44,20 @@ function buildSandbox() {
         next.resolve({ ok: true, status: 200, json: async () => body });
     }
 
-    const sessionStore = {};
-    const sandbox = {
-        console,
-        document: {
-            title: '',
-            body: { appendChild() {} },
-            getElementById: (id) => elements[id] || null,
-            createElement: (tag) => makeElement(`<${tag}>`),
-            cookie: '',
-            addEventListener() {}, // person.js's "/" shortcut listener — unexercised here
-        },
+    const { sandbox, elements } = buildDomSandbox('person.html', {
         window: { location: { search: '?id=p1' } },
-        sessionStorage: {
-            getItem: (k) => (k in sessionStore ? sessionStore[k] : null),
-            setItem: (k, v) => {
-                sessionStore[k] = v;
-            },
-        },
-        localStorage: {
-            getItem: () => null,
-            setItem: () => {},
-        },
         fetch: fetchStub,
-        URLSearchParams,
-        alert() {},
-        confirm: () => true,
-        prompt: () => null,
-    };
-    vm.createContext(sandbox);
-    return { sandbox, elements, sessionStore, resolveFetch, resolveFetchAt, rejectFetch };
-}
+    });
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'person.js');
 
-function loadPersonScript(sandbox) {
-    const commonSrc = fs.readFileSync(path.join(__dirname, '../public/common.js'), 'utf8');
-    const personSrc = fs.readFileSync(path.join(__dirname, '../public/person.js'), 'utf8');
-    vm.runInContext(commonSrc, sandbox, { filename: 'common.js' });
-    vm.runInContext(personSrc, sandbox, { filename: 'person.js' });
+    return { sandbox, elements, resolveFetch, resolveFetchAt, rejectFetch };
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 describe('person.js TikTok profile card', () => {
     it('does not render a delayed profile onto a person load that already failed', async () => {
-        const { sandbox, elements, resolveFetch, rejectFetch } = buildSandbox();
-        loadPersonScript(sandbox); // fires loadPerson() once, immediately (request #1)
+        const { sandbox, elements, resolveFetch, rejectFetch } = setUpPersonPage(); // fires loadPerson() once, immediately (request #1)
         await flush();
 
         // Request #1's person fetch resolves with a file carrying a TikTok
@@ -208,7 +104,7 @@ describe('person.js TikTok profile card', () => {
     });
 
     it('does not let a stale overlapping response clobber a fresher cached profile', async () => {
-        const { sandbox, sessionStore, resolveFetch, resolveFetchAt } = buildSandbox();
+        const { sandbox, resolveFetch, resolveFetchAt } = setUpPersonPage();
         const url = '/tiktok/profile-summary/alice';
         const person = {
             id: 'p1',
@@ -221,8 +117,7 @@ describe('person.js TikTok profile card', () => {
             files: [{ url: '/media/a.jpg', author: { handle: 'alice' } }],
         };
 
-        loadPersonScript(sandbox); // request #1, fires its own profile-summary fetch once resolved
-        await flush();
+        await flush(); // request #1, fires its own profile-summary fetch once resolved
         resolveFetch('/api/media/persons/p1?limit=200&offset=0', person);
         await flush();
         await flush();
@@ -240,13 +135,13 @@ describe('person.js TikTok profile card', () => {
         resolveFetchAt(url, 1, { ok: true, uniqueId: 'alice', followerCount: 100 });
         await flush();
         await flush();
-        expect(JSON.parse(sessionStore['tiktok-profile:alice']).profile.followerCount).toBe(100);
+        expect(JSON.parse(sandbox.sessionStorage.getItem('tiktok-profile:alice')).profile.followerCount).toBe(100);
 
         // #1 (stale — superseded before it resolved) resolves after, with
         // older data. It must not overwrite what #2 already cached.
         resolveFetchAt(url, 0, { ok: true, uniqueId: 'alice', followerCount: 1 });
         await flush();
         await flush();
-        expect(JSON.parse(sessionStore['tiktok-profile:alice']).profile.followerCount).toBe(100);
+        expect(JSON.parse(sandbox.sessionStorage.getItem('tiktok-profile:alice')).profile.followerCount).toBe(100);
     });
 });
