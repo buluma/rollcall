@@ -909,19 +909,23 @@ function renderMediaCard(file) {
       : "Add to favorites";
   };
   row.appendChild(favBtn);
-
-  const deleteBtn = document.createElement("button");
-  deleteBtn.className = "danger media-delete-btn";
-  deleteBtn.textContent = "Delete";
-  deleteBtn.title = "Delete this file";
-  deleteBtn.onclick = () => deleteMediaFile(file.url);
-  row.appendChild(deleteBtn);
+  // No standalone per-card Delete here — a plain red button on every one
+  // of hundreds of cards was both visual noise and a stray click away
+  // from actually deleting a file. Select mode + the bulk-delete bar
+  // above (updateMediaBulkBar/#media-bulk-delete) covers single-file
+  // deletes too: select just the one file, same as any other count.
 
   card.appendChild(row);
   // renderMediaCardMeta is common.js's shared version (app.js used to
   // carry its own identical copy, minus onTagClick support — removed to
   // pick up clickable tag chips instead of keeping two in sync by hand).
-  card.appendChild(renderMediaCardMeta(file, setTagFilter));
+  // Wrapped so app.css can collapse it to a sliver by default and reveal
+  // it on hover/focus — author/stats/caption/tags/date on every one of
+  // hundreds of cards read as a scrolling novel, not a library.
+  const metaWrap = document.createElement("div");
+  metaWrap.className = "media-card-meta";
+  metaWrap.appendChild(renderMediaCardMeta(file, setTagFilter));
+  card.appendChild(metaWrap);
 
   return card;
 }
@@ -1015,13 +1019,16 @@ function renderFavMediaCard(file) {
   // grid isn't the one on screen. Sets the filter directly (rather than
   // calling setTagFilter, which also refreshes) so switchTab's own
   // refreshMedia(true) is the only fetch, not two back to back.
-  card.appendChild(
+  const metaWrap = document.createElement("div");
+  metaWrap.className = "media-card-meta";
+  metaWrap.appendChild(
     renderMediaCardMeta(file, (tag) => {
       photoSearchInput.value = "";
       mediaTagFilter = tag;
       switchTab("photos");
     }),
   );
+  card.appendChild(metaWrap);
 
   return card;
 }
