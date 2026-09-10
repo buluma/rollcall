@@ -692,6 +692,7 @@ describe("standalone server", () => {
         getStatus: jest.fn().mockReturnValue({ running: false }),
         getPersons: jest.fn(() => []),
         getFaceCoverage: jest.fn(() => ({ indexed: [], detected: [] })),
+        getDuplicatePersonSuggestions: jest.fn(() => ({ suggestions: [], capped: false })),
         renamePerson: jest.fn(),
         mergePerson: jest.fn(),
         deletePerson: jest.fn(),

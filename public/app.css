@@ -435,6 +435,62 @@ button:disabled { opacity: 0.5; cursor: default; }
     color: var(--danger);
 }
 
+/* "Possible duplicates" nudge, backed by GET /api/media/duplicate-persons
+   — see getDuplicatePersonSuggestions()'s docstring in faceIndexer.js.
+   Dismissal is client-side only (localStorage), so this stays a plain
+   list rather than something the grid re-renders around. */
+.duplicate-suggestions {
+    margin-bottom: 16px;
+    padding: 10px 12px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.duplicate-suggestions[hidden] {
+    display: none;
+}
+
+.duplicate-suggestions h3 {
+    margin: 0 0 8px;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.duplicate-suggestion-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.duplicate-suggestion-row:last-child {
+    border-bottom: none;
+}
+
+.duplicate-suggestion-row img {
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    object-fit: cover;
+    background: var(--bg);
+}
+
+.duplicate-suggestion-names {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.duplicate-suggestion-confidence {
+    font-size: 12px;
+    color: var(--muted);
+}
+
 .persons-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

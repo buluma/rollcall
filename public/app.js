@@ -32,6 +32,12 @@ const downloadHistoryToggle = document.getElementById(
   "download-history-toggle",
 );
 const downloadHistoryList = document.getElementById("download-history-list");
+const duplicateSuggestionsSection = document.getElementById(
+  "duplicate-suggestions",
+);
+const duplicateSuggestionsList = document.getElementById(
+  "duplicate-suggestions-list",
+);
 const mediaGrid = document.getElementById("media-grid");
 const mediaEmptyState = document.getElementById("media-empty-state");
 const mediaTagListEl = document.getElementById("media-tag-list");
@@ -1410,6 +1416,116 @@ function buildMergeDatalist() {
   }
 }
 
+// "Possible duplicates" nudge, backed by GET /api/media/duplicate-persons
+// (lib/faceIndexer.js's getDuplicatePersonSuggestions) — a suggestion,
+// never an automatic merge (see that function's own docstring on the
+// handle-first identity model). Dismissal is client-side only, keyed by
+// the pair's sorted person ids, so it doesn't need a backend schema
+// change — it just won't follow the user to a different browser/device.
+const DUPLICATE_SUGGESTIONS_DISMISSED_KEY =
+  "rollcall-dismissed-duplicate-suggestions";
+
+function getDismissedDuplicateSuggestions() {
+  try {
+    return new Set(
+      JSON.parse(localStorage.getItem(DUPLICATE_SUGGESTIONS_DISMISSED_KEY) || "[]"),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+function dismissDuplicateSuggestion(key) {
+  const dismissed = getDismissedDuplicateSuggestions();
+  dismissed.add(key);
+  try {
+    localStorage.setItem(
+      DUPLICATE_SUGGESTIONS_DISMISSED_KEY,
+      JSON.stringify([...dismissed]),
+    );
+  } catch {
+    // localStorage unavailable (private mode, etc.) — dismiss just won't
+    // survive a reload, no worse than not having this feature at all.
+  }
+}
+
+function duplicateSuggestionKey(idA, idB) {
+  return [idA, idB].sort().join(":");
+}
+
+let duplicateSuggestionsRequestId = 0;
+
+async function loadDuplicateSuggestions() {
+  const requestId = ++duplicateSuggestionsRequestId;
+  try {
+    const { suggestions } = await fetchJson("/api/media/duplicate-persons");
+    if (requestId !== duplicateSuggestionsRequestId) return; // superseded by a newer call
+    renderDuplicateSuggestions(suggestions || []);
+  } catch {
+    if (requestId !== duplicateSuggestionsRequestId) return;
+    // Non-fatal — this is a nudge, not core functionality. Just hide it,
+    // same as a genuinely empty result.
+    renderDuplicateSuggestions([]);
+  }
+}
+
+function renderDuplicateSuggestions(suggestions) {
+  const dismissed = getDismissedDuplicateSuggestions();
+  const visible = suggestions.filter(
+    (s) => !dismissed.has(duplicateSuggestionKey(s.personA.id, s.personB.id)),
+  );
+  duplicateSuggestionsList.innerHTML = "";
+  duplicateSuggestionsSection.hidden = visible.length === 0;
+
+  for (const s of visible) {
+    const row = document.createElement("div");
+    row.className = "duplicate-suggestion-row";
+
+    const imgA = document.createElement("img");
+    imgA.src = s.personA.faceUrl || "";
+    imgA.alt = s.personA.name;
+    const imgB = document.createElement("img");
+    imgB.src = s.personB.faceUrl || "";
+    imgB.alt = s.personB.name;
+
+    const names = document.createElement("span");
+    names.className = "duplicate-suggestion-names";
+    names.textContent = `${s.personA.name} ↔ ${s.personB.name}`;
+
+    const confidence = document.createElement("span");
+    confidence.className = "duplicate-suggestion-confidence";
+    confidence.textContent = `${Math.round(s.confidence * 100)}% match`;
+
+    const mergeBtn = document.createElement("button");
+    mergeBtn.type = "button";
+    mergeBtn.textContent = "Merge";
+    mergeBtn.addEventListener("click", async () => {
+      // Merge the smaller person into the larger — the People card's own
+      // "Merge into…" input leaves the direction to the user's judgement;
+      // this defaults it since it's a one-click suggestion, not a form.
+      const [sourceId, targetId] =
+        s.personA.faceCount >= s.personB.faceCount
+          ? [s.personB.id, s.personA.id]
+          : [s.personA.id, s.personB.id];
+      await mergePerson(sourceId, targetId);
+      loadDuplicateSuggestions();
+    });
+
+    const dismissBtn = document.createElement("button");
+    dismissBtn.type = "button";
+    dismissBtn.textContent = "Not a duplicate";
+    dismissBtn.addEventListener("click", () => {
+      dismissDuplicateSuggestion(
+        duplicateSuggestionKey(s.personA.id, s.personB.id),
+      );
+      renderDuplicateSuggestions(suggestions);
+    });
+
+    row.append(imgA, imgB, names, confidence, mergeBtn, dismissBtn);
+    duplicateSuggestionsList.appendChild(row);
+  }
+}
+
 function renderPersons() {
   buildMergeDatalist();
   grid.innerHTML = "";
@@ -2237,6 +2353,7 @@ function switchTab(tab) {
 
   if (tab === "people") {
     refreshPersons(true);
+    loadDuplicateSuggestions();
   } else if (tab === "photos") {
     refreshMedia(true);
   } else if (tab === "favorites") {
@@ -2651,6 +2768,7 @@ document.addEventListener("keydown", (e) => {
   await refreshStorageStats();
   await loadFavorites();
   await refreshPersons();
+  loadDuplicateSuggestions();
   await refreshMedia();
 
   // ?tab= lets another page's sidebar link straight into a tab here (e.g.

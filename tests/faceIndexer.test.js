@@ -3690,3 +3690,126 @@ describe("mergePerson survives a rebuild for handle-keyed persons", () => {
     expect(persons).toHaveLength(2); // Dave (merged) + the new person from new.jpg
   });
 });
+
+describe("getDuplicatePersonSuggestions", () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+
+  let dataDir;
+  let origEnv;
+
+  beforeEach(() => {
+    origEnv = { ...process.env };
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-dupe-"));
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    jest.resetModules();
+  });
+
+  afterEach(() => {
+    process.env = origEnv;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    jest.resetModules();
+  });
+
+  // Real centroids are 512-dim (buffalo_l/ArcFace) — loadIndex() treats any
+  // other `dim` as a legacy/mismatched index and discards persons into
+  // legacyPersons instead of loading them, so tests need the real width
+  // even though only the first component varies here.
+  function vec(x) {
+    return [x, ...new Array(511).fill(0)];
+  }
+
+  function writeIndex(persons) {
+    fs.writeFileSync(
+      path.join(dataDir, "rollcall-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [],
+        indexedUrls: [],
+        faces: [],
+        persons,
+      }),
+    );
+  }
+
+  test("flags two persons whose centroids sit within the cluster epsilon", () => {
+    writeIndex([
+      { id: "p1", name: "Alice", faceCount: 3, centroid: vec(0) },
+      { id: "p2", name: "@alice_alt", faceCount: 2, centroid: vec(0.1) },
+    ]);
+
+    const faceIndexer = require("../lib/faceIndexer");
+    const { suggestions, capped } = faceIndexer.getDuplicatePersonSuggestions();
+
+    expect(capped).toBe(false);
+    expect(suggestions).toHaveLength(1);
+    expect(suggestions[0]).toMatchObject({
+      personA: { id: "p1", name: "Alice", faceCount: 3 },
+      personB: { id: "p2", name: "@alice_alt", faceCount: 2 },
+    });
+    expect(suggestions[0].distance).toBeCloseTo(0.1, 5);
+    expect(suggestions[0].confidence).toBeGreaterThan(0.9);
+  });
+
+  test("does not flag persons whose centroids are far apart", () => {
+    writeIndex([
+      { id: "p1", name: "Alice", faceCount: 3, centroid: vec(0) },
+      { id: "p2", name: "Bob", faceCount: 2, centroid: vec(10) },
+    ]);
+
+    const faceIndexer = require("../lib/faceIndexer");
+    const { suggestions } = faceIndexer.getDuplicatePersonSuggestions();
+    expect(suggestions).toHaveLength(0);
+  });
+
+  test("skips persons with no centroid (singleton clusters that never got one)", () => {
+    writeIndex([
+      { id: "p1", name: "Alice", faceCount: 3, centroid: vec(0) },
+      { id: "p2", name: "@alice_alt", faceCount: 1, centroid: null },
+    ]);
+
+    const faceIndexer = require("../lib/faceIndexer");
+    const { suggestions } = faceIndexer.getDuplicatePersonSuggestions();
+    expect(suggestions).toHaveLength(0);
+  });
+
+  test("sorts by closest distance first and caps at 15", () => {
+    // 17 persons, each one epsilon-close to a shared origin so every
+    // consecutive pair qualifies as a suggestion — more than the 15 cap.
+    const persons = Array.from({ length: 17 }, (_, i) => ({
+      id: `p${i}`,
+      name: `Person ${i}`,
+      faceCount: 1,
+      centroid: vec(i * 0.001), // tiny, monotonically increasing spread
+    }));
+    writeIndex(persons);
+
+    const faceIndexer = require("../lib/faceIndexer");
+    const { suggestions } = faceIndexer.getDuplicatePersonSuggestions();
+
+    expect(suggestions.length).toBeLessThanOrEqual(15);
+    for (let i = 1; i < suggestions.length; i++) {
+      expect(suggestions[i].distance).toBeGreaterThanOrEqual(
+        suggestions[i - 1].distance,
+      );
+    }
+  });
+
+  test("reports capped:true and no suggestions past the person-count safety net", () => {
+    const persons = Array.from({ length: 501 }, (_, i) => ({
+      id: `p${i}`,
+      name: `Person ${i}`,
+      faceCount: 1,
+      centroid: vec(i),
+    }));
+    writeIndex(persons);
+
+    const faceIndexer = require("../lib/faceIndexer");
+    const { suggestions, capped } = faceIndexer.getDuplicatePersonSuggestions();
+    expect(capped).toBe(true);
+    expect(suggestions).toHaveLength(0);
+  });
+});
