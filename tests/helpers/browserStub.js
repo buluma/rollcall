@@ -283,19 +283,27 @@ function createFetchController(controlledUrls = []) {
     }
     // Resolves the `index`-th still-pending call to `url` (0 = oldest,
     // registration order) instead of always the oldest — lets a test
-    // resolve two overlapping in-flight calls to the same URL out of order.
+    // resolve two overlapping in-flight calls to the same URL out of
+    // order. Removes the settled entry via splice (not a null hole left
+    // in place) so a later plain resolveFetch()/rejectFetch() — which
+    // shift() the front of the same array — don't wrongly hit a stale
+    // null and report "no pending fetch" while a real entry still sits
+    // behind it. Settle indices high-to-low within one test (as every
+    // current caller does — the newer/fresher call first, then the
+    // stale one) so an earlier removal doesn't shift a not-yet-settled
+    // entry out from under a later index-based call.
     function resolveFetchAt(url, index, body) {
         const queue = pending[url] || [];
         const next = queue[index];
         if (!next) throw new Error(`no pending fetch at index ${index} for ${url}`);
-        queue[index] = null; // keep positions stable for the other still-pending entry
+        queue.splice(index, 1);
         next.resolve({ ok: true, status: 200, json: async () => body });
     }
     function rejectFetchAt(url, index, err) {
         const queue = pending[url] || [];
         const next = queue[index];
         if (!next) throw new Error(`no pending fetch at index ${index} for ${url}`);
-        queue[index] = null; // keep positions stable for the other still-pending entry
+        queue.splice(index, 1);
         next.reject(err);
     }
 
