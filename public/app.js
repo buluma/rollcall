@@ -1453,11 +1453,16 @@ function duplicateSuggestionKey(idA, idB) {
   return [idA, idB].sort().join(":");
 }
 
+let duplicateSuggestionsRequestId = 0;
+
 async function loadDuplicateSuggestions() {
+  const requestId = ++duplicateSuggestionsRequestId;
   try {
     const { suggestions } = await fetchJson("/api/media/duplicate-persons");
+    if (requestId !== duplicateSuggestionsRequestId) return; // superseded by a newer call
     renderDuplicateSuggestions(suggestions || []);
   } catch {
+    if (requestId !== duplicateSuggestionsRequestId) return;
     // Non-fatal — this is a nudge, not core functionality. Just hide it,
     // same as a genuinely empty result.
     renderDuplicateSuggestions([]);
