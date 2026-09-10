@@ -160,15 +160,62 @@ h1 a:hover {
     text-decoration: underline;
 }
 
+/* Wraps .back-link and the prev/next buttons on one line, so moving
+   between persons doesn't require a trip back down to the grid. */
+.back-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
 .back-link {
     display: inline-block;
     font-size: 13px;
     color: var(--accent);
     text-decoration: none;
-    margin-bottom: 8px;
 }
 
 .back-link:hover { text-decoration: underline; }
+
+.person-nav-btns {
+    display: flex;
+    gap: 4px;
+}
+
+.person-nav-btns button {
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 1;
+    padding: 2px 10px;
+}
+
+.person-nav-btns button:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--card-bg);
+}
+
+.person-nav-btns button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+/* #person-merge-input — same idea as the People grid's own per-card
+   "Merge into…" (app.js's mergeInput), styled to sit in the header
+   actions row alongside the Favorite/Select buttons instead of a card. */
+.header-merge-input {
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card-bg);
+    color: var(--text);
+    font-size: 13px;
+    width: 140px;
+}
 
 .status-bar {
     font-size: 13px;
