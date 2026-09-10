@@ -49,6 +49,9 @@ const dupScanBtn = document.getElementById("dup-scan-btn");
 const dupScanStatusEl = document.getElementById("dup-scan-status");
 const dupGroupsEl = document.getElementById("dup-groups");
 const dupEmptyState = document.getElementById("dup-empty-state");
+const dupBulkBarEl = document.getElementById("dup-bulk-bar");
+const dupBulkCountEl = document.getElementById("dup-bulk-count");
+const dupBulkDeleteBtn = document.getElementById("dup-bulk-delete");
 const followingUsernameInput = document.getElementById("following-username");
 const followingLoadBtn = document.getElementById("following-load-btn");
 const followingStatusEl = document.getElementById("following-status");
@@ -90,6 +93,10 @@ let mediaSelectMode = false;
 let mediaSelectedUrls = new Set();
 let dupGroups = [];
 let dupScanning = false;
+// Global across every group, not per-group — one "Delete selected" click is
+// meant to clear out everything picked across the whole scan in one go, not
+// just whichever group happens to be on screen.
+let dupSelectedUrls = new Set();
 let followingUsers = [];
 let followingUsername = "";
 let followingCount = 30; // grows by FOLLOWING_PAGE_SIZE per "Load more" — see loadFollowing()
@@ -1052,6 +1059,15 @@ async function scanDuplicates() {
       method: "POST",
     });
     dupGroups = data.groups || [];
+    dupSelectedUrls = new Set();
+    // Pre-select every file but the first in each group — a fresh scan's
+    // own default is "keep one, flag the rest", not an empty selection the
+    // user has to build up from scratch every time. Still just a starting
+    // point: renderDuplicateCard's checkboxes let them pick a different one
+    // to keep per group before hitting "Delete selected".
+    for (const group of dupGroups) {
+      for (const file of group.files.slice(1)) dupSelectedUrls.add(file.url);
+    }
     dupScanStatusEl.textContent = `Checked ${data.total} files, found ${dupGroups.length} possible duplicate group${dupGroups.length === 1 ? "" : "s"}.`;
     renderDuplicates();
   } catch (err) {
@@ -1068,6 +1084,7 @@ function renderDuplicates() {
   for (const group of dupGroups) {
     dupGroupsEl.appendChild(renderDuplicateGroup(group));
   }
+  updateDupBulkBar();
 }
 
 function renderDuplicateGroup(group) {
@@ -1092,10 +1109,29 @@ function renderDuplicateGroup(group) {
 function renderDuplicateCard(file, group) {
   const card = document.createElement("div");
   card.className = "media-card";
+  card.classList.toggle("selected", dupSelectedUrls.has(file.url));
 
   const thumb = document.createElement("div");
   thumb.className =
     file.type === "video" ? "media-thumb is-video" : "media-thumb";
+
+  // Always-on checkbox (unlike the Photos tab's toggled select mode) — this
+  // whole tab exists to review and clear out duplicates, so there's no
+  // "browsing" state that a checkbox would clutter.
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.className = "media-select-checkbox";
+  checkbox.checked = dupSelectedUrls.has(file.url);
+  checkbox.setAttribute("aria-label", "Select this file for bulk delete");
+  checkbox.addEventListener("click", (e) => e.stopPropagation());
+  checkbox.addEventListener("change", () => {
+    if (checkbox.checked) dupSelectedUrls.add(file.url);
+    else dupSelectedUrls.delete(file.url);
+    card.classList.toggle("selected", checkbox.checked);
+    updateDupBulkBar();
+  });
+  thumb.appendChild(checkbox);
+
   if (file.type === "video") {
     const video = document.createElement("video");
     video.src = file.url;
@@ -1111,6 +1147,10 @@ function renderDuplicateCard(file, group) {
     img.loading = "lazy";
     thumb.appendChild(img);
   }
+  thumb.addEventListener("click", () => {
+    checkbox.checked = !checkbox.checked;
+    checkbox.dispatchEvent(new Event("change"));
+  });
   card.appendChild(thumb);
 
   const row = document.createElement("div");
@@ -1118,12 +1158,25 @@ function renderDuplicateCard(file, group) {
   const deleteBtn = document.createElement("button");
   deleteBtn.className = "danger media-delete-btn";
   deleteBtn.textContent = "Delete";
-  deleteBtn.title = "Delete this file";
+  deleteBtn.title = "Delete just this file";
   deleteBtn.onclick = () => deleteDuplicateFile(file.url, group);
   row.appendChild(deleteBtn);
   card.appendChild(row);
 
   return card;
+}
+
+function updateDupBulkBar() {
+  // Drop selections for files no longer in any group — a rescan replaces
+  // dupGroups outright, so a stale selection from before would otherwise
+  // keep counting files that aren't even shown anymore.
+  const currentUrls = new Set(dupGroups.flatMap((g) => g.files.map((f) => f.url)));
+  for (const url of dupSelectedUrls) {
+    if (!currentUrls.has(url)) dupSelectedUrls.delete(url);
+  }
+  const n = dupSelectedUrls.size;
+  dupBulkBarEl.hidden = n === 0;
+  dupBulkCountEl.textContent = `${n} selected`;
 }
 
 // Same confirm+DELETE flow as deleteMediaFile, but also drops the file out
@@ -1145,6 +1198,7 @@ async function deleteDuplicateFile(url, group) {
       body: JSON.stringify({ url }),
     });
     group.files = group.files.filter((f) => f.url !== url);
+    dupSelectedUrls.delete(url);
     if (group.files.length < 2) {
       dupGroups = dupGroups.filter((g) => g.id !== group.id);
     }
@@ -1155,6 +1209,39 @@ async function deleteDuplicateFile(url, group) {
     await refreshPersons();
   } catch (err) {
     alert(`Delete failed: ${err.message}`);
+  }
+}
+
+// Bulk counterpart to deleteDuplicateFile above — same batch-delete endpoint
+// the Photos tab's bulk delete already uses (DELETE /api/media/batch).
+async function bulkDeleteSelectedDuplicates() {
+  const urls = Array.from(dupSelectedUrls);
+  if (!urls.length) return;
+  if (
+    !window.confirm(
+      `Delete ${urls.length} file${urls.length === 1 ? "" : "s"}? This removes them from disk and cannot be undone.`,
+    )
+  )
+    return;
+  try {
+    await fetchJson("/api/media/batch", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ urls }),
+    });
+    const deleted = new Set(urls);
+    for (const group of dupGroups) {
+      group.files = group.files.filter((f) => !deleted.has(f.url));
+    }
+    dupGroups = dupGroups.filter((g) => g.files.length > 1);
+    dupSelectedUrls.clear();
+    renderDuplicates();
+    await refreshCoverage();
+    await refreshMedia();
+    if (activeTab === "favorites") await refreshFavMedia(true);
+    await refreshPersons();
+  } catch (err) {
+    alert(`Bulk delete failed: ${err.message}`);
   }
 }
 
@@ -1802,6 +1889,7 @@ mediaSelectToggle.addEventListener("click", () =>
 mediaBulkFavoriteBtn.addEventListener("click", bulkFavoriteSelectedMedia);
 mediaBulkDeleteBtn.addEventListener("click", bulkDeleteSelectedMedia);
 dupScanBtn.addEventListener("click", scanDuplicates);
+dupBulkDeleteBtn.addEventListener("click", bulkDeleteSelectedDuplicates);
 followingLoadBtn.addEventListener("click", () => loadFollowing(true));
 followingMoreBtn.addEventListener("click", () => loadFollowing(false));
 
