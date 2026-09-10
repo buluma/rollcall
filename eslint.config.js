@@ -20,6 +20,8 @@ const sharedBrowserGlobals = {
     extractHashtags: 'readonly',
     wireHoverPlay: 'readonly',
     wireSidebarToggle: 'readonly',
+    formatBytes: 'readonly',
+    refreshStorageStats: 'readonly',
     buildMediaThumbEl: 'readonly',
     gridThumbUrl: 'readonly',
     isTypingTarget: 'readonly',
