@@ -156,9 +156,6 @@ function renderMediaCardMeta(file, onTagClick) {
             label.href = `https://www.tiktok.com/${handle.startsWith('@') ? handle : `@${handle}`}`;
             label.target = '_blank';
             label.rel = 'noopener noreferrer';
-            // If this handle resolves to a known person below, the href is
-            // swapped to their person page — same-site, so drop the
-            // new-tab/noopener treatment meant for the external fallback.
             // Sits inside a media-card whose thumbnail opens the lightbox on
             // click — without this the link's own navigation would fire
             // alongside (or get swallowed by) whatever the card's other
@@ -166,12 +163,13 @@ function renderMediaCardMeta(file, onTagClick) {
             label.addEventListener('click', (e) => e.stopPropagation());
             // Swap in the person page once/if the lookup resolves — cheap
             // enough to just always try, and leaves the TikTok link as the
-            // fallback for the (common) case of no matching person.
+            // fallback for the (common) case of no matching person. Keeps
+            // target="_blank"/rel from the external fallback above — this
+            // card is one of many in a scrolled grid, so navigating away in
+            // the same tab loses that scroll position.
             getPersonIdByHandle(handle).then((personId) => {
                 if (!personId) return;
                 label.href = `/person.html?id=${encodeURIComponent(personId)}`;
-                label.removeAttribute('target');
-                label.removeAttribute('rel');
             });
         }
         row.appendChild(label);

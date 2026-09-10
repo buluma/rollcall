@@ -18,6 +18,7 @@ const renameSaveBtn = document.getElementById("person-rename-save");
 const renameCancelBtn = document.getElementById("person-rename-cancel");
 const autonameBtn = document.getElementById("person-autoname-btn");
 const downloadProfileBtn = document.getElementById("person-download-profile-btn");
+const personFavoriteBtn = document.getElementById("person-favorite-btn");
 const downloadProfileStatusEl = document.getElementById("person-download-profile-status");
 
 let currentFiles = [];
@@ -661,6 +662,7 @@ async function loadPerson() {
     // name — downloading the rest of their profile is still useful after
     // a rename, not just until one happens.
     downloadProfileBtn.hidden = !handle;
+    setPersonFavoriteState(Boolean(person.favorite));
     const confidence =
       typeof person.confidence === "number"
         ? `${Math.round(person.confidence * 100)}%`
@@ -788,6 +790,41 @@ async function startPersonProfileDownload() {
 }
 
 downloadProfileBtn.addEventListener("click", startPersonProfileDownload);
+
+// "Favorite" — bookmarks this whole person, distinct from the per-file ★
+// on each media card in the review grid below (see toggleFav()). Reflects
+// server state via aria-pressed rather than a class alone so it's also
+// exposed to assistive tech, same convention as the face-review "Unpin"
+// buttons' title text.
+function setPersonFavoriteState(favorited) {
+  personFavoriteBtn.setAttribute("aria-pressed", String(favorited));
+  personFavoriteBtn.textContent = favorited ? "★ Favorited" : "☆ Favorite";
+  personFavoriteBtn.title = favorited
+    ? "Remove this person from favorites"
+    : "Favorite this person";
+}
+
+async function togglePersonFavorite() {
+  if (!currentPersonId) return;
+  personFavoriteBtn.disabled = true;
+  try {
+    const result = await fetchJson(
+      `/api/media/persons/${encodeURIComponent(currentPersonId)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ favorite: true }), // toggle — see the route's own comment
+      },
+    );
+    setPersonFavoriteState(result.favorite);
+  } catch (err) {
+    alert(`Could not update favorite: ${err.message}`);
+  } finally {
+    personFavoriteBtn.disabled = false;
+  }
+}
+
+personFavoriteBtn.addEventListener("click", togglePersonFavorite);
 
 // "/" jumps to the People tab's search box (see app.js) — this page has
 // no local search input, so it's a full navigation. app.js's init reads

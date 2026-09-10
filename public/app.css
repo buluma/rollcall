@@ -84,19 +84,29 @@ h1 {
 }
 
 /* Far right of the title row (same line as the face/confidence/media-count
-   text) — one-click rename to whichever TikTok @handle this person's own
-   media actually carries, no typing. See person.js's currentPersonHandle.
-   #person-download-profile-btn shares this class for the same button
-   styling, but NOT this margin — two auto margins on the same axis split
-   the row's free space between them (each pushes independently) instead
-   of collapsing it, which pulled Rename away from Download Profile
-   instead of sitting next to it. Only the first of the two needs to push;
-   the row's own `gap` handles the spacing between them after that. */
-.autoname-btn {
+   text) — Rename/Download Profile/Favorite grouped in one flex container
+   instead of each carrying its own margin: an auto margin per button
+   splits the row's free space between them (each pushes independently)
+   rather than collapsing it, which pulled them apart instead of keeping
+   them together at the edge. One auto margin on the container handles the
+   push; its own `gap` handles the spacing between the buttons inside it. */
+.person-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin-left: auto;
 }
-.autoname-btn ~ .autoname-btn {
-    margin-left: 0;
+
+/* #person-autoname-btn (one-click rename to whichever TikTok @handle this
+   person's own media actually carries — see person.js's
+   currentPersonHandle), #person-download-profile-btn and
+   #person-favorite-btn all share the .autoname-btn class purely as a style
+   hook (generic `button` above already covers its look) — grouped and
+   pushed right by .person-actions above instead of any margin of their
+   own. */
+.favorite-btn[aria-pressed="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
 }
 
 /* person.html's rename-in-place — pencil button toggles #person-title's
