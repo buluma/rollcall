@@ -1712,11 +1712,15 @@ async function startDownload() {
 // Following cards get the same text detail without one, rather than
 // growing per-card markup for it. Silently does nothing on a missed poll
 // (network blip) — the POST's own result is still what actually reports
-// success/failure when it lands.
-async function pollDownloadProfileProgress(statusEl, progressEl) {
+// success/failure when it lands. `isActive` is a zero-arg callback the
+// caller flips to false the moment its own POST resolves, before writing
+// the final result text — otherwise a poll already in flight at that
+// exact moment could land afterward and clobber that final text back to
+// a half-finished "N/M downloaded" line.
+async function pollDownloadProfileProgress(statusEl, progressEl, isActive) {
   try {
     const progress = await fetchJson("/tiktok/download-profile/status");
-    if (!progress.running) return;
+    if (!isActive() || !progress.running) return;
     if (progressEl) {
       progressEl.hidden = false;
       progressEl.max = progress.total;
@@ -1745,8 +1749,9 @@ async function startProfileDownload() {
   downloadProfileBtn.disabled = true;
   downloadProfileStatus.classList.remove("error", "success");
   downloadProfileStatus.textContent = `Downloading @${username}'s profile…`;
+  let pollActive = true;
   const progressTimer = setInterval(
-    () => pollDownloadProfileProgress(downloadProfileStatus, downloadProfileProgress),
+    () => pollDownloadProfileProgress(downloadProfileStatus, downloadProfileProgress, () => pollActive),
     1000,
   );
   try {
@@ -1756,6 +1761,7 @@ async function startProfileDownload() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username, quality }),
     });
+    pollActive = false; // before writing the result below — see pollDownloadProfileProgress's own comment
     downloadProfileStatus.classList.add("success");
     downloadProfileStatus.textContent = `@${result.username}: downloaded ${result.downloaded}, skipped ${result.skipped} already-saved${result.failed.length ? `, ${result.failed.length} failed` : ""}.`;
     if (result.downloaded > 0) {
@@ -1764,6 +1770,7 @@ async function startProfileDownload() {
       pollWhileIndexing();
     }
   } catch (err) {
+    pollActive = false;
     downloadProfileStatus.classList.add("error");
     downloadProfileStatus.textContent = `Profile download failed: ${err.message}`;
   } finally {
@@ -1904,8 +1911,9 @@ async function downloadFollowingProfile(username, button, statusEl) {
   button.disabled = true;
   statusEl.classList.remove("error", "success");
   statusEl.textContent = "Downloading…";
+  let pollActive = true;
   const progressTimer = setInterval(
-    () => pollDownloadProfileProgress(statusEl),
+    () => pollDownloadProfileProgress(statusEl, null, () => pollActive),
     1000,
   );
   try {
@@ -1914,6 +1922,7 @@ async function downloadFollowingProfile(username, button, statusEl) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username }),
     });
+    pollActive = false; // before writing the result below — see pollDownloadProfileProgress's own comment
     statusEl.classList.add("success");
     statusEl.textContent = `Downloaded ${result.downloaded}, skipped ${result.skipped}${result.failed.length ? `, ${result.failed.length} failed` : ""}.`;
     if (result.downloaded > 0) {
@@ -1922,6 +1931,7 @@ async function downloadFollowingProfile(username, button, statusEl) {
       pollWhileIndexing();
     }
   } catch (err) {
+    pollActive = false;
     statusEl.classList.add("error");
     statusEl.textContent = `Download failed: ${err.message}`;
   } finally {
