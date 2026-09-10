@@ -25,6 +25,9 @@ const downloadProfileBtn = document.getElementById("download-profile-btn");
 const downloadProfileStatus = document.getElementById(
   "download-profile-status",
 );
+const downloadProfileProgress = document.getElementById(
+  "download-profile-progress",
+);
 const mediaGrid = document.getElementById("media-grid");
 const mediaEmptyState = document.getElementById("media-empty-state");
 const mediaTagListEl = document.getElementById("media-tag-list");
@@ -1697,19 +1700,60 @@ async function startDownload() {
   }
 }
 
+// Polled every second while a POST /tiktok/download-profile is in flight
+// — from startProfileDownload() below (the People/Library tab's own
+// "Download profile" bar) and from downloadFollowingProfile() (the
+// Following tab's per-card one, same endpoint) — against GET /tiktok/
+// download-profile/status (lib/tiktokRoutes.js's downloadProgress). The
+// POST itself still blocks server-side until every video's been
+// attempted, this just gives the wait a real "N of M" instead of a
+// static "Downloading…" the whole time. `progressEl` is optional — only
+// the People/Library bar has a <progress> element to drive; the
+// Following cards get the same text detail without one, rather than
+// growing per-card markup for it. Silently does nothing on a missed poll
+// (network blip) — the POST's own result is still what actually reports
+// success/failure when it lands. `isActive` is a zero-arg callback the
+// caller flips to false the moment its own POST resolves, before writing
+// the final result text — otherwise a poll already in flight at that
+// exact moment could land afterward and clobber that final text back to
+// a half-finished "N/M downloaded" line.
+async function pollDownloadProfileProgress(statusEl, progressEl, isActive) {
+  try {
+    const progress = await fetchJson("/tiktok/download-profile/status");
+    if (!isActive() || !progress.running) return;
+    if (progressEl) {
+      progressEl.hidden = false;
+      progressEl.max = progress.total;
+      progressEl.value = progress.done;
+    }
+    statusEl.textContent =
+      `Downloading @${progress.username}'s profile… ${progress.done}/${progress.total}` +
+      ` (${progress.downloaded} new, ${progress.skipped} skipped` +
+      (progress.failed ? `, ${progress.failed} failed` : "") +
+      ")";
+  } catch {
+    // See comment above — next tick just tries again.
+  }
+}
+
 // "Download this whole profile" — backed by POST /tiktok/download-profile
 // (lib/tiktokRoutes.js), which fetches one page of the account's recent
 // posts and downloads whichever aren't already in the library. The request
 // blocks server-side until every video's been attempted (same pacing as
 // /tiktok/refresh-meta), so this can take a while for a busy account —
-// disable the button and show a spinner-ish status rather than pretending
-// it's instant.
+// pollDownloadProfileProgress() above fills the wait with real counts
+// instead of a static message.
 async function startProfileDownload() {
   const username = downloadProfileUsernameInput.value.trim();
   if (!username) return;
   downloadProfileBtn.disabled = true;
   downloadProfileStatus.classList.remove("error", "success");
   downloadProfileStatus.textContent = `Downloading @${username}'s profile…`;
+  let pollActive = true;
+  const progressTimer = setInterval(
+    () => pollDownloadProfileProgress(downloadProfileStatus, downloadProfileProgress, () => pollActive),
+    1000,
+  );
   try {
     const quality = downloadQualitySelect.value || undefined;
     const result = await fetchJson("/tiktok/download-profile", {
@@ -1717,6 +1761,7 @@ async function startProfileDownload() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username, quality }),
     });
+    pollActive = false; // before writing the result below — see pollDownloadProfileProgress's own comment
     downloadProfileStatus.classList.add("success");
     downloadProfileStatus.textContent = `@${result.username}: downloaded ${result.downloaded}, skipped ${result.skipped} already-saved${result.failed.length ? `, ${result.failed.length} failed` : ""}.`;
     if (result.downloaded > 0) {
@@ -1725,9 +1770,12 @@ async function startProfileDownload() {
       pollWhileIndexing();
     }
   } catch (err) {
+    pollActive = false;
     downloadProfileStatus.classList.add("error");
     downloadProfileStatus.textContent = `Profile download failed: ${err.message}`;
   } finally {
+    clearInterval(progressTimer);
+    downloadProfileProgress.hidden = true;
     downloadProfileBtn.disabled = false;
   }
 }
@@ -1863,12 +1911,18 @@ async function downloadFollowingProfile(username, button, statusEl) {
   button.disabled = true;
   statusEl.classList.remove("error", "success");
   statusEl.textContent = "Downloading…";
+  let pollActive = true;
+  const progressTimer = setInterval(
+    () => pollDownloadProfileProgress(statusEl, null, () => pollActive),
+    1000,
+  );
   try {
     const result = await fetchJson("/tiktok/download-profile", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username }),
     });
+    pollActive = false; // before writing the result below — see pollDownloadProfileProgress's own comment
     statusEl.classList.add("success");
     statusEl.textContent = `Downloaded ${result.downloaded}, skipped ${result.skipped}${result.failed.length ? `, ${result.failed.length} failed` : ""}.`;
     if (result.downloaded > 0) {
@@ -1877,12 +1931,14 @@ async function downloadFollowingProfile(username, button, statusEl) {
       pollWhileIndexing();
     }
   } catch (err) {
+    pollActive = false;
     statusEl.classList.add("error");
     statusEl.textContent = `Download failed: ${err.message}`;
   } finally {
     // Re-enable regardless of outcome — same as startProfileDownload's own
     // finally — indexing (if any got queued above) runs on its own after
     // this, tracked only by statusEl's text via pendingIndexingStatusEl.
+    clearInterval(progressTimer);
     button.disabled = false;
   }
 }

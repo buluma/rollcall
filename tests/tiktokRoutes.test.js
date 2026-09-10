@@ -778,6 +778,54 @@ describe('tiktokRoutes', () => {
         });
     });
 
+    describe('GET /tiktok/download-profile/status', () => {
+        it('reports idle when nothing is running', async () => {
+            const res = await request(buildApp()).get('/tiktok/download-profile/status');
+            expect(res.status).toBe(200);
+            expect(res.body).toEqual({ running: false });
+        });
+
+        it('reports live counts while a download is in flight, then goes back to idle', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true,
+                profile: { uniqueId: 'someuser' },
+                videos: [{ id: '111' }, { id: '222' }],
+            });
+            mediaMeta.getAllMediaMeta.mockReturnValue({});
+            let resolveFirstDownload;
+            tiktokDownload.downloadMedia.mockImplementationOnce(
+                () => new Promise((resolve) => { resolveFirstDownload = resolve; }),
+            );
+
+            const app = buildApp({ downloadDir: '/tmp/media' });
+            const postReq = request(app)
+                .post('/tiktok/download-profile')
+                .send({ username: 'someuser' });
+            postReq.catch(() => {});
+            await new Promise((resolve) => {
+                const check = () => {
+                    if (tiktokDownload.downloadMedia.mock.calls.length > 0) resolve();
+                    else setImmediate(check);
+                };
+                check();
+            });
+
+            const midRes = await request(app).get('/tiktok/download-profile/status');
+            expect(midRes.body).toMatchObject({
+                running: true,
+                username: 'someuser',
+                total: 2,
+                done: 0,
+            });
+
+            resolveFirstDownload({ ok: true, files: [] });
+            await postReq;
+
+            const afterRes = await request(app).get('/tiktok/download-profile/status');
+            expect(afterRes.body).toEqual({ running: false });
+        }, 10000);
+    });
+
     describe('POST /tiktok/download-favorites', () => {
         beforeEach(() => {
             mediaMeta.getAllMediaMeta.mockReturnValue({});
