@@ -29,6 +29,7 @@
                 ['Space/k', 'Play / pause (video)'],
                 ['f', 'Toggle favorite'],
                 ['i', 'Toggle the details panel'],
+                ['d', 'Delete the current file'],
             ],
         },
         {
