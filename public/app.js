@@ -1880,8 +1880,10 @@ function setAddMediaBackgroundInert(isInert) {
       element.inert = true;
       element.setAttribute("aria-hidden", "true");
     } else {
-      element.inert = false;
-      const previousAriaHidden = addMediaBackgroundState.get(element);
+      const previousState = addMediaBackgroundState.get(element);
+      if (!previousState) continue;
+      element.inert = previousState.inert;
+      const previousAriaHidden = previousState.ariaHidden;
       if (previousAriaHidden === null || previousAriaHidden === undefined) {
         element.removeAttribute("aria-hidden");
       } else {
