@@ -375,6 +375,20 @@ button:disabled { opacity: 0.5; cursor: default; }
 .download-status.error { color: var(--danger); }
 .download-status.success { color: var(--accent); }
 
+/* Determinate progress for "Download profile" — polled from GET
+   /tiktok/download-profile/status while the request that triggered it is
+   still in flight (see startProfileDownload()/pollDownloadProfileProgress
+   in app.js). Native <progress> styling is fine as-is; just needs to sit
+   on the download bar's line and hide cleanly when idle. */
+.download-progress {
+    width: 100px;
+    accent-color: var(--accent);
+}
+
+.download-progress[hidden] {
+    display: none;
+}
+
 .persons-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

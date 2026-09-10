@@ -25,6 +25,9 @@ const downloadProfileBtn = document.getElementById("download-profile-btn");
 const downloadProfileStatus = document.getElementById(
   "download-profile-status",
 );
+const downloadProfileProgress = document.getElementById(
+  "download-profile-progress",
+);
 const mediaGrid = document.getElementById("media-grid");
 const mediaEmptyState = document.getElementById("media-empty-state");
 const mediaTagListEl = document.getElementById("media-tag-list");
@@ -1697,19 +1700,55 @@ async function startDownload() {
   }
 }
 
+// Polled every second while a POST /tiktok/download-profile is in flight
+// — from startProfileDownload() below (the People/Library tab's own
+// "Download profile" bar) and from downloadFollowingProfile() (the
+// Following tab's per-card one, same endpoint) — against GET /tiktok/
+// download-profile/status (lib/tiktokRoutes.js's downloadProgress). The
+// POST itself still blocks server-side until every video's been
+// attempted, this just gives the wait a real "N of M" instead of a
+// static "Downloading…" the whole time. `progressEl` is optional — only
+// the People/Library bar has a <progress> element to drive; the
+// Following cards get the same text detail without one, rather than
+// growing per-card markup for it. Silently does nothing on a missed poll
+// (network blip) — the POST's own result is still what actually reports
+// success/failure when it lands.
+async function pollDownloadProfileProgress(statusEl, progressEl) {
+  try {
+    const progress = await fetchJson("/tiktok/download-profile/status");
+    if (!progress.running) return;
+    if (progressEl) {
+      progressEl.hidden = false;
+      progressEl.max = progress.total;
+      progressEl.value = progress.done;
+    }
+    statusEl.textContent =
+      `Downloading @${progress.username}'s profile… ${progress.done}/${progress.total}` +
+      ` (${progress.downloaded} new, ${progress.skipped} skipped` +
+      (progress.failed ? `, ${progress.failed} failed` : "") +
+      ")";
+  } catch {
+    // See comment above — next tick just tries again.
+  }
+}
+
 // "Download this whole profile" — backed by POST /tiktok/download-profile
 // (lib/tiktokRoutes.js), which fetches one page of the account's recent
 // posts and downloads whichever aren't already in the library. The request
 // blocks server-side until every video's been attempted (same pacing as
 // /tiktok/refresh-meta), so this can take a while for a busy account —
-// disable the button and show a spinner-ish status rather than pretending
-// it's instant.
+// pollDownloadProfileProgress() above fills the wait with real counts
+// instead of a static message.
 async function startProfileDownload() {
   const username = downloadProfileUsernameInput.value.trim();
   if (!username) return;
   downloadProfileBtn.disabled = true;
   downloadProfileStatus.classList.remove("error", "success");
   downloadProfileStatus.textContent = `Downloading @${username}'s profile…`;
+  const progressTimer = setInterval(
+    () => pollDownloadProfileProgress(downloadProfileStatus, downloadProfileProgress),
+    1000,
+  );
   try {
     const quality = downloadQualitySelect.value || undefined;
     const result = await fetchJson("/tiktok/download-profile", {
@@ -1728,6 +1767,8 @@ async function startProfileDownload() {
     downloadProfileStatus.classList.add("error");
     downloadProfileStatus.textContent = `Profile download failed: ${err.message}`;
   } finally {
+    clearInterval(progressTimer);
+    downloadProfileProgress.hidden = true;
     downloadProfileBtn.disabled = false;
   }
 }
@@ -1863,6 +1904,10 @@ async function downloadFollowingProfile(username, button, statusEl) {
   button.disabled = true;
   statusEl.classList.remove("error", "success");
   statusEl.textContent = "Downloading…";
+  const progressTimer = setInterval(
+    () => pollDownloadProfileProgress(statusEl),
+    1000,
+  );
   try {
     const result = await fetchJson("/tiktok/download-profile", {
       method: "POST",
@@ -1883,6 +1928,7 @@ async function downloadFollowingProfile(username, button, statusEl) {
     // Re-enable regardless of outcome — same as startProfileDownload's own
     // finally — indexing (if any got queued above) runs on its own after
     // this, tracked only by statusEl's text via pendingIndexingStatusEl.
+    clearInterval(progressTimer);
     button.disabled = false;
   }
 }
