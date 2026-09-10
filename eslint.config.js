@@ -25,6 +25,7 @@ const sharedBrowserGlobals = {
     buildMediaThumbEl: 'readonly',
     gridThumbUrl: 'readonly',
     isTypingTarget: 'readonly',
+    showToast: 'readonly',
 };
 
 module.exports = [

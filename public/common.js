@@ -1,5 +1,5 @@
 'use strict';
-/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, formatBytes, refreshStorageStats, buildMediaThumbEl, gridThumbUrl, isTypingTarget */
+/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, formatBytes, refreshStorageStats, buildMediaThumbEl, gridThumbUrl, isTypingTarget, showToast */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
@@ -376,4 +376,49 @@ function wireSidebarToggle() {
         // localStorage unavailable — just start expanded (the default).
     }
     apply();
+}
+
+// Non-blocking replacement for alert() — a failed favorite/rename/delete/
+// etc shouldn't freeze the whole page behind a native dialog the user has
+// to click through before doing anything else. window.confirm() for
+// destructive actions (delete/merge) is left as-is; a typed confirmation
+// dialog is the one place blocking is actually the right call, since the
+// user needs to stop and decide before anything happens, not just be told
+// something already did (or didn't).
+//
+// Built once, lazily, like lightbox.js's/command-palette.js's own root —
+// same pattern, appended to <body> on first use rather than requiring every
+// page to have a container element of its own.
+let toastContainer = null;
+
+function ensureToastContainer() {
+    if (toastContainer) return toastContainer;
+    toastContainer = document.createElement('div');
+    toastContainer.className = 'toast-container';
+    document.body.appendChild(toastContainer);
+    return toastContainer;
+}
+
+/**
+ * `type` is 'error' (red, role="alert", 6s) or 'info' (default, role="status",
+ * 4s) — errors get a little longer since they're usually the ones the user
+ * actually needs to read before moving on, not just a passive confirmation.
+ */
+function showToast(message, type = 'info') {
+    const container = ensureToastContainer();
+    const toast = document.createElement('div');
+    toast.className = type === 'error' ? 'toast toast-error' : 'toast';
+    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    const text = document.createElement('span');
+    text.textContent = message;
+    toast.appendChild(text);
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'toast-dismiss';
+    dismiss.setAttribute('aria-label', 'Dismiss');
+    dismiss.textContent = '×';
+    dismiss.addEventListener('click', () => toast.remove());
+    toast.appendChild(dismiss);
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), type === 'error' ? 6000 : 4000);
 }
