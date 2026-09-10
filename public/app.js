@@ -63,7 +63,9 @@ const followingMoreBtn = document.getElementById("following-more-btn");
 const followingEmptyState = document.getElementById("following-empty-state");
 const overviewVideo = document.getElementById("overview-video");
 const overviewImage = document.getElementById("overview-image");
+const overviewCaption = document.getElementById("overview-caption");
 const overviewMuteBtn = document.getElementById("overview-mute-btn");
+const overviewShuffleBtn = document.getElementById("overview-shuffle-btn");
 const overviewCounter = document.getElementById("overview-counter");
 const overviewPrevBtn = document.getElementById("overview-prev");
 const overviewNextBtn = document.getElementById("overview-next");
@@ -73,6 +75,7 @@ const PAGE_SIZE = 60;
 const OVERVIEW_DEFAULT_IMAGE_DURATION = 5000; // ms — flat per-image display time, see plans/overview-media-player.md §3.2
 const OVERVIEW_MAX_VIDEO_DURATION = 15000; // ms — cap so a long video doesn't stall the roll
 const OVERVIEW_STORAGE_KEY = "overview-muted";
+const OVERVIEW_SHUFFLE_STORAGE_KEY = "overview-shuffled";
 const OVERVIEW_MEDIA_PAGE_SIZE = 200; // server clamps to MAX_PAGE_SIZE regardless (faceRoutes.js)
 
 let persons = [];
@@ -107,11 +110,18 @@ let followingCount = 30; // grows by FOLLOWING_PAGE_SIZE per "Load more" — see
 let followingHasMore = false;
 let followingLoading = false;
 let followingLoaded = false; // distinguishes "never loaded" from "loaded, zero results" for the empty state
+// overviewMediaList is the list actually being played — sequential (server
+// order) normally, or a shuffled permutation of overviewBaseList when
+// overviewIsShuffled is on. Keeping a separate overviewBaseList lets
+// toggling shuffle off restore true chronological order rather than
+// whatever order the last shuffle left things in.
+let overviewBaseList = [];
 let overviewMediaList = [];
 let overviewCurrentIndex = 0;
 let overviewIsPlaying = false;
 let overviewIsPaused = false; // distinct from stopped — visibilitychange pause keeps position/timing
 let overviewIsMuted = true; // starts muted, see loadOverviewMutePreference()
+let overviewIsShuffled = false; // see loadOverviewShufflePreference()
 let overviewDisplayTimer = null; // setTimeout for the current item's display duration
 
 let personsRequestId = 0;
@@ -2213,6 +2223,59 @@ function saveOverviewMutePreference() {
   }
 }
 
+function loadOverviewShufflePreference() {
+  try {
+    overviewIsShuffled = localStorage.getItem(OVERVIEW_SHUFFLE_STORAGE_KEY) === "true";
+  } catch {
+    overviewIsShuffled = false;
+  }
+}
+
+function saveOverviewShufflePreference() {
+  try {
+    localStorage.setItem(OVERVIEW_SHUFFLE_STORAGE_KEY, String(overviewIsShuffled));
+  } catch {
+    // ignore — preference just won't persist across reloads
+  }
+}
+
+// Fisher-Yates — used to build overviewMediaList's play order from
+// overviewBaseList when shuffle is on, so every file plays exactly once per
+// lap (no naive "pick random next" repeats/skips) while still supporting a
+// meaningful prev/next since it's a fixed permutation, not re-randomized
+// per step.
+function shuffleArray(arr) {
+  const out = arr.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+function updateOverviewShuffleBtn() {
+  overviewShuffleBtn.setAttribute("aria-pressed", String(overviewIsShuffled));
+  overviewShuffleBtn.classList.toggle("active", overviewIsShuffled);
+}
+
+function toggleOverviewShuffle() {
+  overviewIsShuffled = !overviewIsShuffled;
+  updateOverviewShuffleBtn();
+  saveOverviewShufflePreference();
+  if (!overviewBaseList.length) return;
+  // Keep showing the file already on screen rather than jumping — just
+  // re-point overviewCurrentIndex at its new position in the reordered
+  // list, don't re-render (the media itself hasn't changed, so restarting
+  // playback here would be pure disruption).
+  const currentFile = overviewMediaList[overviewCurrentIndex];
+  overviewMediaList = overviewIsShuffled
+    ? shuffleArray(overviewBaseList)
+    : overviewBaseList.slice();
+  const newIndex = overviewMediaList.indexOf(currentFile);
+  overviewCurrentIndex = newIndex >= 0 ? newIndex : 0;
+  overviewCounter.textContent = `${overviewCurrentIndex + 1} / ${overviewMediaList.length}`;
+}
+
 // Fetches every page of /media-list against the unfiltered list — Overview
 // plays the whole library, not a search/tag/prefix subset.
 async function loadOverviewMedia() {
@@ -2227,7 +2290,8 @@ async function loadOverviewMedia() {
     const total = typeof data.total === "number" ? data.total : files.length;
     if (!data.files || !data.files.length || offset >= total) break;
   }
-  overviewMediaList = files;
+  overviewBaseList = files;
+  overviewMediaList = overviewIsShuffled ? shuffleArray(files) : files;
 }
 
 function getItemDuration(file) {
@@ -2262,11 +2326,24 @@ function clearOverviewTimer() {
   }
 }
 
+// Author link (jump to that person's page)/stats/caption/hashtags/date —
+// same renderMediaCardMeta() the Library grid and lightbox already use, no
+// tag-click filtering here (Overview has no tag filter of its own to wire
+// it into). Hidden entirely rather than left as an empty box for files
+// with no captured metadata.
+function renderOverviewCaption(file) {
+  overviewCaption.innerHTML = "";
+  const frag = renderMediaCardMeta(file, null);
+  overviewCaption.hidden = !frag.childNodes.length;
+  overviewCaption.appendChild(frag);
+}
+
 function renderOverviewItem() {
   clearOverviewTimer(); // every entry path re-arms below; overviewPrev doesn't clear on its own
   const file = overviewMediaList[overviewCurrentIndex];
   overviewCounter.textContent = `${overviewCurrentIndex + 1} / ${overviewMediaList.length}`;
   if (!file) return;
+  renderOverviewCaption(file);
 
   if (file.type === "video") {
     overviewImage.hidden = true;
@@ -2320,10 +2397,17 @@ function overviewNext() {
   advanceOverview();
 }
 
+function toggleOverviewPlayPause() {
+  if (overviewIsPaused) resumeOverview();
+  else pauseOverview();
+}
+
 async function startOverview() {
   loadOverviewMutePreference();
   updateOverviewMuteBtn();
-  if (!overviewMediaList.length) {
+  loadOverviewShufflePreference();
+  updateOverviewShuffleBtn();
+  if (!overviewBaseList.length) {
     try {
       await loadOverviewMedia();
     } catch (err) {
@@ -2354,6 +2438,7 @@ function stopOverview() {
   overviewVideo.pause();
   overviewVideo.hidden = true;
   overviewImage.hidden = true;
+  overviewCaption.hidden = true;
 }
 
 // Visibility loss (not a tab switch) pauses in place — video pauses,
@@ -2385,8 +2470,42 @@ document.addEventListener("visibilitychange", () => {
 });
 
 overviewMuteBtn.addEventListener("click", toggleOverviewMute);
+overviewShuffleBtn.addEventListener("click", toggleOverviewShuffle);
 overviewPrevBtn.addEventListener("click", overviewPrev);
 overviewNextBtn.addEventListener("click", overviewNext);
+
+// Same letter-key aliases the lightbox already uses (ArrowLeft/p,
+// ArrowRight/n, Space/k) — scoped to the Overview tab only, guarded against
+// hijacking a literal keypress in a real text field the same way the "/"
+// handler above is.
+const OVERVIEW_CONTROL_BTNS = [
+  overviewPrevBtn,
+  overviewNextBtn,
+  overviewMuteBtn,
+  overviewShuffleBtn,
+];
+document.addEventListener("keydown", (e) => {
+  if (activeTab !== "overview" || isTypingTarget(document.activeElement)) return;
+  // Same reasoning as lightbox.js's onModalButton check: a focused button's
+  // own native Space-activates-click behavior fires *before* this listener
+  // (bubble phase), so without this, Space while focus is sitting on e.g.
+  // the just-clicked Shuffle button would both re-trigger that button's own
+  // click *and* toggle play/pause here. Only Space (not the letter aliases,
+  // which have no native per-button activation semantics) needs the guard.
+  if (e.key === " " && OVERVIEW_CONTROL_BTNS.includes(document.activeElement)) return;
+  if (e.key === "ArrowLeft" || e.key === "p") {
+    overviewPrev();
+  } else if (e.key === "ArrowRight" || e.key === "n") {
+    overviewNext();
+  } else if (e.key === " " || e.key === "k") {
+    e.preventDefault(); // Space would otherwise also activate a focused button
+    toggleOverviewPlayPause();
+  } else if (e.key === "m") {
+    toggleOverviewMute();
+  } else if (e.key === "s") {
+    toggleOverviewShuffle();
+  }
+});
 
 // ── Init ──
 (async function init() {
