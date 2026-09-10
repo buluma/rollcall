@@ -38,6 +38,13 @@
     // user has since navigated away from can't clobber the panel with
     // stale content — same pattern as wireHoverPlay's hoverToken.
     let metaToken = 0;
+    // The faces placeholder built by the most recent renderMetaPanel(), and
+    // the metaToken value it's already been (or is being) fetched for —
+    // lets toggleMetaPanel() start that fetch the moment the panel opens
+    // without a second renderMetaPanel() pass, and skip it if this file's
+    // faces are already loaded/loading.
+    let currentFacesWrap = null;
+    let facesLoadedToken = null;
     // { isFavorite(url) => bool, onToggleFavorite(url) => Promise|void },
     // set per openLightbox() call — the lightbox has no favorites state of
     // its own, callers (app.js/person.js) already track that per page.
@@ -183,6 +190,14 @@
         // never actually land on it, breaking the wrap-around below.
         const els = [closeBtn, prevBtn, nextBtn, favBtn, infoBtn];
         if (mediaEl && mediaEl.tagName === 'VIDEO') els.push(mediaEl);
+        // metaPanel's own links (source link, face chips) come after infoBtn
+        // in DOM order (see build()'s root.append) — included only while the
+        // panel is actually open, so Tab can reach them and wrap correctly
+        // instead of the trap treating infoBtn as the last stop even when
+        // there's more reachable content after it.
+        if (metaPanel && !metaPanel.hidden) {
+            els.push(...metaPanel.querySelectorAll('a'));
+        }
         return els.filter((el) => el && !el.hidden && !el.disabled);
     }
 
@@ -300,22 +315,33 @@
         root.classList.toggle('has-meta', metaOpen);
         infoBtn.setAttribute('aria-pressed', String(metaOpen));
         infoBtn.setAttribute('aria-label', metaOpen ? 'Hide details' : 'Show details');
+        // The local metadata (author/caption/tags/source link) is already
+        // built by renderMetaPanel() regardless of open state — only the
+        // faces-in-file fetch is deferred to here, so opening the panel
+        // never sends that request (and the person/mediaUrls scan it costs
+        // server-side) for files nobody ever looks at.
+        if (metaOpen && currentFacesWrap && facesLoadedToken !== metaToken) {
+            loadFaces(list[index], currentFacesWrap, metaToken);
+        }
     }
 
     // Rebuilds the metadata panel's content for the current file — author,
     // stats, caption, hashtags, date (renderMediaCardMeta, same as a
     // grid card, minus tag-click filtering: the lightbox has no page-level
     // tag filter of its own to wire that into), a "View on TikTok" link off
-    // file.sourceUrl, and the persons whose faces this file contributed to
-    // (fetched from the server since faceIndexer.js only tracks that
-    // mediaUrl->person link, not the reverse index this needs). Called on
-    // every render() regardless of whether the panel is currently open, so
-    // toggling it open mid-browse never shows stale content from whatever
-    // file was current the last time it was open.
+    // file.sourceUrl, and a placeholder for the persons whose faces this
+    // file contributed to — that section's actual fetch is deferred to
+    // loadFaces() (see toggleMetaPanel()) so browsing with the panel closed
+    // never fires it. Called on every render() regardless of whether the
+    // panel is currently open, so toggling it open mid-browse never shows
+    // stale content from whatever file was current the last time it was
+    // open.
     function renderMetaPanel() {
         metaPanel.innerHTML = '';
         const file = list[index];
         const token = ++metaToken;
+        currentFacesWrap = null;
+        facesLoadedToken = null;
         if (!file) return;
 
         if (typeof renderMediaCardMeta === 'function') {
@@ -335,7 +361,13 @@
         const facesWrap = document.createElement('div');
         facesWrap.className = 'lightbox-meta-faces';
         metaPanel.appendChild(facesWrap);
+        currentFacesWrap = facesWrap;
+        if (metaOpen) loadFaces(file, facesWrap, token);
+    }
+
+    function loadFaces(file, facesWrap, token) {
         if (typeof fetchJson !== 'function') return;
+        facesLoadedToken = token;
         fetchJson(`/api/media/media-faces?url=${encodeURIComponent(file.url)}`)
             .then((data) => {
                 if (token !== metaToken) return; // navigated away meanwhile

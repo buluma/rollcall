@@ -1053,6 +1053,11 @@ button.tag-chip:hover {
 .lightbox-fav,
 .lightbox-info {
     position: absolute;
+    /* Above .lightbox-meta (z-index: 1 below) — that panel sits later in
+       DOM order (see build()'s root.append) and would otherwise paint over
+       .lightbox-close/.lightbox-info, which its top-right corner overlaps,
+       leaving them present but unclickable and invisible while open. */
+    z-index: 2;
     background: rgba(0, 0, 0, 0.5);
     color: #fff;
     border: none;
@@ -1149,6 +1154,7 @@ button.tag-chip:hover {
    rather than duplicating that markup. */
 .lightbox-meta {
     position: absolute;
+    z-index: 1;
     top: 0;
     right: 0;
     bottom: 0;
