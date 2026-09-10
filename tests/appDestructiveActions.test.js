@@ -23,6 +23,9 @@ function makeRecordingFetch(responses = {}) {
         calls.push({ url, options });
         const response = responses[url];
         if (response instanceof Error) throw response;
+        if (response && response.__httpError) {
+            return { ok: false, status: response.status, json: async () => response.body };
+        }
         if (response !== undefined) return { ok: true, status: 200, json: async () => response };
         // Every other init-time fetch this page fires is already wrapped
         // in its own try/catch (see createFetchController's own comment
@@ -31,6 +34,22 @@ function makeRecordingFetch(responses = {}) {
         throw new Error(`fetch not stubbed for ${url}`);
     }
     return { fetchStub, calls };
+}
+
+// A resolved-but-non-ok response (fetchJson throws on !res.ok, see
+// common.js) — distinct from a rejected fetchStub call (a network-level
+// failure). deleteMediaFile()'s catch block treats both the same way, but
+// they're genuinely different failure modes worth covering separately.
+function httpError(status, body = {}) {
+    return { __httpError: true, status, body };
+}
+
+// Stronger than checking one URL was never hit: no destructive method at
+// all should have fired, so a future code path that happens to GET the
+// same URL for something unrelated can't make a declined-confirm test
+// pass for the wrong reason.
+function noDestructiveCallMade(calls) {
+    return !calls.some((c) => c.options?.method === 'PATCH' || c.options?.method === 'DELETE');
 }
 
 function setUpAppPage({ confirmResult, responses = {} }) {
@@ -55,7 +74,7 @@ describe('mergePerson', () => {
 
         await sandbox.mergePerson('p1', 'p2');
 
-        expect(calls.some((c) => c.url === PERSON_URL)).toBe(false);
+        expect(noDestructiveCallMade(calls)).toBe(true);
     });
 
     it('PATCHes mergeInto when the confirm is accepted', async () => {
@@ -85,7 +104,7 @@ describe('deletePerson', () => {
 
         await sandbox.deletePerson('p1', 'Alice');
 
-        expect(calls.some((c) => c.url === PERSON_URL)).toBe(false);
+        expect(noDestructiveCallMade(calls)).toBe(true);
     });
 
     it('DELETEs when the confirm is accepted', async () => {
@@ -116,7 +135,7 @@ describe('deleteMediaFile', () => {
         const result = await sandbox.deleteMediaFile(fileUrl);
 
         expect(result).toBe(false);
-        expect(calls.some((c) => c.url === MEDIA_URL)).toBe(false);
+        expect(noDestructiveCallMade(calls)).toBe(true);
     });
 
     it('returns true and DELETEs the right url when the confirm is accepted and the request succeeds', async () => {
@@ -136,10 +155,22 @@ describe('deleteMediaFile', () => {
         expect(JSON.parse(call.options.body)).toEqual({ url: fileUrl });
     });
 
-    it('returns false (not true) when the confirm is accepted but the request fails', async () => {
+    it('returns false (not true) when the confirm is accepted but the request throws (network failure)', async () => {
         const { sandbox } = setUpAppPage({
             confirmResult: true,
             responses: { [MEDIA_URL]: new Error('storage error') },
+        });
+        await flush();
+
+        const result = await sandbox.deleteMediaFile(fileUrl);
+
+        expect(result).toBe(false);
+    });
+
+    it('returns false (not true) when the confirm is accepted but the server responds with a non-ok status', async () => {
+        const { sandbox } = setUpAppPage({
+            confirmResult: true,
+            responses: { [MEDIA_URL]: httpError(500, { error: 'disk full' }) },
         });
         await flush();
 
