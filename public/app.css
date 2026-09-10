@@ -90,7 +90,7 @@ h1 {
    rather than collapsing it, which pulled them apart instead of keeping
    them together at the edge. One auto margin on the container handles the
    push; its own `gap` handles the spacing between the buttons inside it. */
-.person-actions {
+.person-header-actions {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -102,7 +102,7 @@ h1 {
    currentPersonHandle), #person-download-profile-btn and
    #person-favorite-btn all share the .autoname-btn class purely as a style
    hook (generic `button` above already covers its look) — grouped and
-   pushed right by .person-actions above instead of any margin of their
+   pushed right by .person-header-actions above instead of any margin of their
    own. */
 .favorite-btn[aria-pressed="true"] {
     border-color: var(--accent);
@@ -335,6 +335,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 
 .person-card {
+    position: relative;
     background: var(--card-bg);
     border: 1px solid var(--border);
     border-radius: 10px;
@@ -342,6 +343,36 @@ button:disabled { opacity: 0.5; cursor: default; }
     display: flex;
     flex-direction: column;
     gap: 8px;
+}
+
+/* Corner badge on the thumbnail — visible at a glance in the normal grid,
+   not just behind the "Favorites only" filter. Positioned against
+   .person-card (not the image) so it sits fixed in the corner regardless
+   of the image's own aspect-ratio box. */
+.person-fav-btn {
+    position: absolute;
+    top: 18px;
+    right: 18px;
+    background: rgba(0, 0, 0, 0.55);
+    border: none;
+    border-radius: 999px;
+    width: 26px;
+    height: 26px;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.person-fav-btn:hover {
+    color: #f59e0b;
+}
+
+.person-fav-btn[aria-pressed="true"] {
+    color: #f59e0b;
 }
 
 .person-card img {
