@@ -747,6 +747,143 @@ describe('tiktokRoutes', () => {
         });
     });
 
+    describe('POST /tiktok/download-favorites', () => {
+        beforeEach(() => {
+            mediaMeta.getAllMediaMeta.mockReturnValue({});
+        });
+
+        it('503s when no downloadDir is configured', async () => {
+            const res = await request(buildApp({ getPersons: () => [] })).post(
+                '/tiktok/download-favorites',
+            );
+            expect(res.status).toBe(503);
+            expect(tiktokScraper.getProfileWithPosts).not.toHaveBeenCalled();
+        });
+
+        it('503s when getPersons was not wired in', async () => {
+            const res = await request(buildApp({ downloadDir: '/tmp/media' })).post(
+                '/tiktok/download-favorites',
+            );
+            expect(res.status).toBe(503);
+            expect(res.body.error).toBe('favorites_download_disabled: getPersons not wired');
+        });
+
+        it('skips favorited persons with no known handle, downloads for the rest, and aggregates the totals', async () => {
+            const getPersons = () => [
+                { id: 'p1', name: '@alice', favorite: true, sourceHandles: ['@alice'] },
+                { id: 'p2', name: 'Bob', favorite: true, sourceHandles: [] }, // no handle
+                { id: 'p3', name: '@carol', favorite: false, sourceHandles: ['@carol'] }, // not favorited
+                { id: 'p4', name: '@dave', favorite: true, sourceHandles: ['@dave'] },
+            ];
+            tiktokScraper.getProfileWithPosts.mockImplementation((username) =>
+                Promise.resolve({
+                    ok: true,
+                    profile: { uniqueId: username },
+                    videos: [{ id: `${username}-1` }],
+                }),
+            );
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/x.mp4', type: 'video' }],
+            });
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media', getPersons })).post(
+                '/tiktok/download-favorites',
+            );
+
+            expect(res.status).toBe(200);
+            // Only the two favorited-and-handled persons (@alice, @dave) —
+            // Bob (no handle) and Carol (not favorited) are skipped
+            // entirely, never even reaching getProfileWithPosts.
+            expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledTimes(2);
+            expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledWith('@alice', {
+                count: 20,
+            });
+            expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledWith('@dave', {
+                count: 20,
+            });
+            expect(res.body).toMatchObject({
+                ok: true,
+                checked: 2,
+                downloaded: 2,
+                skipped: 0,
+                failed: [],
+            });
+            expect(res.body.results.map((r) => r.personId)).toEqual(['p1', 'p4']);
+        });
+
+        it("one favorited person's failure doesn't abort the rest of the batch", async () => {
+            const getPersons = () => [
+                { id: 'p1', name: '@gone', favorite: true, sourceHandles: ['@gone'] },
+                { id: 'p2', name: '@ok', favorite: true, sourceHandles: ['@ok'] },
+            ];
+            tiktokScraper.getProfileWithPosts.mockImplementation((username) =>
+                username === '@gone'
+                    ? Promise.resolve({ ok: false, error: 'user_not_found' })
+                    : Promise.resolve({ ok: true, profile: { uniqueId: username }, videos: [] }),
+            );
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media', getPersons })).post(
+                '/tiktok/download-favorites',
+            );
+
+            expect(res.status).toBe(200);
+            expect(res.body.checked).toBe(2);
+            expect(res.body.failed).toHaveLength(1);
+            expect(res.body.failed[0]).toMatchObject({ personId: 'p1', ok: false });
+            // The second person still got a real attempt despite the first's failure.
+            expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledWith('@ok', { count: 20 });
+        });
+
+        it('respects a custom limit, clamped the same way as download-profile', async () => {
+            const getPersons = () => [
+                { id: 'p1', name: '@alice', favorite: true, sourceHandles: ['@alice'] },
+            ];
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true,
+                profile: { uniqueId: '@alice' },
+                videos: [],
+            });
+
+            await request(buildApp({ downloadDir: '/tmp/media', getPersons }))
+                .post('/tiktok/download-favorites')
+                .send({ limit: 999 });
+            expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledWith('@alice', {
+                count: 300, // DOWNLOAD_PROFILE_MAX_LIMIT, shared ceiling
+            });
+        });
+
+        it('shares its in-progress lock with /download-profile', async () => {
+            let resolveProfile;
+            tiktokScraper.getProfileWithPosts.mockImplementationOnce(
+                () => new Promise((resolve) => { resolveProfile = resolve; }),
+            );
+            const getPersons = () => [
+                { id: 'p1', name: '@alice', favorite: true, sourceHandles: ['@alice'] },
+            ];
+            const app = buildApp({ downloadDir: '/tmp/media', getPersons });
+
+            const firstReq = request(app).post('/tiktok/download-favorites');
+            firstReq.catch(() => {});
+            await new Promise((resolve) => {
+                const check = () => {
+                    if (tiktokScraper.getProfileWithPosts.mock.calls.length > 0) resolve();
+                    else setImmediate(check);
+                };
+                check();
+            });
+
+            const secondRes = await request(app)
+                .post('/tiktok/download-profile')
+                .send({ username: 'someone-else' });
+            expect(secondRes.status).toBe(409);
+
+            resolveProfile({ ok: true, profile: { uniqueId: '@alice' }, videos: [] });
+            const firstRes = await firstReq;
+            expect(firstRes.status).toBe(200);
+        });
+    });
+
     describe('POST /tiktok/refresh-meta', () => {
         // Real 1.5s delay between candidates (see REFRESH_DELAY_MS in
         // lib/tiktokRoutes.js) — same trade-off tests/faceRoutes.test.js
