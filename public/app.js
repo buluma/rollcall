@@ -335,8 +335,9 @@ function renderMediaCoverageFilterBar() {
   for (const { value, label } of MEDIA_COVERAGE_OPTIONS) {
     const chip = document.createElement("button");
     chip.type = "button";
-    chip.className =
-      "tag-chip" + (value === mediaCoverageFilter ? " active" : "");
+    const isActive = value === mediaCoverageFilter;
+    chip.className = "tag-chip" + (isActive ? " active" : "");
+    chip.setAttribute("aria-pressed", String(isActive));
     chip.textContent = label;
     chip.onclick = () => {
       if (mediaCoverageFilter === value) return;
@@ -716,7 +717,9 @@ function renderMedia() {
   mediaEmptyState.hidden = mediaFiles.length > 0;
   mediaEmptyState.textContent = mediaTagFilter
     ? `No media matches ${mediaTagFilter}.`
-    : "No media files yet — download something or drop files into ROLLCALL_MEDIA_DIR.";
+    : mediaCoverageFilter
+      ? "No media matches the selected coverage filter."
+      : "No media files yet — download something or drop files into ROLLCALL_MEDIA_DIR.";
 
   buildMediaRows();
   renderVisibleMediaRows(true);
