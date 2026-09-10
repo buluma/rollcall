@@ -468,6 +468,15 @@ button:disabled { opacity: 0.5; cursor: default; }
     text-align: left;
 }
 
+/* Called out in --danger rather than --muted (unlike the header's own
+   text) — this is the one thing in the collapsed row meant to actually
+   catch the eye ("you have something to review"), not blend into the
+   panel chrome around it. */
+#duplicate-suggestions-summary {
+    color: var(--danger);
+    font-weight: 600;
+}
+
 .duplicate-suggestions-chevron {
     transition: transform 0.15s ease;
 }
