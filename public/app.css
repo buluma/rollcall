@@ -1545,6 +1545,22 @@ button.tag-chip:hover {
     text-align: center;
     flex-shrink: 0;
 }
+/* Monochrome inline SVGs (index.html/person.html) instead of emoji — emoji
+   render inconsistently across OS/browser (color, style, sometimes
+   missing) and can't be sized/recolored via CSS. 1em/vertical-align:middle
+   mirrors how the emoji glyphs they replaced already sized/centered
+   themselves, so the surrounding .sidebar-icon/.sidebar-search-trigger
+   rules didn't need to change. */
+.sidebar-icon svg {
+    width: 1em;
+    height: 1em;
+    vertical-align: middle;
+    stroke: currentColor;
+}
+.sidebar-search-trigger .sidebar-icon {
+    font-size: 14px;
+    flex-shrink: 0;
+}
 .sidebar-item .sidebar-label {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1850,19 +1866,46 @@ button.tag-chip:hover {
 }
 
 /* ── Responsive ── */
+/* Below 768px, the sidebar defaults to the same icon-only rail as
+   desktop's collapsed state (width:60px, no labels) — but unlike desktop,
+   there was previously no way *out* of it: the toggle button just
+   flip-flopped the .collapsed class, which this block ignored entirely and
+   forced 60px regardless, so tapping it on a phone did nothing. Now
+   .sidebar.mobile-open (toggled by common.js's wireSidebarToggle(), same
+   button) turns it into a full-width overlay drawer instead, with
+   #sidebar-backdrop behind it to close on an outside tap — the only way to
+   fit a full labeled nav on a screen too narrow to just push content
+   aside like the desktop expanded state does. */
 @media (max-width: 768px) {
     .sidebar {
         width: 60px;
     }
-    .sidebar-header h1 {
-        display: none;
-    }
-    .sidebar-label {
-        display: none;
-    }
     .main-content {
         margin-left: 60px;
     }
+    .sidebar:not(.mobile-open) .sidebar-header h1,
+    .sidebar:not(.mobile-open) .sidebar-label,
+    .sidebar:not(.mobile-open) .sidebar-search-trigger,
+    .sidebar:not(.mobile-open) .sidebar-jobs {
+        display: none;
+    }
+    .sidebar.mobile-open {
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: 240px;
+        z-index: 200;
+        box-shadow: 4px 0 24px rgba(0, 0, 0, 0.35);
+    }
+}
+
+.sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 190;
+    background: rgba(0, 0, 0, 0.4);
+}
+.sidebar-backdrop[hidden] {
+    display: none;
 }
 
 /* ── Cover view for albums ── */
