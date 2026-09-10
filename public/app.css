@@ -1538,6 +1538,11 @@ button.tag-chip:hover {
 .dup-group-grid {
     margin: 0;
 }
+.dup-similarity {
+    font-size: 11px;
+    color: var(--muted);
+    padding: 2px 12px 0;
+}
 
 /* ── Following tab ── */
 .following-list {
