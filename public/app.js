@@ -1284,6 +1284,27 @@ function renderPersonCard(person) {
   });
   card.appendChild(img);
 
+  // Corner badge, not gated behind opening person.html or the "Favorites
+  // only" toolbar filter — visible at a glance in the normal grid, same
+  // idea as the media grid's own per-file ★ (see toggleFav()) but for a
+  // whole person.
+  const favBtn = document.createElement("button");
+  favBtn.type = "button";
+  favBtn.className = "person-fav-btn";
+  const setFavBtnState = (favorited) => {
+    favBtn.setAttribute("aria-pressed", String(favorited));
+    favBtn.textContent = favorited ? "★" : "☆";
+    favBtn.title = favorited
+      ? `Remove ${person.name || person.id} from favorites`
+      : `Favorite ${person.name || person.id}`;
+  };
+  setFavBtnState(Boolean(person.favorite));
+  favBtn.addEventListener("click", (e) => {
+    e.stopPropagation(); // sits over the image, which opens the detail page on click
+    togglePersonFavorite(person.id, setFavBtnState);
+  });
+  card.appendChild(favBtn);
+
   const nameRow = document.createElement("div");
   nameRow.className = "name-row";
 
@@ -1351,6 +1372,27 @@ async function renamePerson(id, name) {
     await refreshPersons();
   } catch (err) {
     alert(`Rename failed: ${err.message}`);
+  }
+}
+
+// Toggle-only, same contract as PATCH /persons/:id documents (the
+// `favorite` value itself is ignored, only its presence matters) — mirrors
+// person.js's togglePersonFavorite() but updates the calling card's own
+// button in place instead of a single page-level one.
+async function togglePersonFavorite(id, onDone) {
+  try {
+    const result = await fetchJson(`/api/media/persons/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ favorite: true }),
+    });
+    onDone(result.favorite);
+    // Only refetches when the "Favorites only" filter is on — unfavoriting
+    // a card there should drop it from view; otherwise the star flipping
+    // in place (onDone above) is the only visible change needed.
+    if (favoritesOnlyCheckbox.checked) await refreshPersons();
+  } catch (err) {
+    alert(`Could not update favorite: ${err.message}`);
   }
 }
 
