@@ -1237,6 +1237,7 @@ document.addEventListener("keydown", (e) => {
 
 resyncStoredToken();
 wireSidebarToggle();
+startSidebarJobsPolling();
 refreshStorageStats();
 wireStickyProfileCollapse();
 loadPerson();

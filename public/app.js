@@ -142,13 +142,23 @@ async function refreshStatus() {
     }
     if (status.error) parts.push(`last error: ${status.error}`);
     statusBar.textContent = parts.join(" · ");
+    updateSidebarJobsIndicator(status);
     return status;
   } catch (err) {
     statusBar.classList.add("error");
     statusBar.textContent = `Status unavailable: ${err.message}`;
+    updateSidebarJobsIndicator(null);
     return null;
   }
 }
+
+// Idle background catch-all so the sidebar indicator (and this page's own
+// header status bar) still notices a scan started elsewhere — another
+// tab/session, or a download's own auto-index — not just one this page
+// itself kicked off via startScan()/pollWhileIndexing()'s own faster 2s
+// loop. 15s is frequent enough to be "global" without hammering the
+// endpoint from a page that's otherwise just sitting idle.
+setInterval(refreshStatus, 15000);
 
 async function refreshCoverage() {
   try {

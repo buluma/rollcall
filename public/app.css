@@ -1396,6 +1396,26 @@ button.tag-chip:hover {
     display: none;
 }
 
+/* Indexing progress, visible regardless of which tab/page is active — see
+   common.js's updateSidebarJobsIndicator()/startSidebarJobsPolling(). Only
+   shown while a scan is actually running (hidden the rest of the time),
+   same "no icon-only form, just hide it" treatment as the search trigger
+   above when the sidebar is collapsed. */
+.sidebar-jobs {
+    margin: 8px 8px 0;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.sidebar.collapsed .sidebar-jobs {
+    display: none;
+}
+
 .sidebar-nav {
     display: flex;
     flex-direction: column;
