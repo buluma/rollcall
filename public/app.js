@@ -11,6 +11,7 @@ const grid = document.getElementById("persons-grid");
 const emptyState = document.getElementById("empty-state");
 const searchInput = document.getElementById("search");
 const hideSinglesCheckbox = document.getElementById("hide-singles");
+const personsSortSelect = document.getElementById("persons-sort");
 const scanBtn = document.getElementById("scan-btn");
 const downloadUrlInput = document.getElementById("download-url");
 const downloadQualitySelect = document.getElementById("download-quality");
@@ -1163,9 +1164,10 @@ async function refreshPersons(reset = true) {
   try {
     const term = encodeURIComponent(searchTerm.trim());
     const minCount = hideSinglesCheckbox.checked ? "&minCount=2" : "";
+    const sort = personsSortSelect.value ? `&sort=${personsSortSelect.value}` : "";
     const [data] = await Promise.all([
       fetchJson(
-        `/api/media/persons?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${minCount}`,
+        `/api/media/persons?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${minCount}${sort}`,
       ),
       reset ? refreshAllPersonNames() : Promise.resolve(),
     ]);
@@ -1693,6 +1695,7 @@ searchInput.addEventListener("input", (e) => {
   searchDebounce = setTimeout(() => refreshPersons(true), 300);
 });
 hideSinglesCheckbox.addEventListener("change", () => refreshPersons(true));
+personsSortSelect.addEventListener("change", () => refreshPersons(true));
 personsLoadMoreBtn.addEventListener("click", () => refreshPersons(false));
 
 // Infinite scroll for the persons grid — same approach as the media

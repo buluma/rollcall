@@ -258,6 +258,41 @@ describe("standalone server", () => {
     expect(invalid.status).toBe(400);
   });
 
+  it("/api/media/persons?sort=count orders by face count descending; default order is unchanged", async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    fs.writeFileSync(
+      path.join(dataDir, "rollcall-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [],
+        indexedUrls: [],
+        faces: [],
+        persons: [
+          { id: "p1", name: "Solo", faceCount: 1 },
+          { id: "p2", name: "Many", faceCount: 5 },
+          { id: "p3", name: "Pair", faceCount: 2 },
+        ],
+      }),
+    );
+    const request = require("supertest");
+    const { createApp } = require("../server");
+    const app = createApp();
+
+    const sorted = await request(app).get("/api/media/persons?sort=count");
+    expect(sorted.body.persons.map((p) => p.id)).toEqual(["p2", "p3", "p1"]);
+
+    // Opt-in only — the default (insertion) order from the fixture above
+    // must survive unchanged when ?sort= isn't passed.
+    const unsorted = await request(app).get("/api/media/persons");
+    expect(unsorted.body.persons.map((p) => p.id)).toEqual(["p1", "p2", "p3"]);
+
+    const invalid = await request(app).get("/api/media/persons?sort=nope");
+    expect(invalid.status).toBe(400);
+  });
+
   it("/api/media/persons-names returns every person as {id,name}, unpaginated", async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
