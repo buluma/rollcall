@@ -77,6 +77,7 @@ const OVERVIEW_MAX_VIDEO_DURATION = 15000; // ms — cap so a long video doesn't
 const OVERVIEW_STORAGE_KEY = "overview-muted";
 const OVERVIEW_SHUFFLE_STORAGE_KEY = "overview-shuffled";
 const OVERVIEW_MEDIA_PAGE_SIZE = 200; // server clamps to MAX_PAGE_SIZE regardless (faceRoutes.js)
+const FOLLOWING_HANDLE_STORAGE_KEY = "following-last-handle";
 
 let persons = [];
 let personsOffset = 0;
@@ -1840,6 +1841,22 @@ async function startProfileDownload() {
 // following" click, or the first tab-open); otherwise this grows the
 // requested count by one more page's worth.
 const FOLLOWING_PAGE_SIZE = 30;
+function loadFollowingHandlePreference() {
+  try {
+    return localStorage.getItem(FOLLOWING_HANDLE_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function saveFollowingHandlePreference(handle) {
+  try {
+    if (handle) localStorage.setItem(FOLLOWING_HANDLE_STORAGE_KEY, handle);
+  } catch {
+    // ignore — preference just won't persist across reloads
+  }
+}
+
 async function loadFollowing(reset) {
   if (followingLoading) return;
   followingLoading = true;
@@ -1847,6 +1864,13 @@ async function loadFollowing(reset) {
   followingMoreBtn.disabled = true;
   let requestedCount = followingCount;
   if (reset) {
+    // An empty box on first visit falls back to the last handle a load
+    // actually succeeded for (see the save below), rather than always
+    // hitting the server's own hardcoded default — a returning user
+    // shouldn't have to retype the handle they were just looking at.
+    if (!followingUsernameInput.value.trim()) {
+      followingUsernameInput.value = loadFollowingHandlePreference();
+    }
     followingUsername = followingUsernameInput.value.trim();
     requestedCount = FOLLOWING_PAGE_SIZE;
     // Clear the old handle's cards before the request, not just on
@@ -1873,12 +1897,16 @@ async function loadFollowing(reset) {
     if (!followingUsernameInput.value.trim()) {
       followingUsernameInput.value = followingUsername;
     }
+    saveFollowingHandlePreference(followingUsername);
     followingUsers = data.users || [];
     followingHasMore = Boolean(data.hasMore);
     followingLoaded = true;
     const inLibraryCount = followingUsers.filter((u) => u.inLibrary).length;
-    const totalSuffix = typeof data.total === "number" ? `/${data.total}` : "";
-    followingStatusEl.textContent = `@${followingUsername}: ${followingUsers.length}${totalSuffix} followed account${followingUsers.length === 1 ? "" : "s"}, ${inLibraryCount} already in library.`;
+    // "Showing N of M" rather than a bare "N/M" — same phrasing pattern as
+    // paginated lists elsewhere, clearer than a fraction that reads
+    // ambiguously (percentage? ratio?) out of context.
+    const ofTotal = typeof data.total === "number" ? ` of ${data.total}` : "";
+    followingStatusEl.textContent = `@${followingUsername}: showing ${followingUsers.length}${ofTotal} followed account${followingUsers.length === 1 ? "" : "s"}, ${inLibraryCount} already in library.`;
     renderFollowing();
   } catch (err) {
     followingStatusEl.textContent = `Load failed: ${err.message}`;
@@ -2521,7 +2549,7 @@ document.addEventListener("keydown", (e) => {
   // person.html's "Library" link) — People stays the default with no param.
   const params = new URLSearchParams(window.location.search);
   const requestedTab = params.get("tab");
-  if (["photos", "albums", "favorites", "duplicates", "overview"].includes(requestedTab)) {
+  if (["photos", "albums", "favorites", "duplicates", "following", "overview"].includes(requestedTab)) {
     switchTab(requestedTab);
   }
 
