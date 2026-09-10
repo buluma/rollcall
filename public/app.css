@@ -392,6 +392,49 @@ button:disabled { opacity: 0.5; cursor: default; }
     display: none;
 }
 
+/* "Recent runs" toggle for GET /tiktok/download-history (see
+   toggleDownloadHistory() in app.js) — a plain text-styled button so it
+   doesn't compete visually with the actual download-profile button. */
+.link-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    font-size: 12px;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.download-history-list {
+    list-style: none;
+    margin: 0 0 16px;
+    padding: 8px 12px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 12px;
+    color: var(--muted);
+    max-height: 200px;
+    overflow-y: auto;
+}
+
+.download-history-list[hidden] {
+    display: none;
+}
+
+.download-history-list li {
+    padding: 4px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.download-history-list li:last-child {
+    border-bottom: none;
+}
+
+.download-history-list li.failed {
+    color: var(--danger);
+}
+
 .persons-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

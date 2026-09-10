@@ -826,6 +826,109 @@ describe('tiktokRoutes', () => {
         }, 10000);
     });
 
+    describe('GET /tiktok/download-history', () => {
+        beforeEach(() => {
+            mediaMeta.getAllMediaMeta.mockReturnValue({});
+            mediaMeta.getExcludedVideoIds.mockReturnValue([]);
+        });
+
+        it('starts empty', async () => {
+            const res = await request(buildApp()).get('/tiktok/download-history');
+            expect(res.status).toBe(200);
+            expect(res.body).toEqual({ runs: [] });
+        });
+
+        it('records a manual /download-profile run, newest first', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true,
+                profile: { uniqueId: 'someuser' },
+                videos: [{ id: '111' }],
+            });
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+            });
+
+            const app = buildApp({ downloadDir: '/tmp/media' });
+            await request(app).post('/tiktok/download-profile').send({ username: 'someuser' });
+
+            const res = await request(app).get('/tiktok/download-history');
+            expect(res.status).toBe(200);
+            expect(res.body.runs).toHaveLength(1);
+            expect(res.body.runs[0]).toMatchObject({
+                trigger: 'manual',
+                username: 'someuser',
+                ok: true,
+                downloaded: 1,
+                skipped: 0,
+                failed: 0,
+            });
+            expect(res.body.runs[0].startedAt).toEqual(expect.any(String));
+            expect(res.body.runs[0].finishedAt).toEqual(expect.any(String));
+        });
+
+        it('records a failed /download-profile run with its error', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: false,
+                error: 'fetch_failed:timeout',
+            });
+
+            const app = buildApp({ downloadDir: '/tmp/media' });
+            await request(app).post('/tiktok/download-profile').send({ username: 'someuser' });
+
+            const res = await request(app).get('/tiktok/download-history');
+            expect(res.body.runs[0]).toMatchObject({
+                ok: false,
+                failed: 1,
+                error: 'fetch_failed:timeout',
+            });
+        });
+
+        it('caps history at 20 entries, dropping the oldest', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true,
+                profile: { uniqueId: 'someuser' },
+                videos: [],
+            });
+
+            const app = buildApp({ downloadDir: '/tmp/media' });
+            for (let i = 0; i < 21; i++) {
+                // Sequential on purpose, matching the real single-lock flow.
+                await request(app)
+                    .post('/tiktok/download-profile')
+                    .send({ username: `user${i}` });
+            }
+
+            const res = await request(app).get('/tiktok/download-history');
+            expect(res.body.runs).toHaveLength(20);
+            // Newest first, oldest (user0) dropped.
+            expect(res.body.runs[0].username).toBe('user20');
+            expect(res.body.runs.map((r) => r.username)).not.toContain('user0');
+        }, 15000);
+
+        it('records a /download-favorites run against all favorited persons in one entry', async () => {
+            const getPersons = () => [
+                { id: 'p1', name: 'Alice', favorite: true, sourceHandles: ['alice'] },
+            ];
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true,
+                profile: { uniqueId: 'alice' },
+                videos: [],
+            });
+
+            const app = buildApp({ downloadDir: '/tmp/media', getPersons });
+            await request(app).post('/tiktok/download-favorites').send({});
+
+            const res = await request(app).get('/tiktok/download-history');
+            expect(res.body.runs).toHaveLength(1);
+            expect(res.body.runs[0]).toMatchObject({
+                trigger: 'favorites',
+                ok: true,
+                failed: 0,
+            });
+        });
+    });
+
     describe('POST /tiktok/download-favorites', () => {
         beforeEach(() => {
             mediaMeta.getAllMediaMeta.mockReturnValue({});
