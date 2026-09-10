@@ -2079,7 +2079,15 @@ const tabContents = document.querySelectorAll(".tab-content");
 function switchTab(tab) {
   activeTab = tab;
   sidebarItems.forEach((item) => {
-    item.classList.toggle("active", item.dataset.tab === tab);
+    const isActive = item.dataset.tab === tab;
+    item.classList.toggle("active", isActive);
+    // aria-current="page" is the current-page semantic screen readers
+    // expect from a nav — .active alone is purely visual. Set (not just
+    // toggled off) since a plain removeAttribute on the inactive ones
+    // would leave the attribute present-but-false, which some assistive
+    // tech still announces as "current."
+    if (isActive) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
   });
   tabContents.forEach((content) => {
     content.classList.toggle("active", content.id === `tab-${tab}`);
@@ -2111,14 +2119,25 @@ sidebarItems.forEach((item) => {
 });
 
 // ── Keyboard shortcuts ──
-// "/" jumps to the People tab's search box from anywhere — same
-// GitHub/Slack-style convention, guarded (isTypingTarget, common.js)
-// against hijacking a literal "/" typed into a real text field.
+// "/" focuses the *current* tab's own search box — same GitHub/Slack-style
+// convention, guarded (isTypingTarget, common.js) against hijacking a
+// literal "/" typed into a real text field. Previously always jumped to
+// the People tab's search regardless of which tab was open, ignoring the
+// other two search boxes entirely. Favorites/Duplicates/Following/
+// Overview have no search box of their own — "/" is a no-op there rather
+// than jumping somewhere the user didn't ask for.
+const TAB_SEARCH_INPUTS = {
+  people: searchInput,
+  photos: photoSearchInput,
+  albums: albumSearchInput,
+};
+
 document.addEventListener("keydown", (e) => {
   if (e.key !== "/" || isTypingTarget(document.activeElement)) return;
+  const input = TAB_SEARCH_INPUTS[activeTab];
+  if (!input) return;
   e.preventDefault();
-  switchTab("people");
-  searchInput.focus();
+  input.focus();
 });
 
 // ── Albums ──

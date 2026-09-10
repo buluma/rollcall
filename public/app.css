@@ -570,11 +570,18 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 
 /* Sticky "Month Year" label — shows what's currently scrolled into view,
-   updated from JS (see updateMediaDateIndicator in app.js). */
+   updated from JS (see updateMediaDateIndicator in app.js). top sits below
+   the sticky header (position: sticky; z-index: 20 — see header's own
+   rule) rather than at the viewport's actual top, which used to land it
+   directly on top of the status bar's own text once scrolled. z-index
+   kept lower than the header's so if a very long status line ever grows
+   past this offset anyway, the header wins the overlap instead of this
+   silently covering it. */
 .date-sticky-indicator {
     position: fixed;
-    top: 14px;
+    top: 60px;
     right: 20px;
+    z-index: 15;
     background: var(--card-bg);
     border: 1px solid var(--border);
     border-radius: 999px;
@@ -1404,9 +1411,11 @@ button.tag-chip:hover {
     border-bottom-color: var(--accent);
     font-weight: 600;
 }
+/* No padding here — every .tab-content is a direct child of main, which
+   already carries the same 16px/24px/40px padding. Having it on both
+   doubled the effective inset (main's + this one's) on every tab. */
 .tab-content {
     display: none;
-    padding: 16px 24px 40px;
     flex: 1;
 }
 .tab-content.active {
@@ -1693,6 +1702,17 @@ button.tag-chip:hover {
     max-height: 100%;
     object-fit: contain;
     transition: opacity 500ms ease;
+}
+
+/* Overview auto-advances on its own timer (see plans/overview-media-
+   player.md) — a repeating fade the viewer never asked to look away from
+   is exactly the kind of motion prefers-reduced-motion exists to opt out
+   of. Only the animation goes; the item swap itself still happens. */
+@media (prefers-reduced-motion: reduce) {
+    .overview-media-container img,
+    .overview-media-container video {
+        transition: none;
+    }
 }
 .overview-controls {
     display: flex;
