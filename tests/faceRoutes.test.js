@@ -490,6 +490,57 @@ describe("GET /api/media/media-list ?coverage= filter", () => {
   });
 });
 
+describe("GET /api/media/media-faces", () => {
+  function buildFacesApp() {
+    return buildApp(jest.fn(), {
+      getPersons: () => [
+        {
+          id: "p1",
+          name: "@alice",
+          faceUrl: "/faces/p1.jpg",
+          mediaUrls: ["/media-files/shared.jpg", "/media-files/alice-only.jpg"],
+        },
+        {
+          id: "p2",
+          name: "@bob",
+          faceUrl: "/faces/p2.jpg",
+          mediaUrls: ["/media-files/shared.jpg"],
+        },
+        {
+          id: "p3",
+          name: "@carol",
+          faceUrl: "/faces/p3.jpg",
+          mediaUrls: ["/media-files/carol-only.jpg"],
+        },
+      ],
+    });
+  }
+
+  test("returns every person whose mediaUrls include the given url", async () => {
+    const res = await request(buildFacesApp()).get(
+      "/api/media/media-faces?url=" + encodeURIComponent("/media-files/shared.jpg"),
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.persons).toEqual([
+      { id: "p1", name: "@alice", faceUrl: "/faces/p1.jpg" },
+      { id: "p2", name: "@bob", faceUrl: "/faces/p2.jpg" },
+    ]);
+  });
+
+  test("returns an empty list for a url no person's faces are in", async () => {
+    const res = await request(buildFacesApp()).get(
+      "/api/media/media-faces?url=" + encodeURIComponent("/media-files/nobody.jpg"),
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.persons).toEqual([]);
+  });
+
+  test("400s when url is missing", async () => {
+    const res = await request(buildFacesApp()).get("/api/media/media-faces");
+    expect(res.status).toBe(400);
+  });
+});
+
 describe("GET /api/media/storage-stats", () => {
   let tmpDir;
   beforeEach(() => {

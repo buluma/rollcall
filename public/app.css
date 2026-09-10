@@ -1050,7 +1050,8 @@ button.tag-chip:hover {
 
 .lightbox-close,
 .lightbox-nav,
-.lightbox-fav {
+.lightbox-fav,
+.lightbox-info {
     position: absolute;
     background: rgba(0, 0, 0, 0.5);
     color: #fff;
@@ -1065,7 +1066,8 @@ button.tag-chip:hover {
 
 .lightbox-close:hover,
 .lightbox-nav:hover:not(:disabled),
-.lightbox-fav:hover {
+.lightbox-fav:hover,
+.lightbox-info:hover {
     background: rgba(0, 0, 0, 0.75);
 }
 
@@ -1108,6 +1110,17 @@ button.tag-chip:hover {
     display: none;
 }
 
+/* Left of .lightbox-close, same top edge — opens/closes the metadata
+   panel (author/caption/tags/faces-in-file/source link), see lightbox.js's
+   toggleMetaPanel(). */
+.lightbox-info {
+    top: 16px;
+    right: 64px;
+    width: 40px;
+    height: 40px;
+    font-size: 20px;
+}
+
 .lightbox-counter {
     position: absolute;
     bottom: 16px;
@@ -1118,6 +1131,89 @@ button.tag-chip:hover {
     font-size: 12px;
     padding: 4px 10px;
     border-radius: 999px;
+}
+
+/* Shrinks the media so it doesn't sit under the metadata panel below,
+   rather than the panel just overlaying the right edge of the image. */
+.lightbox.has-meta .lightbox-stage,
+.lightbox.has-meta .lightbox-media {
+    max-width: 62vw;
+}
+
+/* The metadata panel — fixed dark surface regardless of the page's own
+   light/dark theme, same reasoning as .lightbox-close/.lightbox-fav above
+   using hardcoded colors instead of the --text/--card-bg tokens: this
+   sits on the lightbox's own near-black backdrop, not the page. Reuses
+   common.js's renderMediaCardMeta() output (.media-author/.media-stats/
+   .media-description/.media-tags/.media-date) via the overrides below
+   rather than duplicating that markup. */
+.lightbox-meta {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 320px;
+    max-width: 90vw;
+    overflow-y: auto;
+    background: rgba(20, 20, 22, 0.96);
+    color: #f0f0f2;
+    padding: 64px 20px 20px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.lightbox-meta[hidden] {
+    display: none;
+}
+
+.lightbox-meta .media-author,
+.lightbox-meta .media-description {
+    color: #f0f0f2;
+}
+
+.lightbox-meta .media-stats,
+.lightbox-meta .media-date {
+    color: #b8b8bd;
+}
+
+.lightbox-meta .media-description,
+.lightbox-meta .media-author span,
+.lightbox-meta .media-author a {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: unset;
+}
+
+.lightbox-meta-source {
+    color: var(--accent, #2563eb);
+    font-size: 12px;
+    text-decoration: none;
+}
+
+.lightbox-meta-source:hover {
+    text-decoration: underline;
+}
+
+.lightbox-meta-heading {
+    font-size: 11px;
+    font-weight: 600;
+    color: #b8b8bd;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.lightbox-meta-face-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.lightbox-meta-face-chips .tag-chip {
+    color: inherit;
+    text-decoration: none;
 }
 
 /* ── Command palette (Cmd/Ctrl+K, see command-palette.js) ── */
