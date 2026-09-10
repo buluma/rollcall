@@ -170,4 +170,29 @@ describe('scripts/resplit-persons.js', () => {
         // in the script itself.
         expect(index.persons.some((p) => p.id === 'person_jumbled')).toBe(false);
     });
+
+    test('refuses to run against a stale/version-mismatched index instead of writing an empty one over it', async () => {
+        // loadIndex() returns an *empty* index for a version/model/dim
+        // mismatch (see lib/faceIndexer.js) — without the guard,
+        // rebuildPersons() would see zero faces, set persons to [], and
+        // --apply would silently destroy the real (just old-format) index.
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 1, // real INDEX_VERSION is 2 — deliberate mismatch
+                persons: [{ id: 'legacy_person', name: 'Legacy', mediaUrls: [] }],
+                faces: [],
+            }),
+        );
+
+        await expect(run([])).rejects.toThrow();
+        await expect(run(['--apply'])).rejects.toThrow();
+
+        // Untouched either way — still the original stale file, not an
+        // empty one.
+        const raw = fs.readFileSync(path.join(dataDir, 'rollcall-index.json'), 'utf8');
+        expect(JSON.parse(raw).persons).toEqual([
+            { id: 'legacy_person', name: 'Legacy', mediaUrls: [] },
+        ]);
+    });
 });

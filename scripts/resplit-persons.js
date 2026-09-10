@@ -14,8 +14,11 @@
 // Usage (run wherever ROLLCALL_DATA_DIR/ROLLCALL_SIDECAR_URL point at the
 // real data — e.g. inside the heimdal container, same env this package's
 // server normally runs with):
-//   node scripts/resplit-persons.js            # dry run: reports only
-//   node scripts/resplit-persons.js --apply    # writes the result
+//   node scripts/resplit-persons.js            # dry run: leaves rollcall-index.json
+//                                               # untouched, but does still
+//                                               # rewrite cover-crop images
+//                                               # (see the dry-run log line)
+//   node scripts/resplit-persons.js --apply    # writes the index too
 
 const faceIndexer = require('../lib/faceIndexer');
 const faceSidecar = require('../lib/faceSidecarClient');
@@ -37,6 +40,24 @@ async function main() {
     }
 
     const before = loadIndex();
+    // loadIndex() returns an *empty* index (persons/faces/indexed all
+    // wiped, legacyPersons carried separately and never persisted by
+    // saveIndex()) when the on-disk file's version/model/dim doesn't match
+    // this build — a genuinely stale/incompatible index, not "nothing to
+    // split". Without this guard, rebuildPersons() would see zero faces,
+    // set persons to [], and --apply would happily write that empty result
+    // over the real file — destroying it, not migrating it. A normal scan
+    // (buildIndex) is what actually handles that case (it re-detects
+    // everything from scratch); this script only ever re-groups faces that
+    // are already there.
+    if (before.needsRebuild) {
+        console.error(
+            'On-disk index is from an older version/model/dim — loadIndex() returned an empty index, so there is nothing to re-split. Run a normal scan first (POST /index-faces, or buildIndex()); --apply here would overwrite the real index with an empty one.',
+        );
+        process.exitCode = 1;
+        return;
+    }
+
     const beforePersons = before.persons || [];
     const beforeIds = new Set(beforePersons.map((p) => p.id));
 
@@ -77,7 +98,16 @@ async function main() {
     }
 
     if (!apply) {
-        console.log('\nDry run only — nothing written. Re-run with --apply to write this.');
+        // "Nothing written" is about rollcall-index.json specifically, not
+        // literally every file: rebuildPersons() (already run above, by
+        // design — the report needs its real output) calls copyBestCrop()
+        // for every person it builds, which does copy cover-crop JPGs into
+        // FACES_DIR regardless of --apply. A dry run is safe to run
+        // repeatedly for the *identity* decision this reports on, but it
+        // can still rewrite/orphan crop files on disk.
+        console.log(
+            '\nDry run only — rollcall-index.json is unchanged (crop images in .rollcall/ may have been rewritten by the reclustering above, independent of --apply). Re-run with --apply to write the index.',
+        );
         return;
     }
 

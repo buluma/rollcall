@@ -181,6 +181,13 @@ node scripts/resplit-persons.js            # dry run: reports what would change
 node scripts/resplit-persons.js --apply    # writes the split
 ```
 
+A dry run leaves `rollcall-index.json` untouched, but the reclustering it
+runs to produce the report still calls the same crop-selection logic a real
+scan does — cover-crop images under `.rollcall/` can get rewritten either
+way, independent of `--apply`. Refuses to run against a stale/version-
+mismatched index (would otherwise `--apply` an empty result over the real
+one) — run a normal scan first if it reports that.
+
 ## Logging
 
 Set `LOG_FORMAT=json` to make every log line (both this process's own
