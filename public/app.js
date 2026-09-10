@@ -39,7 +39,6 @@ const favEmptyState = document.getElementById("fav-empty-state");
 const albumsGrid = document.getElementById("albums-grid");
 const albumsEmptyState = document.getElementById("albums-empty-state");
 const albumSearchInput = document.getElementById("album-search");
-const sidebarStorageEl = document.getElementById("sidebar-storage");
 const mediaSelectToggle = document.getElementById("media-select-toggle");
 const mediaBulkBarEl = document.getElementById("media-bulk-bar");
 const mediaBulkCountEl = document.getElementById("media-bulk-count");
@@ -144,27 +143,6 @@ async function refreshCoverage() {
     coverageEl.textContent = `${mediaCoverage.detected.length} of ${mediaCoverage.indexed.length} indexed files have faces`;
   } catch {
     coverageEl.textContent = "";
-  }
-}
-
-function formatBytes(bytes) {
-  if (!Number.isFinite(bytes) || bytes < 0) return "?";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
-}
-
-async function refreshStorageStats() {
-  try {
-    const stats = await fetchJson("/api/media/storage-stats");
-    sidebarStorageEl.textContent = `Media: ${formatBytes(stats.mediaBytes)}`;
-  } catch {
-    sidebarStorageEl.textContent = "Media: unknown";
   }
 }
 

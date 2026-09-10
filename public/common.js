@@ -1,5 +1,5 @@
 'use strict';
-/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, buildMediaThumbEl, gridThumbUrl, isTypingTarget */
+/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, formatBytes, refreshStorageStats, buildMediaThumbEl, gridThumbUrl, isTypingTarget */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
@@ -68,6 +68,32 @@ async function fetchJson(url, options = {}, retrying = false) {
 function resyncStoredToken() {
     const savedToken = getStoredToken();
     if (savedToken) setStoredToken(savedToken);
+}
+
+// Shared by app.js/person.js's sidebar footer — same physical element on
+// both pages (see wireSidebarToggle above). Call once at the top of each
+// page's init, same as resyncStoredToken.
+async function refreshStorageStats() {
+    const sidebarStorageEl = document.getElementById('sidebar-storage');
+    if (!sidebarStorageEl) return;
+    try {
+        const stats = await fetchJson('/api/media/storage-stats');
+        sidebarStorageEl.textContent = `Media: ${formatBytes(stats.mediaBytes)}`;
+    } catch {
+        sidebarStorageEl.textContent = 'Media: unknown';
+    }
+}
+
+function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return '?';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+        value /= 1024;
+        unit += 1;
+    }
+    return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
 // Shared by app.js/person.js's media-card rendering (likes/plays/shares/
