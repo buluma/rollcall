@@ -42,6 +42,7 @@ function buildApp(facesBuildIndex, overrides = {}) {
       rejectFace: () => true,
       reassignFace: () => true,
       unpinFace: () => true,
+        setFaceCover: () => ({ ok: true, cover: true }),
       deleteMediaFile: () => ({ ok: true }),
       linkPersonJid: () => true,
       getFavorites: () => [],
@@ -111,6 +112,7 @@ describe("GET /favorites returns favorite media URLs", () => {
         rejectFace: () => true,
         reassignFace: () => true,
         unpinFace: () => true,
+        setFaceCover: () => ({ ok: true, cover: true }),
         deleteMediaFile: () => ({ ok: true }),
         linkPersonJid: () => true,
         getFavorites,
@@ -148,6 +150,7 @@ describe("GET /favorites returns favorite media URLs", () => {
         rejectFace: () => true,
         reassignFace: () => true,
         unpinFace: () => true,
+        setFaceCover: () => ({ ok: true, cover: true }),
         deleteMediaFile: () => ({ ok: true }),
         linkPersonJid: () => true,
         getFavorites,
@@ -188,6 +191,7 @@ describe("POST /favorites toggles favorite status", () => {
         rejectFace: () => true,
         reassignFace: () => true,
         unpinFace: () => true,
+        setFaceCover: () => ({ ok: true, cover: true }),
         deleteMediaFile: () => ({ ok: true }),
         linkPersonJid: () => true,
         getFavorites,
@@ -322,6 +326,7 @@ describe("GET /api/media/media-list ?person= filter", () => {
         rejectFace: () => true,
         reassignFace: () => true,
         unpinFace: () => true,
+        setFaceCover: () => ({ ok: true, cover: true }),
         deleteMediaFile: () => ({ ok: true }),
         linkPersonJid: () => true,
         getFavorites: () => [],
@@ -615,6 +620,27 @@ describe("PATCH /api/media/faces/:id", () => {
       .send({ unpin: true });
     expect(res.status).toBe(404);
   });
+
+  test("setCover: true calls setFaceCover, not reassignFace, and returns its cover state", async () => {
+    const setFaceCover = jest.fn(() => ({ ok: true, cover: true }));
+    const reassignFace = jest.fn();
+    const app = buildApp(jest.fn(), { setFaceCover, reassignFace });
+    const res = await request(app)
+      .patch("/api/media/faces/face1")
+      .send({ setCover: true, personId: "personB" });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, cover: true });
+    expect(setFaceCover).toHaveBeenCalledWith("face1");
+    expect(reassignFace).not.toHaveBeenCalled();
+  });
+
+  test("404s for setCover: true on an unknown face", async () => {
+    const app = buildApp(jest.fn(), { setFaceCover: () => ({ ok: false }) });
+    const res = await request(app)
+      .patch("/api/media/faces/face1")
+      .send({ setCover: true });
+    expect(res.status).toBe(404);
+  });
 });
 
 // dedupScanner isn't an injectable dependency of createFaceRoutes (unlike
@@ -679,6 +705,7 @@ describe("POST /api/media/duplicates/scan", () => {
         rejectFace: () => true,
         reassignFace: () => true,
         unpinFace: () => true,
+        setFaceCover: () => ({ ok: true, cover: true }),
         deleteMediaFile: () => ({ ok: true }),
         linkPersonJid: () => true,
         getFavorites: () => [],
@@ -717,6 +744,7 @@ describe("POST /api/media/duplicates/scan", () => {
         rejectFace: () => true,
         reassignFace: () => true,
         unpinFace: () => true,
+        setFaceCover: () => ({ ok: true, cover: true }),
         deleteMediaFile: () => ({ ok: true }),
         linkPersonJid: () => true,
         getFavorites: () => [],
@@ -765,6 +793,7 @@ describe("POST /api/media/duplicates/scan", () => {
       rejectFace: () => true,
       reassignFace: () => true,
       unpinFace: () => true,
+        setFaceCover: () => ({ ok: true, cover: true }),
       deleteMediaFile: () => ({ ok: true }),
       linkPersonJid: () => true,
       getFavorites: () => [],
@@ -852,6 +881,7 @@ describe("GET /api/media/thumb/*", () => {
         rejectFace: () => true,
         reassignFace: () => true,
         unpinFace: () => true,
+        setFaceCover: () => ({ ok: true, cover: true }),
         deleteMediaFile: () => ({ ok: true }),
         linkPersonJid: () => true,
         getFavorites: () => [],

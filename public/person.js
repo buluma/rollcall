@@ -310,6 +310,20 @@ function renderFaces() {
       card.appendChild(unpinBtn);
     }
 
+    // "Set as cover" — overrides rebuildPersons()'s auto-picked faceUrl
+    // (see setFaceCover/pinnedCoverFaceId in faceIndexer.js). Toggle, not
+    // set-only: clicking it again on the current cover clears the override.
+    card.classList.toggle("is-cover", Boolean(face.isCover));
+    const coverBtn = document.createElement("button");
+    coverBtn.type = "button";
+    coverBtn.className = "face-cover-btn";
+    coverBtn.title = face.isCover
+      ? "This is the current cover photo — click to revert to the auto-pick"
+      : "Set as this person's cover photo";
+    coverBtn.textContent = face.isCover ? "★ Cover" : "☆ Set as cover";
+    coverBtn.addEventListener("click", () => setFaceCoverDetection(face.id));
+    card.appendChild(coverBtn);
+
     facesGridEl.appendChild(card);
   }
 }
@@ -359,6 +373,22 @@ async function unpinFaceDetection(faceId) {
     await loadPerson();
   } catch (err) {
     alert(`Could not unpin face: ${err.message}`);
+  }
+}
+
+// Reloads the whole person on success — the card grid's own cover thumbnail
+// (person.faceUrl, rendered elsewhere via person-title/media grid) changes
+// along with this face's own isCover flag, same as reject/move/unpin above.
+async function setFaceCoverDetection(faceId) {
+  try {
+    await fetchJson(`/api/media/faces/${encodeURIComponent(faceId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ setCover: true }),
+    });
+    await loadPerson();
+  } catch (err) {
+    alert(`Could not set cover photo: ${err.message}`);
   }
 }
 

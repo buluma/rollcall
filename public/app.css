@@ -760,6 +760,28 @@ button.tag-chip:hover {
     border-color: var(--accent);
 }
 
+.face-cover-btn {
+    width: 100%;
+    font-size: 11px;
+    padding: 2px 4px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: none;
+    color: var(--accent);
+    cursor: pointer;
+}
+.face-cover-btn:hover {
+    border-color: var(--accent);
+}
+.face-review-card.is-cover .face-cover-btn {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+}
+.face-review-card.is-cover img {
+    border-color: var(--accent);
+}
+
 .tag-filter-bar {
     display: flex;
     align-items: center;
