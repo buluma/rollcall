@@ -439,6 +439,57 @@ describe("GET /api/media/media-list ?tag= filter", () => {
   });
 });
 
+describe("GET /api/media/media-list ?coverage= filter", () => {
+  let tmpDir;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-media-coverage-"));
+  });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  function buildCoverageApp() {
+    return buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => {
+        out.push({ url: "/media-files/has-face.jpg" });
+        out.push({ url: "/media-files/no-face.jpg" });
+        out.push({ url: "/media-files/unscanned.jpg" });
+      },
+      getFaceCoverage: () => ({
+        indexed: ["/media-files/has-face.jpg", "/media-files/no-face.jpg"],
+        detected: ["/media-files/has-face.jpg"],
+      }),
+    });
+  }
+
+  test.each([
+    ["faces", ["/media-files/has-face.jpg"]],
+    ["no-faces", ["/media-files/no-face.jpg"]],
+    ["unscanned", ["/media-files/unscanned.jpg"]],
+  ])("coverage=%s matches exactly the expected bucket", async (coverage, expected) => {
+    const res = await request(buildCoverageApp()).get(
+      `/api/media/media-list?coverage=${coverage}`,
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.files.map((f) => f.url)).toEqual(expected);
+  });
+
+  test("400s on an unrecognized coverage value", async () => {
+    const res = await request(buildCoverageApp()).get(
+      "/api/media/media-list?coverage=bogus",
+    );
+    expect(res.status).toBe(400);
+  });
+
+  test("400s when coverage is repeated as an array", async () => {
+    const res = await request(buildCoverageApp()).get(
+      "/api/media/media-list?coverage=faces&coverage=no-faces",
+    );
+    expect(res.status).toBe(400);
+  });
+});
+
 describe("GET /api/media/storage-stats", () => {
   let tmpDir;
   beforeEach(() => {

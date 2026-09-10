@@ -1001,24 +1001,12 @@ button.tag-chip:hover {
     color: var(--accent);
 }
 
-.media-badge {
-    display: inline-block;
-    font-size: 11px;
-    padding: 2px 8px;
-    border-radius: 999px;
-    width: fit-content;
-}
-
 .media-delete-btn {
     padding: 2px 8px;
     font-size: 11px;
     flex-shrink: 0;
     align-self: flex-end;
 }
-
-.media-badge.faces { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
-.media-badge.no-faces { background: color-mix(in srgb, var(--muted) 20%, transparent); color: var(--muted); }
-.media-badge.unscanned { background: color-mix(in srgb, #d97706 20%, transparent); color: #d97706; }
 
 /* Media lightbox — public/lightbox.js. Built once, reused on every open(). */
 .lightbox {
