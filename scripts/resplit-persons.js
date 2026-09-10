@@ -11,6 +11,20 @@
 // CURRENT index alone — no new face detection, just re-grouping faces that
 // are already there.
 //
+// Also backfills face.sourceHandle from mediaMeta before regrouping — the
+// #70 fix (indexFile() reading file.author?.handle too) only applies to
+// faces detected *after* it shipped; an already-existing face record
+// detected via the old buggy rescan path still has sourceHandle permanently
+// unset even though its file's mediaMeta has always had the correct
+// authorHandle. Without this, those faces look handle-less to
+// rebuildPersons() and can still land back on their OLD person id via
+// ordinary embedding-distance/overlap matching — creating a duplicate
+// "ghost" of a handle owner's identity right alongside the clean new one,
+// instead of actually consolidating it (confirmed live 2026-09-10: exactly
+// this happened to @aretina.x — her own historical faces plus a stray
+// @cherubet34 face, all pre-#70 detections with sourceHandle unset,
+// re-matched onto her old id and kept the jumbling going).
+//
 // Usage (run wherever ROLLCALL_DATA_DIR/ROLLCALL_SIDECAR_URL point at the
 // real data — e.g. inside the heimdal container, same env this package's
 // server normally runs with):
@@ -22,11 +36,41 @@
 
 const faceIndexer = require('../lib/faceIndexer');
 const faceSidecar = require('../lib/faceSidecarClient');
+const mediaMeta = require('../lib/mediaMeta');
 const { loadIndex, saveIndex, rebuildPersons } = faceIndexer._private;
 
 function describePerson(p) {
     const handles = (p.sourceHandles || []).join(', ') || '(handle-less)';
     return `${p.name} (${p.id}): ${handles} [${p.faceCount || 0} faces]`;
+}
+
+// Same url -> relPath decode faceRoutes.js's /persons/:id and /media-list
+// use to look a file up in mediaMeta (mediaMeta is keyed by the plain,
+// unencoded relative path).
+function relFromMediaUrl(mediaUrl) {
+    let decoded = mediaUrl;
+    try {
+        decoded = decodeURIComponent(mediaUrl);
+    } catch {
+        // malformed percent-encoding — fall back to the raw url, same as
+        // faceRoutes.js does
+    }
+    return decoded.startsWith('/media-files/') ? decoded.slice('/media-files/'.length) : null;
+}
+
+function backfillSourceHandles(faces) {
+    const allMeta = mediaMeta.getAllMediaMeta();
+    let backfilled = 0;
+    for (const face of faces) {
+        if (face.sourceHandle || !face.mediaUrl) continue;
+        const rel = relFromMediaUrl(face.mediaUrl);
+        const handle = rel ? allMeta[rel]?.authorHandle : null;
+        if (handle) {
+            face.sourceHandle = handle;
+            backfilled++;
+        }
+    }
+    return backfilled;
 }
 
 async function main() {
@@ -71,7 +115,13 @@ async function main() {
     // cached/returned — `before` stays the pristine pre-migration snapshot
     // for the diff below, dry run or not.
     const working = { ...before, persons: [...beforePersons] };
-    console.log('\nReclustering (this hits the sidecar, same cost as a normal rescan)...');
+
+    const backfilled = backfillSourceHandles(working.faces || []);
+    console.log(
+        `\nBackfilled sourceHandle from stored media metadata on ${backfilled} face(s) that predate the #70 fix.`,
+    );
+
+    console.log('Reclustering (this hits the sidecar, same cost as a normal rescan)...');
     const result = await rebuildPersons(working, before);
     if (!result.ok) {
         console.error(`rebuildPersons failed: ${result.error}`);
