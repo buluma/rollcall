@@ -1373,17 +1373,20 @@ describe("rebuildPersons defaults a new person's name to the TikTok handle their
     jest.resetModules();
   });
 
-  test("single-handle cluster -> named after the handle; mixed/missing handles -> falls back to Person N", async () => {
+  test("handle-known faces are keyed by their own handle, never merged across handles by clustering; handle-less faces still fall back to Person N", async () => {
     // single.jpg: one file, one handle, one new person -> named "@nze.kookie".
-    // multiA.jpg + multiB.jpg: two different handles' faces land in the
-    // *same* cluster (simulating two people from different accounts'
-    // videos somehow clustering as one person) -> ambiguous, falls back.
+    // multiA.jpg + multiB.jpg: two DIFFERENT handles' faces land in the
+    // *same* DBSCAN cluster (simulating the real jumbling bug — two
+    // people from different accounts' videos clustering as one person by
+    // embedding similarity) -> must still split into two separate
+    // handle-keyed persons, not merge or fall back to an ambiguous name.
     // nohandle.jpg: no sourceHandle (e.g. a file dropped into
     // ROLLCALL_MEDIA_DIR directly, not downloaded via /tiktok/download) ->
-    // falls back.
+    // still resolved by clustering, falls back to Person N as before.
     // partialA.jpg (handled) + partialB.jpg (no handle) land in the same
-    // cluster -> not every face traces to the handle, must fall back
-    // too, not silently ignore the handle-less face and use the handle.
+    // cluster -> partialA peels off to its own @carol person regardless of
+    // cluster membership; partialB is left as a handle-less singleton,
+    // resolved by clustering same as nohandle.jpg.
     fs.writeFileSync(path.join(mediaDir, "single.jpg"), "bytes");
     fs.writeFileSync(path.join(mediaDir, "multiA.jpg"), "bytes");
     fs.writeFileSync(path.join(mediaDir, "multiB.jpg"), "bytes");
@@ -1456,44 +1459,128 @@ describe("rebuildPersons defaults a new person's name to the TikTok handle their
     await faceIndexer.buildIndex(files);
 
     const persons = faceIndexer.getPersons();
-    expect(persons).toHaveLength(4);
+    // single, alice, bob, carol, nohandle, partialB -> 6 distinct persons,
+    // not 4: the old test's "ambiguous mixed-handle cluster" and
+    // "handle+no-handle cluster" cases no longer collapse into one shared
+    // fallback person each.
+    expect(persons).toHaveLength(6);
     const byMediaUrl = (url) => persons.find((p) => p.mediaUrls.includes(url));
 
     expect(byMediaUrl("/media-files/single.jpg").name).toBe("@nze.kookie");
-    expect(byMediaUrl("/media-files/multiA.jpg").name).toMatch(/^Person \d+$/);
-    expect(byMediaUrl("/media-files/multiA.jpg").id).toBe(
-      byMediaUrl("/media-files/multiB.jpg").id,
-    ); // confirms they really did land in the same cluster/person
-    expect(byMediaUrl("/media-files/nohandle.jpg").name).toMatch(
-      /^Person \d+$/,
-    );
-
-    // The bug this regression covers: a handle-less face in the cluster
-    // must not be silently dropped, letting the one present handle win.
-    expect(byMediaUrl("/media-files/partialA.jpg").name).not.toBe("@carol");
-    expect(byMediaUrl("/media-files/partialA.jpg").name).toMatch(
-      /^Person \d+$/,
-    );
-    expect(byMediaUrl("/media-files/partialA.jpg").id).toBe(
-      byMediaUrl("/media-files/partialB.jpg").id,
-    );
-
-    // sourceHandles persists every distinct handle a person's faces trace
-    // to, independent of the naming heuristic above — the single-handle
-    // person carries theirs, the mixed-handle person carries both (even
-    // though neither could win the name), and a person with no handled
-    // faces carries an empty list rather than undefined.
     expect(byMediaUrl("/media-files/single.jpg").sourceHandles).toEqual([
       "@nze.kookie",
     ]);
+
+    // The actual bug fix: two handles DBSCAN clustered together must still
+    // end up as two separate persons, each named after its own handle.
+    expect(byMediaUrl("/media-files/multiA.jpg").name).toBe("@alice");
+    expect(byMediaUrl("/media-files/multiB.jpg").name).toBe("@bob");
+    expect(byMediaUrl("/media-files/multiA.jpg").id).not.toBe(
+      byMediaUrl("/media-files/multiB.jpg").id,
+    );
     expect(byMediaUrl("/media-files/multiA.jpg").sourceHandles).toEqual([
       "@alice",
+    ]);
+    expect(byMediaUrl("/media-files/multiB.jpg").sourceHandles).toEqual([
       "@bob",
     ]);
+
+    expect(byMediaUrl("/media-files/nohandle.jpg").name).toMatch(
+      /^Person \d+$/,
+    );
     expect(byMediaUrl("/media-files/nohandle.jpg").sourceHandles).toEqual([]);
+
+    // partialA (handled) peels off to its own @carol person even though it
+    // shared a DBSCAN cluster with the handle-less partialB.
+    expect(byMediaUrl("/media-files/partialA.jpg").name).toBe("@carol");
     expect(byMediaUrl("/media-files/partialA.jpg").sourceHandles).toEqual([
       "@carol",
     ]);
+    expect(byMediaUrl("/media-files/partialA.jpg").id).not.toBe(
+      byMediaUrl("/media-files/partialB.jpg").id,
+    );
+    expect(byMediaUrl("/media-files/partialB.jpg").name).toMatch(
+      /^Person \d+$/,
+    );
+    expect(byMediaUrl("/media-files/partialB.jpg").sourceHandles).toEqual([]);
+  });
+
+  test("an old person that was already a clean single handle is never re-matched by handle-less clustering", async () => {
+    // Regression for the back-door contamination path: matchExistingPerson()
+    // has no handle awareness, so without excluding handle-keyed old
+    // persons from its candidate pool, a handle-less face whose embedding
+    // happens to land close to an existing @carol's stored centroid could
+    // get matched onto her person id directly via the ordinary
+    // embedding-distance phase — re-contaminating an already-clean
+    // handle-keyed person with an unrelated stranger's face.
+    //
+    // Deliberately no carol.jpg in this rebuild's own files: her own face
+    // re-matching her own old person (the ordinary, correct case) already
+    // claims her id before a handle-less cluster ever gets a turn — that
+    // claimed-set ordering would mask the exact bug this covers, so this
+    // isolates it by making the handle-less stranger the *only* candidate
+    // that ever gets to consider matching her.
+    fs.writeFileSync(path.join(mediaDir, "stranger.jpg"), "bytes");
+
+    const oldIndexFile = path.join(dataDir, "rollcall-index.json");
+    fs.writeFileSync(
+      oldIndexFile,
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        persons: [
+          {
+            id: "person_carol",
+            name: "@carol",
+            nameSource: "default",
+            mediaUrls: ["/media-files/carol.jpg"],
+            centroid: new Array(512).fill(0.5),
+            faceCount: 1,
+            sourceHandles: ["@carol"],
+          },
+        ],
+        faces: [],
+        indexed: [],
+        indexedUrls: [],
+      }),
+    );
+
+    const files = [{ url: "/media-files/stranger.jpg", type: "image" }]; // no handle
+
+    jest.doMock("../lib/faceSidecarClient", () => ({
+      health: jest.fn().mockResolvedValue({ ok: true }),
+      // Same embedding as @carol's stored centroid on purpose — distance 0,
+      // well inside the default eps — so matchExistingPerson()'s
+      // embedding-distance phase would trip if @carol were ever allowed
+      // into its candidate pool for this handle-less cluster.
+      detectFaces: jest.fn(async () => ({
+        ok: true,
+        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.5) }],
+      })),
+      clusterFaces: jest.fn(async (faces) => ({
+        ok: true,
+        clusters: [{ memberIdxs: [0], faceCount: 1, centroid: new Array(512).fill(0.5) }].filter(
+          (c) => c.memberIdxs.every((i) => i < faces.length),
+        ),
+        noise: [],
+      })),
+    }));
+
+    const faceIndexer = require("../lib/faceIndexer");
+    await faceIndexer.buildIndex(files);
+
+    const persons = faceIndexer.getPersons();
+    expect(persons).toHaveLength(1);
+    const [stranger] = persons;
+
+    // The bug: without excluding handle-keyed old persons from the
+    // clustering candidate pool, this would come back as id "person_carol"
+    // with @carol's name/sourceHandles instead of a fresh identity.
+    expect(stranger.id).not.toBe("person_carol");
+    expect(stranger.name).not.toBe("@carol");
+    expect(stranger.mediaUrls).toEqual(["/media-files/stranger.jpg"]);
+    expect(stranger.sourceHandles).toEqual([]);
   });
 
   test("reads the handle from file.author.handle too, not just file.sourceHandle", async () => {
