@@ -1,0 +1,230 @@
+'use strict';
+
+// Shared helper for testing public/*.js — those files are plain browser
+// <script>s (globals, not CommonJS modules) that talk to document/window/
+// fetch directly, and this project's tests stay on the default `node`
+// test environment (see package.json) rather than a real jsdom one: real
+// `jsdom` is already a project dependency (lib/tiktokProfileScraper.js
+// uses it), but its own dependency chain currently pulls in a pure-ESM
+// package Jest's module loader can't require() (confirmed live —
+// tests/tiktokProfileScraper.test.js already works around this the same
+// way, via `jest.mock('jsdom', ...)`). So: a stub DOM run through `vm`,
+// same idea every test in this file already used individually, just
+// pulled into one place other test files can reuse instead of each
+// hand-rolling their own.
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
+
+/**
+ * Every id="..." found in a real public/*.html file — auto-discovered by
+ * regex instead of a hand-maintained list, so a stub built from this
+ * can't silently drift from the real page's markup the way a copy-pasted
+ * id list could (add an id to the HTML and forget the test list, and the
+ * old per-file approach would just throw "getElementById returned null"
+ * confusingly deep in application code instead of here).
+ */
+function extractElementIds(htmlFileName) {
+    const html = fs.readFileSync(path.join(PUBLIC_DIR, htmlFileName), 'utf8');
+    const ids = new Set();
+    for (const match of html.matchAll(/\sid="([^"]+)"/g)) ids.add(match[1]);
+    return [...ids];
+}
+
+/**
+ * A stub DOM element covering the surface public/*.js's DOM-manipulation
+ * code actually exercises (classList, appendChild/append/replaceChildren,
+ * addEventListener + a synthetic fireEvent() to actually exercise a
+ * registered handler, setAttribute/getAttribute) — not a full DOM
+ * implementation, just enough that a test can drive real UI code through
+ * its real click/change handlers instead of calling internal functions
+ * directly.
+ */
+function makeElement(id) {
+    const listeners = {};
+    const el = {
+        id,
+        hidden: false,
+        disabled: false,
+        value: '',
+        checked: false,
+        innerHTML: '',
+        textContent: '',
+        className: '',
+        children: [],
+        dataset: {},
+        style: {},
+        attributes: {},
+        classList: {
+            _set: new Set(),
+            add(...names) {
+                names.forEach((n) => this._set.add(n));
+            },
+            remove(...names) {
+                names.forEach((n) => this._set.delete(n));
+            },
+            toggle(name, force) {
+                const has = this._set.has(name);
+                const next = force === undefined ? !has : force;
+                if (next) this._set.add(name);
+                else this._set.delete(name);
+                return next;
+            },
+            contains(name) {
+                return this._set.has(name);
+            },
+        },
+        setAttribute(name, value) {
+            el.attributes[name] = String(value);
+        },
+        getAttribute(name) {
+            return name in el.attributes ? el.attributes[name] : null;
+        },
+        removeAttribute(name) {
+            delete el.attributes[name];
+        },
+        appendChild(child) {
+            el.children.push(child);
+            return child;
+        },
+        append(...nodes) {
+            el.children.push(...nodes);
+        },
+        prepend(...nodes) {
+            el.children.unshift(...nodes);
+        },
+        replaceChildren(...nodes) {
+            el.children = nodes;
+        },
+        remove() {},
+        addEventListener(type, handler) {
+            (listeners[type] = listeners[type] || []).push(handler);
+        },
+        removeEventListener(type, handler) {
+            listeners[type] = (listeners[type] || []).filter((h) => h !== handler);
+        },
+        // Not a real DOM method — fires a synthetic event of `type`
+        // (default 'click') through whatever the code under test
+        // registered via addEventListener, so a test can simulate a real
+        // user action instead of reaching into internal functions.
+        fireEvent(type = 'click', eventProps = {}) {
+            const event = { type, preventDefault() {}, stopPropagation() {}, target: el, ...eventProps };
+            for (const handler of listeners[type] || []) handler(event);
+        },
+        click() {
+            el.fireEvent('click');
+        },
+        querySelector() {
+            return null;
+        },
+        querySelectorAll() {
+            return [];
+        },
+        closest() {
+            return null;
+        },
+        focus() {},
+        scrollIntoView() {},
+    };
+    return el;
+}
+
+function makeStorage() {
+    const store = {};
+    return {
+        getItem: (k) => (k in store ? store[k] : null),
+        setItem: (k, v) => {
+            store[k] = String(v);
+        },
+        removeItem: (k) => {
+            delete store[k];
+        },
+        clear: () => {
+            for (const k of Object.keys(store)) delete store[k];
+        },
+    };
+}
+
+/**
+ * Builds a vm sandbox whose `document.getElementById` covers every id
+ * found in the real `htmlFileName` — plus a document/window/storage/
+ * fetch/alert/confirm/prompt baseline good enough for common.js/app.js/
+ * person.js/lightbox.js's top-level setup to run without throwing.
+ * `overrides` merges over the baseline for anything a specific test needs
+ * to control (most commonly `fetch` and `window.location.search`).
+ */
+function buildDomSandbox(htmlFileName, overrides = {}) {
+    const elements = {};
+    for (const id of extractElementIds(htmlFileName)) elements[id] = makeElement(id);
+
+    // `window` is merged one level deep rather than replaced outright by
+    // `overrides.window` — a test overriding just `location.search`
+    // shouldn't have to also re-supply addEventListener/matchMedia (needed
+    // by common.js's sidebar-toggle wiring, run at script-load time) just
+    // to avoid losing them to a flat spread.
+    const window = {
+        location: { search: '' },
+        addEventListener() {},
+        removeEventListener() {},
+        matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+        ...overrides.window,
+    };
+
+    const sandbox = {
+        console,
+        document: {
+            title: '',
+            body: makeElement('body'),
+            documentElement: makeElement('html'),
+            getElementById: (id) => elements[id] || null,
+            createElement: (tag) => makeElement(`<${tag}>`),
+            createDocumentFragment: () => makeElement('#fragment'),
+            cookie: '',
+            addEventListener() {},
+        },
+        localStorage: makeStorage(),
+        sessionStorage: makeStorage(),
+        fetch: () => Promise.reject(new Error('fetch not stubbed for this test')),
+        URLSearchParams,
+        // No-op stubs, not the real timers — common.js's sidebar-jobs
+        // polling (startSidebarJobsPolling) fires a real setInterval at
+        // script-load time, and wiring the real global here left an
+        // uncleared interval running against this sandbox forever, hanging
+        // the whole test process. Nothing under test here depends on a
+        // timer actually firing — `flush()` below only needs to drain
+        // microtasks (real setImmediate, on the Node side, not this
+        // sandbox's), not wall-clock timers.
+        setTimeout: () => 0,
+        clearTimeout() {},
+        setInterval: () => 0,
+        clearInterval() {},
+        alert() {},
+        confirm: () => true,
+        prompt: () => null,
+        ...overrides,
+        window,
+    };
+    vm.createContext(sandbox);
+    return { sandbox, elements };
+}
+
+/**
+ * Runs real public/*.js source files against `sandbox`, in the given
+ * order — the same sequential <script> loading the real HTML page does
+ * (pass them in that order). Each script's top-level function/const
+ * declarations land in the shared sandbox, so a later script — and the
+ * test itself, via `sandbox.<name>` — can see what an earlier one
+ * declared, matching how a browser's separate <script> tags share one
+ * global scope.
+ */
+function loadScripts(sandbox, ...relativePaths) {
+    for (const relPath of relativePaths) {
+        const src = fs.readFileSync(path.join(PUBLIC_DIR, relPath), 'utf8');
+        vm.runInContext(src, sandbox, { filename: relPath });
+    }
+}
+
+module.exports = { extractElementIds, makeElement, makeStorage, buildDomSandbox, loadScripts };
