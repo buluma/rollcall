@@ -179,16 +179,33 @@ function buildDomSandbox(htmlFileName, overrides = {}) {
             title: '',
             body: makeElement('body'),
             documentElement: makeElement('html'),
+            activeElement: null,
+            hidden: false,
+            fullscreenElement: null,
             getElementById: (id) => elements[id] || null,
             createElement: (tag) => makeElement(`<${tag}>`),
             createDocumentFragment: () => makeElement('#fragment'),
+            querySelector: () => null,
+            querySelectorAll: () => [],
+            exitFullscreen: () => Promise.resolve(),
             cookie: '',
             addEventListener() {},
+            removeEventListener() {},
         },
         localStorage: makeStorage(),
         sessionStorage: makeStorage(),
         fetch: () => Promise.reject(new Error('fetch not stubbed for this test')),
         URLSearchParams,
+        navigator: { platform: '', userAgent: '' },
+        // app.js's "load more" infinite-scroll trigger — never fires here
+        // (nothing to observe against without a real layout), but the
+        // constructor itself must exist or its top-level `new
+        // IntersectionObserver(...)` throws before any test code runs.
+        IntersectionObserver: class {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        },
         // No-op stubs, not the real timers — common.js's sidebar-jobs
         // polling (startSidebarJobsPolling) fires a real setInterval at
         // script-load time, and wiring the real global here left an
@@ -227,4 +244,69 @@ function loadScripts(sandbox, ...relativePaths) {
     }
 }
 
-module.exports = { extractElementIds, makeElement, makeStorage, buildDomSandbox, loadScripts };
+/**
+ * A `fetch` stub for `buildDomSandbox()`'s `fetch` override, built around
+ * holding specific requests open (to test a stale-response race) while
+ * everything else resolves/rejects normally. Only URLs passed in
+ * `controlledUrls` get queued — a test can then resolve/reject/inspect
+ * each pending call to that URL independently and out of order, which is
+ * the whole point of a stale-request-guard test. Any other URL rejects
+ * immediately: app.js/person.js's page-load sequence fires several fetches
+ * a test controlling just one endpoint doesn't care about, and each of
+ * those is already wrapped in its own try/catch that treats a failure as
+ * "nothing to show" — without this default, an uncontrolled URL would
+ * hang forever instead, and since most of those calls are awaited in
+ * sequence during page init, that would block the very call a test is
+ * trying to reach.
+ */
+function createFetchController(controlledUrls = []) {
+    const controlled = new Set(controlledUrls);
+    const pending = {};
+
+    function fetchStub(url) {
+        if (!controlled.has(url)) {
+            return Promise.reject(new Error(`fetch not stubbed for ${url}`));
+        }
+        return new Promise((resolve, reject) => {
+            (pending[url] = pending[url] || []).push({ resolve, reject });
+        });
+    }
+    function resolveFetch(url, body) {
+        const next = (pending[url] || []).shift();
+        if (!next) throw new Error(`no pending fetch for ${url}`);
+        next.resolve({ ok: true, status: 200, json: async () => body });
+    }
+    function rejectFetch(url, err) {
+        const next = (pending[url] || []).shift();
+        if (!next) throw new Error(`no pending fetch for ${url}`);
+        next.reject(err);
+    }
+    // Resolves the `index`-th still-pending call to `url` (0 = oldest,
+    // registration order) instead of always the oldest — lets a test
+    // resolve two overlapping in-flight calls to the same URL out of order.
+    function resolveFetchAt(url, index, body) {
+        const queue = pending[url] || [];
+        const next = queue[index];
+        if (!next) throw new Error(`no pending fetch at index ${index} for ${url}`);
+        queue[index] = null; // keep positions stable for the other still-pending entry
+        next.resolve({ ok: true, status: 200, json: async () => body });
+    }
+    function rejectFetchAt(url, index, err) {
+        const queue = pending[url] || [];
+        const next = queue[index];
+        if (!next) throw new Error(`no pending fetch at index ${index} for ${url}`);
+        queue[index] = null; // keep positions stable for the other still-pending entry
+        next.reject(err);
+    }
+
+    return { fetchStub, resolveFetch, rejectFetch, resolveFetchAt, rejectFetchAt };
+}
+
+module.exports = {
+    extractElementIds,
+    makeElement,
+    makeStorage,
+    buildDomSandbox,
+    loadScripts,
+    createFetchController,
+};
