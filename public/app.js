@@ -1857,10 +1857,66 @@ async function startScan() {
 }
 
 let addMediaPreviouslyFocused = null;
+const addMediaBackgroundState = new Map();
+
+function setAddMediaBackgroundInert(isInert) {
+  // Most page content is a direct body child, while the explicit lookups
+  // also cover the lightweight DOM used by frontend tests. Preserve an
+  // existing aria-hidden value rather than assuming this dialog owns it.
+  const background = new Set([
+    ...document.body.children,
+    document.getElementById("sidebar"),
+    document.getElementById("sidebar-backdrop"),
+    document.getElementById("main-content"),
+  ]);
+  background.delete(addMediaDialog);
+
+  for (const element of background) {
+    if (!element) continue;
+    if (isInert) {
+      if (!addMediaBackgroundState.has(element)) {
+        addMediaBackgroundState.set(element, element.getAttribute("aria-hidden"));
+      }
+      element.inert = true;
+      element.setAttribute("aria-hidden", "true");
+    } else {
+      element.inert = false;
+      const previousAriaHidden = addMediaBackgroundState.get(element);
+      if (previousAriaHidden === null || previousAriaHidden === undefined) {
+        element.removeAttribute("aria-hidden");
+      } else {
+        element.setAttribute("aria-hidden", previousAriaHidden);
+      }
+    }
+  }
+  if (!isInert) addMediaBackgroundState.clear();
+}
+
+function trapAddMediaDialogFocus(event) {
+  if (event.key !== "Tab") return;
+  const focusable = [...addMediaDialog.querySelectorAll(
+    'button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+  )].filter((element) => !element.hidden && element.getAttribute("aria-hidden") !== "true");
+  if (!focusable.length) {
+    event.preventDefault();
+    return;
+  }
+
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
 
 function openAddMediaDialog() {
   addMediaPreviouslyFocused = document.activeElement;
   addMediaDialog.hidden = false;
+  setAddMediaBackgroundInert(true);
   // A pasted link is the quickest common path; focus it without requiring a
   // mouse trip into the dialog.
   downloadUrlInput.focus();
@@ -1869,6 +1925,7 @@ function openAddMediaDialog() {
 function closeAddMediaDialog() {
   if (addMediaDialog.hidden) return;
   addMediaDialog.hidden = true;
+  setAddMediaBackgroundInert(false);
   addMediaPreviouslyFocused?.focus();
   addMediaPreviouslyFocused = null;
 }
@@ -2346,6 +2403,7 @@ addMediaCloseBtn.addEventListener("click", closeAddMediaDialog);
 addMediaDialog.addEventListener("click", (e) => {
   if (e.target === addMediaDialog) closeAddMediaDialog();
 });
+addMediaDialog.addEventListener("keydown", trapAddMediaDialogFocus);
 downloadBtn.addEventListener("click", startDownload);
 downloadUrlInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") startDownload();

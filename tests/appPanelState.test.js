@@ -155,3 +155,22 @@ describe('download-history toggle', () => {
         expect(elements['download-history-list'].children[0].textContent).toBe('No runs yet.');
     });
 });
+
+describe('Add media dialog', () => {
+    it('makes the page background inert until the dialog closes', async () => {
+        const { elements } = setUpAppPage([]);
+        await flush();
+
+        elements['add-media-btn'].fireEvent('click');
+        expect(elements['add-media-dialog'].hidden).toBe(false);
+        expect(elements.sidebar.inert).toBe(true);
+        expect(elements['main-content'].inert).toBe(true);
+        expect(elements.sidebar.getAttribute('aria-hidden')).toBe('true');
+
+        elements['add-media-close-btn'].fireEvent('click');
+        expect(elements['add-media-dialog'].hidden).toBe(true);
+        expect(elements.sidebar.inert).toBe(false);
+        expect(elements['main-content'].inert).toBe(false);
+        expect(elements.sidebar.getAttribute('aria-hidden')).toBeNull();
+    });
+});
