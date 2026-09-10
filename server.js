@@ -236,6 +236,7 @@ function createApp() {
         getPersons: faceIndexer.getPersons,
         getFaceCoverage: faceIndexer.getFaceCoverage,
         getDuplicatePersonSuggestions: faceIndexer.getDuplicatePersonSuggestions,
+        dismissDuplicatePersonSuggestion: faceIndexer.dismissDuplicatePersonSuggestion,
         renamePerson: faceIndexer.renamePerson,
         mergePerson: faceIndexer.mergePerson,
         deletePerson: faceIndexer.deletePerson,

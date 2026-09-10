@@ -13,6 +13,9 @@ const searchInput = document.getElementById("search");
 const hideSinglesCheckbox = document.getElementById("hide-singles");
 const favoritesOnlyCheckbox = document.getElementById("favorites-only");
 const personsSortSelect = document.getElementById("persons-sort");
+const addMediaBtn = document.getElementById("add-media-btn");
+const addMediaDialog = document.getElementById("add-media-dialog");
+const addMediaCloseBtn = document.getElementById("add-media-close-btn");
 const scanBtn = document.getElementById("scan-btn");
 const downloadUrlInput = document.getElementById("download-url");
 const downloadQualitySelect = document.getElementById("download-quality");
@@ -38,12 +41,9 @@ const duplicateSuggestionsSection = document.getElementById(
 const duplicateSuggestionsList = document.getElementById(
   "duplicate-suggestions-list",
 );
-const duplicateSuggestionsToggle = document.getElementById(
-  "duplicate-suggestions-toggle",
-);
-const duplicateSuggestionsSummary = document.getElementById(
-  "duplicate-suggestions-summary",
-);
+const reviewEmptyState = document.getElementById("review-empty-state");
+const reviewRefreshBtn = document.getElementById("review-refresh-btn");
+const reviewCount = document.getElementById("review-count");
 const mediaGrid = document.getElementById("media-grid");
 const mediaEmptyState = document.getElementById("media-empty-state");
 const mediaTagListEl = document.getElementById("media-tag-list");
@@ -1422,87 +1422,32 @@ function buildMergeDatalist() {
   }
 }
 
-// "Possible duplicates" nudge, backed by GET /api/media/duplicate-persons
-// (lib/faceIndexer.js's getDuplicatePersonSuggestions) — a suggestion,
-// never an automatic merge (see that function's own docstring on the
-// handle-first identity model). Dismissal is client-side only, keyed by
-// the pair's sorted person ids, so it doesn't need a backend schema
-// change — it just won't follow the user to a different browser/device.
-const DUPLICATE_SUGGESTIONS_DISMISSED_KEY =
-  "rollcall-dismissed-duplicate-suggestions";
-
-function getDismissedDuplicateSuggestions() {
-  try {
-    return new Set(
-      JSON.parse(localStorage.getItem(DUPLICATE_SUGGESTIONS_DISMISSED_KEY) || "[]"),
-    );
-  } catch {
-    return new Set();
-  }
-}
-
-function dismissDuplicateSuggestion(key) {
-  const dismissed = getDismissedDuplicateSuggestions();
-  dismissed.add(key);
-  try {
-    localStorage.setItem(
-      DUPLICATE_SUGGESTIONS_DISMISSED_KEY,
-      JSON.stringify([...dismissed]),
-    );
-  } catch {
-    // localStorage unavailable (private mode, etc.) — dismiss just won't
-    // survive a reload, no worse than not having this feature at all.
-  }
-}
-
-function duplicateSuggestionKey(idA, idB) {
-  return [idA, idB].sort().join(":");
-}
-
 let duplicateSuggestionsRequestId = 0;
 
-// Collapsed by default every time the panel first appears (a fresh
-// People-tab visit) — it's a nudge to go review something, not something
-// that should push the persons grid down unasked. `preserveExpanded` keeps
-// it open across a re-render triggered from *inside* an already-open
-// panel (a Merge or "Not a duplicate" click) — otherwise working through
-// several rows would mean re-clicking the header open after every action.
-async function loadDuplicateSuggestions({ preserveExpanded = false } = {}) {
-  const wasExpanded =
-    preserveExpanded &&
-    duplicateSuggestionsToggle.getAttribute("aria-expanded") === "true";
+// A review queue, rather than a collapsed aside on People: it gives likely
+// duplicates a dedicated decision surface while leaving routine browsing
+// uncluttered. "Keep separate" is persisted by the server with the index.
+async function loadDuplicateSuggestions() {
   const requestId = ++duplicateSuggestionsRequestId;
   try {
     const { suggestions } = await fetchJson("/api/media/duplicate-persons");
     if (requestId !== duplicateSuggestionsRequestId) return; // superseded by a newer call
-    renderDuplicateSuggestions(suggestions || [], wasExpanded);
+    renderDuplicateSuggestions(suggestions || []);
   } catch {
     if (requestId !== duplicateSuggestionsRequestId) return;
-    // Non-fatal — this is a nudge, not core functionality. Just hide it,
-    // same as a genuinely empty result.
-    renderDuplicateSuggestions([], wasExpanded);
+    // Non-fatal — a failure to fetch review suggestions should not make the
+    // people grid unusable. The empty copy stays deliberately neutral.
+    renderDuplicateSuggestions([]);
   }
 }
 
-function toggleDuplicateSuggestions() {
-  const expanded = duplicateSuggestionsToggle.getAttribute("aria-expanded") === "true";
-  duplicateSuggestionsList.hidden = expanded;
-  duplicateSuggestionsToggle.setAttribute("aria-expanded", String(!expanded));
-}
-
-function renderDuplicateSuggestions(suggestions, expanded = false) {
-  const dismissed = getDismissedDuplicateSuggestions();
-  const visible = suggestions.filter(
-    (s) => !dismissed.has(duplicateSuggestionKey(s.personA.id, s.personB.id)),
-  );
+function renderDuplicateSuggestions(suggestions) {
+  const visible = suggestions;
   duplicateSuggestionsList.innerHTML = "";
   duplicateSuggestionsSection.hidden = visible.length === 0;
-  duplicateSuggestionsSummary.textContent =
-    visible.length === 1
-      ? "1 possible duplicate"
-      : `${visible.length} possible duplicates`;
-  duplicateSuggestionsList.hidden = !expanded;
-  duplicateSuggestionsToggle.setAttribute("aria-expanded", String(expanded));
+  reviewEmptyState.hidden = visible.length !== 0;
+  reviewCount.hidden = visible.length === 0;
+  reviewCount.textContent = String(visible.length);
 
   for (const s of visible) {
     const row = document.createElement("div");
@@ -1521,34 +1466,41 @@ function renderDuplicateSuggestions(suggestions, expanded = false) {
 
     const confidence = document.createElement("span");
     confidence.className = "duplicate-suggestion-confidence";
-    confidence.textContent = `${Math.round(s.confidence * 100)}% match`;
+    confidence.textContent = `${Math.round(s.confidence * 100)}% match · ${s.personA.faceCount} vs ${s.personB.faceCount} faces`;
 
-    const mergeBtn = document.createElement("button");
-    mergeBtn.type = "button";
-    mergeBtn.textContent = "Merge";
-    mergeBtn.addEventListener("click", async () => {
-      // Merge the smaller person into the larger — the People card's own
-      // "Merge into…" input leaves the direction to the user's judgement;
-      // this defaults it since it's a one-click suggestion, not a form.
-      const [sourceId, targetId] =
-        s.personA.faceCount >= s.personB.faceCount
-          ? [s.personB.id, s.personA.id]
-          : [s.personA.id, s.personB.id];
-      await mergePerson(sourceId, targetId);
-      loadDuplicateSuggestions({ preserveExpanded: true });
+    const mergeA = document.createElement("button");
+    mergeA.type = "button";
+    mergeA.textContent = `Keep ${s.personA.name}`;
+    mergeA.title = `Merge ${s.personB.name} into ${s.personA.name}`;
+    mergeA.addEventListener("click", async () => {
+      await mergePerson(s.personB.id, s.personA.id);
+      loadDuplicateSuggestions();
+    });
+    const mergeB = document.createElement("button");
+    mergeB.type = "button";
+    mergeB.textContent = `Keep ${s.personB.name}`;
+    mergeB.title = `Merge ${s.personA.name} into ${s.personB.name}`;
+    mergeB.addEventListener("click", async () => {
+      await mergePerson(s.personA.id, s.personB.id);
+      loadDuplicateSuggestions();
     });
 
     const dismissBtn = document.createElement("button");
     dismissBtn.type = "button";
-    dismissBtn.textContent = "Not a duplicate";
-    dismissBtn.addEventListener("click", () => {
-      dismissDuplicateSuggestion(
-        duplicateSuggestionKey(s.personA.id, s.personB.id),
-      );
-      renderDuplicateSuggestions(suggestions, true);
+    dismissBtn.textContent = "Keep separate";
+    dismissBtn.addEventListener("click", async () => {
+      try {
+        await fetchJson("/api/media/duplicate-persons/dismiss", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ personAId: s.personA.id, personBId: s.personB.id }),
+        });
+        loadDuplicateSuggestions();
+      } catch (err) {
+        showToast(`Could not save review decision: ${err.message}`, "error");
+      }
     });
 
-    row.append(imgA, imgB, names, confidence, mergeBtn, dismissBtn);
+    row.append(imgA, imgB, names, confidence, mergeA, mergeB, dismissBtn);
     duplicateSuggestionsList.appendChild(row);
   }
 }
@@ -1869,6 +1821,85 @@ async function startScan() {
     showToast(`Could not start indexing: ${err.message}`, "error");
     scanBtn.disabled = false;
   }
+}
+
+let addMediaPreviouslyFocused = null;
+const addMediaBackgroundState = new Map();
+
+function setAddMediaBackgroundInert(isInert) {
+  // Most page content is a direct body child, while the explicit lookups
+  // also cover the lightweight DOM used by frontend tests. Preserve an
+  // existing aria-hidden value rather than assuming this dialog owns it.
+  const background = new Set([
+    ...document.body.children,
+    document.getElementById("sidebar"),
+    document.getElementById("sidebar-backdrop"),
+    document.getElementById("main-content"),
+  ]);
+  background.delete(addMediaDialog);
+
+  for (const element of background) {
+    if (!element) continue;
+    if (isInert) {
+      if (!addMediaBackgroundState.has(element)) {
+        addMediaBackgroundState.set(element, {
+          inert: Boolean(element.inert),
+          ariaHidden: element.getAttribute("aria-hidden"),
+        });
+      }
+      element.inert = true;
+      element.setAttribute("aria-hidden", "true");
+    } else {
+      const previousState = addMediaBackgroundState.get(element);
+      if (!previousState) continue;
+      element.inert = previousState.inert;
+      const previousAriaHidden = previousState.ariaHidden;
+      if (previousAriaHidden === null || previousAriaHidden === undefined) {
+        element.removeAttribute("aria-hidden");
+      } else {
+        element.setAttribute("aria-hidden", previousAriaHidden);
+      }
+    }
+  }
+  if (!isInert) addMediaBackgroundState.clear();
+}
+
+function trapAddMediaDialogFocus(event) {
+  if (event.key !== "Tab") return;
+  const focusable = [...addMediaDialog.querySelectorAll(
+    'button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+  )].filter((element) => !element.hidden && element.getAttribute("aria-hidden") !== "true");
+  if (!focusable.length) {
+    event.preventDefault();
+    return;
+  }
+
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+function openAddMediaDialog() {
+  addMediaPreviouslyFocused = document.activeElement;
+  addMediaDialog.hidden = false;
+  setAddMediaBackgroundInert(true);
+  // A pasted link is the quickest common path; focus it without requiring a
+  // mouse trip into the dialog.
+  downloadUrlInput.focus();
+}
+
+function closeAddMediaDialog() {
+  if (addMediaDialog.hidden) return;
+  addMediaDialog.hidden = true;
+  setAddMediaBackgroundInert(false);
+  addMediaPreviouslyFocused?.focus();
+  addMediaPreviouslyFocused = null;
 }
 
 // Which status element to report indexing completion/failure to — the
@@ -2339,13 +2370,19 @@ followingLoadBtn.addEventListener("click", () => loadFollowing(true));
 followingMoreBtn.addEventListener("click", () => loadFollowing(false));
 
 scanBtn.addEventListener("click", startScan);
+addMediaBtn.addEventListener("click", openAddMediaDialog);
+addMediaCloseBtn.addEventListener("click", closeAddMediaDialog);
+addMediaDialog.addEventListener("click", (e) => {
+  if (e.target === addMediaDialog) closeAddMediaDialog();
+});
+addMediaDialog.addEventListener("keydown", trapAddMediaDialogFocus);
 downloadBtn.addEventListener("click", startDownload);
 downloadUrlInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") startDownload();
 });
 downloadProfileBtn.addEventListener("click", startProfileDownload);
 downloadHistoryToggle.addEventListener("click", toggleDownloadHistory);
-duplicateSuggestionsToggle.addEventListener("click", toggleDuplicateSuggestions);
+reviewRefreshBtn.addEventListener("click", loadDuplicateSuggestions);
 downloadProfileUsernameInput.addEventListener("keydown", (e) => {
   // A disabled button ignores clicks natively, but Enter here calls
   // startProfileDownload() directly — without this check, mashing Enter
@@ -2381,6 +2418,8 @@ function switchTab(tab) {
 
   if (tab === "people") {
     refreshPersons(true);
+    loadDuplicateSuggestions();
+  } else if (tab === "review") {
     loadDuplicateSuggestions();
   } else if (tab === "photos") {
     refreshMedia(true);
@@ -2424,6 +2463,11 @@ const TAB_SEARCH_INPUTS = {
 };
 
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !addMediaDialog.hidden) {
+    e.preventDefault();
+    closeAddMediaDialog();
+    return;
+  }
   if (e.key !== "/" || isTypingTarget(document.activeElement)) return;
   const input = TAB_SEARCH_INPUTS[activeTab];
   if (!input) return;

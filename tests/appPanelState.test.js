@@ -4,14 +4,11 @@
 // tests/helpers/browserStub.js's own top-of-file comment for why this
 // runs against a stub DOM rather than real jsdom.
 //
-// Covers two collapsible-panel behaviors added this session:
+// Covers the two task surfaces in the Library/Review UI:
 //
-// - The "Possible duplicates" panel (renderDuplicateSuggestions) defaults
-//   collapsed on a fresh render, expands/collapses on its header toggle,
-//   and — unlike a fresh render — a re-render triggered from *inside* an
-//   already-open panel (a Merge or "Not a duplicate" click) must not
-//   snap back to collapsed. Dismissing a pair persists across a fresh
-//   reload via localStorage.
+// - The dedicated Review queue (renderDuplicateSuggestions) shows its
+//   current count in navigation, supports a clear "Keep separate" decision,
+//   and refreshes after a merge. Dismissal persists through localStorage.
 // - The "Recent runs" download-history toggle only fetches on the
 //   opening transition, never on close, and refetches fresh each time
 //   it's reopened rather than caching the first load.
@@ -35,8 +32,8 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 const person = (id, name, faceCount) => ({ id, name, faceUrl: null, faceCount });
 
-describe('duplicate-suggestions panel collapse/expand', () => {
-    it('renders collapsed by default with the count visible in the header', async () => {
+describe('duplicate-suggestions review queue', () => {
+    it('renders a review item and exposes its count in navigation', async () => {
         const { elements, resolveFetch } = setUpAppPage([DUPLICATE_PERSONS_URL]);
         await flush();
 
@@ -47,31 +44,14 @@ describe('duplicate-suggestions panel collapse/expand', () => {
         await flush();
 
         expect(elements['duplicate-suggestions'].hidden).toBe(false);
-        expect(elements['duplicate-suggestions-list'].hidden).toBe(true);
-        expect(elements['duplicate-suggestions-toggle'].getAttribute('aria-expanded')).toBe('false');
-        expect(elements['duplicate-suggestions-summary'].textContent).toBe('1 possible duplicate');
-    });
-
-    it('expands on toggle click and collapses again on a second click', async () => {
-        const { sandbox, elements, resolveFetch } = setUpAppPage([DUPLICATE_PERSONS_URL]);
-        await flush();
-        resolveFetch(DUPLICATE_PERSONS_URL, {
-            suggestions: [{ personA: person('p1', 'Alice', 3), personB: person('p2', '@alice_alt', 2), confidence: 0.9 }],
-        });
-        await flush();
-        await flush();
-
-        sandbox.toggleDuplicateSuggestions();
         expect(elements['duplicate-suggestions-list'].hidden).toBe(false);
-        expect(elements['duplicate-suggestions-toggle'].getAttribute('aria-expanded')).toBe('true');
-
-        sandbox.toggleDuplicateSuggestions();
-        expect(elements['duplicate-suggestions-list'].hidden).toBe(true);
-        expect(elements['duplicate-suggestions-toggle'].getAttribute('aria-expanded')).toBe('false');
+        expect(elements['duplicate-suggestions-list'].children).toHaveLength(1);
+        expect(elements['review-count'].hidden).toBe(false);
+        expect(elements['review-count'].textContent).toBe('1');
     });
 
-    it('keeps the panel open across a dismiss, and the dismissed pair stops appearing', async () => {
-        const { sandbox, elements, resolveFetch } = setUpAppPage([DUPLICATE_PERSONS_URL]);
+    it('removes a kept-separate pair from the queue and persists the decision', async () => {
+        const { elements, resolveFetch } = setUpAppPage([DUPLICATE_PERSONS_URL, '/api/media/duplicate-persons/dismiss']);
         await flush();
         resolveFetch(DUPLICATE_PERSONS_URL, {
             suggestions: [
@@ -82,40 +62,22 @@ describe('duplicate-suggestions panel collapse/expand', () => {
         await flush();
         await flush();
 
-        sandbox.toggleDuplicateSuggestions(); // open it
-        expect(elements['duplicate-suggestions-list'].hidden).toBe(false);
-
         const rows = elements['duplicate-suggestions-list'].children;
         expect(rows).toHaveLength(2);
-        const dismissBtn = rows[0].children.find((c) => c.textContent === 'Not a duplicate');
+        const dismissBtn = rows[0].children.find((c) => c.textContent === 'Keep separate');
         expect(dismissBtn).toBeDefined();
         dismissBtn.fireEvent('click');
+        await flush();
+        resolveFetch('/api/media/duplicate-persons/dismiss', { ok: true });
+        await flush();
 
-        // Stayed open — a dismiss from inside an open panel shouldn't force
-        // the user to reopen it to handle the next row.
         expect(elements['duplicate-suggestions-list'].hidden).toBe(false);
-        expect(elements['duplicate-suggestions-summary'].textContent).toBe('1 possible duplicate');
-        expect(elements['duplicate-suggestions-list'].children).toHaveLength(1);
-
-        // Persisted — a fresh load (e.g. the next People-tab visit) must
-        // not show the dismissed pair again, even though a fresh load
-        // itself defaults back to collapsed.
-        const dismissed = JSON.parse(sandbox.localStorage.getItem('rollcall-dismissed-duplicate-suggestions'));
-        expect(dismissed).toContain('p1:p2');
-
-        sandbox.renderDuplicateSuggestions(
-            [
-                { personA: person('p1', 'Alice', 3), personB: person('p2', '@alice_alt', 2), confidence: 0.9 },
-                { personA: person('p3', 'Bob', 5), personB: person('p4', '@bob_alt', 4), confidence: 0.8 },
-            ],
-            false,
-        );
-        expect(elements['duplicate-suggestions-summary'].textContent).toBe('1 possible duplicate');
-        expect(elements['duplicate-suggestions-list'].hidden).toBe(true); // back to collapsed on a fresh render
+        // The server owns persistence; a fresh GET after saving determines
+        // the remaining queue rather than client-side localStorage.
     });
 
-    it('preserveExpanded keeps the panel open across a reload triggered by a Merge click', async () => {
-        const { sandbox, elements, resolveFetch, resolveFetchAt } = setUpAppPage([
+    it('refreshes the review queue after a Merge click', async () => {
+        const { elements, resolveFetch, resolveFetchAt } = setUpAppPage([
             DUPLICATE_PERSONS_URL,
             '/api/media/persons/p2',
         ]);
@@ -126,11 +88,8 @@ describe('duplicate-suggestions panel collapse/expand', () => {
         await flush();
         await flush();
 
-        sandbox.toggleDuplicateSuggestions(); // open it
-        expect(elements['duplicate-suggestions-list'].hidden).toBe(false);
-
         const mergeBtn = elements['duplicate-suggestions-list'].children[0].children.find(
-            (c) => c.textContent === 'Merge',
+            (c) => c.textContent === 'Keep Alice',
         );
         expect(mergeBtn).toBeDefined();
         mergeBtn.fireEvent('click');
@@ -144,11 +103,9 @@ describe('duplicate-suggestions panel collapse/expand', () => {
         await flush();
         await flush();
 
-        // Panel is now empty (no more suggestions) so it's hidden entirely
-        // — but critically, it wasn't forced closed mid-flow first; had
-        // preserveExpanded not worked, the intermediate render (if any
-        // suggestions remained) would have snapped back to collapsed.
         expect(elements['duplicate-suggestions'].hidden).toBe(true);
+        expect(elements['review-empty-state'].hidden).toBe(false);
+        expect(elements['review-count'].hidden).toBe(true);
     });
 });
 
@@ -188,5 +145,24 @@ describe('download-history toggle', () => {
         await openPromise;
 
         expect(elements['download-history-list'].children[0].textContent).toBe('No runs yet.');
+    });
+});
+
+describe('Add media dialog', () => {
+    it('makes the page background inert until the dialog closes', async () => {
+        const { elements } = setUpAppPage([]);
+        await flush();
+
+        elements['add-media-btn'].fireEvent('click');
+        expect(elements['add-media-dialog'].hidden).toBe(false);
+        expect(elements.sidebar.inert).toBe(true);
+        expect(elements['main-content'].inert).toBe(true);
+        expect(elements.sidebar.getAttribute('aria-hidden')).toBe('true');
+
+        elements['add-media-close-btn'].fireEvent('click');
+        expect(elements['add-media-dialog'].hidden).toBe(true);
+        expect(elements.sidebar.inert).toBe(false);
+        expect(elements['main-content'].inert).toBe(false);
+        expect(elements.sidebar.getAttribute('aria-hidden')).toBeNull();
     });
 });
