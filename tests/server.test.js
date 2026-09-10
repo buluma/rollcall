@@ -367,6 +367,49 @@ describe("standalone server", () => {
     expect(missing.status).toBe(404);
   });
 
+  it("/api/media/persons/:id surfaces identityHandle/sourceHandles — the client's canonical-handle source", async () => {
+    // person.js prefers identityHandle over scanning its own files for the
+    // first author handle (arbitrary/file-order-dependent for a person
+    // merged out of a second handle) — this only works if the route
+    // actually forwards the field getPersonWithFaces() returns, which it
+    // does explicitly rather than spreading the person object.
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    fs.writeFileSync(
+      path.join(dataDir, "rollcall-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [],
+        indexedUrls: [],
+        faces: [],
+        persons: [
+          {
+            id: "p1",
+            name: "@handled",
+            faceCount: 1,
+            mediaUrls: [],
+            identityHandle: "@handled",
+            sourceHandles: ["@handled"],
+          },
+          { id: "p2", name: "Handleless", faceCount: 1, mediaUrls: [] },
+        ],
+      }),
+    );
+    const request = require("supertest");
+    const { createApp } = require("../server");
+    const app = createApp();
+
+    const handled = await request(app).get("/api/media/persons/p1");
+    expect(handled.body.identityHandle).toBe("@handled");
+    expect(handled.body.sourceHandles).toEqual(["@handled"]);
+
+    const handleless = await request(app).get("/api/media/persons/p2");
+    expect(handleless.body.identityHandle).toBeNull();
+    expect(handleless.body.sourceHandles).toEqual([]);
+  });
+
   it("enriches /api/media/persons/:id files and /api/media/media-list with stored mediaMeta", async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;

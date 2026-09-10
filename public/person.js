@@ -630,10 +630,17 @@ async function loadPerson() {
     renameBtn.hidden = false;
 
     // person.name is free-text (renamed via the UI, could be anything)
-    // — link to TikTok only when one of this person's own files carries
-    // a real author handle, same source the per-card links use.
-    const handle = (person.files || []).find((f) => f.author?.handle)?.author
-      ?.handle;
+    // — link to TikTok only when this person actually has one. Prefer
+    // identityHandle (the handle rebuildPersons() actually built this
+    // person from — see lib/faceIndexer.js's getPersonWithFaces) over
+    // scanning this person's own files for the first one with an author
+    // handle: for a handle-less person both are absent/empty, but for a
+    // person merged out of a second handle (mergePerson() doesn't touch
+    // identityHandle) the file-scan would pick an arbitrary,
+    // file-order-dependent handle instead of the canonical one.
+    const handle =
+      person.identityHandle ||
+      (person.files || []).find((f) => f.author?.handle)?.author?.handle;
     if (handle) {
       const link = document.createElement("a");
       link.href = `https://www.tiktok.com/${handle.startsWith("@") ? handle : `@${handle}`}`;
