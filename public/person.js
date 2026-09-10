@@ -972,12 +972,21 @@ async function loadTiktokProfile(handle, requestId) {
 // every page of the same person — only files/total/offset/limit vary — so
 // the first page's response doubles as the base object, with later pages
 // only contributing more entries to append to its files array.
-async function fetchAllPersonFiles(id, tag) {
+//
+// `isActive()` is checked before every next-page request — without it, a
+// superseded call (two quick tag-filter clicks, or prev/next spammed on a
+// person with hundreds of files) would keep fetching every remaining page
+// for a view nobody's looking at anymore before loadPerson()'s own
+// requestId check finally discards the result. Returns null the moment
+// it's no longer active, rather than a partial file list that would be
+// wrong to render anyway.
+async function fetchAllPersonFiles(id, tag, isActive) {
   const tagQuery = tag ? `tag=${encodeURIComponent(tag)}&` : "";
   const files = [];
   let offset = 0;
   let person = null;
   for (;;) {
+    if (!isActive()) return null;
     const page = await fetchJson(
       `/api/media/persons/${encodeURIComponent(id)}?${tagQuery}limit=${PERSON_FILES_PAGE_SIZE}&offset=${offset}`,
     );
@@ -1018,8 +1027,12 @@ async function loadPerson() {
   renderFaces();
 
   try {
-    const person = await fetchAllPersonFiles(id, tagFilter);
-    if (requestId !== loadPersonRequestId) return; // superseded by a newer request
+    const person = await fetchAllPersonFiles(
+      id,
+      tagFilter,
+      () => requestId === loadPersonRequestId,
+    );
+    if (!person || requestId !== loadPersonRequestId) return; // superseded by a newer request
     document.title = `${person.name || person.id} — Rollcall`;
     currentPersonName = person.name || person.id;
     currentPersonId = person.id;
