@@ -1393,7 +1393,10 @@ function buildMergeDatalist() {
     // can share a display name, so a plain label would silently resolve
     // to whichever was inserted into the map last.
     let label = dupNames.has(name) ? `${name} (${other.id.slice(-6)})` : name;
-    if (mergeNameToId.has(label)) label = `${name} (${other.id})`;
+    // A single bump isn't guaranteed unique either (a free-text person name
+    // can coincidentally match one) — keep going until it actually is, same
+    // fix as person.js's buildHeaderMergeDatalist/buildMoveDatalist.
+    while (mergeNameToId.has(label)) label = `${label} (${other.id})`;
     mergeNameToId.set(label, other.id);
     const opt = document.createElement("option");
     opt.value = label;

@@ -351,7 +351,10 @@ function buildMoveDatalist() {
     // at hundreds of persons) — fall back to the full id, which is, on the
     // rare label it still collides with.
     let label = dupNames.has(name) ? `${name} (${other.id.slice(-6)})` : name;
-    if (moveNameToId.has(label)) label = `${name} (${other.id})`;
+    // A single bump isn't guaranteed unique either (a free-text person name
+    // can coincidentally match one) — keep going until it actually is, same
+    // fix as buildHeaderMergeDatalist's own version of this loop.
+    while (moveNameToId.has(label)) label = `${label} (${other.id})`;
     moveNameToId.set(label, other.id);
     const opt = document.createElement("option");
     opt.value = label;
