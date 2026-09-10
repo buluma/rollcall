@@ -156,6 +156,159 @@ describe('tiktokProfileScraper.fetchPostsViaTikwmApi', () => {
     });
 });
 
+describe('tiktokProfileScraper.fetchAllPostsViaTikwmApi', () => {
+    let origEnv;
+    let axios;
+
+    // Builds one /user/posts response page, same shape axios.get resolves
+    // with in the fetchPostsViaTikwmApi describe block above.
+    const page = (ids, { hasMore = true, cursor = 0 } = {}) => ({
+        data: {
+            code: 0,
+            data: {
+                videos: ids.map((id) => ({ video_id: id, author: {} })),
+                hasMore,
+                cursor,
+            },
+        },
+    });
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        jest.resetModules();
+        axios = require('axios');
+        process.env.TIKWM_API_KEY = 'test-key';
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+    });
+
+    it('returns ok:false without calling the API when TIKWM_API_KEY is unset', async () => {
+        delete process.env.TIKWM_API_KEY;
+        const { fetchAllPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
+
+        const result = await fetchAllPostsViaTikwmApi('someuser');
+
+        expect(result).toEqual({ ok: false, error: 'tikwm_api_key_not_configured' });
+        expect(axios.get).not.toHaveBeenCalled();
+    });
+
+    it('walks cursor across pages until `count` videos are collected', async () => {
+        const { fetchAllPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
+        axios.get
+            .mockResolvedValueOnce(page(['1', '2', '3'], { hasMore: true, cursor: 3 }))
+            .mockResolvedValueOnce(page(['4', '5', '6'], { hasMore: true, cursor: 6 }));
+
+        const result = await fetchAllPostsViaTikwmApi('someuser', { count: 5, pageSize: 3 });
+
+        expect(axios.get).toHaveBeenCalledTimes(2);
+        expect(axios.get).toHaveBeenNthCalledWith(
+            1,
+            expect.any(String),
+            expect.objectContaining({ params: { unique_id: 'someuser', count: 3, cursor: 0 } }),
+        );
+        expect(axios.get).toHaveBeenNthCalledWith(
+            2,
+            expect.any(String),
+            expect.objectContaining({ params: { unique_id: 'someuser', count: 3, cursor: 3 } }),
+        );
+        // Sliced to `count` even though the 2nd page overshot it (6 collected, 5 asked for).
+        expect(result.ok).toBe(true);
+        expect(result.videos.map((v) => v.id)).toEqual(['1', '2', '3', '4', '5']);
+    });
+
+    it('dedupes videos repeated across pages instead of double-counting them', async () => {
+        const { fetchAllPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
+        axios.get
+            .mockResolvedValueOnce(page(['1', '2'], { hasMore: true, cursor: 2 }))
+            .mockResolvedValueOnce(page(['2', '3'], { hasMore: true, cursor: 4 }));
+
+        const result = await fetchAllPostsViaTikwmApi('someuser', { count: 3, pageSize: 2 });
+
+        expect(result.videos.map((v) => v.id)).toEqual(['1', '2', '3']);
+    });
+
+    it('stops once the API reports hasMore:false, short of `count`', async () => {
+        const { fetchAllPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
+        axios.get.mockResolvedValueOnce(page(['1', '2'], { hasMore: false, cursor: 2 }));
+
+        const result = await fetchAllPostsViaTikwmApi('someuser', { count: 50 });
+
+        expect(axios.get).toHaveBeenCalledTimes(1);
+        expect(result).toEqual({ ok: true, videos: expect.any(Array), hasMore: false, cursor: 2 });
+        expect(result.videos.map((v) => v.id)).toEqual(['1', '2']);
+    });
+
+    it('stops when a page returns nothing new, even if it claims hasMore:true', async () => {
+        const { fetchAllPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
+        axios.get
+            .mockResolvedValueOnce(page(['1', '2'], { hasMore: true, cursor: 2 }))
+            .mockResolvedValueOnce(page(['1', '2'], { hasMore: true, cursor: 2 })); // stale repeat
+
+        const result = await fetchAllPostsViaTikwmApi('someuser', { count: 50 });
+
+        expect(axios.get).toHaveBeenCalledTimes(2);
+        expect(result.videos.map((v) => v.id)).toEqual(['1', '2']);
+    });
+
+    it('scales the default page size so a large `count` stays reachable within the page cap', async () => {
+        const { fetchAllPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
+        axios.get.mockImplementation((_url, { params }) =>
+            Promise.resolve(
+                page(
+                    Array.from({ length: params.count }, (_, i) => `${params.cursor + i}`),
+                    { hasMore: true, cursor: params.cursor + params.count },
+                ),
+            ),
+        );
+
+        // TIKWM_MAX_PAGES = 10 — a flat pageSize of 20 could never reach
+        // 300 (10 * 20 = 200), so this only passes if pageSize scales up.
+        const result = await fetchAllPostsViaTikwmApi('someuser', { count: 300 });
+
+        expect(axios.get).toHaveBeenCalledTimes(10);
+        expect(result.ok).toBe(true);
+        expect(result.videos).toHaveLength(300);
+    });
+
+    it('caps total pages fetched (quota safety net) rather than paging forever', async () => {
+        const { fetchAllPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
+        let nextId = 0;
+        axios.get.mockImplementation(() =>
+            Promise.resolve(page([String(nextId++)], { hasMore: true, cursor: nextId })),
+        );
+
+        const result = await fetchAllPostsViaTikwmApi('someuser', { count: 9999 });
+
+        // TIKWM_MAX_PAGES = 10, one new video per page here.
+        expect(axios.get).toHaveBeenCalledTimes(10);
+        expect(result.ok).toBe(true);
+        expect(result.videos).toHaveLength(10);
+    });
+
+    it('returns the failure when the very first page fails', async () => {
+        const { fetchAllPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
+        axios.get.mockResolvedValueOnce({ data: { code: 10401, msg: 'Invalid API key in request' } });
+
+        const result = await fetchAllPostsViaTikwmApi('someuser');
+
+        expect(result).toEqual({ ok: false, error: 'api_error:10401:Invalid API key in request' });
+    });
+
+    it('returns whatever was already collected if a later page fails', async () => {
+        const { fetchAllPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
+        axios.get
+            .mockResolvedValueOnce(page(['1', '2'], { hasMore: true, cursor: 2 }))
+            .mockResolvedValueOnce({ data: { code: -1, msg: 'rate limited' } });
+
+        const result = await fetchAllPostsViaTikwmApi('someuser', { count: 50, pageSize: 2 });
+
+        expect(result.ok).toBe(true);
+        expect(result.videos.map((v) => v.id)).toEqual(['1', '2']);
+    });
+});
+
 describe('tiktokProfileScraper.fetchFollowingViaTikwmApi', () => {
     let origEnv;
     let axios;
