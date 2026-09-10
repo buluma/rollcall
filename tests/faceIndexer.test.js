@@ -3143,6 +3143,16 @@ describe("person-level favorites", () => {
     expect(persisted.favoritePersons).toEqual(["p1"]);
   });
 
+  test("ignored duplicate pairs survive a normal index reload", () => {
+    seedIndex([{ id: "p1", name: "Alice", mediaUrls: [] }]);
+    const faceIndexer = require("../lib/faceIndexer");
+    expect(faceIndexer.dismissDuplicatePersonSuggestion("p1", "p2")).toBe(true);
+
+    jest.resetModules();
+    const reloaded = require("../lib/faceIndexer");
+    expect(reloaded._private.loadIndex().ignoredDuplicatePairs).toEqual(["p1:p2"]);
+  });
+
   test("a favorited person survives a rebuild that re-matches them, but is pruned if the id doesn't survive it", async () => {
     seedIndex([
       {
