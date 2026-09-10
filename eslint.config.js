@@ -70,13 +70,14 @@ module.exports = [
         },
     },
     {
-        // app.js/person.js/command-palette.js/lightbox.js consume
-        // common.js's functions as globals — lightbox.js also uses
-        // renderMediaCardMeta/fetchJson for its metadata panel — not
-        // common.js itself, which is where they're declared (declaring
-        // them as globals there too would conflict with its own
-        // declarations).
-        files: ['public/app.js', 'public/person.js', 'public/command-palette.js', 'public/lightbox.js'],
+        // app.js/person.js/command-palette.js/lightbox.js/
+        // shortcuts-cheatsheet.js consume common.js's functions as
+        // globals — lightbox.js also uses renderMediaCardMeta/fetchJson
+        // for its metadata panel, shortcuts-cheatsheet.js uses
+        // isTypingTarget — not common.js itself, which is where they're
+        // declared (declaring them as globals there too would conflict
+        // with its own declarations).
+        files: ['public/app.js', 'public/person.js', 'public/command-palette.js', 'public/lightbox.js', 'public/shortcuts-cheatsheet.js'],
         languageOptions: {
             globals: sharedBrowserGlobals,
         },
