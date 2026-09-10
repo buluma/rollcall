@@ -28,10 +28,31 @@ const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
  * confusingly deep in application code instead of here).
  */
 function extractElementIds(htmlFileName) {
-    const html = fs.readFileSync(path.join(PUBLIC_DIR, htmlFileName), 'utf8');
+    const html = readPublicFile(htmlFileName);
     const ids = new Set();
     for (const match of html.matchAll(/\sid="([^"]+)"/g)) ids.add(match[1]);
     return [...ids];
+}
+
+function readPublicFile(relPath) {
+    return fs.readFileSync(path.join(PUBLIC_DIR, relPath), 'utf8');
+}
+
+// A bare boolean attribute (`hidden`, `disabled`, `checked`) in the real
+// markup is meaningful initial state a page's own scripts often never set
+// in JS at all — they just rely on it already being there (e.g. the
+// download-history list starts `hidden` in index.html, and nothing in
+// app.js sets that on load, only on later toggles). Regex-matched against
+// just this one id's opening tag rather than a real HTML parser — good
+// enough for this project's own hand-written markup, not general-purpose.
+function extractInitialBooleanAttrs(html, id) {
+    const tagMatch = html.match(new RegExp(`<[a-zA-Z0-9]+[^>]*\\sid="${id}"[^>]*>`));
+    const tag = tagMatch ? tagMatch[0] : '';
+    return {
+        hidden: /[\s"]hidden(?=[\s>=])/.test(tag),
+        disabled: /[\s"]disabled(?=[\s>=])/.test(tag),
+        checked: /[\s"]checked(?=[\s>=])/.test(tag),
+    };
 }
 
 /**
@@ -45,13 +66,29 @@ function extractElementIds(htmlFileName) {
  */
 function makeElement(id) {
     const listeners = {};
+    let innerHTMLValue = '';
     const el = {
         id,
         hidden: false,
         disabled: false,
         value: '',
         checked: false,
-        innerHTML: '',
+        // A real setter, not a plain field — this codebase only ever uses
+        // `.innerHTML = ""` to clear a container before rebuilding it via
+        // appendChild (grep confirms every other real assignment is a
+        // terminal leaf value, like an icon glyph, never re-queried as
+        // DOM afterward), so clearing `.children` here is enough to match
+        // real behavior without a real HTML parser. Without this, a
+        // second render() call appending fresh rows onto an
+        // `.innerHTML = ""`-ed list would leave the *previous* render's
+        // rows still sitting in `.children` alongside the new ones.
+        get innerHTML() {
+            return innerHTMLValue;
+        },
+        set innerHTML(value) {
+            innerHTMLValue = value;
+            el.children = [];
+        },
         textContent: '',
         className: '',
         children: [],
@@ -157,8 +194,13 @@ function makeStorage() {
  * to control (most commonly `fetch` and `window.location.search`).
  */
 function buildDomSandbox(htmlFileName, overrides = {}) {
+    const html = readPublicFile(htmlFileName);
     const elements = {};
-    for (const id of extractElementIds(htmlFileName)) elements[id] = makeElement(id);
+    for (const id of extractElementIds(htmlFileName)) {
+        const el = makeElement(id);
+        Object.assign(el, extractInitialBooleanAttrs(html, id));
+        elements[id] = el;
+    }
 
     // alert/confirm/prompt are real browser globals reachable both bare
     // (`confirm(...)`) and via `window.confirm(...)` — a real `window` IS
