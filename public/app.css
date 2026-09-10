@@ -391,7 +391,25 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .person-card .name-row {
     display: flex;
+    align-items: center;
     gap: 6px;
+}
+
+/* Same reasoning as #person-rename-row[hidden] above — .name-row's own
+   `display: flex` is same-specificity as the browser's default [hidden]
+   rule, so toggling between the static name and the rename input needs
+   this to actually hide the losing side. */
+.person-card .name-row[hidden] {
+    display: none;
+}
+
+.person-card-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
 }
 
 .person-card input[type="text"] {
@@ -411,10 +429,37 @@ button:disabled { opacity: 0.5; cursor: default; }
     justify-content: space-between;
 }
 
+/* "⋯" popover trigger for the merge/delete menu — same corner-badge idea
+   as .person-fav-btn but plain text, no fixed positioning: it sits with
+   normal flow at the end of the card instead of pinned over the image. */
+.person-more-btn {
+    align-self: flex-end;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 15px;
+    line-height: 1;
+    padding: 4px 10px;
+}
+
+.person-more-btn:hover,
+.person-more-btn[aria-expanded="true"] {
+    color: var(--text);
+    background: var(--card-bg);
+}
+
 .person-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+}
+
+/* Same [hidden]-vs-flex specificity fix as .name-row above — the merge/
+   delete popover is hidden until .person-more-btn opens it. */
+.person-actions[hidden] {
+    display: none;
 }
 
 .empty-state {
