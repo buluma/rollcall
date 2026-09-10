@@ -1392,21 +1392,63 @@ function renderPersonCard(person) {
   });
   card.appendChild(favBtn);
 
+  // Name sits as plain text until the pencil is clicked — same rename-in-
+  // place idea as person.js's #person-rename-row, so the always-visible
+  // input+Save that used to live on every idle card is gone.
   const nameRow = document.createElement("div");
   nameRow.className = "name-row";
+
+  const nameLabel = document.createElement("span");
+  nameLabel.className = "person-card-name";
+  nameLabel.textContent = person.name || person.id;
+  nameRow.appendChild(nameLabel);
+
+  const renameBtn = document.createElement("button");
+  renameBtn.type = "button";
+  renameBtn.className = "rename-btn";
+  renameBtn.title = `Rename ${person.name || person.id}`;
+  renameBtn.innerHTML = "&#9998;";
+  nameRow.appendChild(renameBtn);
+
+  card.appendChild(nameRow);
+
+  const renameRow = document.createElement("div");
+  renameRow.className = "name-row";
+  renameRow.hidden = true;
 
   const nameInput = document.createElement("input");
   nameInput.type = "text";
   nameInput.value = person.name || "";
   nameInput.placeholder = person.id;
-  nameRow.appendChild(nameInput);
+  renameRow.appendChild(nameInput);
 
   const saveBtn = document.createElement("button");
   saveBtn.textContent = "Save";
   saveBtn.onclick = () => renamePerson(person.id, nameInput.value);
-  nameRow.appendChild(saveBtn);
+  renameRow.appendChild(saveBtn);
 
-  card.appendChild(nameRow);
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.textContent = "Cancel";
+  cancelBtn.onclick = () => {
+    nameInput.value = person.name || "";
+    renameRow.hidden = true;
+    nameRow.hidden = false;
+  };
+  renameRow.appendChild(cancelBtn);
+
+  renameBtn.addEventListener("click", () => {
+    nameRow.hidden = true;
+    renameRow.hidden = false;
+    nameInput.focus();
+    nameInput.select();
+  });
+  nameInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") saveBtn.onclick();
+    else if (e.key === "Escape") cancelBtn.onclick();
+  });
+
+  card.appendChild(renameRow);
 
   const meta = document.createElement("div");
   meta.className = "person-meta";
@@ -1417,8 +1459,27 @@ function renderPersonCard(person) {
   meta.innerHTML = `<span>${person.count} face${person.count === 1 ? "" : "s"}</span><span>confidence ${confidence}</span>`;
   card.appendChild(meta);
 
+  // Merge/delete are rare, destructive-ish actions — tucked behind a "⋯"
+  // menu instead of sitting exposed on every card (the old always-visible
+  // "Merge into…" datalist input was a stray-tab/scroll misfire waiting to
+  // happen). Closed by default; closeOpenCardMenu() below (wired to the
+  // document) closes it on an outside click or Escape.
+  const moreBtn = document.createElement("button");
+  moreBtn.type = "button";
+  moreBtn.className = "person-more-btn";
+  moreBtn.title = `More actions for ${person.name || person.id}`;
+  moreBtn.setAttribute("aria-haspopup", "true");
+  moreBtn.setAttribute("aria-expanded", "false");
+  moreBtn.textContent = "⋯";
+  card.appendChild(moreBtn);
+
   const actions = document.createElement("div");
   actions.className = "person-actions";
+  actions.hidden = true;
+  // Without this, a click landing inside the menu (typing into mergeInput,
+  // clicking Delete) would bubble to the document-level listener below and
+  // close the menu out from under it before its own handler even ran.
+  actions.addEventListener("click", (e) => e.stopPropagation());
 
   const mergeInput = document.createElement("input");
   mergeInput.type = "text";
@@ -1444,8 +1505,34 @@ function renderPersonCard(person) {
 
   card.appendChild(actions);
 
+  moreBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const opening = actions.hidden;
+    closeOpenCardMenu();
+    if (opening) {
+      actions.hidden = false;
+      moreBtn.setAttribute("aria-expanded", "true");
+      openCardMenu = { actions, moreBtn };
+    }
+  });
+
   return card;
 }
+
+// Only one card menu (the "⋯" merge/delete popover) is ever open at a
+// time — opening a new one, clicking anywhere outside, or Escape all close
+// whichever one is currently open.
+let openCardMenu = null;
+function closeOpenCardMenu() {
+  if (!openCardMenu) return;
+  openCardMenu.actions.hidden = true;
+  openCardMenu.moreBtn.setAttribute("aria-expanded", "false");
+  openCardMenu = null;
+}
+document.addEventListener("click", closeOpenCardMenu);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeOpenCardMenu();
+});
 
 async function renamePerson(id, name) {
   const trimmed = name.trim();

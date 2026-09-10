@@ -72,6 +72,20 @@
                         <option value="count" selected>Sort: most faces</option>
                         <option value="">Sort: default</option>
                     </select>
+                </section>
+                <section id="persons-grid" class="persons-grid"></section>
+                <p id="empty-state" class="empty-state" hidden>No persons indexed yet. Add media from the Library tab.</p>
+                <button id="persons-load-more" class="load-more" hidden>Load more persons</button>
+            </div>
+
+            <div class="tab-content" id="tab-photos">
+                <div id="media-date-indicator" class="date-sticky-indicator" hidden></div>
+                <div class="tab-toolbar">
+                    <input id="photo-search" type="search" class="search-input" placeholder="Search media&#8230;" />
+                    <button id="fav-pill" class="favorite-pill">&#9733; Favorites</button>
+                    <button id="media-select-toggle" class="select-toggle">Select</button>
+                </div>
+                <section class="toolbar">
                     <button id="scan-btn">Scan &amp; index media</button>
                     <span id="coverage" class="coverage"></span>
                 </section>
@@ -89,18 +103,6 @@
                     <button id="download-profile-btn">Download profile</button>
                     <span id="download-profile-status" class="download-status" role="status"></span>
                 </section>
-                <section id="persons-grid" class="persons-grid"></section>
-                <p id="empty-state" class="empty-state" hidden>No persons indexed yet. Set ROLLCALL_MEDIA_DIR and click "Scan &amp; index media".</p>
-                <button id="persons-load-more" class="load-more" hidden>Load more persons</button>
-            </div>
-
-            <div class="tab-content" id="tab-photos">
-                <div id="media-date-indicator" class="date-sticky-indicator" hidden></div>
-                <div class="tab-toolbar">
-                    <input id="photo-search" type="search" class="search-input" placeholder="Search media&#8230;" />
-                    <button id="fav-pill" class="favorite-pill">&#9733; Favorites</button>
-                    <button id="media-select-toggle" class="select-toggle">Select</button>
-                </div>
                 <div id="media-tag-list" class="tag-list-bar" hidden></div>
                 <div id="media-tag-filter" class="tag-filter-bar" hidden></div>
                 <div id="media-bulk-bar" class="bulk-bar" hidden>
