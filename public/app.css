@@ -581,7 +581,6 @@ button:disabled { opacity: 0.5; cursor: default; }
     position: fixed;
     top: 60px;
     right: 20px;
-    z-index: 15;
     background: var(--card-bg);
     border: 1px solid var(--border);
     border-radius: 999px;
@@ -590,7 +589,7 @@ button:disabled { opacity: 0.5; cursor: default; }
     font-weight: 600;
     color: var(--muted);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-    z-index: 30;
+    z-index: 15;
     pointer-events: none;
 }
 
