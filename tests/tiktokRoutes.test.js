@@ -683,7 +683,7 @@ describe('tiktokRoutes', () => {
             ]);
         });
 
-        it('clamps limit to [1, 50], defaulting to 15', async () => {
+        it('clamps limit to [1, 300], defaulting to 100', async () => {
             tiktokScraper.getProfileWithPosts.mockResolvedValue({
                 ok: true,
                 profile: { uniqueId: 'someuser' },
@@ -692,9 +692,9 @@ describe('tiktokRoutes', () => {
 
             await request(buildApp({ downloadDir: '/tmp/media' }))
                 .post('/tiktok/download-profile')
-                .send({ username: 'someuser', limit: 999 });
+                .send({ username: 'someuser', limit: 9999 });
             expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledWith('someuser', {
-                count: 50,
+                count: 300,
             });
 
             tiktokScraper.getProfileWithPosts.mockClear();
@@ -702,7 +702,7 @@ describe('tiktokRoutes', () => {
                 .post('/tiktok/download-profile')
                 .send({ username: 'someuser' });
             expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledWith('someuser', {
-                count: 15,
+                count: 100,
             });
         });
 
