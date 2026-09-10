@@ -164,6 +164,23 @@ standalone mode — host apps that embed `createFaceRoutes()` directly
 typically already have their own scanner (e.g. MessageForge's
 `lib/mediaRoutes.js`) and should keep using that instead.
 
+### Maintenance scripts
+
+`scripts/resplit-persons.js` — one-time migration for persons indexed before
+a TikTok handle became the primary identity key (`lib/faceIndexer.js`'s
+`rebuildPersons()` handle boundary): re-derives every person from the
+already-indexed faces alone (no new detection), splitting any person whose
+faces span more than one handle. A normal scan won't do this on its own —
+`buildIndex()` only reruns person-building when something new was actually
+detected, so an already-fully-scanned library with an old jumbled person
+stays jumbled without it. Needs the same `ROLLCALL_DATA_DIR`/
+`ROLLCALL_MEDIA_DIR`/`ROLLCALL_SIDECAR_URL` as the server itself:
+
+```bash
+node scripts/resplit-persons.js            # dry run: reports what would change
+node scripts/resplit-persons.js --apply    # writes the split
+```
+
 ## Logging
 
 Set `LOG_FORMAT=json` to make every log line (both this process's own
