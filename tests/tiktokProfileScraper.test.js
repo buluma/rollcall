@@ -252,6 +252,26 @@ describe('tiktokProfileScraper.fetchAllPostsViaTikwmApi', () => {
         expect(result.videos.map((v) => v.id)).toEqual(['1', '2']);
     });
 
+    it('scales the default page size so a large `count` stays reachable within the page cap', async () => {
+        const { fetchAllPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
+        axios.get.mockImplementation((_url, { params }) =>
+            Promise.resolve(
+                page(
+                    Array.from({ length: params.count }, (_, i) => `${params.cursor + i}`),
+                    { hasMore: true, cursor: params.cursor + params.count },
+                ),
+            ),
+        );
+
+        // TIKWM_MAX_PAGES = 10 — a flat pageSize of 20 could never reach
+        // 300 (10 * 20 = 200), so this only passes if pageSize scales up.
+        const result = await fetchAllPostsViaTikwmApi('someuser', { count: 300 });
+
+        expect(axios.get).toHaveBeenCalledTimes(10);
+        expect(result.ok).toBe(true);
+        expect(result.videos).toHaveLength(300);
+    });
+
     it('caps total pages fetched (quota safety net) rather than paging forever', async () => {
         const { fetchAllPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
         let nextId = 0;
