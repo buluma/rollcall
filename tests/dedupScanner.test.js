@@ -67,6 +67,13 @@ describe("dedupScanner", () => {
     expect(groups.length).toBe(1);
     const urls = groups[0].files.map((f) => f.url).sort();
     expect(urls).toEqual(["/media-files/a.jpg", "/media-files/b.jpg"]);
+    // a.jpg and b.jpg are byte-identical images — every file's similarity is
+    // relative to the group's own first (anchor) file, so a's own entry is
+    // trivially 100% (distance to itself is 0) and b's should be too since
+    // it's the identical repost, not just "close enough to pass threshold".
+    for (const file of groups[0].files) {
+      expect(file.similarity).toBe(100);
+    }
   });
 
   test("caches hashes to disk and skips rehashing an unchanged file on a second scan", async () => {

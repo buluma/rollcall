@@ -1184,8 +1184,26 @@ function renderDuplicateCard(file, group) {
   });
   card.appendChild(thumb);
 
+  // Why this file landed in the group — dedupScanner.js's dHash similarity
+  // to the group's first (anchor) file, as a percentage rather than a raw
+  // bit-distance nobody can judge at a glance. Only shown when the scan
+  // actually returned one (older cached results/tests may not).
+  if (typeof file.similarity === "number") {
+    const similarity = document.createElement("div");
+    similarity.className = "dup-similarity";
+    similarity.textContent = `${file.similarity}% match`;
+    card.appendChild(similarity);
+  }
+
   const row = document.createElement("div");
   row.className = "media-row";
+  const keepBtn = document.createElement("button");
+  keepBtn.type = "button";
+  keepBtn.className = "media-delete-btn";
+  keepBtn.textContent = "Keep this one";
+  keepBtn.title = "Select every other file in this group for delete, deselect this one";
+  keepBtn.onclick = () => keepOnlyThisDuplicate(file, group);
+  row.appendChild(keepBtn);
   const deleteBtn = document.createElement("button");
   deleteBtn.className = "danger media-delete-btn";
   deleteBtn.textContent = "Delete";
@@ -1195,6 +1213,18 @@ function renderDuplicateCard(file, group) {
   card.appendChild(row);
 
   return card;
+}
+
+// One-click "keep this, flag the rest" — the common case (one clearly-best
+// copy, the others are reposts/re-encodes to clear out) shouldn't need
+// toggling N-1 checkboxes by hand every time. Only touches this group's own
+// files' selection state, not the whole dupSelectedUrls set.
+function keepOnlyThisDuplicate(keepFile, group) {
+  for (const file of group.files) {
+    if (file.url === keepFile.url) dupSelectedUrls.delete(file.url);
+    else dupSelectedUrls.add(file.url);
+  }
+  renderDuplicates();
 }
 
 function updateDupBulkBar() {
