@@ -3441,3 +3441,252 @@ describe("deleteMediaFiles batch delete", () => {
     expect(result.results[1].ok).toBe(true);
   });
 });
+
+// mergePerson() moves personId immediately but never touches
+// face.sourceHandle — before mergedHandleAliases, a merged-away handle's
+// faces would regroup into a brand new person for that handle on the very
+// next rebuild, silently undoing the merge. See the handle-first-identity
+// memory note this closes.
+describe("mergePerson survives a rebuild for handle-keyed persons", () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+
+  let mediaDir;
+  let dataDir;
+  let origEnv;
+
+  beforeEach(() => {
+    origEnv = { ...process.env };
+    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-merge-media-"));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-merge-data-"));
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    jest.resetModules();
+  });
+
+  afterEach(() => {
+    process.env = origEnv;
+    fs.rmSync(mediaDir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    jest.resetModules();
+  });
+
+  const hashOf = (rel) =>
+    require("crypto").createHash("sha1").update(rel).digest("hex");
+
+  test("merging two handle-keyed persons keeps both handles' faces on one person after a rescan", async () => {
+    fs.writeFileSync(path.join(mediaDir, "alice.jpg"), "bytes-alice");
+    fs.writeFileSync(path.join(mediaDir, "bob.jpg"), "bytes-bob");
+    fs.writeFileSync(path.join(mediaDir, "new.jpg"), "bytes-new"); // forces a real rebuild
+
+    const embeddingA = new Array(512).fill(0.1);
+    const embeddingB = new Array(512).fill(0.9);
+    const embeddingNew = new Array(512).fill(0.5);
+
+    fs.writeFileSync(
+      path.join(dataDir, "rollcall-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [hashOf("alice.jpg"), hashOf("bob.jpg")],
+        indexedUrls: ["/media-files/alice.jpg", "/media-files/bob.jpg"],
+        faces: [
+          {
+            id: "fA",
+            mediaUrl: "/media-files/alice.jpg",
+            personId: "personAlice",
+            embedding: embeddingA,
+            qualityScore: 0.9,
+            sourceHandle: "@alice",
+          },
+          {
+            id: "fB",
+            mediaUrl: "/media-files/bob.jpg",
+            personId: "personBob",
+            embedding: embeddingB,
+            qualityScore: 0.9,
+            sourceHandle: "@bob",
+          },
+        ],
+        persons: [
+          {
+            id: "personAlice",
+            name: "@alice",
+            nameSource: "default",
+            mediaUrls: ["/media-files/alice.jpg"],
+            centroid: embeddingA,
+            faceCount: 1,
+            identityHandle: "@alice",
+            sourceHandles: ["@alice"],
+          },
+          {
+            id: "personBob",
+            name: "@bob",
+            nameSource: "default",
+            mediaUrls: ["/media-files/bob.jpg"],
+            centroid: embeddingB,
+            faceCount: 1,
+            identityHandle: "@bob",
+            sourceHandles: ["@bob"],
+          },
+        ],
+      }),
+    );
+
+    jest.doMock("../lib/faceSidecarClient", () => ({
+      health: jest.fn().mockResolvedValue({ ok: true }),
+      detectFaces: jest.fn().mockResolvedValue({
+        ok: true,
+        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+      }),
+      // Everyone as noise/singletons — handle-known faces never reach the
+      // clusterer's *identity* decision either way (see handleGroups), this
+      // just needs to satisfy the call.
+      clusterFaces: jest.fn(async (faces) => ({
+        ok: true,
+        clusters: [],
+        noise: faces.map((_, i) => i),
+      })),
+    }));
+
+    const faceIndexer = require("../lib/faceIndexer");
+
+    expect(faceIndexer.mergePerson("personBob", "personAlice")).toBe(true);
+    expect(faceIndexer.getPersons().find((p) => p.id === "personBob")).toBeUndefined();
+
+    await faceIndexer.buildIndex([
+      { url: "/media-files/alice.jpg", type: "image", sourceHandle: "@alice" },
+      { url: "/media-files/bob.jpg", type: "image", sourceHandle: "@bob" },
+      { url: "/media-files/new.jpg", type: "image" },
+    ]);
+
+    const persons = faceIndexer.getPersons();
+    // The merge must not have silently undone itself — no fresh "@bob"
+    // person reappeared.
+    expect(persons.find((p) => p.name === "@bob")).toBeUndefined();
+    expect(persons.filter((p) => p.mediaUrls.includes("/media-files/bob.jpg"))).toHaveLength(1);
+
+    const alice = persons.find((p) => p.id === "personAlice");
+    expect(alice).toBeDefined();
+    expect(alice.count).toBe(2);
+    expect(alice.mediaUrls.sort()).toEqual([
+      "/media-files/alice.jpg",
+      "/media-files/bob.jpg",
+    ]);
+    expect(alice.sourceHandles.sort()).toEqual(["@alice", "@bob"]);
+    // getPersons() doesn't expose identityHandle — check via getPersonWithFaces.
+    expect(faceIndexer.getPersonWithFaces("personAlice").identityHandle).toBe(
+      "@alice",
+    ); // never overwritten by the alias
+
+    // The genuinely new file still gets its own person, unaffected.
+    expect(persons).toHaveLength(2);
+  });
+
+  test("merging a handle-keyed person into a handle-less clustered person keeps them as one person after a rescan (not two under the same id)", async () => {
+    fs.writeFileSync(path.join(mediaDir, "clustered.jpg"), "bytes-clustered");
+    fs.writeFileSync(path.join(mediaDir, "bob.jpg"), "bytes-bob");
+    fs.writeFileSync(path.join(mediaDir, "new.jpg"), "bytes-new");
+
+    const embeddingClustered = new Array(512).fill(0.1);
+    const embeddingB = new Array(512).fill(0.9);
+    const embeddingNew = new Array(512).fill(0.5);
+
+    fs.writeFileSync(
+      path.join(dataDir, "rollcall-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [hashOf("clustered.jpg"), hashOf("bob.jpg")],
+        indexedUrls: ["/media-files/clustered.jpg", "/media-files/bob.jpg"],
+        faces: [
+          {
+            id: "fC",
+            mediaUrl: "/media-files/clustered.jpg",
+            personId: "personTarget",
+            embedding: embeddingClustered,
+            qualityScore: 0.9,
+          },
+          {
+            id: "fB",
+            mediaUrl: "/media-files/bob.jpg",
+            personId: "personBob",
+            embedding: embeddingB,
+            qualityScore: 0.9,
+            sourceHandle: "@bob",
+          },
+        ],
+        persons: [
+          {
+            id: "personTarget",
+            name: "Dave",
+            nameSource: "custom",
+            mediaUrls: ["/media-files/clustered.jpg"],
+            centroid: embeddingClustered,
+            faceCount: 1,
+            identityHandle: null,
+            sourceHandles: [],
+          },
+          {
+            id: "personBob",
+            name: "@bob",
+            nameSource: "default",
+            mediaUrls: ["/media-files/bob.jpg"],
+            centroid: embeddingB,
+            faceCount: 1,
+            identityHandle: "@bob",
+            sourceHandles: ["@bob"],
+          },
+        ],
+      }),
+    );
+
+    jest.doMock("../lib/faceSidecarClient", () => ({
+      health: jest.fn().mockResolvedValue({ ok: true }),
+      detectFaces: jest.fn().mockResolvedValue({
+        ok: true,
+        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+      }),
+      clusterFaces: jest.fn(async (faces) => ({
+        ok: true,
+        clusters: [],
+        noise: faces.map((_, i) => i),
+      })),
+    }));
+
+    const faceIndexer = require("../lib/faceIndexer");
+
+    expect(faceIndexer.mergePerson("personBob", "personTarget")).toBe(true);
+
+    await faceIndexer.buildIndex([
+      { url: "/media-files/clustered.jpg", type: "image" },
+      { url: "/media-files/bob.jpg", type: "image", sourceHandle: "@bob" },
+      { url: "/media-files/new.jpg", type: "image" },
+    ]);
+
+    const persons = faceIndexer.getPersons();
+    // Exactly one entry for personTarget's id — not a duplicate under the
+    // same id from the handle-group loop pushing a second object.
+    expect(persons.filter((p) => p.id === "personTarget")).toHaveLength(1);
+
+    const dave = persons.find((p) => p.id === "personTarget");
+    expect(dave.name).toBe("Dave"); // custom name preserved, not reset to "@bob"
+    expect(dave.count).toBe(2);
+    expect(dave.mediaUrls.sort()).toEqual([
+      "/media-files/bob.jpg",
+      "/media-files/clustered.jpg",
+    ]);
+    expect(dave.sourceHandles).toEqual(["@bob"]);
+    // Absorbed @bob's identity — future rebuilds must keep resolving @bob
+    // back to this same person even if clustered.jpg's own face somehow
+    // fails to re-match by embedding distance.
+    expect(faceIndexer.getPersonWithFaces("personTarget").identityHandle).toBe(
+      "@bob",
+    );
+
+    expect(persons).toHaveLength(2); // Dave (merged) + the new person from new.jpg
+  });
+});
