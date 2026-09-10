@@ -70,6 +70,32 @@ function resyncStoredToken() {
     if (savedToken) setStoredToken(savedToken);
 }
 
+// Shared by app.js/person.js's sidebar footer — same physical element on
+// both pages (see wireSidebarToggle above). Call once at the top of each
+// page's init, same as resyncStoredToken.
+async function refreshStorageStats() {
+    const sidebarStorageEl = document.getElementById('sidebar-storage');
+    if (!sidebarStorageEl) return;
+    try {
+        const stats = await fetchJson('/api/media/storage-stats');
+        sidebarStorageEl.textContent = `Media: ${formatBytes(stats.mediaBytes)}`;
+    } catch {
+        sidebarStorageEl.textContent = 'Media: unknown';
+    }
+}
+
+function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return '?';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+        value /= 1024;
+        unit += 1;
+    }
+    return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
+
 // Shared by app.js/person.js's media-card rendering (likes/plays/shares/
 // comments, and the post date) — kept here rather than duplicated in both.
 function formatCount(n) {

@@ -975,5 +975,6 @@ document.addEventListener("keydown", (e) => {
 
 resyncStoredToken();
 wireSidebarToggle();
+refreshStorageStats();
 wireStickyProfileCollapse();
 loadPerson();
