@@ -22,6 +22,7 @@ jest.mock('../lib/tiktokDownload', () => ({ downloadMedia: jest.fn(), refreshMet
 jest.mock('../lib/mediaMeta', () => ({
     getRefreshCandidates: jest.fn(() => []),
     getAllMediaMeta: jest.fn(() => ({})),
+    getExcludedVideoIds: jest.fn(() => []),
 }));
 
 const tiktokClient = require('../lib/tiktokClient');
@@ -470,13 +471,16 @@ describe('tiktokRoutes', () => {
 
     describe('POST /tiktok/download-profile', () => {
         // jest.resetAllMocks() above (the outer beforeEach) wipes the
-        // top-level factory mock's `() => ({})` default implementation too,
-        // not just call history — every test needs mediaMeta.getAllMediaMeta
-        // to return an object (it's always destructured via Object.values),
-        // so give it back that default here; tests with existing files to
-        // check against override it explicitly.
+        // top-level factory mock's `() => ({})`/`() => []` default
+        // implementations too, not just call history — every test needs
+        // mediaMeta.getAllMediaMeta to return an object (it's always
+        // destructured via Object.values) and getExcludedVideoIds to return
+        // an array (always spread into a Set), so give both back their
+        // defaults here; tests with existing/excluded files to check
+        // against override them explicitly.
         beforeEach(() => {
             mediaMeta.getAllMediaMeta.mockReturnValue({});
+            mediaMeta.getExcludedVideoIds.mockReturnValue([]);
         });
 
         it('503s when no downloadDir is configured', async () => {
@@ -562,6 +566,33 @@ describe('tiktokRoutes', () => {
             expect(onDownloaded).toHaveBeenCalledWith([
                 { url: '/media-files/tiktok-2.mp4', type: 'video' },
             ]);
+        }, 10000);
+
+        it('skips a video whose id is on the excluded list, even though it has no mediaMeta entry (was deleted)', async () => {
+            tiktokScraper.getProfileWithPosts.mockResolvedValue({
+                ok: true,
+                profile: { uniqueId: 'someuser' },
+                videos: [{ id: '111' }, { id: '222' }],
+            });
+            mediaMeta.getAllMediaMeta.mockReturnValue({}); // 111 was deleted, no meta left at all
+            mediaMeta.getExcludedVideoIds.mockReturnValue(['111']);
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-2.mp4', type: 'video' }],
+            });
+
+            const res = await request(buildApp({ downloadDir: '/tmp/media' }))
+                .post('/tiktok/download-profile')
+                .send({ username: 'someuser' });
+
+            expect(res.status).toBe(200);
+            expect(res.body).toMatchObject({ processed: 2, downloaded: 1, skipped: 1 });
+            expect(tiktokDownload.downloadMedia).toHaveBeenCalledTimes(1);
+            expect(tiktokDownload.downloadMedia).toHaveBeenCalledWith(
+                'https://www.tiktok.com/@someuser/video/222',
+                '/tmp/media',
+                { quality: undefined },
+            );
         }, 10000);
 
         // The upstream provider (tikwmapi.com) doesn't strictly honor a low
@@ -750,6 +781,7 @@ describe('tiktokRoutes', () => {
     describe('POST /tiktok/download-favorites', () => {
         beforeEach(() => {
             mediaMeta.getAllMediaMeta.mockReturnValue({});
+            mediaMeta.getExcludedVideoIds.mockReturnValue([]);
         });
 
         it('503s when no downloadDir is configured', async () => {

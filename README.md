@@ -131,6 +131,12 @@ This always mounts the TikTok routes:
 If `INDEXER_AUTH_TOKEN` is set, `/tiktok/*` and `/api/media/*` require an
 `X-Indexer-Token` header matching it.
 
+Deleting a media file (`DELETE /api/media/media` or `/media/batch`) permanently
+excludes its TikTok video/photo id (`data/excluded-video-ids.json`) — without
+this, `/download-profile`/`/download-favorites` only dedup against what's
+*currently* stored in `media-meta.json`, so a deleted file's post would just
+look new again on the next run and get re-downloaded.
+
 `lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` are ported from
 MessageForge's `plugins/tiktok.js` / `lib/tiktokProfileScraper.js`, stripped
 of the WhatsApp-send / Telegram-relay / local-download bits — those two

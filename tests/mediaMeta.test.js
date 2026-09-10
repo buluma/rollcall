@@ -89,6 +89,66 @@ describe('mediaMeta', () => {
         expect(mediaMeta.deleteMediaMeta('never-downloaded.mp4')).toBeNull();
     });
 
+    test('excludeVideoId() extracts the id from a video or photo-post URL, ignores anything else', () => {
+        const mediaMeta = require('../lib/mediaMeta');
+
+        expect(
+            mediaMeta.excludeVideoId('https://www.tiktok.com/@alice/video/111'),
+        ).toBe('111');
+        expect(
+            mediaMeta.excludeVideoId('https://www.tiktok.com/@alice/photo/222'),
+        ).toBe('222');
+        // No id to find — not an error, just nothing excluded.
+        expect(mediaMeta.excludeVideoId('https://vt.tiktok.com/x')).toBeNull();
+        expect(mediaMeta.excludeVideoId(null)).toBeNull();
+
+        expect(mediaMeta.getExcludedVideoIds().sort()).toEqual(['111', '222']);
+    });
+
+    test('excludeVideoId() is idempotent — excluding the same id twice does not duplicate it', () => {
+        const mediaMeta = require('../lib/mediaMeta');
+        mediaMeta.excludeVideoId('https://www.tiktok.com/@alice/video/111');
+        mediaMeta.excludeVideoId('https://www.tiktok.com/@alice/video/111');
+        expect(mediaMeta.getExcludedVideoIds()).toEqual(['111']);
+    });
+
+    test('isVideoIdExcluded() reflects current state', () => {
+        const mediaMeta = require('../lib/mediaMeta');
+        expect(mediaMeta.isVideoIdExcluded('111')).toBe(false);
+        mediaMeta.excludeVideoId('https://www.tiktok.com/@alice/video/111');
+        expect(mediaMeta.isVideoIdExcluded('111')).toBe(true);
+        expect(mediaMeta.isVideoIdExcluded(null)).toBe(false);
+    });
+
+    test('exclusions persist to disk', () => {
+        const mediaMeta = require('../lib/mediaMeta');
+        mediaMeta.excludeVideoId('https://www.tiktok.com/@alice/video/111');
+
+        jest.resetModules();
+        const reloaded = require('../lib/mediaMeta');
+        expect(reloaded.getExcludedVideoIds()).toEqual(['111']);
+    });
+
+    test('deleteMediaMeta() permanently excludes the deleted file\'s video id, so a future auto-download run skips it', () => {
+        const mediaMeta = require('../lib/mediaMeta');
+        mediaMeta.setMediaMeta('clip.mp4', {
+            sourceUrl: 'https://www.tiktok.com/@alice/video/111',
+        });
+
+        mediaMeta.deleteMediaMeta('clip.mp4');
+
+        expect(mediaMeta.getExcludedVideoIds()).toEqual(['111']);
+        expect(mediaMeta.isVideoIdExcluded('111')).toBe(true);
+    });
+
+    test('deleteMediaMeta() is a no-op on the excluded list for a file with no resolvable sourceUrl', () => {
+        const mediaMeta = require('../lib/mediaMeta');
+        // No sourceUrl at all (manually-added media).
+        mediaMeta.setMediaMeta('hand-added.mp4', { author: 'Bob' });
+        mediaMeta.deleteMediaMeta('hand-added.mp4');
+        expect(mediaMeta.getExcludedVideoIds()).toEqual([]);
+    });
+
     test('getRefreshCandidates() only returns files with a sourceUrl, oldest metaFetchedAt first, respecting limit', () => {
         const mediaMeta = require('../lib/mediaMeta');
 
