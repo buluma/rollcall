@@ -49,6 +49,7 @@
                         <button id="person-autoname-btn" class="autoname-btn" type="button" hidden>Rename</button>
                         <button id="person-download-profile-btn" class="autoname-btn" type="button" hidden>Download Profile</button>
                         <button id="person-favorite-btn" class="autoname-btn favorite-btn" type="button" title="Favorite this person" aria-pressed="false">&#9734; Favorite</button>
+                        <button id="person-select-toggle" class="select-toggle">Select</button>
                     </div>
                 </div>
                 <span id="person-download-profile-status" class="download-status" role="status"></span>
@@ -67,6 +68,11 @@
             <button id="person-faces-toggle" class="tag-list-toggle" type="button" hidden></button>
             <div id="person-faces-grid" class="face-review-grid" hidden></div>
             <div id="person-tag-filter" class="tag-filter-bar" hidden></div>
+            <div id="person-bulk-bar" class="bulk-bar" hidden>
+                <span id="person-bulk-count"></span>
+                <button id="person-bulk-favorite" type="button">&#9733; Favorite</button>
+                <button id="person-bulk-delete" type="button" class="danger">Delete</button>
+            </div>
             <section id="person-media-grid" class="media-grid"></section>
             <p id="person-empty-state" class="empty-state" hidden>No media found for this person.</p>
         </main>

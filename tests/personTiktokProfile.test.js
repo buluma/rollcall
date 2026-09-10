@@ -69,6 +69,11 @@ const ELEMENT_IDS = [
     'person-download-profile-btn',
     'person-download-profile-status',
     'person-favorite-btn',
+    'person-select-toggle',
+    'person-bulk-bar',
+    'person-bulk-count',
+    'person-bulk-favorite',
+    'person-bulk-delete',
 ];
 
 function buildSandbox() {

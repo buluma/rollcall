@@ -20,6 +20,11 @@ const autonameBtn = document.getElementById("person-autoname-btn");
 const downloadProfileBtn = document.getElementById("person-download-profile-btn");
 const personFavoriteBtn = document.getElementById("person-favorite-btn");
 const downloadProfileStatusEl = document.getElementById("person-download-profile-status");
+const selectToggleBtn = document.getElementById("person-select-toggle");
+const bulkBarEl = document.getElementById("person-bulk-bar");
+const bulkCountEl = document.getElementById("person-bulk-count");
+const bulkFavoriteBtn = document.getElementById("person-bulk-favorite");
+const bulkDeleteBtn = document.getElementById("person-bulk-delete");
 
 let currentFiles = [];
 let currentTags = [];
@@ -32,6 +37,8 @@ let tagFilter = null;
 let tagsExpanded = false; // collapsed to TAG_COLLAPSE_LIMIT until toggled
 let facesExpanded = false; // face-review grid starts collapsed — a moderation tool, not the main view
 let favoriteUrls = new Set();
+let selectMode = false; // mirrors app.js's Library tab select mode, scoped to this person's own grid
+let selectedUrls = new Set();
 
 async function loadPersonNames() {
   try {
@@ -371,6 +378,75 @@ function renderGrid() {
   }
   renderTagListBar();
   renderTagFilterBar();
+  updateBulkBar();
+}
+
+// Same select-mode pattern as app.js's Library tab (see setMediaSelectMode/
+// updateMediaBulkBar there) — a person's own grid gets the same bulk
+// favorite/delete path, scoped to just this person's files.
+function setSelectMode(on) {
+  selectMode = on;
+  if (!on) selectedUrls.clear();
+  selectToggleBtn.textContent = on ? "Cancel" : "Select";
+  selectToggleBtn.classList.toggle("active", on);
+  renderGrid();
+}
+
+function updateBulkBar() {
+  const currentUrls = new Set(currentFiles.map((file) => file.url));
+  for (const url of selectedUrls) {
+    if (!currentUrls.has(url)) selectedUrls.delete(url);
+  }
+  const n = selectedUrls.size;
+  bulkBarEl.hidden = !selectMode || n === 0;
+  bulkCountEl.textContent = `${n} selected`;
+}
+
+async function bulkDeleteSelected() {
+  const urls = Array.from(selectedUrls);
+  if (!urls.length) return;
+  if (
+    !window.confirm(
+      `Delete ${urls.length} file${urls.length === 1 ? "" : "s"}? This removes them from disk and cannot be undone.`,
+    )
+  )
+    return;
+  try {
+    await fetchJson("/api/media/batch", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ urls }),
+    });
+    setSelectMode(false);
+    await loadPerson();
+  } catch (err) {
+    alert(`Bulk delete failed: ${err.message}`);
+  }
+}
+
+async function bulkFavoriteSelected() {
+  // Same as app.js's bulkFavoriteSelectedMedia — already-favorited
+  // selections are skipped, this button only ever means "favorite these".
+  const toFavorite = Array.from(selectedUrls).filter(
+    (url) => !favoriteUrls.has(url),
+  );
+  if (!toFavorite.length) return;
+  const results = await Promise.allSettled(
+    toFavorite.map((url) =>
+      fetchJson("/api/media/favorites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      }).then(() => url),
+    ),
+  );
+  let failed = 0;
+  for (const result of results) {
+    if (result.status === "fulfilled") favoriteUrls.add(result.value);
+    else failed++;
+  }
+  setSelectMode(false);
+  if (failed) alert(`${failed} file(s) could not be favorited.`);
 }
 
 function renderMediaCard(file) {
@@ -399,12 +475,38 @@ function renderMediaCard(file) {
     });
   };
 
+  // Select mode swaps the thumb's click from "open lightbox" to "toggle
+  // selection" — same pattern as app.js's Library tab.
+  let checkbox = null;
+  const toggleSelected = () => {
+    if (selectedUrls.has(file.url)) selectedUrls.delete(file.url);
+    else selectedUrls.add(file.url);
+    card.classList.toggle("selected", selectedUrls.has(file.url));
+    if (checkbox) checkbox.checked = selectedUrls.has(file.url);
+    updateBulkBar();
+  };
+  if (selectMode) {
+    checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "media-select-checkbox";
+    checkbox.checked = selectedUrls.has(file.url);
+    checkbox.setAttribute("aria-label", "Select this file");
+    checkbox.addEventListener("click", (e) => e.stopPropagation());
+    checkbox.addEventListener("change", toggleSelected);
+    thumb.appendChild(checkbox);
+    card.classList.toggle("selected", selectedUrls.has(file.url));
+  }
+
   thumb.appendChild(buildMediaThumbEl(file));
-  thumb.addEventListener("click", openThisFile);
+  thumb.addEventListener("click", () => {
+    if (selectMode) toggleSelected();
+    else openThisFile();
+  });
   thumb.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      openThisFile();
+      if (selectMode) toggleSelected();
+      else openThisFile();
     }
   });
   card.appendChild(thumb);
@@ -825,6 +927,9 @@ async function togglePersonFavorite() {
 }
 
 personFavoriteBtn.addEventListener("click", togglePersonFavorite);
+selectToggleBtn.addEventListener("click", () => setSelectMode(!selectMode));
+bulkFavoriteBtn.addEventListener("click", bulkFavoriteSelected);
+bulkDeleteBtn.addEventListener("click", bulkDeleteSelected);
 
 // "/" jumps to the People tab's search box (see app.js) — this page has
 // no local search input, so it's a full navigation. app.js's init reads
