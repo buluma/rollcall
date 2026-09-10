@@ -3764,6 +3764,20 @@ describe("getDuplicatePersonSuggestions", () => {
     expect(suggestions[0].confidence).toBeGreaterThan(0.9);
   });
 
+  test("keeps a dismissed duplicate pair hidden after reload", () => {
+    writeIndex([
+      { id: "p1", name: "Alice", faceCount: 3, centroid: vec(0) },
+      { id: "p2", name: "@alice_alt", faceCount: 2, centroid: vec(0.1) },
+    ]);
+
+    const faceIndexer = require("../lib/faceIndexer");
+    expect(faceIndexer.dismissDuplicatePersonSuggestion("p1", "p2")).toBe(true);
+
+    jest.resetModules();
+    const reloaded = require("../lib/faceIndexer");
+    expect(reloaded.getDuplicatePersonSuggestions().suggestions).toEqual([]);
+  });
+
   test("does not flag persons whose centroids are far apart", () => {
     writeIndex([
       { id: "p1", name: "Alice", faceCount: 3, centroid: vec(0) },
