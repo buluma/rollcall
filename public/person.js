@@ -479,7 +479,13 @@ function renderPendingRejectBar() {
   facesPendingCountEl.textContent = `${count} face${count === 1 ? "" : "s"} marked for removal`;
 }
 
+// Guards against a second Enter/click firing a new batch while one is
+// still in flight (e.g. holding Enter, or a slow request racing a second
+// press) — both would otherwise send overlapping DELETEs for the same ids.
+let rejectBatchInFlight = false;
+
 async function confirmPendingRejects() {
+  if (rejectBatchInFlight) return;
   const ids = Array.from(pendingRejectIds);
   if (ids.length === 0) return;
   if (
@@ -488,22 +494,44 @@ async function confirmPendingRejects() {
     )
   )
     return;
+  rejectBatchInFlight = true;
+  facesConfirmRejectBtn.disabled = true;
   try {
     // Same DELETE /faces/:id as a single rejectFaceDetection() call, just
     // fired for every queued id at once instead of one confirm() apiece.
-    await Promise.all(
+    // allSettled, not all — one bad id (already gone, network blip) must
+    // not stop the rest from actually being removed, and whichever did
+    // succeed need to drop out of pendingRejectIds either way instead of
+    // being silently retried against a face that's already gone.
+    const results = await Promise.allSettled(
       ids.map((id) =>
         fetchJson(`/api/media/faces/${encodeURIComponent(id)}`, {
           method: "DELETE",
         }),
       ),
     );
-    pendingRejectIds.clear();
+    const failed = [];
+    results.forEach((result, i) => {
+      if (result.status === "fulfilled") pendingRejectIds.delete(ids[i]);
+      else failed.push(ids[i]);
+    });
     // Rejecting every one of a person's faces deletes the person too —
     // loadPerson() already handles that as a 404, same as a single reject.
-    await loadPerson();
-  } catch (err) {
-    alert(`Could not remove faces: ${err.message}`);
+    // Reload whenever at least one DELETE landed, so the grid reflects
+    // what actually happened server-side even on a partial failure. This
+    // wipes pendingRejectIds too (loadPerson() always clears it), so the
+    // still-failed ones get re-armed below rather than silently dropped.
+    if (failed.length < ids.length) await loadPerson();
+    if (failed.length > 0) {
+      for (const id of failed) pendingRejectIds.add(id);
+      alert(
+        `Could not remove ${failed.length} face detection${failed.length === 1 ? "" : "s"} — still marked for removal, try again.`,
+      );
+      renderFaces();
+    }
+  } finally {
+    rejectBatchInFlight = false;
+    facesConfirmRejectBtn.disabled = false;
   }
 }
 
@@ -939,8 +967,13 @@ async function loadPerson() {
   // fetch, not just on success, so a failure (most commonly this exact
   // person having just been deleted by rejectFaceDetection() removing
   // their last face) doesn't leave stale face crops for a person that no
-  // longer exists sitting on screen.
+  // longer exists sitting on screen. focusedFaceIndex/pendingRejectIds are
+  // index/id-keyed into whatever currentFaces holds — a failed reload
+  // otherwise left the previous person's pending-reject bar (and its ids)
+  // sitting on top of the "Could not load person" error state.
   currentFaces = [];
+  focusedFaceIndex = -1;
+  pendingRejectIds.clear();
   renderFaces();
 
   try {
@@ -1003,13 +1036,11 @@ async function loadPerson() {
     currentFiles = person.files || [];
     currentTags = person.tags || [];
     currentFaces = person.faces || [];
-    // Both are index/id-keyed into the *previous* currentFaces — carrying
-    // them across a reload (a reject/move refresh, or prev/next nav to a
-    // different person entirely) would either point the focus ring at an
-    // arbitrary face or leave another person's pending-reject queue
-    // silently armed against this one.
+    // pendingRejectIds was already cleared unconditionally before the
+    // fetch above (see the pre-fetch reset) — this just re-derives
+    // focusedFaceIndex against the newly loaded currentFaces.length,
+    // since that wasn't known yet at that point.
     focusedFaceIndex = facesExpanded && currentFaces.length > 0 ? 0 : -1;
-    pendingRejectIds.clear();
     await loadFavorites();
     await loadPersonNames();
     wirePersonNav();
@@ -1205,7 +1236,13 @@ document.addEventListener("keydown", (e) => {
       faceCardEls[focusedFaceIndex]?.moveInputEl?.focus();
       break;
     case "Enter":
-      if (pendingRejectIds.size === 0) return;
+      // Scoped to the pending bar's own two buttons, not "any button
+      // anywhere" — the "Review N faces" toggle that opens this mode
+      // stays focused after being clicked (normal browser behavior), and
+      // that focus shouldn't block the shortcut it just turned on. Cancel
+      // and Reject selected do have their own native Enter-activates-
+      // click behavior worth preserving, though.
+      if (pendingRejectIds.size === 0 || facesPendingBarEl.contains(document.activeElement)) return;
       e.preventDefault();
       confirmPendingRejects();
       break;
