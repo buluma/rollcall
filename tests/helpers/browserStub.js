@@ -160,6 +160,18 @@ function buildDomSandbox(htmlFileName, overrides = {}) {
     const elements = {};
     for (const id of extractElementIds(htmlFileName)) elements[id] = makeElement(id);
 
+    // alert/confirm/prompt are real browser globals reachable both bare
+    // (`confirm(...)`) and via `window.confirm(...)` — a real `window` IS
+    // the global object, so the two are the same function. This vm
+    // sandbox's `window` is a separate plain object though, so without
+    // sharing these three references, overriding one path (e.g. a test's
+    // top-level `overrides.confirm`) wouldn't affect the other, and
+    // app.js's own `window.confirm(...)` calls would hit a `window` with
+    // no confirm method at all otherwise.
+    const alertFn = overrides.alert || (() => {});
+    const confirmFn = overrides.confirm || (() => true);
+    const promptFn = overrides.prompt || (() => null);
+
     // `window` is merged one level deep rather than replaced outright by
     // `overrides.window` — a test overriding just `location.search`
     // shouldn't have to also re-supply addEventListener/matchMedia (needed
@@ -167,9 +179,14 @@ function buildDomSandbox(htmlFileName, overrides = {}) {
     // to avoid losing them to a flat spread.
     const window = {
         location: { search: '' },
+        innerHeight: 800,
+        scrollY: 0,
         addEventListener() {},
         removeEventListener() {},
         matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+        alert: alertFn,
+        confirm: confirmFn,
+        prompt: promptFn,
         ...overrides.window,
     };
 
@@ -218,9 +235,9 @@ function buildDomSandbox(htmlFileName, overrides = {}) {
         clearTimeout() {},
         setInterval: () => 0,
         clearInterval() {},
-        alert() {},
-        confirm: () => true,
-        prompt: () => null,
+        alert: alertFn,
+        confirm: confirmFn,
+        prompt: promptFn,
         ...overrides,
         window,
     };
