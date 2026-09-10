@@ -74,6 +74,9 @@ const ELEMENT_IDS = [
     'person-bulk-count',
     'person-bulk-favorite',
     'person-bulk-delete',
+    'person-prev-btn',
+    'person-next-btn',
+    'person-merge-input',
 ];
 
 function buildSandbox() {
