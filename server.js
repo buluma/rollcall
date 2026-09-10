@@ -242,6 +242,7 @@ function createApp() {
         rejectFace: faceIndexer.rejectFace,
         reassignFace: faceIndexer.reassignFace,
         unpinFace: faceIndexer.unpinFace,
+        setFaceCover: faceIndexer.setFaceCover,
         deleteMediaFile: faceIndexer.deleteMediaFile,
         deleteMediaFiles: faceIndexer.deleteMediaFiles,
         linkPersonJid: faceIndexer.linkPersonJid,

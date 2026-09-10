@@ -2036,6 +2036,7 @@ describe("deleteMediaFile", () => {
         mediaUrl: "/media-files/multi.jpg",
         qualityScore: 0.9,
         pinned: false,
+        isCover: false,
       },
       {
         id: "face2",
@@ -2043,6 +2044,7 @@ describe("deleteMediaFile", () => {
         mediaUrl: "/media-files/solo-a.jpg",
         qualityScore: 0.5,
         pinned: false,
+        isCover: false,
       },
     ]);
   });
@@ -2072,6 +2074,7 @@ describe("deleteMediaFile", () => {
         mediaUrl: "/media-files/multi.jpg",
         qualityScore: 0.9,
         pinned: false,
+        isCover: false,
       },
     ]);
 
@@ -2079,6 +2082,66 @@ describe("deleteMediaFile", () => {
     // untouched — rejectFace removes the detection, not the media.
     expect(fs.existsSync(path.join(facesDir, "face-solo-a.jpg"))).toBe(false);
     expect(fs.existsSync(path.join(mediaDir, "solo-a.jpg"))).toBe(true);
+  });
+
+  // personA's auto-pick is face1 (qualityScore 0.9 beats face2's 0.5) —
+  // setFaceCover overrides that with a manual choice.
+  test("setFaceCover overrides the auto-picked cover, and toggles back off", () => {
+    const { facesDir } = seedIndex();
+    const faceIndexer = require("../lib/faceIndexer");
+
+    // Confirm the baseline auto-pick before overriding it.
+    expect(faceIndexer.getPersons().find((p) => p.id === "personA").faceUrl).toBe(
+      "/api/media/face/personA.jpg",
+    );
+    expect(
+      fs.readFileSync(path.join(facesDir, "personA.jpg"), "utf8"),
+    ).toBe("crop"); // copied from face-multi.jpg's crop (face1)
+
+    const result = faceIndexer.setFaceCover("face2"); // the lower-quality face
+    expect(result).toEqual({ ok: true, cover: true });
+
+    const faces = faceIndexer.getPersonWithFaces("personA").faces;
+    expect(faces.find((f) => f.id === "face2").isCover).toBe(true);
+    expect(faces.find((f) => f.id === "face1").isCover).toBe(false);
+    // Cover crop file now holds face2's bytes (face-solo-a.jpg), not face1's.
+    expect(
+      fs.readFileSync(path.join(facesDir, "personA.jpg"), "utf8"),
+    ).toBe(
+      fs.readFileSync(path.join(facesDir, "face-solo-a.jpg"), "utf8"),
+    );
+
+    // Calling it again on the same face clears the override — back to the
+    // auto-pick (face1, highest quality score).
+    const cleared = faceIndexer.setFaceCover("face2");
+    expect(cleared).toEqual({ ok: true, cover: false });
+    expect(
+      faceIndexer.getPersonWithFaces("personA").faces.find((f) => f.id === "face2")
+        .isCover,
+    ).toBe(false);
+  });
+
+  test("setFaceCover returns { ok: false } for an unknown face id", () => {
+    seedIndex();
+    const faceIndexer = require("../lib/faceIndexer");
+    expect(faceIndexer.setFaceCover("nope")).toEqual({ ok: false });
+  });
+
+  // Rejecting the face that's currently the manual cover pick must not leave
+  // a dangling pin — the person falls back to the auto-pick among what's left.
+  test("rejectFace clears a cover pin pointing at the rejected face", () => {
+    const { facesDir } = seedIndex();
+    const faceIndexer = require("../lib/faceIndexer");
+
+    faceIndexer.setFaceCover("face2");
+    expect(faceIndexer.rejectFace("face2")).toBe(true);
+
+    // Only face1 is left — the auto-pick now, with no override lingering.
+    expect(
+      fs.readFileSync(path.join(facesDir, "personA.jpg"), "utf8"),
+    ).toBe(
+      fs.readFileSync(path.join(facesDir, "face-multi.jpg"), "utf8"),
+    );
   });
 
   // seedIndex() gives every face its own distinct mediaUrl — this covers
