@@ -32,6 +32,7 @@ const mediaGrid = document.getElementById("media-grid");
 const mediaEmptyState = document.getElementById("media-empty-state");
 const mediaTagListEl = document.getElementById("media-tag-list");
 const mediaTagFilterEl = document.getElementById("media-tag-filter");
+const mediaCoverageFilterEl = document.getElementById("media-coverage-filter");
 const mediaDateIndicatorEl = document.getElementById("media-date-indicator");
 const personsLoadMoreBtn = document.getElementById("persons-load-more");
 const mediaLoadMoreBtn = document.getElementById("media-load-more");
@@ -89,6 +90,7 @@ let photoSearchTerm = "";
 let photoSearchDebounce = null;
 let mediaTags = [];
 let mediaTagFilter = null;
+let mediaCoverageFilter = null; // null | "faces" | "no-faces" | "unscanned" — see renderMediaCoverageFilterBar
 let mediaTagsExpanded = false; // collapsed to MEDIA_TAG_COLLAPSE_LIMIT until toggled
 let activeTab = "people";
 let mediaSelectMode = false;
@@ -197,8 +199,11 @@ async function refreshMedia(reset = true) {
     const tagParam = mediaTagFilter
       ? `&tag=${encodeURIComponent(mediaTagFilter)}`
       : "";
+    const coverageParam = mediaCoverageFilter
+      ? `&coverage=${encodeURIComponent(mediaCoverageFilter)}`
+      : "";
     const data = await fetchJson(
-      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${tagParam}`,
+      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${tagParam}${coverageParam}`,
     );
     if (requestId !== mediaRequestId) return;
     mediaFiles = reset ? data.files || [] : mediaFiles.concat(data.files || []);
@@ -308,6 +313,38 @@ function renderMediaTagListBar() {
       renderMediaTagListBar();
     };
     mediaTagListEl.appendChild(toggle);
+  }
+}
+
+// Replaces the old per-card coverage badge (see renderMediaCard's own
+// comment) — "faces"/"no-faces"/"unscanned" chrome sitting on every one of
+// hundreds of cards regardless of whether anyone's actually filtering by
+// it. No per-chip counts: mediaTotal reflects whatever's currently
+// filtered (search/tag/coverage together), so it can't answer "how many
+// of the *other* buckets are there" without a separate request — a plain
+// toggle is simpler and avoids showing stale/misleading numbers.
+const MEDIA_COVERAGE_OPTIONS = [
+  { value: null, label: "All" },
+  { value: "faces", label: "Has faces" },
+  { value: "no-faces", label: "No faces" },
+  { value: "unscanned", label: "Unscanned" },
+];
+
+function renderMediaCoverageFilterBar() {
+  mediaCoverageFilterEl.innerHTML = "";
+  for (const { value, label } of MEDIA_COVERAGE_OPTIONS) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className =
+      "tag-chip" + (value === mediaCoverageFilter ? " active" : "");
+    chip.textContent = label;
+    chip.onclick = () => {
+      if (mediaCoverageFilter === value) return;
+      mediaCoverageFilter = value;
+      renderMediaCoverageFilterBar();
+      refreshMedia(true);
+    };
+    mediaCoverageFilterEl.appendChild(chip);
   }
 }
 
@@ -688,6 +725,7 @@ function renderMedia() {
   mediaLoadMoreBtn.hidden = mediaOffset >= mediaTotal;
   renderMediaTagListBar();
   renderMediaTagFilterBar();
+  renderMediaCoverageFilterBar();
   updateMediaBulkBar();
 }
 
@@ -880,19 +918,10 @@ function renderMediaCard(file) {
 
   const row = document.createElement("div");
   row.className = "media-row";
-
-  const badge = document.createElement("span");
-  if (mediaCoverage.detected.includes(file.url)) {
-    badge.className = "media-badge faces";
-    badge.textContent = "Faces found";
-  } else if (mediaCoverage.indexed.includes(file.url)) {
-    badge.className = "media-badge no-faces";
-    badge.textContent = "No faces";
-  } else {
-    badge.className = "media-badge unscanned";
-    badge.textContent = "Not scanned yet";
-  }
-  row.appendChild(badge);
+  // No per-card coverage badge here anymore — see the media-coverage-filter
+  // chip bar (renderMediaCoverageFilterBar) that replaced it. mediaCoverage
+  // itself is still used for the toolbar's "N of M indexed files have
+  // faces" summary above.
 
   const favBtn = document.createElement("button");
   favBtn.className = "fav-btn";
