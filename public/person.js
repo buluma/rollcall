@@ -148,7 +148,7 @@ async function mergeCurrentPerson(targetId) {
     });
     window.location.href = `/person.html?id=${encodeURIComponent(targetId)}`;
   } catch (err) {
-    alert(`Merge failed: ${err.message}`);
+    showToast(`Merge failed: ${err.message}`, "error");
     mergeInput.value = "";
   }
 }
@@ -221,7 +221,7 @@ async function toggleFav(file) {
       }
     }
   } catch (err) {
-    alert(`Favorite toggle failed: ${err.message}`);
+    showToast(`Favorite toggle failed: ${err.message}`, "error");
   }
 }
 
@@ -524,8 +524,9 @@ async function confirmPendingRejects() {
     if (failed.length < ids.length) await loadPerson();
     if (failed.length > 0) {
       for (const id of failed) pendingRejectIds.add(id);
-      alert(
+      showToast(
         `Could not remove ${failed.length} face detection${failed.length === 1 ? "" : "s"} — still marked for removal, try again.`,
+        "error",
       );
       renderFaces();
     }
@@ -556,7 +557,7 @@ async function rejectFaceDetection(faceId) {
     // deleting their last media file does.
     await loadPerson();
   } catch (err) {
-    alert(`Could not remove face: ${err.message}`);
+    showToast(`Could not remove face: ${err.message}`, "error");
   }
 }
 
@@ -571,7 +572,7 @@ async function reassignFaceDetection(faceId, targetPersonId) {
     // loadPerson() already handles that as a 404, same as reject/delete.
     await loadPerson();
   } catch (err) {
-    alert(`Could not move face: ${err.message}`);
+    showToast(`Could not move face: ${err.message}`, "error");
   }
 }
 
@@ -584,7 +585,7 @@ async function unpinFaceDetection(faceId) {
     });
     await loadPerson();
   } catch (err) {
-    alert(`Could not unpin face: ${err.message}`);
+    showToast(`Could not unpin face: ${err.message}`, "error");
   }
 }
 
@@ -600,7 +601,7 @@ async function setFaceCoverDetection(faceId) {
     });
     await loadPerson();
   } catch (err) {
-    alert(`Could not set cover photo: ${err.message}`);
+    showToast(`Could not set cover photo: ${err.message}`, "error");
   }
 }
 
@@ -670,7 +671,7 @@ async function bulkDeleteSelected() {
     setSelectMode(false);
     await loadPerson();
   } catch (err) {
-    alert(`Bulk delete failed: ${err.message}`);
+    showToast(`Bulk delete failed: ${err.message}`, "error");
   }
 }
 
@@ -696,7 +697,7 @@ async function bulkFavoriteSelected() {
     else failed++;
   }
   setSelectMode(false);
-  if (failed) alert(`${failed} file(s) could not be favorited.`);
+  if (failed) showToast(`${failed} file(s) could not be favorited.`, "error");
 }
 
 function renderMediaCard(file) {
@@ -1082,7 +1083,7 @@ async function patchPersonName(name) {
     });
     await loadPerson();
   } catch (err) {
-    alert(`Rename failed: ${err.message}`);
+    showToast(`Rename failed: ${err.message}`, "error");
   }
 }
 
@@ -1166,7 +1167,7 @@ async function togglePersonFavorite() {
     );
     setPersonFavoriteState(result.favorite);
   } catch (err) {
-    alert(`Could not update favorite: ${err.message}`);
+    showToast(`Could not update favorite: ${err.message}`, "error");
   } finally {
     personFavoriteBtn.disabled = false;
   }

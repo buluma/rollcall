@@ -189,7 +189,7 @@ async function toggleFav(url) {
       renderMedia();
     }
   } catch (err) {
-    alert(`Favorite toggle failed: ${err.message}`);
+    showToast(`Favorite toggle failed: ${err.message}`, "error");
   }
 }
 
@@ -793,7 +793,7 @@ async function bulkDeleteSelectedMedia() {
     if (activeTab === "favorites") await refreshFavMedia(true);
     await refreshPersons();
   } catch (err) {
-    alert(`Bulk delete failed: ${err.message}`);
+    showToast(`Bulk delete failed: ${err.message}`, "error");
   }
 }
 
@@ -819,7 +819,7 @@ async function bulkFavoriteSelectedMedia() {
     else failed++;
   }
   setMediaSelectMode(false);
-  if (failed) alert(`${failed} file(s) could not be favorited.`);
+  if (failed) showToast(`${failed} file(s) could not be favorited.`, "error");
 }
 
 // Sticky "Month Year" indicator, updated from scroll position — shows
@@ -1269,7 +1269,7 @@ async function deleteDuplicateFile(url, group) {
     if (activeTab === "favorites") await refreshFavMedia(true);
     await refreshPersons();
   } catch (err) {
-    alert(`Delete failed: ${err.message}`);
+    showToast(`Delete failed: ${err.message}`, "error");
   }
 }
 
@@ -1302,7 +1302,7 @@ async function bulkDeleteSelectedDuplicates() {
     if (activeTab === "favorites") await refreshFavMedia(true);
     await refreshPersons();
   } catch (err) {
-    alert(`Bulk delete failed: ${err.message}`);
+    showToast(`Bulk delete failed: ${err.message}`, "error");
   }
 }
 
@@ -1608,7 +1608,7 @@ async function renamePerson(id, name) {
     });
     await refreshPersons();
   } catch (err) {
-    alert(`Rename failed: ${err.message}`);
+    showToast(`Rename failed: ${err.message}`, "error");
   }
 }
 
@@ -1629,7 +1629,7 @@ async function togglePersonFavorite(id, onDone) {
     // in place (onDone above) is the only visible change needed.
     if (favoritesOnlyCheckbox.checked) await refreshPersons();
   } catch (err) {
-    alert(`Could not update favorite: ${err.message}`);
+    showToast(`Could not update favorite: ${err.message}`, "error");
   }
 }
 
@@ -1650,7 +1650,7 @@ async function mergePerson(sourceId, targetId) {
     });
     await refreshPersons();
   } catch (err) {
-    alert(`Merge failed: ${err.message}`);
+    showToast(`Merge failed: ${err.message}`, "error");
   }
 }
 
@@ -1662,7 +1662,7 @@ async function deletePerson(id, label) {
     });
     await refreshPersons();
   } catch (err) {
-    alert(`Delete failed: ${err.message}`);
+    showToast(`Delete failed: ${err.message}`, "error");
   }
 }
 
@@ -1685,7 +1685,7 @@ async function deleteMediaFile(url) {
     if (activeTab === "favorites") await refreshFavMedia(true);
     await refreshPersons();
   } catch (err) {
-    alert(`Delete failed: ${err.message}`);
+    showToast(`Delete failed: ${err.message}`, "error");
   }
 }
 
@@ -1698,7 +1698,7 @@ async function startScan() {
     statusBar.textContent = `Indexing started: ${result.total} files queued…`;
     pollWhileIndexing();
   } catch (err) {
-    alert(`Could not start indexing: ${err.message}`);
+    showToast(`Could not start indexing: ${err.message}`, "error");
     scanBtn.disabled = false;
   }
 }
