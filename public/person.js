@@ -33,6 +33,14 @@ const facesPendingCountEl = document.getElementById("person-faces-pending-count"
 const facesConfirmRejectBtn = document.getElementById("person-faces-confirm-reject");
 const facesCancelRejectBtn = document.getElementById("person-faces-cancel-reject");
 
+// GET /persons/:id paginates its files (server default 60/page, see
+// faceRoutes.js's parsePageParams) — this page has no "load more" of its
+// own (unlike index.html's grids), so a person with more files than one
+// page silently lost everything past it. fetchAllPersonFiles() below loops
+// pages until it actually has everything, same pattern as app.js's
+// loadOverviewMedia().
+const PERSON_FILES_PAGE_SIZE = 200; // matches MAX_PAGE_SIZE — most persons fit in one request
+
 let currentFiles = [];
 let currentTags = [];
 let currentFaces = [];
@@ -960,6 +968,27 @@ async function loadTiktokProfile(handle, requestId) {
   }
 }
 
+// Every non-file field (name/count/faces/tags/etc.) is identical across
+// every page of the same person — only files/total/offset/limit vary — so
+// the first page's response doubles as the base object, with later pages
+// only contributing more entries to append to its files array.
+async function fetchAllPersonFiles(id, tag) {
+  const tagQuery = tag ? `tag=${encodeURIComponent(tag)}&` : "";
+  const files = [];
+  let offset = 0;
+  let person = null;
+  for (;;) {
+    const page = await fetchJson(
+      `/api/media/persons/${encodeURIComponent(id)}?${tagQuery}limit=${PERSON_FILES_PAGE_SIZE}&offset=${offset}`,
+    );
+    if (!person) person = page;
+    files.push(...(page.files || []));
+    offset += (page.files || []).length;
+    if (!page.files || !page.files.length || offset >= page.total) break;
+  }
+  return { ...person, files };
+}
+
 async function loadPerson() {
   const requestId = ++loadPersonRequestId;
   const id = new URLSearchParams(window.location.search).get("id");
@@ -989,10 +1018,7 @@ async function loadPerson() {
   renderFaces();
 
   try {
-    const query = tagFilter ? `?tag=${encodeURIComponent(tagFilter)}` : "";
-    const person = await fetchJson(
-      `/api/media/persons/${encodeURIComponent(id)}${query}`,
-    );
+    const person = await fetchAllPersonFiles(id, tagFilter);
     if (requestId !== loadPersonRequestId) return; // superseded by a newer request
     document.title = `${person.name || person.id} — Rollcall`;
     currentPersonName = person.name || person.id;

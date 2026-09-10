@@ -167,7 +167,7 @@ describe('person.js TikTok profile card', () => {
         // Request #1's person fetch resolves with a file carrying a TikTok
         // handle — this kicks off loadTiktokProfile('alice', 1), whose own
         // fetch is left pending (not resolved yet) to simulate a slow scrape.
-        resolveFetch('/api/media/persons/p1', {
+        resolveFetch('/api/media/persons/p1?limit=200&offset=0', {
             id: 'p1',
             name: 'Alice',
             count: 1,
@@ -185,7 +185,7 @@ describe('person.js TikTok profile card', () => {
         // Request #2 — same person reloads (e.g. a face action) and fails.
         sandbox.loadPerson();
         await flush();
-        rejectFetch('/api/media/persons/p1', new Error('network error'));
+        rejectFetch('/api/media/persons/p1?limit=200&offset=0', new Error('network error'));
         await flush();
         await flush();
 
@@ -223,7 +223,7 @@ describe('person.js TikTok profile card', () => {
 
         loadPersonScript(sandbox); // request #1, fires its own profile-summary fetch once resolved
         await flush();
-        resolveFetch('/api/media/persons/p1', person);
+        resolveFetch('/api/media/persons/p1?limit=200&offset=0', person);
         await flush();
         await flush();
 
@@ -232,7 +232,7 @@ describe('person.js TikTok profile card', () => {
         // #1's has resolved. Two calls to the same URL are now pending.
         sandbox.loadPerson();
         await flush();
-        resolveFetch('/api/media/persons/p1', person);
+        resolveFetch('/api/media/persons/p1?limit=200&offset=0', person);
         await flush();
         await flush();
 
