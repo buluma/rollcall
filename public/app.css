@@ -336,6 +336,16 @@ button:disabled { opacity: 0.5; cursor: default; }
     color: var(--muted);
 }
 
+.primary-action {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+
+.primary-action:hover {
+    filter: brightness(1.08);
+}
+
 .download-bar {
     display: flex;
     align-items: center;
@@ -346,6 +356,13 @@ button:disabled { opacity: 0.5; cursor: default; }
     background: var(--card-bg);
     border: 1px solid var(--border);
     border-radius: 8px;
+}
+
+.download-status-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
 }
 
 #download-url, #download-profile-username {
@@ -445,6 +462,109 @@ button:disabled { opacity: 0.5; cursor: default; }
     background: var(--card-bg);
     border: 1px solid var(--border);
     border-radius: 8px;
+}
+
+.review-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 18px;
+}
+
+.review-header h2 {
+    margin: 0 0 4px;
+    font-size: 20px;
+}
+
+.review-header p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+/* Add-media is intentionally a small task-focused dialog, so Library keeps
+   its browsing/searching hierarchy rather than permanently carrying three
+   import workflows. */
+.app-dialog {
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    overflow-y: auto;
+    padding: min(10vh, 72px) 16px 32px;
+    background: rgba(0, 0, 0, 0.5);
+}
+
+.app-dialog[hidden] {
+    display: none;
+}
+
+.app-dialog-box {
+    width: min(640px, 100%);
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+    padding: 20px;
+}
+
+.app-dialog-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 18px;
+}
+
+.app-dialog-header h2,
+.add-media-section h3 {
+    margin: 0;
+}
+
+.app-dialog-header p,
+.add-media-section p {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.dialog-close {
+    border: none;
+    background: none;
+    color: var(--muted);
+    font-size: 24px;
+    line-height: 1;
+    padding: 2px 7px;
+}
+
+.dialog-close:hover {
+    color: var(--text);
+}
+
+.add-media-section {
+    border-top: 1px solid var(--border);
+    padding: 16px 0;
+}
+
+.add-media-section:last-child {
+    padding-bottom: 0;
+}
+
+.add-media-section .download-bar {
+    margin: 10px 0 8px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+}
+
+.add-media-scan {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
 }
 
 .duplicate-suggestions[hidden] {
@@ -1715,6 +1835,21 @@ button.tag-chip:hover {
 .sidebar-item .sidebar-label {
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.sidebar-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 16px;
+    margin-left: 4px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 10px;
+    line-height: 1;
 }
 .sidebar.collapsed .sidebar-label {
     display: none;

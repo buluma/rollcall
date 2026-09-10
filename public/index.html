@@ -22,6 +22,10 @@
                 <span class="sidebar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg></span>
                 <span class="sidebar-label">People</span>
             </button>
+            <button class="sidebar-item" data-tab="review">
+                <span class="sidebar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg></span>
+                <span class="sidebar-label">Review <span id="review-count" class="sidebar-count" hidden></span></span>
+            </button>
             <button class="sidebar-item" data-tab="photos">
                 <span class="sidebar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z"/><circle cx="12" cy="12.5" r="3.2"/></svg></span>
                 <span class="sidebar-label">Library</span>
@@ -61,13 +65,6 @@
 
         <main>
             <div class="tab-content active" id="tab-people">
-                <section id="duplicate-suggestions" class="duplicate-suggestions" hidden>
-                    <button id="duplicate-suggestions-toggle" type="button" class="duplicate-suggestions-header" aria-expanded="false">
-                        <span id="duplicate-suggestions-summary">Possible duplicates</span>
-                        <span class="duplicate-suggestions-chevron" aria-hidden="true">▸</span>
-                    </button>
-                    <div id="duplicate-suggestions-list" hidden></div>
-                </section>
                 <section class="toolbar">
                     <input id="search" type="search" placeholder="Search persons&#8230;" />
                     <label class="checkbox-label">
@@ -88,35 +85,32 @@
                 <button id="persons-load-more" class="load-more" hidden>Load more persons</button>
             </div>
 
+            <div class="tab-content" id="tab-review">
+                <section class="review-header">
+                    <div>
+                        <h2>Review people</h2>
+                        <p>Check likely duplicate people before they become harder to untangle.</p>
+                    </div>
+                    <button id="review-refresh-btn" type="button">Refresh suggestions</button>
+                </section>
+                <section id="duplicate-suggestions" class="duplicate-suggestions" aria-live="polite">
+                    <div id="duplicate-suggestions-list"></div>
+                </section>
+                <p id="review-empty-state" class="empty-state" hidden>Nothing needs review right now. New likely matches will appear here after indexing.</p>
+            </div>
+
             <div class="tab-content" id="tab-photos">
                 <div id="media-date-indicator" class="date-sticky-indicator" hidden></div>
                 <div class="tab-toolbar">
                     <input id="photo-search" type="search" class="search-input" placeholder="Search media&#8230;" />
                     <button id="fav-pill" class="favorite-pill">&#9733; Favorites</button>
                     <button id="media-select-toggle" class="select-toggle">Select</button>
+                    <button id="add-media-btn" type="button" class="primary-action">Add media</button>
                 </div>
                 <section class="toolbar">
-                    <button id="scan-btn">Scan &amp; index media</button>
                     <span id="coverage" class="coverage"></span>
                 </section>
                 <div id="media-coverage-filter" class="tag-list-bar"></div>
-                <section class="download-bar">
-                    <input id="download-url" type="url" placeholder="Paste a TikTok video/photo link&#8230;" aria-label="TikTok video or photo link" />
-                    <select id="download-quality" aria-label="Download quality">
-                        <option value="">Standard</option>
-                        <option value="hd">HD</option>
-                    </select>
-                    <button id="download-btn">Download</button>
-                    <span id="download-status" class="download-status" role="status"></span>
-                </section>
-                <section class="download-bar">
-                    <input id="download-profile-username" type="text" placeholder="TikTok username (without @)&#8230;" aria-label="TikTok username" />
-                    <button id="download-profile-btn">Download profile</button>
-                    <span id="download-profile-status" class="download-status" role="status"></span>
-                    <progress id="download-profile-progress" class="download-progress" hidden></progress>
-                    <button id="download-history-toggle" type="button" class="link-btn">Recent runs</button>
-                </section>
-                <ul id="download-history-list" class="download-history-list" hidden></ul>
                 <div id="media-tag-list" class="tag-list-bar" hidden></div>
                 <div id="media-tag-filter" class="tag-filter-bar" hidden></div>
                 <div id="media-bulk-bar" class="bulk-bar" hidden>
@@ -184,6 +178,50 @@
                 <p id="overview-empty-state" class="empty-state" hidden>No media to play yet &#8212; download something or drop files into ROLLCALL_MEDIA_DIR.</p>
             </div>
         </main>
+    </div>
+
+    <div id="add-media-dialog" class="app-dialog" role="dialog" aria-modal="true" aria-labelledby="add-media-title" hidden>
+        <div class="app-dialog-box">
+            <div class="app-dialog-header">
+                <div>
+                    <h2 id="add-media-title">Add media</h2>
+                    <p>Import from TikTok or scan files already in your media folder.</p>
+                </div>
+                <button id="add-media-close-btn" type="button" class="dialog-close" aria-label="Close add media dialog">×</button>
+            </div>
+            <section class="add-media-section">
+                <h3>TikTok link</h3>
+                <div class="download-bar">
+                    <input id="download-url" type="url" placeholder="Paste a TikTok video or photo link…" aria-label="TikTok video or photo link" />
+                    <select id="download-quality" aria-label="Download quality">
+                        <option value="">Standard quality</option>
+                        <option value="hd">HD quality</option>
+                    </select>
+                    <button id="download-btn" type="button">Download</button>
+                </div>
+                <span id="download-status" class="download-status" role="status"></span>
+            </section>
+            <section class="add-media-section">
+                <h3>TikTok profile</h3>
+                <div class="download-bar">
+                    <input id="download-profile-username" type="text" placeholder="Username, without @" aria-label="TikTok username" />
+                    <button id="download-profile-btn" type="button">Download profile</button>
+                </div>
+                <div class="download-status-row">
+                    <span id="download-profile-status" class="download-status" role="status"></span>
+                    <progress id="download-profile-progress" class="download-progress" hidden></progress>
+                    <button id="download-history-toggle" type="button" class="link-btn">Recent runs</button>
+                </div>
+                <ul id="download-history-list" class="download-history-list" hidden></ul>
+            </section>
+            <section class="add-media-section add-media-scan">
+                <div>
+                    <h3>Media folder</h3>
+                    <p>Scan files already in <code>ROLLCALL_MEDIA_DIR</code>.</p>
+                </div>
+                <button id="scan-btn" type="button">Scan &amp; index media</button>
+            </section>
+        </div>
     </div>
 
     <script src="/common.js"></script>

@@ -16,6 +16,7 @@
 (function () {
     const STATIC_COMMANDS = [
         { label: 'Go to People', tab: 'people' },
+        { label: 'Go to Review', tab: 'review' },
         { label: 'Go to Library', tab: 'photos' },
         { label: 'Go to Albums', tab: 'albums' },
         { label: 'Go to Favorites', tab: 'favorites' },

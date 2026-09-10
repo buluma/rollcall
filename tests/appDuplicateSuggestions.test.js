@@ -5,7 +5,7 @@
 // runs against a stub DOM rather than real jsdom.
 //
 // Covers: loadDuplicateSuggestions() fires from both init() and every
-// People-tab switch (see app.js's own comment on duplicateSuggestionsRequestId)
+// People/Review-tab switch (see app.js's own comment on duplicateSuggestionsRequestId)
 // — a slow first call whose response lands after a second, faster call
 // must not overwrite (or blank out, on the failure path) what the fresher
 // call already rendered. Same stale-request-guard pattern as
@@ -45,7 +45,7 @@ describe('app.js loadDuplicateSuggestions stale-request guard', () => {
         await flush();
 
         expect(elements['duplicate-suggestions'].hidden).toBe(false);
-        expect(elements['duplicate-suggestions-summary'].textContent).toBe('1 possible duplicate');
+        expect(elements['review-count'].textContent).toBe('1');
 
         // #1 (stale — superseded before it resolved) resolves after, with
         // different data. It must not overwrite what #2 already rendered.
@@ -58,7 +58,7 @@ describe('app.js loadDuplicateSuggestions stale-request guard', () => {
         await flush();
         await flush();
 
-        expect(elements['duplicate-suggestions-summary'].textContent).toBe('1 possible duplicate');
+        expect(elements['review-count'].textContent).toBe('1');
     });
 
     it('does not let a stale failure blank out a newer call’s successful render', async () => {
@@ -83,6 +83,6 @@ describe('app.js loadDuplicateSuggestions stale-request guard', () => {
         await flush();
 
         expect(elements['duplicate-suggestions'].hidden).toBe(false);
-        expect(elements['duplicate-suggestions-summary'].textContent).toBe('1 possible duplicate');
+        expect(elements['review-count'].textContent).toBe('1');
     });
 });
