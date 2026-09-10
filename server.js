@@ -248,6 +248,7 @@ function createApp() {
         toggleFavorite: faceIndexer.toggleFavorite,
         isFavorite: faceIndexer.isFavorite,
         getFavoriteMedia: faceIndexer.getFavoriteMedia,
+        toggleFavoritePerson: faceIndexer.toggleFavoritePerson,
       }),
     );
     app.use("/media-files", requireAuth, express.static(ROLLCALL_MEDIA_DIR));

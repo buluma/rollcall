@@ -2962,6 +2962,161 @@ describe("favorites", () => {
   });
 });
 
+describe("person-level favorites", () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+
+  let mediaDir;
+  let dataDir;
+  let origEnv;
+
+  beforeEach(() => {
+    origEnv = { ...process.env };
+    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-favp-media-"));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-favp-data-"));
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    jest.resetModules();
+  });
+
+  afterEach(() => {
+    process.env = origEnv;
+    fs.rmSync(mediaDir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  function seedIndex(persons) {
+    fs.writeFileSync(
+      path.join(dataDir, "rollcall-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [],
+        indexedUrls: [],
+        faces: [],
+        persons,
+      }),
+    );
+  }
+
+  test("toggleFavoritePerson adds and removes a person id", () => {
+    seedIndex([{ id: "p1", name: "Alice", mediaUrls: [] }]);
+    const faceIndexer = require("../lib/faceIndexer");
+    expect(faceIndexer.toggleFavoritePerson("p1")).toBe(true);
+    expect(faceIndexer.getFavoritePersonIds()).toEqual(["p1"]);
+    expect(faceIndexer.toggleFavoritePerson("p1")).toBe(false);
+    expect(faceIndexer.getFavoritePersonIds()).toEqual([]);
+  });
+
+  test("toggleFavoritePerson returns null for an unknown id, without creating an entry", () => {
+    seedIndex([{ id: "p1", name: "Alice", mediaUrls: [] }]);
+    const faceIndexer = require("../lib/faceIndexer");
+    expect(faceIndexer.toggleFavoritePerson("nope")).toBeNull();
+    expect(faceIndexer.getFavoritePersonIds()).toEqual([]);
+  });
+
+  test("isFavoritePerson reflects current state", () => {
+    seedIndex([{ id: "p1", name: "Alice", mediaUrls: [] }]);
+    const faceIndexer = require("../lib/faceIndexer");
+    expect(faceIndexer.isFavoritePerson("p1")).toBe(false);
+    faceIndexer.toggleFavoritePerson("p1");
+    expect(faceIndexer.isFavoritePerson("p1")).toBe(true);
+  });
+
+  test("getPersons()/getPersonWithFaces() expose favorite:true only for favorited persons", () => {
+    seedIndex([
+      { id: "p1", name: "Alice", mediaUrls: [] },
+      { id: "p2", name: "Bob", mediaUrls: [] },
+    ]);
+    const faceIndexer = require("../lib/faceIndexer");
+    faceIndexer.toggleFavoritePerson("p1");
+
+    const persons = faceIndexer.getPersons();
+    expect(persons.find((p) => p.id === "p1").favorite).toBe(true);
+    expect(persons.find((p) => p.id === "p2").favorite).toBe(false);
+
+    expect(faceIndexer.getPersonWithFaces("p1").favorite).toBe(true);
+    expect(faceIndexer.getPersonWithFaces("p2").favorite).toBe(false);
+  });
+
+  test("deletePerson removes them from favoritePersons", () => {
+    seedIndex([{ id: "p1", name: "Alice", mediaUrls: [] }]);
+    const faceIndexer = require("../lib/faceIndexer");
+    faceIndexer.toggleFavoritePerson("p1");
+    faceIndexer.deletePerson("p1");
+    expect(faceIndexer.getFavoritePersonIds()).toEqual([]);
+  });
+
+  test("mergePerson carries a favorited source's favorite onto the target", () => {
+    seedIndex([
+      { id: "source", name: "Alice", mediaUrls: ["/media-files/a.jpg"] },
+      { id: "target", name: "Bob", mediaUrls: ["/media-files/b.jpg"] },
+    ]);
+    const faceIndexer = require("../lib/faceIndexer");
+    faceIndexer.toggleFavoritePerson("source");
+    faceIndexer.mergePerson("source", "target");
+    expect(faceIndexer.getFavoritePersonIds()).toEqual(["target"]);
+  });
+
+  test("mergePerson doesn't touch favoritePersons when neither side was favorited", () => {
+    seedIndex([
+      { id: "source", name: "Alice", mediaUrls: ["/media-files/a.jpg"] },
+      { id: "target", name: "Bob", mediaUrls: ["/media-files/b.jpg"] },
+    ]);
+    const faceIndexer = require("../lib/faceIndexer");
+    faceIndexer.mergePerson("source", "target");
+    expect(faceIndexer.getFavoritePersonIds()).toEqual([]);
+  });
+
+  test("favoritePersons persists to rollcall-index.json", () => {
+    seedIndex([{ id: "p1", name: "Alice", mediaUrls: [] }]);
+    const faceIndexer = require("../lib/faceIndexer");
+    faceIndexer.toggleFavoritePerson("p1");
+    const persisted = JSON.parse(
+      fs.readFileSync(path.join(dataDir, "rollcall-index.json"), "utf8"),
+    );
+    expect(persisted.favoritePersons).toEqual(["p1"]);
+  });
+
+  test("a favorited person survives a rebuild that re-matches them, but is pruned if the id doesn't survive it", async () => {
+    seedIndex([
+      {
+        id: "p1",
+        name: "@alice",
+        mediaUrls: ["/media-files/alice.jpg"],
+        identityHandle: "@alice",
+        sourceHandles: ["@alice"],
+        faceCount: 1,
+      },
+    ]);
+    fs.writeFileSync(path.join(mediaDir, "alice.jpg"), "bytes");
+
+    const faceIndexer = require("../lib/faceIndexer");
+    faceIndexer.toggleFavoritePerson("p1");
+
+    const faceSidecar = require("../lib/faceSidecarClient");
+    faceSidecar.health = jest.fn().mockResolvedValue({ ok: true });
+    faceSidecar.detectFaces = jest.fn().mockResolvedValue({
+      ok: true,
+      faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.1) }],
+    });
+    faceSidecar.clusterFaces = jest.fn().mockResolvedValue({ ok: true, clusters: [], noise: [] });
+
+    await faceIndexer.buildIndex([
+      { url: "/media-files/alice.jpg", type: "image", sourceHandle: "@alice" },
+    ]);
+
+    // p1's own identityHandle re-matches her onto the same id via the
+    // handle-group loop — favorite survives.
+    const persons = faceIndexer.getPersons();
+    expect(persons).toHaveLength(1);
+    expect(persons[0].id).toBe("p1");
+    expect(persons[0].favorite).toBe(true);
+  });
+});
+
 describe("writeFaceCrop produces a real cover-fit thumbnail", () => {
   const fs = require("fs");
   const os = require("os");

@@ -45,8 +45,11 @@
                     <button id="person-rename-btn" class="rename-btn" type="button" title="Rename this person" hidden>&#9998;</button>
                     <span class="title-sep" id="title-sep" aria-hidden="true" hidden>&middot;</span>
                     <div id="person-meta" class="status-bar"></div>
-                    <button id="person-autoname-btn" class="autoname-btn" type="button" hidden>Rename</button>
-                    <button id="person-download-profile-btn" class="autoname-btn" type="button" hidden>Download Profile</button>
+                    <div class="person-actions">
+                        <button id="person-autoname-btn" class="autoname-btn" type="button" hidden>Rename</button>
+                        <button id="person-download-profile-btn" class="autoname-btn" type="button" hidden>Download Profile</button>
+                        <button id="person-favorite-btn" class="autoname-btn favorite-btn" type="button" title="Favorite this person" aria-pressed="false">&#9734; Favorite</button>
+                    </div>
                 </div>
                 <span id="person-download-profile-status" class="download-status" role="status"></span>
                 <div class="title-row" id="person-rename-row" hidden>

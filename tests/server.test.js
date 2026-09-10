@@ -293,6 +293,76 @@ describe("standalone server", () => {
     expect(invalid.status).toBe(400);
   });
 
+  it("PATCH /api/media/persons/:id with {favorite:true} toggles person favorite (regardless of the value sent), 404s on an unknown id", async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    fs.writeFileSync(
+      path.join(dataDir, "rollcall-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [],
+        indexedUrls: [],
+        faces: [],
+        persons: [{ id: "p1", name: "Alice", faceCount: 1, mediaUrls: [] }],
+      }),
+    );
+    const request = require("supertest");
+    const { createApp } = require("../server");
+    const app = createApp();
+
+    const on = await request(app)
+      .patch("/api/media/persons/p1")
+      .send({ favorite: true });
+    expect(on.status).toBe(200);
+    expect(on.body).toEqual({ success: true, favorite: true });
+
+    // Toggle-only, like the media favorites route — the value itself is
+    // ignored, only presence of the field matters.
+    const off = await request(app)
+      .patch("/api/media/persons/p1")
+      .send({ favorite: false });
+    expect(off.body).toEqual({ success: true, favorite: false });
+
+    const missing = await request(app)
+      .patch("/api/media/persons/does-not-exist")
+      .send({ favorite: true });
+    expect(missing.status).toBe(404);
+  });
+
+  it("/api/media/persons?favoritesOnly=true filters to favorited persons", async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    fs.writeFileSync(
+      path.join(dataDir, "rollcall-index.json"),
+      JSON.stringify({
+        version: 2,
+        model: "buffalo_l",
+        dim: 512,
+        indexed: [],
+        indexedUrls: [],
+        faces: [],
+        persons: [
+          { id: "p1", name: "Alice", faceCount: 1, mediaUrls: [] },
+          { id: "p2", name: "Bob", faceCount: 1, mediaUrls: [] },
+        ],
+      }),
+    );
+    const request = require("supertest");
+    const { createApp } = require("../server");
+    const app = createApp();
+
+    await request(app).patch("/api/media/persons/p1").send({ favorite: true });
+
+    const filtered = await request(app).get("/api/media/persons?favoritesOnly=true");
+    expect(filtered.body.persons.map((p) => p.id)).toEqual(["p1"]);
+    expect(filtered.body.total).toBe(1);
+
+    const unfiltered = await request(app).get("/api/media/persons");
+    expect(unfiltered.body.total).toBe(2);
+  });
+
   it("/api/media/persons-names returns every person as {id,name}, unpaginated", async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
