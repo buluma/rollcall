@@ -7,6 +7,7 @@
 
 const statusBar = document.getElementById("status-bar");
 const systemStatusDetails = document.getElementById("system-status-details");
+const systemStatusText = document.getElementById("system-status-text");
 const coverageEl = document.getElementById("coverage");
 const grid = document.getElementById("persons-grid");
 const emptyState = document.getElementById("empty-state");
@@ -152,7 +153,9 @@ async function refreshStatus() {
   try {
     const status = await fetchJson("/api/media/index-status");
     statusBar.classList.remove("error");
-    systemStatusDetails.dataset.state = status.error ? "warning" : "healthy";
+    const state = status.error ? "warning" : "healthy";
+    systemStatusDetails.dataset.state = state;
+    systemStatusText.textContent = state;
     const parts = [`sidecar: ${status.sidecar}`, `model: ${status.model}`];
     if (status.running) {
       parts.push(`indexing: ${status.done}/${status.total} (${status.phase})`);
@@ -167,6 +170,7 @@ async function refreshStatus() {
     statusBar.classList.add("error");
     statusBar.textContent = `Status unavailable: ${err.message}`;
     systemStatusDetails.dataset.state = "error";
+    systemStatusText.textContent = "error";
     updateSidebarJobsIndicator(null);
     return null;
   }

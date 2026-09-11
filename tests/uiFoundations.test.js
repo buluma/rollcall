@@ -63,12 +63,17 @@ describe('P0 UI foundations', () => {
 
         expect(card.tagName).toBe('ARTICLE');
         expect(card.children).toHaveLength(3);
-        expect(card.getAttribute('aria-selected')).toBe('false');
 
-        const thumb = card.children[0];
-        const checkbox = thumb.children[0];
+        // Checkbox is a sibling of the role="button" thumb, not nested
+        // inside it — a nested native control would be invisible to the
+        // accessibility tree.
+        const thumbWrap = card.children[0];
+        const checkbox = thumbWrap.children[0];
+        const thumb = thumbWrap.children[1];
+        expect(thumb.getAttribute('aria-label')).toMatch(/^Select /);
+        expect(checkbox.checked).toBe(false);
         checkbox.fireEvent('change');
-        expect(card.getAttribute('aria-selected')).toBe('true');
+        expect(checkbox.checked).toBe(true);
 
         const favoriteButton = card.children[1].children[0];
         expect(favoriteButton.getAttribute('aria-pressed')).toBe('false');
@@ -78,8 +83,18 @@ describe('P0 UI foundations', () => {
 
         selected = false;
         thumb.fireEvent('click');
-        expect(card.getAttribute('aria-selected')).toBe('true');
+        expect(checkbox.checked).toBe(true);
         expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    test('thumbnail label reads "Open" when selection mode is off', () => {
+        const { sandbox } = buildDomSandbox('index.html');
+        loadScripts(sandbox, 'common.js');
+        const file = { url: '/media-files/example.jpg', type: 'image' };
+
+        const card = sandbox.buildMediaCard(file, {});
+        const thumb = card.children[0].children[0];
+        expect(thumb.getAttribute('aria-label')).toMatch(/^Open image /);
     });
 
     test('Favorites cards do not expose a permanent delete button', () => {
@@ -115,6 +130,23 @@ describe('P0 UI foundations', () => {
         playButton.fireEvent('click');
         expect(playButton.getAttribute('aria-pressed')).toBe('true');
         expect(playButton.getAttribute('aria-label')).toBe('Pause slideshow');
+    });
+
+    test('focus ring meets non-text contrast against the card background', () => {
+        const css = fs.readFileSync(path.join(PUBLIC_DIR, 'app.css'), 'utf8');
+        // #60a5fa was only 2.54:1 against --card-bg (#fff), below the 3:1
+        // WCAG non-text contrast minimum; #2563eb is 5.17:1.
+        expect(css).toContain('--focus-ring: #2563eb');
+    });
+
+    test('collapsed sidebar still exposes system status as text', async () => {
+        const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
+        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
+        await flush();
+        await flush();
+
+        expect(elements['system-status-details'].dataset.state).toBe('healthy');
+        expect(elements['system-status-text'].textContent).toBe('healthy');
     });
 
     test('lightbox metadata offsets derive from one panel-width token', () => {

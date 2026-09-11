@@ -338,18 +338,28 @@ function buildMediaCard(file, options = {}) {
     card.className = 'media-card';
     card.dataset.url = file.url;
 
+    // Wraps the thumb (and, in select mode, the checkbox) so the checkbox
+    // can be positioned over the thumbnail via CSS without being a DOM
+    // descendant of it — thumb carries role="button", and a nested native
+    // control there is invisible to the accessibility tree.
+    const thumbWrap = document.createElement('div');
+    thumbWrap.className = 'media-thumb-wrap';
+
     const thumb = document.createElement('div');
     thumb.className = file.type === 'video' ? 'media-thumb is-video' : 'media-thumb';
     thumb.tabIndex = 0;
     thumb.setAttribute('role', 'button');
     const filename = decodeURIComponent(file.url.split('/').pop() || file.url);
-    thumb.setAttribute('aria-label', `Open ${file.type === 'video' ? 'video' : 'image'} ${filename}`);
-
     const selection = options.selection || null;
+    const openLabel = `Open ${file.type === 'video' ? 'video' : 'image'} ${filename}`;
+    thumb.setAttribute('aria-label', selection && selection.enabled ? `Select ${filename}` : openLabel);
+
     let checkbox = null;
+    // article has no ARIA-supported selected state, so the checkbox's own
+    // native checked/label is the source of truth for selection, not an
+    // aria-selected attribute on the card.
     const syncSelection = (selected) => {
         card.classList.toggle('selected', selected);
-        card.setAttribute('aria-selected', String(selected));
         if (checkbox) checkbox.checked = selected;
     };
     const activateThumb = () => {
@@ -369,7 +379,7 @@ function buildMediaCard(file, options = {}) {
         checkbox.addEventListener('change', () => {
             syncSelection(Boolean(selection.onToggle(file)));
         });
-        thumb.appendChild(checkbox);
+        thumbWrap.appendChild(checkbox);
         syncSelection(Boolean(selection.isSelected(file)));
     }
 
@@ -380,7 +390,8 @@ function buildMediaCard(file, options = {}) {
         event.preventDefault();
         activateThumb();
     });
-    card.appendChild(thumb);
+    thumbWrap.appendChild(thumb);
+    card.appendChild(thumbWrap);
 
     const actions = document.createElement('div');
     actions.className = 'media-card-actions';
