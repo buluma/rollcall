@@ -105,7 +105,13 @@ let headerMergeNameToId = new Map();
 
 function buildHeaderMergeDatalist() {
   const otherPersons = allPersonNames.filter((p) => p.id !== currentPersonId);
-  mergeInput.hidden = otherPersons.length === 0;
+  // Left visible-but-disabled (with a reason in the tooltip) rather than
+  // hidden outright — a control that vanishes with no explanation reads as
+  // broken, not as "there's nothing to merge into yet".
+  mergeInput.disabled = otherPersons.length === 0;
+  mergeInput.title = otherPersons.length === 0
+    ? "No other people to merge into yet"
+    : "Merge this person into another person";
   if (otherPersons.length === 0) return;
 
   const seenNames = new Set();
@@ -240,7 +246,7 @@ function renderTagFilterBar() {
 // past TAG_COLLAPSE_LIMIT behind a toggle instead; the currently active
 // filter tag is always kept visible even while collapsed, so clearing it
 // via the tag-filter bar's own "Clear" isn't the only way back.
-const TAG_COLLAPSE_LIMIT = 30;
+const TAG_COLLAPSE_LIMIT = 10;
 
 // All hashtags used anywhere in this person's captions, each a clickable
 // chip (server-aggregated across every file of theirs, not just the
@@ -302,7 +308,7 @@ function renderFacesToggle() {
   facesToggleEl.hidden = currentFaces.length === 0;
   facesToggleEl.textContent = facesExpanded
     ? "Hide faces"
-    : `Review ${currentFaces.length} face${currentFaces.length === 1 ? "" : "s"}`;
+    : `Review ${currentFaces.length} detected face${currentFaces.length === 1 ? "" : "s"}`;
 }
 
 // One shared <datalist> of "move to" candidates for every face card on the
@@ -1032,7 +1038,8 @@ async function loadPerson() {
     renderTiktokProfile(null);
     prevPersonBtn.hidden = true;
     nextPersonBtn.hidden = true;
-    mergeInput.hidden = true;
+    mergeInput.disabled = true;
+    mergeInput.title = "No other people to merge into yet";
   }
 }
 
