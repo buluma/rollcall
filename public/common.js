@@ -277,6 +277,11 @@ function wireHoverPlay(video) {
     let hoverToken = 0;
 
     video.addEventListener('mouseenter', () => {
+        // Unrequested motion on nothing more than a mouse passing over a
+        // grid of cards is exactly what prefers-reduced-motion exists to
+        // opt out of — leave the poster frame showing; the video is still
+        // reachable (and playable) by actually opening it in the lightbox.
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
         const token = ++hoverToken;
         video.muted = false;
         video.play().catch(() => {
