@@ -190,10 +190,37 @@ async function refreshCoverage() {
     if (coverage && coverage.detected && coverage.indexed) {
       mediaCoverage = coverage;
     }
-    coverageEl.textContent = `${mediaCoverage.detected.length} of ${mediaCoverage.indexed.length} indexed files have faces`;
   } catch {
     coverageEl.textContent = "";
+    return;
   }
+
+  // Whole-library file count, independent of mediaCoverageFilter/search/tag
+  // — a limit=1, no-filter call to the same route the grid itself uses
+  // (see faceRoutes.js's /media-list: `total` is the library's full file
+  // count whenever no search/tag/coverage params are given). Best-effort:
+  // on failure the summary just drops the "unscanned" segment instead of
+  // blanking a coverage summary we already have.
+  let libraryTotal = null;
+  try {
+    const totalData = await fetchJson("/api/media/media-list?limit=1&offset=0");
+    if (typeof totalData.total === "number") libraryTotal = totalData.total;
+  } catch {
+    // leave libraryTotal null — summary below just omits "unscanned"
+  }
+
+  const withFaces = mediaCoverage.detected.length;
+  const indexed = mediaCoverage.indexed.length;
+  const withoutFaces = Math.max(0, indexed - withFaces);
+  const parts = [
+    libraryTotal !== null ? `${libraryTotal} total` : `${indexed} indexed`,
+    `${withFaces} with faces`,
+    `${withoutFaces} without faces`,
+  ];
+  if (libraryTotal !== null) {
+    parts.push(`${Math.max(0, libraryTotal - indexed)} unscanned`);
+  }
+  coverageEl.textContent = parts.join(" · ");
 }
 
 async function loadFavorites() {
@@ -313,7 +340,7 @@ function setTagFilterTo(tag) {
 // past MEDIA_TAG_COLLAPSE_LIMIT behind a toggle instead; the currently
 // active filter tag is always kept visible even while collapsed, so
 // clearing it via the tag-filter bar's own "Clear" isn't the only way back.
-const MEDIA_TAG_COLLAPSE_LIMIT = 30;
+const MEDIA_TAG_COLLAPSE_LIMIT = 10;
 
 function renderMediaTagListBar() {
   mediaTagListEl.innerHTML = "";
