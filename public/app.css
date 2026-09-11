@@ -6,7 +6,14 @@
     --muted: #6b6b70;
     --border: #dedee2;
     --accent: #2563eb;
+    --favorite: #f59e0b;
     --danger: #dc2626;
+    --focus-ring: #60a5fa;
+    --control-size: 40px;
+    --card-radius: 10px;
+    --media-radius: 8px;
+    --lightbox-meta-width: 360px;
+    --lightbox-control-offset: 16px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -20,6 +27,11 @@
 }
 
 * { box-sizing: border-box; }
+
+:where(button, a, input, select, [role="button"]):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
 
 body {
     margin: 0;
@@ -106,8 +118,8 @@ h1 {
    pushed right by .person-header-actions above instead of any margin of their
    own. */
 .favorite-btn[aria-pressed="true"] {
-    border-color: var(--accent);
-    color: var(--accent);
+    border-color: var(--favorite);
+    color: var(--favorite);
 }
 
 /* person.html's rename-in-place — pencil button toggles #person-title's
@@ -687,11 +699,11 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 
 .person-fav-btn:hover {
-    color: #f59e0b;
+    color: var(--favorite);
 }
 
 .person-fav-btn[aria-pressed="true"] {
-    color: #f59e0b;
+    color: var(--favorite);
 }
 
 .person-card img {
@@ -837,7 +849,7 @@ button:disabled { opacity: 0.5; cursor: default; }
    silently covering it. */
 .date-sticky-indicator {
     position: fixed;
-    top: 60px;
+    top: 12px;
     right: 20px;
     background: var(--card-bg);
     border: 1px solid var(--border);
@@ -854,7 +866,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .media-card {
     background: var(--card-bg);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--card-radius);
     padding: 10px;
     display: flex;
     flex-direction: column;
@@ -866,7 +878,7 @@ button:disabled { opacity: 0.5; cursor: default; }
     width: 100%;
     aspect-ratio: 9 / 16;
     object-fit: cover;
-    border-radius: 8px;
+    border-radius: var(--media-radius);
     background: var(--bg);
     cursor: pointer;
 }
@@ -1218,11 +1230,13 @@ button.tag-chip:hover {
     font-size: 12px;
 }
 
-.media-row {
+.media-row,
+.media-card-actions {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 8px;
+    min-height: var(--control-size);
 }
 
 .fav-btn {
@@ -1230,7 +1244,9 @@ button.tag-chip:hover {
     border: none;
     font-size: 18px;
     cursor: pointer;
-    padding: 2px 4px;
+    padding: 0;
+    width: var(--control-size);
+    height: var(--control-size);
     color: var(--muted);
     transition: color 0.15s ease;
     line-height: 1;
@@ -1238,11 +1254,11 @@ button.tag-chip:hover {
 }
 
 .fav-btn:hover {
-    color: #f59e0b;
+    color: var(--favorite);
 }
 
-.fav-btn[title="Remove from favorites"] {
-    color: #f59e0b;
+.fav-btn[aria-pressed="true"] {
+    color: var(--favorite);
 }
 
 .filter-btn {
@@ -1272,12 +1288,21 @@ button.tag-chip:hover {
     align-self: flex-end;
 }
 
+/* Shared full-media surface used by the modal lightbox and Overview. */
+.media-viewer-stage,
+.lightbox-stage {
+    background: #000;
+    overflow: hidden;
+}
+.media-viewer-meta,
+.lightbox-meta { color: #f0f0f2; }
+
 /* Media lightbox — public/lightbox.js. Built once, reused on every open(). */
 .lightbox {
     position: fixed;
     inset: 0;
     z-index: 100;
-    background: rgba(0, 0, 0, 0.92);
+    background: #050506;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1292,16 +1317,18 @@ button.tag-chip:hover {
 }
 
 .lightbox-stage {
-    max-width: 92vw;
-    max-height: 88vh;
+    position: absolute;
+    inset: 0;
+    padding: 64px 80px 54px;
     display: flex;
     align-items: center;
     justify-content: center;
+    transition: right 0.18s ease;
 }
 
 .lightbox-media {
-    max-width: 92vw;
-    max-height: 88vh;
+    max-width: 100%;
+    max-height: 100%;
     object-fit: contain;
     border-radius: 4px;
 }
@@ -1373,6 +1400,10 @@ button.tag-chip:hover {
     display: none;
 }
 
+.lightbox-fav[aria-pressed="true"] {
+    color: var(--favorite);
+}
+
 /* Left of .lightbox-close, same top edge — opens/closes the metadata
    panel (author/caption/tags/faces-in-file/source link), see lightbox.js's
    toggleMetaPanel(). */
@@ -1396,11 +1427,18 @@ button.tag-chip:hover {
     border-radius: 999px;
 }
 
-/* Shrinks the media so it doesn't sit under the metadata panel below,
-   rather than the panel just overlaying the right edge of the image. */
-.lightbox.has-meta .lightbox-stage,
-.lightbox.has-meta .lightbox-media {
-    max-width: 62vw;
+.lightbox.has-meta .lightbox-stage {
+    right: var(--lightbox-meta-width);
+}
+.lightbox.has-meta .lightbox-next {
+    right: calc(var(--lightbox-meta-width) + var(--lightbox-control-offset));
+}
+.lightbox.has-meta .lightbox-counter {
+    left: 0;
+    right: var(--lightbox-meta-width);
+    width: max-content;
+    margin-inline: auto;
+    transform: none;
 }
 
 /* The metadata panel — fixed dark surface regardless of the page's own
@@ -1416,7 +1454,7 @@ button.tag-chip:hover {
     top: 0;
     right: 0;
     bottom: 0;
-    width: 320px;
+    width: var(--lightbox-meta-width);
     max-width: 90vw;
     overflow-y: auto;
     background: rgba(20, 20, 22, 0.96);
@@ -1426,6 +1464,27 @@ button.tag-chip:hover {
     display: flex;
     flex-direction: column;
     gap: 12px;
+}
+
+@media (max-width: 760px) {
+    .lightbox-stage { padding: 64px 16px 72px; }
+    .lightbox.has-meta .lightbox-stage { right: 0; }
+    .lightbox.has-meta .lightbox-next { right: 16px; }
+    .lightbox.has-meta .lightbox-counter {
+        left: 50%;
+        right: auto;
+        width: auto;
+        margin-inline: 0;
+        transform: translateX(-50%);
+    }
+    .lightbox-meta {
+        top: auto;
+        width: 100%;
+        max-width: none;
+        max-height: 42vh;
+        padding-top: 20px;
+        border-top: 1px solid #303034;
+    }
 }
 
 .lightbox-meta[hidden] {
@@ -1775,6 +1834,48 @@ button.tag-chip:hover {
     display: none;
 }
 
+.system-status {
+    margin: 0 8px 6px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: var(--muted);
+    font-size: 12px;
+}
+.system-status[open] {
+    border-color: var(--border);
+    background: var(--bg);
+}
+.system-status summary {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: var(--control-size);
+    padding: 7px 12px;
+    cursor: pointer;
+    list-style: none;
+}
+.system-status summary::-webkit-details-marker { display: none; }
+.system-status-dot {
+    width: 9px;
+    height: 9px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: var(--muted);
+}
+.system-status[data-state="healthy"] .system-status-dot { background: #22c55e; }
+.system-status[data-state="warning"] .system-status-dot { background: var(--favorite); }
+.system-status[data-state="error"] .system-status-dot { background: var(--danger); }
+.system-status .status-bar {
+    padding: 0 12px 10px 30px;
+    white-space: normal;
+    line-height: 1.45;
+}
+.sidebar.collapsed .system-status summary {
+    justify-content: center;
+    padding-inline: 0;
+}
+.sidebar.collapsed .system-status[open] .status-bar { display: none; }
+
 .sidebar-nav {
     display: flex;
     flex-direction: column;
@@ -1810,6 +1911,7 @@ button.tag-chip:hover {
     color: var(--accent);
     font-weight: 600;
 }
+.sidebar-item:focus-visible { outline-offset: -2px; }
 .sidebar-item .sidebar-icon {
     font-size: 18px;
     width: 24px;
@@ -2143,8 +2245,24 @@ button.tag-chip:hover {
 }
 
 .media-card.selected {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent);
+}
+
+.media-card.selected .media-select-checkbox {
+    accent-color: var(--accent);
+}
+
+.select-toggle[aria-pressed="true"],
+.overview-controls button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--accent) 18%, var(--card-bg));
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.media-card-meta.is-empty {
+    color: var(--muted);
+    font-size: 11px;
 }
 
 /* ── Person grid (in sidebar nav context) ── */

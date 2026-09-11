@@ -253,6 +253,7 @@
         const isFav = Boolean(file && favoriteOptions.isFavorite(file.url));
         favBtn.textContent = isFav ? '★' : '☆';
         favBtn.setAttribute('aria-label', isFav ? 'Remove from favorites' : 'Add to favorites');
+        favBtn.setAttribute('aria-pressed', String(isFav));
     }
 
     // Re-reads isFavorite() after the toggle promise settles rather than

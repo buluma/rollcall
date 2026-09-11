@@ -23,6 +23,7 @@ const sharedBrowserGlobals = {
     formatBytes: 'readonly',
     refreshStorageStats: 'readonly',
     buildMediaThumbEl: 'readonly',
+    buildMediaCard: 'readonly',
     gridThumbUrl: 'readonly',
     isTypingTarget: 'readonly',
     showToast: 'readonly',

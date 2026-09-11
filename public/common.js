@@ -1,5 +1,5 @@
 'use strict';
-/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, formatBytes, refreshStorageStats, buildMediaThumbEl, gridThumbUrl, isTypingTarget, showToast, updateSidebarJobsIndicator, startSidebarJobsPolling, closeMobileSidebarDrawer */
+/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, formatBytes, refreshStorageStats, buildMediaThumbEl, buildMediaCard, gridThumbUrl, isTypingTarget, showToast, updateSidebarJobsIndicator, startSidebarJobsPolling, closeMobileSidebarDrawer */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
@@ -327,6 +327,100 @@ function buildMediaThumbEl(file) {
     img.alt = file.url;
     img.loading = 'lazy';
     return img;
+}
+
+// Shared card shell for the Library, Favorites, and person-detail grids.
+// Page scripts still own their data and actions; this function owns the DOM
+// anatomy and state semantics so the same file no longer changes shape or
+// accessibility behavior depending on which grid rendered it.
+function buildMediaCard(file, options = {}) {
+    const card = document.createElement('article');
+    card.className = 'media-card';
+    card.dataset.url = file.url;
+
+    const thumb = document.createElement('div');
+    thumb.className = file.type === 'video' ? 'media-thumb is-video' : 'media-thumb';
+    thumb.tabIndex = 0;
+    thumb.setAttribute('role', 'button');
+    const filename = decodeURIComponent(file.url.split('/').pop() || file.url);
+    thumb.setAttribute('aria-label', `Open ${file.type === 'video' ? 'video' : 'image'} ${filename}`);
+
+    const selection = options.selection || null;
+    let checkbox = null;
+    const syncSelection = (selected) => {
+        card.classList.toggle('selected', selected);
+        card.setAttribute('aria-selected', String(selected));
+        if (checkbox) checkbox.checked = selected;
+    };
+    const activateThumb = () => {
+        if (selection && selection.enabled) {
+            syncSelection(Boolean(selection.onToggle(file)));
+        } else if (options.onOpen) {
+            options.onOpen(file);
+        }
+    };
+
+    if (selection && selection.enabled) {
+        checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'media-select-checkbox';
+        checkbox.setAttribute('aria-label', `Select ${filename}`);
+        checkbox.addEventListener('click', (event) => event.stopPropagation());
+        checkbox.addEventListener('change', () => {
+            syncSelection(Boolean(selection.onToggle(file)));
+        });
+        thumb.appendChild(checkbox);
+        syncSelection(Boolean(selection.isSelected(file)));
+    }
+
+    thumb.appendChild(buildMediaThumbEl(file));
+    thumb.addEventListener('click', activateThumb);
+    thumb.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        activateThumb();
+    });
+    card.appendChild(thumb);
+
+    const actions = document.createElement('div');
+    actions.className = 'media-card-actions';
+    if (options.favorite) {
+        const favBtn = document.createElement('button');
+        favBtn.className = 'fav-btn';
+        favBtn.type = 'button';
+        const syncFavorite = () => {
+            const favorited = Boolean(options.favorite.isFavorite(file));
+            favBtn.textContent = favorited ? '★' : '☆';
+            favBtn.title = favorited ? 'Remove from favorites' : 'Add to favorites';
+            favBtn.setAttribute('aria-label', favBtn.title);
+            favBtn.setAttribute('aria-pressed', String(favorited));
+        };
+        syncFavorite();
+        favBtn.addEventListener('click', async (event) => {
+            event.stopPropagation();
+            favBtn.disabled = true;
+            try {
+                await options.favorite.onToggle(file);
+                syncFavorite();
+            } finally {
+                favBtn.disabled = false;
+            }
+        });
+        actions.appendChild(favBtn);
+    }
+    card.appendChild(actions);
+
+    const metaWrap = document.createElement('div');
+    metaWrap.className = 'media-card-meta';
+    const metadata = renderMediaCardMeta(file, options.onTagClick || null);
+    if (metadata.children.length) {
+        metaWrap.appendChild(metadata);
+    } else {
+        metaWrap.classList.add('is-empty');
+        metaWrap.textContent = file.type === 'video' ? 'Video' : 'Photo';
+    }
+    card.appendChild(metaWrap);
+    return card;
 }
 
 // Collapse/expand for the #sidebar nav (shared by index.html and

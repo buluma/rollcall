@@ -51,6 +51,13 @@
                 <span class="sidebar-label">Overview</span>
             </button>
         </div>
+        <details class="system-status" id="system-status-details" data-state="loading">
+            <summary title="Show system diagnostics">
+                <span class="system-status-dot" aria-hidden="true"></span>
+                <span class="sidebar-label">System status</span>
+            </summary>
+            <div id="status-bar" class="status-bar">Loading status&#8230;</div>
+        </details>
         <div class="sidebar-footer" id="sidebar-footer">
             <span class="sidebar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="2.5"/><path d="M5 6v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6"/><path d="M5 12v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6"/></svg></span>
             <span class="sidebar-label" id="sidebar-storage">Media: &#8230;</span>
@@ -59,10 +66,6 @@
     <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
 
     <div class="main-content" id="main-content">
-        <header>
-            <div id="status-bar" class="status-bar">Loading status&#8230;</div>
-        </header>
-
         <main>
             <div class="tab-content active" id="tab-people">
                 <section class="toolbar">
@@ -104,7 +107,7 @@
                 <div class="tab-toolbar">
                     <input id="photo-search" type="search" class="search-input" placeholder="Search media&#8230;" />
                     <button id="fav-pill" class="favorite-pill">&#9733; Favorites</button>
-                    <button id="media-select-toggle" class="select-toggle">Select</button>
+                    <button id="media-select-toggle" class="select-toggle" aria-pressed="false">Select</button>
                     <button id="add-media-btn" type="button" class="primary-action">Add media</button>
                 </div>
                 <section class="toolbar">
@@ -162,14 +165,15 @@
 
             <div class="tab-content" id="tab-overview">
                 <div class="overview-player">
-                    <div class="overview-media-container" id="overview-media-container">
+                    <div class="overview-media-container media-viewer-stage" id="overview-media-container">
                         <video id="overview-video" muted playsinline hidden></video>
                         <img id="overview-image" alt="" hidden>
-                        <div id="overview-caption" class="overview-caption" hidden></div>
+                        <div id="overview-caption" class="overview-caption media-viewer-meta" hidden></div>
                     </div>
                     <div class="overview-controls">
                         <button id="overview-prev" type="button" aria-label="Previous">&#9664;</button>
                         <button id="overview-shuffle-btn" type="button" aria-label="Shuffle" aria-pressed="false" title="Shuffle play order">&#128256;</button>
+                        <button id="overview-play-btn" type="button" aria-label="Pause slideshow" aria-pressed="true" title="Pause slideshow">&#10074;&#10074;</button>
                         <button id="overview-mute-btn" type="button" aria-label="Toggle mute">&#128264;</button>
                         <span id="overview-counter">1 / 0</span>
                         <button id="overview-next" type="button" aria-label="Next">&#9654;</button>

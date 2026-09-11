@@ -6,6 +6,7 @@
 // this comment keeps eslint's no-unused-vars from flagging it).
 
 const statusBar = document.getElementById("status-bar");
+const systemStatusDetails = document.getElementById("system-status-details");
 const coverageEl = document.getElementById("coverage");
 const grid = document.getElementById("persons-grid");
 const emptyState = document.getElementById("empty-state");
@@ -82,6 +83,7 @@ const overviewImage = document.getElementById("overview-image");
 const overviewCaption = document.getElementById("overview-caption");
 const overviewMuteBtn = document.getElementById("overview-mute-btn");
 const overviewShuffleBtn = document.getElementById("overview-shuffle-btn");
+const overviewPlayBtn = document.getElementById("overview-play-btn");
 const overviewCounter = document.getElementById("overview-counter");
 const overviewPrevBtn = document.getElementById("overview-prev");
 const overviewNextBtn = document.getElementById("overview-next");
@@ -150,6 +152,7 @@ async function refreshStatus() {
   try {
     const status = await fetchJson("/api/media/index-status");
     statusBar.classList.remove("error");
+    systemStatusDetails.dataset.state = status.error ? "warning" : "healthy";
     const parts = [`sidecar: ${status.sidecar}`, `model: ${status.model}`];
     if (status.running) {
       parts.push(`indexing: ${status.done}/${status.total} (${status.phase})`);
@@ -163,6 +166,7 @@ async function refreshStatus() {
   } catch (err) {
     statusBar.classList.add("error");
     statusBar.textContent = `Status unavailable: ${err.message}`;
+    systemStatusDetails.dataset.state = "error";
     updateSidebarJobsIndicator(null);
     return null;
   }
@@ -211,8 +215,6 @@ async function toggleFav(url) {
     }
     if (activeTab === "favorites") {
       await refreshFavMedia(true);
-    } else if (activeTab === "photos") {
-      renderMedia();
     }
   } catch (err) {
     showToast(`Favorite toggle failed: ${err.message}`, "error");
@@ -779,6 +781,7 @@ function setMediaSelectMode(on) {
   if (!on) mediaSelectedUrls.clear();
   mediaSelectToggle.textContent = on ? "Cancel" : "Select";
   mediaSelectToggle.classList.toggle("active", on);
+  mediaSelectToggle.setAttribute("aria-pressed", String(on));
   renderMedia();
 }
 
@@ -897,18 +900,6 @@ window.addEventListener(
 );
 
 function renderMediaCard(file) {
-  const card = document.createElement("div");
-  card.className = "media-card";
-
-  const thumb = document.createElement("div");
-  thumb.className =
-    file.type === "video" ? "media-thumb is-video" : "media-thumb";
-  thumb.tabIndex = 0;
-  thumb.setAttribute("role", "button");
-  thumb.setAttribute(
-    "aria-label",
-    `Open ${file.type === "video" ? "video" : "image"} ${decodeURIComponent(file.url.split("/").pop() || file.url)}`,
-  );
   const openThisFile = () => {
     const clickedIndex = mediaFiles.indexOf(file);
     openLightbox(mediaFiles, clickedIndex >= 0 ? clickedIndex : 0, {
@@ -923,81 +914,25 @@ function renderMediaCard(file) {
   // still stops the click reaching thumb's own listener, since a native
   // checkbox click would otherwise fire twice: once on the input, once
   // bubbling to thumb).
-  let checkbox = null;
   const toggleSelected = () => {
     if (mediaSelectedUrls.has(file.url)) mediaSelectedUrls.delete(file.url);
     else mediaSelectedUrls.add(file.url);
-    card.classList.toggle("selected", mediaSelectedUrls.has(file.url));
-    if (checkbox) checkbox.checked = mediaSelectedUrls.has(file.url);
     updateMediaBulkBar();
+    return mediaSelectedUrls.has(file.url);
   };
-  if (mediaSelectMode) {
-    checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.className = "media-select-checkbox";
-    checkbox.checked = mediaSelectedUrls.has(file.url);
-    checkbox.setAttribute("aria-label", "Select this file");
-    checkbox.addEventListener("click", (e) => e.stopPropagation());
-    checkbox.addEventListener("change", toggleSelected);
-    thumb.appendChild(checkbox);
-    card.classList.toggle("selected", mediaSelectedUrls.has(file.url));
-  }
-
-  thumb.appendChild(buildMediaThumbEl(file));
-  thumb.addEventListener("click", () => {
-    if (mediaSelectMode) toggleSelected();
-    else openThisFile();
+  return buildMediaCard(file, {
+    onOpen: openThisFile,
+    onTagClick: setTagFilter,
+    selection: {
+      enabled: mediaSelectMode,
+      isSelected: () => mediaSelectedUrls.has(file.url),
+      onToggle: toggleSelected,
+    },
+    favorite: {
+      isFavorite: () => favoriteUrls.has(file.url),
+      onToggle: () => toggleFav(file.url),
+    },
   });
-  thumb.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      if (mediaSelectMode) toggleSelected();
-      else openThisFile();
-    }
-  });
-  card.appendChild(thumb);
-
-  const row = document.createElement("div");
-  row.className = "media-row";
-  // No per-card coverage badge here anymore — see the media-coverage-filter
-  // chip bar (renderMediaCoverageFilterBar) that replaced it. mediaCoverage
-  // itself is still used for the toolbar's "N of M indexed files have
-  // faces" summary above.
-
-  const favBtn = document.createElement("button");
-  favBtn.className = "fav-btn";
-  favBtn.textContent = favoriteUrls.has(file.url) ? "★" : "☆";
-  favBtn.title = favoriteUrls.has(file.url)
-    ? "Remove from favorites"
-    : "Add to favorites";
-  favBtn.onclick = (e) => {
-    e.stopPropagation();
-    toggleFav(file.url);
-    favBtn.textContent = favoriteUrls.has(file.url) ? "★" : "☆";
-    favBtn.title = favoriteUrls.has(file.url)
-      ? "Remove from favorites"
-      : "Add to favorites";
-  };
-  row.appendChild(favBtn);
-  // No standalone per-card Delete here — a plain red button on every one
-  // of hundreds of cards was both visual noise and a stray click away
-  // from actually deleting a file. Select mode + the bulk-delete bar
-  // above (updateMediaBulkBar/#media-bulk-delete) covers single-file
-  // deletes too: select just the one file, same as any other count.
-
-  card.appendChild(row);
-  // renderMediaCardMeta is common.js's shared version (app.js used to
-  // carry its own identical copy, minus onTagClick support — removed to
-  // pick up clickable tag chips instead of keeping two in sync by hand).
-  // Wrapped so app.css can collapse it to a sliver by default and reveal
-  // it on hover/focus — author/stats/caption/tags/date on every one of
-  // hundreds of cards read as a scrolling novel, not a library.
-  const metaWrap = document.createElement("div");
-  metaWrap.className = "media-card-meta";
-  metaWrap.appendChild(renderMediaCardMeta(file, setTagFilter));
-  card.appendChild(metaWrap);
-
-  return card;
 }
 
 async function refreshFavMedia(reset = true) {
@@ -1027,18 +962,6 @@ function renderFavMedia() {
 }
 
 function renderFavMediaCard(file) {
-  const card = document.createElement("div");
-  card.className = "media-card";
-
-  const thumb = document.createElement("div");
-  thumb.className =
-    file.type === "video" ? "media-thumb is-video" : "media-thumb";
-  thumb.tabIndex = 0;
-  thumb.setAttribute("role", "button");
-  thumb.setAttribute(
-    "aria-label",
-    `Open ${file.type === "video" ? "video" : "image"} ${decodeURIComponent(file.url.split("/").pop() || file.url)}`,
-  );
   const openThisFile = () => {
     const clickedIndex = favoriteMediaFiles.indexOf(file);
     openLightbox(favoriteMediaFiles, clickedIndex >= 0 ? clickedIndex : 0, {
@@ -1047,61 +970,24 @@ function renderFavMediaCard(file) {
     });
   };
 
-  thumb.appendChild(buildMediaThumbEl(file));
-  thumb.addEventListener("click", openThisFile);
-  thumb.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      openThisFile();
-    }
-  });
-  card.appendChild(thumb);
-
-  const row = document.createElement("div");
-  row.className = "media-row";
-
-  const favBtn = document.createElement("button");
-  favBtn.className = "fav-btn";
-  favBtn.textContent = favoriteUrls.has(file.url) ? "★" : "☆";
-  favBtn.title = favoriteUrls.has(file.url)
-    ? "Remove from favorites"
-    : "Add to favorites";
-  favBtn.onclick = (e) => {
-    e.stopPropagation();
-    toggleFav(file.url);
-    favBtn.textContent = favoriteUrls.has(file.url) ? "★" : "☆";
-    favBtn.title = favoriteUrls.has(file.url)
-      ? "Remove from favorites"
-      : "Add to favorites";
-  };
-  row.appendChild(favBtn);
-
-  const deleteBtn = document.createElement("button");
-  deleteBtn.className = "danger media-delete-btn";
-  deleteBtn.textContent = "Delete";
-  deleteBtn.title = "Delete this file";
-  deleteBtn.onclick = () => deleteMediaFile(file.url);
-  row.appendChild(deleteBtn);
-
-  card.appendChild(row);
   // setTagFilter alone would set mediaTagFilter and refresh the Photos
   // tab's (hidden) grid with no visible effect — switch to it too, same
   // as clicking a tag on the Photos tab itself but from a tab where that
   // grid isn't the one on screen. Sets the filter directly (rather than
   // calling setTagFilter, which also refreshes) so switchTab's own
   // refreshMedia(true) is the only fetch, not two back to back.
-  const metaWrap = document.createElement("div");
-  metaWrap.className = "media-card-meta";
-  metaWrap.appendChild(
-    renderMediaCardMeta(file, (tag) => {
+  return buildMediaCard(file, {
+    onOpen: openThisFile,
+    favorite: {
+      isFavorite: () => favoriteUrls.has(file.url),
+      onToggle: () => toggleFav(file.url),
+    },
+    onTagClick: (tag) => {
       photoSearchInput.value = "";
       mediaTagFilter = tag;
       switchTab("photos");
-    }),
-  );
-  card.appendChild(metaWrap);
-
-  return card;
+    },
+  });
 }
 
 // ── Duplicates ──
@@ -2632,7 +2518,18 @@ function getItemDuration(file) {
 
 function updateOverviewMuteBtn() {
   overviewMuteBtn.textContent = overviewIsMuted ? "\u{1F507}" : "\u{1F50A}";
+  overviewMuteBtn.setAttribute("aria-pressed", String(overviewIsMuted));
+  overviewMuteBtn.setAttribute("aria-label", overviewIsMuted ? "Unmute" : "Mute");
+  overviewMuteBtn.title = overviewIsMuted ? "Unmute" : "Mute";
   overviewVideo.muted = overviewIsMuted;
+}
+
+function updateOverviewPlayBtn() {
+  const playing = overviewIsPlaying && !overviewIsPaused;
+  overviewPlayBtn.textContent = playing ? "❚❚" : "▶";
+  overviewPlayBtn.setAttribute("aria-pressed", String(playing));
+  overviewPlayBtn.setAttribute("aria-label", playing ? "Pause slideshow" : "Play slideshow");
+  overviewPlayBtn.title = playing ? "Pause slideshow" : "Play slideshow";
 }
 
 function toggleOverviewMute() {
@@ -2659,7 +2556,7 @@ function clearOverviewTimer() {
 function renderOverviewCaption(file) {
   overviewCaption.innerHTML = "";
   const frag = renderMediaCardMeta(file, null);
-  overviewCaption.hidden = !frag.childNodes.length;
+  overviewCaption.hidden = !frag.children.length;
   overviewCaption.appendChild(frag);
 }
 
@@ -2732,6 +2629,7 @@ async function startOverview() {
   updateOverviewMuteBtn();
   loadOverviewShufflePreference();
   updateOverviewShuffleBtn();
+  updateOverviewPlayBtn();
   if (!overviewBaseList.length) {
     try {
       await loadOverviewMedia();
@@ -2753,12 +2651,14 @@ async function startOverview() {
   if (activeTab !== "overview") return;
   overviewIsPlaying = true;
   overviewIsPaused = false;
+  updateOverviewPlayBtn();
   renderOverviewItem();
 }
 
 function stopOverview() {
   overviewIsPlaying = false;
   overviewIsPaused = false;
+  updateOverviewPlayBtn();
   clearOverviewTimer();
   overviewVideo.pause();
   overviewVideo.hidden = true;
@@ -2772,6 +2672,7 @@ function stopOverview() {
 function pauseOverview() {
   if (!overviewIsPlaying || overviewIsPaused) return;
   overviewIsPaused = true;
+  updateOverviewPlayBtn();
   clearOverviewTimer();
   if (!overviewVideo.hidden) overviewVideo.pause();
 }
@@ -2779,6 +2680,7 @@ function pauseOverview() {
 function resumeOverview() {
   if (!overviewIsPlaying || !overviewIsPaused) return;
   overviewIsPaused = false;
+  updateOverviewPlayBtn();
   if (!overviewVideo.hidden) {
     overviewVideo.play().catch(() => {});
   }
@@ -2796,6 +2698,7 @@ document.addEventListener("visibilitychange", () => {
 
 overviewMuteBtn.addEventListener("click", toggleOverviewMute);
 overviewShuffleBtn.addEventListener("click", toggleOverviewShuffle);
+overviewPlayBtn.addEventListener("click", toggleOverviewPlayPause);
 overviewPrevBtn.addEventListener("click", overviewPrev);
 overviewNextBtn.addEventListener("click", overviewNext);
 
@@ -2808,6 +2711,7 @@ const OVERVIEW_CONTROL_BTNS = [
   overviewNextBtn,
   overviewMuteBtn,
   overviewShuffleBtn,
+  overviewPlayBtn,
 ];
 document.addEventListener("keydown", (e) => {
   if (activeTab !== "overview" || isTypingTarget(document.activeElement)) return;
