@@ -38,10 +38,16 @@ describe('lightbox.js unified viewer', () => {
         expect(actions).not.toBeNull();
         expect(actions.children.map((c) => c.className)).toEqual([
             'lightbox-action-btn lightbox-fav',
-            'lightbox-action-btn lightbox-download',
-            'lightbox-action-btn lightbox-fit',
-            'lightbox-action-btn lightbox-fullscreen',
             'lightbox-action-btn lightbox-info',
+            'lightbox-action-btn lightbox-download',
+            'lightbox-action-btn lightbox-source',
+            'lightbox-action-btn lightbox-reveal',
+            'lightbox-action-btn lightbox-delete is-danger',
+            'lightbox-action-btn lightbox-zoom-out',
+            'lightbox-action-btn lightbox-fit',
+            'lightbox-action-btn lightbox-zoom-in',
+            'lightbox-action-btn lightbox-speed',
+            'lightbox-action-btn lightbox-fullscreen',
             'lightbox-action-btn lightbox-close',
         ]);
     });
@@ -58,6 +64,40 @@ describe('lightbox.js unified viewer', () => {
         sandbox.document.fireEvent('keydown', { key: 'ArrowRight' });
         expect(downloadBtn.href).toBe('/media-files/b.mp4');
         expect(downloadBtn.download).toBe('b.mp4');
+    });
+
+    it('exposes source, reveal, delete, zoom, and playback-speed controls', async () => {
+        const sandbox = setUp();
+        const files = [
+            { url: '/media-files/a.jpg', type: 'image', sourceUrl: 'https://www.tiktok.com/v/1' },
+            { url: '/media-files/b.mp4', type: 'video' },
+        ];
+        const onDelete = jest.fn().mockResolvedValue(false);
+        sandbox.window.openLightbox(files, 0, { delete: { onDelete } });
+        const root = findByClassName(sandbox.document.body, 'lightbox');
+        const source = findByClassName(root, 'lightbox-action-btn lightbox-source');
+        const reveal = findByClassName(root, 'lightbox-action-btn lightbox-reveal');
+        const deleteBtn = findByClassName(root, 'lightbox-action-btn lightbox-delete is-danger');
+        const zoomIn = findByClassName(root, 'lightbox-action-btn lightbox-zoom-in');
+        const speed = findByClassName(root, 'lightbox-action-btn lightbox-speed');
+        const stage = findByClassName(root, 'lightbox-stage');
+
+        expect(source.href).toBe('https://www.tiktok.com/v/1');
+        expect(reveal.href).toContain('tab=photos&reveal=');
+        expect(deleteBtn.hidden).toBe(false);
+        deleteBtn.fireEvent('click');
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(onDelete).toHaveBeenCalledWith('/media-files/a.jpg');
+
+        zoomIn.fireEvent('click');
+        expect(stage.classList.contains('is-zoomed')).toBe(true);
+
+        sandbox.document.fireEvent('keydown', { key: 'ArrowRight' });
+        const video = findByClassName(stage, 'lightbox-media');
+        expect(speed.hidden).toBe(false);
+        speed.fireEvent('click');
+        expect(video.playbackRate).toBe(1.5);
+        expect(speed.textContent).toBe('1.5×');
     });
 
     it('hides the fit/actual-size toggle for video and toggles it for images', () => {

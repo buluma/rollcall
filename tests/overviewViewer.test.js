@@ -98,4 +98,39 @@ describe('Overview unified viewer (P1)', () => {
         expect(elements['overview-interval'].value).toBe('5000');
         expect(sandbox.getItemDuration({ type: 'image' })).toBe(5000);
     });
+
+    test('filters the slideshow by person, media type, and favorite state', async () => {
+        const media = [
+            { url: '/media-files/a.jpg', type: 'image', author: { handle: '@alice' } },
+            { url: '/media-files/b.mp4', type: 'video', author: { handle: '@bob' } },
+        ];
+        const fetch = (url) => {
+            let body = {};
+            if (url === '/api/media/favorites') body = { favorites: ['/media-files/b.mp4'] };
+            else if (url.startsWith('/api/media/media-list')) body = { files: media, total: media.length };
+            else if (url === '/api/media/index-status') body = { sidecar: 'ok', model: 'test', running: false };
+            else if (url === '/api/media/face-coverage') body = { detected: [], indexed: [] };
+            else if (url === '/api/media/storage-stats') body = { mediaBytes: 0 };
+            else if (url === '/api/media/persons-names') body = { persons: [] };
+            else if (url.startsWith('/api/media/persons?')) body = { persons: [], total: 0 };
+            else if (url === '/api/media/duplicate-persons') body = { suggestions: [] };
+            else if (url === '/api/media/tags') body = { tags: [] };
+            return Promise.resolve({ ok: true, status: 200, json: async () => body });
+        };
+        const { elements } = await setUp({ fetch });
+
+        elements['overview-type-filter'].value = 'video';
+        elements['overview-type-filter'].fireEvent('change');
+        expect(elements['overview-counter'].textContent).toBe('1 / 1');
+        expect(elements['overview-video'].hidden).toBe(false);
+
+        elements['overview-favorites-filter'].checked = true;
+        elements['overview-favorites-filter'].fireEvent('change');
+        expect(elements['overview-counter'].textContent).toBe('1 / 1');
+
+        elements['overview-person-filter'].value = '@alice';
+        elements['overview-person-filter'].fireEvent('change');
+        expect(elements['overview-counter'].textContent).toBe('0 / 0');
+        expect(elements['overview-empty-state'].hidden).toBe(false);
+    });
 });

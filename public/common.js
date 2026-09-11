@@ -1,5 +1,5 @@
 'use strict';
-/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, formatBytes, refreshStorageStats, buildMediaThumbEl, buildMediaCard, gridThumbUrl, isTypingTarget, showToast, updateSidebarJobsIndicator, startSidebarJobsPolling, closeMobileSidebarDrawer */
+/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, formatBytes, refreshStorageStats, buildMediaThumbEl, buildMediaCard, gridThumbUrl, isTypingTarget, showToast, updateSidebarJobsIndicator, startSidebarJobsPolling, closeMobileSidebarDrawer, readBrowseContext, writeBrowseContext, renderGridSkeleton, clearGridSkeleton */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
@@ -124,6 +124,52 @@ function formatDate(unixSeconds) {
 function extractHashtags(description) {
     if (!description) return [];
     return Array.from(new Set(description.match(/#[\p{L}\p{N}_]+/gu) || []));
+}
+
+// Cross-page browse state. Kept in sessionStorage because this is navigation
+// context, not a durable user preference: a fresh browser session should start
+// at the normal defaults, while opening a person and coming back should feel
+// like returning to the same grid rather than starting over.
+const BROWSE_CONTEXT_KEY = 'rollcall-browse-context-v1';
+
+function readBrowseContext() {
+    try {
+        return JSON.parse(sessionStorage.getItem(BROWSE_CONTEXT_KEY) || '{}');
+    } catch {
+        return {};
+    }
+}
+
+function writeBrowseContext(patch) {
+    const next = { ...readBrowseContext(), ...patch };
+    try {
+        sessionStorage.setItem(BROWSE_CONTEXT_KEY, JSON.stringify(next));
+    } catch {
+        // Storage may be disabled. Navigation still works, just without restore.
+    }
+    return next;
+}
+
+function renderGridSkeleton(container, count = 8) {
+    if (!container) return;
+    container.innerHTML = '';
+    container.setAttribute('aria-busy', 'true');
+    for (let i = 0; i < count; i++) {
+        const card = document.createElement('div');
+        card.className = 'media-card skeleton-card';
+        card.setAttribute('aria-hidden', 'true');
+        const thumb = document.createElement('div');
+        thumb.className = 'skeleton-block skeleton-thumb';
+        const line = document.createElement('div');
+        line.className = 'skeleton-block skeleton-line';
+        card.append(thumb, line);
+        container.appendChild(card);
+    }
+}
+
+function clearGridSkeleton(container) {
+    if (!container) return;
+    for (const card of container.querySelectorAll('.skeleton-card')) card.remove();
 }
 
 // Identical between app.js's media grid and person.js's per-person grid

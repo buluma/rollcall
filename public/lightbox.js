@@ -5,8 +5,7 @@
 // per-person grid — click a card, get a full-screen popup with autoplay
 // (video)/pause and prev/next. Scoped down from a much bigger reference
 // implementation (telegram-media-downloader's viewer.js): no scrubber
-// thumbnails, trim editor, PiP, speed menu, or resume-position — just
-// open/close/nav/play-pause(/favorite). The DOM is built once, lazily, and
+// thumbnails, trim editor, PiP, or resume-position. The DOM is built once, lazily, and
 // reused for every open() rather than duplicated into every page's HTML.
 //
 // Keyboard: Escape closes, ←/→ or p/n navigate, Space/k toggles video
@@ -40,6 +39,12 @@
     let downloadBtn = null;
     let fullscreenBtn = null;
     let fitBtn = null;
+    let zoomOutBtn = null;
+    let zoomInBtn = null;
+    let speedBtn = null;
+    let sourceBtn = null;
+    let revealBtn = null;
+    let deleteBtn = null;
     let infoBtn = null;
     let metaPanel = null;
     let liveRegion = null;
@@ -48,6 +53,7 @@
     // file's own dimensions make the old file's choice meaningless), not
     // carried across navigation.
     let actualSize = false;
+    let zoomLevel = 1;
     // Whether the metadata panel is open — reset to false on every
     // openLightbox() (see there) rather than remembered across opens, same
     // as favoriteOptions/list/index are always reset fresh per open.
@@ -127,6 +133,28 @@
         downloadBtn.setAttribute('aria-label', 'Download');
         downloadBtn.setAttribute('title', 'Download');
 
+        sourceBtn = document.createElement('a');
+        sourceBtn.className = 'lightbox-action-btn lightbox-source';
+        sourceBtn.target = '_blank';
+        sourceBtn.rel = 'noopener noreferrer';
+        sourceBtn.textContent = '↗';
+        sourceBtn.setAttribute('aria-label', 'Open original or source');
+        sourceBtn.setAttribute('title', 'Open original or source');
+
+        revealBtn = document.createElement('a');
+        revealBtn.className = 'lightbox-action-btn lightbox-reveal';
+        revealBtn.textContent = '⌖';
+        revealBtn.setAttribute('aria-label', 'Reveal in Library');
+        revealBtn.setAttribute('title', 'Reveal in Library');
+
+        deleteBtn = document.createElement('button');
+        deleteBtn.className = 'lightbox-action-btn lightbox-delete is-danger';
+        deleteBtn.type = 'button';
+        deleteBtn.textContent = '⌫';
+        deleteBtn.setAttribute('aria-label', 'Delete media');
+        deleteBtn.setAttribute('title', 'Delete media');
+        deleteBtn.addEventListener('click', deleteCurrentFile);
+
         fitBtn = document.createElement('button');
         fitBtn.className = 'lightbox-action-btn lightbox-fit';
         fitBtn.type = 'button';
@@ -135,6 +163,29 @@
         fitBtn.setAttribute('aria-label', 'Actual size');
         fitBtn.setAttribute('title', 'Actual size');
         fitBtn.addEventListener('click', toggleActualSize);
+
+        zoomOutBtn = document.createElement('button');
+        zoomOutBtn.className = 'lightbox-action-btn lightbox-zoom-out';
+        zoomOutBtn.type = 'button';
+        zoomOutBtn.textContent = '−';
+        zoomOutBtn.setAttribute('aria-label', 'Zoom out');
+        zoomOutBtn.setAttribute('title', 'Zoom out');
+        zoomOutBtn.addEventListener('click', () => setZoom(zoomLevel - 0.25));
+
+        zoomInBtn = document.createElement('button');
+        zoomInBtn.className = 'lightbox-action-btn lightbox-zoom-in';
+        zoomInBtn.type = 'button';
+        zoomInBtn.textContent = '+';
+        zoomInBtn.setAttribute('aria-label', 'Zoom in');
+        zoomInBtn.setAttribute('title', 'Zoom in');
+        zoomInBtn.addEventListener('click', () => setZoom(zoomLevel + 0.25));
+
+        speedBtn = document.createElement('button');
+        speedBtn.className = 'lightbox-action-btn lightbox-speed';
+        speedBtn.type = 'button';
+        speedBtn.setAttribute('aria-label', 'Playback speed');
+        speedBtn.setAttribute('title', 'Change playback speed');
+        speedBtn.addEventListener('click', cyclePlaybackSpeed);
 
         fullscreenBtn = document.createElement('button');
         fullscreenBtn.className = 'lightbox-action-btn lightbox-fullscreen';
@@ -158,7 +209,10 @@
         // order, all sharing .lightbox-action-btn's look/size.
         const actions = document.createElement('div');
         actions.className = 'lightbox-actions';
-        actions.append(favBtn, downloadBtn, fitBtn, fullscreenBtn, infoBtn, closeBtn);
+        actions.append(
+            favBtn, infoBtn, downloadBtn, sourceBtn, revealBtn, deleteBtn,
+            zoomOutBtn, fitBtn, zoomInBtn, speedBtn, fullscreenBtn, closeBtn,
+        );
 
         stage = document.createElement('div');
         stage.className = 'lightbox-stage';
@@ -244,6 +298,12 @@
             || document.activeElement === nextBtn
             || document.activeElement === favBtn
             || document.activeElement === downloadBtn
+            || document.activeElement === sourceBtn
+            || document.activeElement === revealBtn
+            || document.activeElement === deleteBtn
+            || document.activeElement === zoomOutBtn
+            || document.activeElement === zoomInBtn
+            || document.activeElement === speedBtn
             || document.activeElement === fitBtn
             || document.activeElement === fullscreenBtn
             || document.activeElement === infoBtn;
@@ -281,7 +341,10 @@
         // not tacked onto the end after closeBtn.
         const els = [prevBtn];
         if (mediaEl && mediaEl.tagName === 'VIDEO') els.push(mediaEl);
-        els.push(nextBtn, favBtn, downloadBtn, fitBtn, fullscreenBtn, infoBtn, closeBtn);
+        els.push(
+            nextBtn, favBtn, infoBtn, downloadBtn, sourceBtn, revealBtn,
+            deleteBtn, zoomOutBtn, fitBtn, zoomInBtn, speedBtn, fullscreenBtn, closeBtn,
+        );
         // metaPanel's own links (source link, face chips) come after infoBtn
         // in DOM order (see build()'s root.append) — included only while the
         // panel is actually open, so Tab can reach them and wrap correctly
@@ -333,12 +396,41 @@
     // previous file's choice meaningless.
     function toggleActualSize() {
         if (!mediaEl || mediaEl.tagName !== 'IMG') return;
+        zoomLevel = 1;
+        stage.classList.remove('is-zoomed');
+        mediaEl.style.width = '';
+        zoomOutBtn.disabled = false;
+        zoomInBtn.disabled = false;
         actualSize = !actualSize;
         stage.classList.toggle('is-actual-size', actualSize);
         fitBtn.setAttribute('aria-pressed', String(actualSize));
         const label = actualSize ? 'Fit to screen' : 'Actual size';
         fitBtn.setAttribute('aria-label', label);
         fitBtn.setAttribute('title', label);
+    }
+
+    function setZoom(next) {
+        if (!mediaEl || mediaEl.tagName !== 'IMG') return;
+        zoomLevel = Math.max(0.5, Math.min(3, next));
+        actualSize = false;
+        stage.classList.remove('is-actual-size');
+        stage.classList.toggle('is-zoomed', zoomLevel !== 1);
+        mediaEl.style.width = zoomLevel === 1 ? '' : `${zoomLevel * 100}%`;
+        fitBtn.setAttribute('aria-pressed', 'false');
+        fitBtn.setAttribute('aria-label', 'Actual size');
+        fitBtn.setAttribute('title', 'Actual size');
+        zoomOutBtn.disabled = zoomLevel <= 0.5;
+        zoomInBtn.disabled = zoomLevel >= 3;
+        liveRegion.textContent = `Zoom ${Math.round(zoomLevel * 100)} percent`;
+    }
+
+    function cyclePlaybackSpeed() {
+        if (!mediaEl || mediaEl.tagName !== 'VIDEO') return;
+        const speeds = [0.5, 1, 1.5, 2];
+        const current = speeds.indexOf(mediaEl.playbackRate);
+        mediaEl.playbackRate = speeds[(current + 1) % speeds.length];
+        speedBtn.textContent = `${mediaEl.playbackRate}×`;
+        speedBtn.setAttribute('aria-label', `Playback speed ${mediaEl.playbackRate} times`);
     }
 
     function updateFavBtn() {
@@ -377,11 +469,13 @@
         const file = list[index];
         if (!file || !deleteOptions || deleteInFlight) return;
         deleteInFlight = true;
+        deleteBtn.disabled = true;
         let deleted = false;
         try {
             deleted = await deleteOptions.onDelete(file.url);
         } finally {
             deleteInFlight = false;
+            deleteBtn.disabled = false;
         }
         // A newer openLightbox() ran while the confirm()/request above was
         // pending (closed and reopened on a different file list) — that
@@ -421,7 +515,9 @@
         stage.innerHTML = '';
         stopMedia();
         actualSize = false;
+        zoomLevel = 1;
         stage.classList.remove('is-actual-size');
+        stage.classList.remove('is-zoomed');
         fitBtn.setAttribute('aria-pressed', 'false');
         fitBtn.setAttribute('aria-label', 'Actual size');
         fitBtn.setAttribute('title', 'Actual size');
@@ -436,6 +532,7 @@
             if (file.coverUrl) mediaEl.poster = file.coverUrl;
             mediaEl.playsInline = true;
             mediaEl.className = 'lightbox-media';
+            mediaEl.playbackRate = 1;
             // Auto-advance to the next item when a clip finishes, same as
             // autoplaying the next one — but only if there is a next one.
             mediaEl.addEventListener('ended', () => {
@@ -473,9 +570,18 @@
         const filename = decodeURIComponent(file.url.split('/').pop() || file.url);
         downloadBtn.href = file.url;
         downloadBtn.download = filename;
+        sourceBtn.href = file.sourceUrl || file.url;
+        revealBtn.href = `/?tab=photos&reveal=${encodeURIComponent(file.url)}`;
+        deleteBtn.hidden = !deleteOptions;
         // Fit/actual-size only means anything for an image already scaled
         // to the stage — a <video>'s own controls/aspect handle its sizing.
         fitBtn.hidden = file.type === 'video';
+        zoomOutBtn.hidden = file.type === 'video';
+        zoomInBtn.hidden = file.type === 'video';
+        zoomOutBtn.disabled = false;
+        zoomInBtn.disabled = false;
+        speedBtn.hidden = file.type !== 'video';
+        speedBtn.textContent = '1×';
 
         counterEl.textContent = `${index + 1} / ${list.length}`;
         counterEl.hidden = list.length <= 1;
