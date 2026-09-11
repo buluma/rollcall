@@ -276,8 +276,12 @@
         // Order matters here — first/last below become the trap's
         // wrap-around points, so this has to match actual DOM order (see
         // build()'s root.append/actions.append), not an arbitrary list.
-        const els = [prevBtn, nextBtn, favBtn, downloadBtn, fitBtn, fullscreenBtn, infoBtn, closeBtn];
+        // mediaEl (a focusable <video controls>) sits inside stage, which
+        // is appended between prevBtn and nextBtn — so it belongs there,
+        // not tacked onto the end after closeBtn.
+        const els = [prevBtn];
         if (mediaEl && mediaEl.tagName === 'VIDEO') els.push(mediaEl);
+        els.push(nextBtn, favBtn, downloadBtn, fitBtn, fullscreenBtn, infoBtn, closeBtn);
         // metaPanel's own links (source link, face chips) come after infoBtn
         // in DOM order (see build()'s root.append) — included only while the
         // panel is actually open, so Tab can reach them and wrap correctly
@@ -418,6 +422,9 @@
         stopMedia();
         actualSize = false;
         stage.classList.remove('is-actual-size');
+        fitBtn.setAttribute('aria-pressed', 'false');
+        fitBtn.setAttribute('aria-label', 'Actual size');
+        fitBtn.setAttribute('title', 'Actual size');
 
         const file = list[index];
         if (!file) return;
