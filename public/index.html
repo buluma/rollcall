@@ -106,10 +106,14 @@
             <div class="tab-content" id="tab-photos">
                 <div id="media-date-indicator" class="date-sticky-indicator" hidden></div>
                 <div class="tab-toolbar">
-                    <input id="photo-search" type="search" class="search-input" placeholder="Search media&#8230;" />
-                    <button id="fav-pill" class="favorite-pill">&#9733; Favorites</button>
-                    <button id="media-select-toggle" class="select-toggle" aria-pressed="false">Select</button>
-                    <button id="add-media-btn" type="button" class="primary-action">Add media</button>
+                    <div class="tab-toolbar-left">
+                        <input id="photo-search" type="search" class="search-input" placeholder="Search media&#8230;" />
+                        <button id="fav-pill" class="favorite-pill" title="Open the Favorites tab">&#9733; Favorites</button>
+                    </div>
+                    <div class="tab-toolbar-right">
+                        <button id="media-select-toggle" class="select-toggle" aria-pressed="false">Select</button>
+                        <button id="add-media-btn" type="button" class="primary-action">Add media</button>
+                    </div>
                 </div>
                 <section class="toolbar">
                     <span id="coverage" class="coverage"></span>
