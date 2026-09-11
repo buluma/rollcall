@@ -37,8 +37,17 @@
     let closeBtn = null;
     let mediaEl = null;
     let favBtn = null;
+    let downloadBtn = null;
+    let fullscreenBtn = null;
+    let fitBtn = null;
     let infoBtn = null;
     let metaPanel = null;
+    let liveRegion = null;
+    // Whether the current (image-only) file is shown at its natural size
+    // instead of scaled to fit the stage — reset on every render() (a new
+    // file's own dimensions make the old file's choice meaningless), not
+    // carried across navigation.
+    let actualSize = false;
     // Whether the metadata panel is open — reset to false on every
     // openLightbox() (see there) rather than remembered across opens, same
     // as favoriteOptions/list/index are always reset fresh per open.
@@ -89,7 +98,7 @@
         root.setAttribute('aria-label', 'Media viewer');
 
         closeBtn = document.createElement('button');
-        closeBtn.className = 'lightbox-close';
+        closeBtn.className = 'lightbox-action-btn lightbox-close';
         closeBtn.setAttribute('aria-label', 'Close');
         closeBtn.textContent = '×';
         closeBtn.addEventListener('click', closeLightbox);
@@ -107,16 +116,49 @@
         nextBtn.addEventListener('click', () => navigate(1));
 
         favBtn = document.createElement('button');
-        favBtn.className = 'lightbox-fav';
+        favBtn.className = 'lightbox-action-btn lightbox-fav';
         favBtn.type = 'button';
         favBtn.addEventListener('click', toggleFavorite);
 
+        downloadBtn = document.createElement('a');
+        downloadBtn.className = 'lightbox-action-btn lightbox-download';
+        downloadBtn.download = '';
+        downloadBtn.textContent = '⬇';
+        downloadBtn.setAttribute('aria-label', 'Download');
+        downloadBtn.setAttribute('title', 'Download');
+
+        fitBtn = document.createElement('button');
+        fitBtn.className = 'lightbox-action-btn lightbox-fit';
+        fitBtn.type = 'button';
+        fitBtn.textContent = '⤢';
+        fitBtn.setAttribute('aria-pressed', 'false');
+        fitBtn.setAttribute('aria-label', 'Actual size');
+        fitBtn.setAttribute('title', 'Actual size');
+        fitBtn.addEventListener('click', toggleActualSize);
+
+        fullscreenBtn = document.createElement('button');
+        fullscreenBtn.className = 'lightbox-action-btn lightbox-fullscreen';
+        fullscreenBtn.type = 'button';
+        fullscreenBtn.textContent = '⛶';
+        fullscreenBtn.setAttribute('aria-pressed', 'false');
+        fullscreenBtn.setAttribute('aria-label', 'Fullscreen');
+        fullscreenBtn.setAttribute('title', 'Fullscreen');
+        fullscreenBtn.addEventListener('click', toggleFullscreen);
+
         infoBtn = document.createElement('button');
-        infoBtn.className = 'lightbox-info';
+        infoBtn.className = 'lightbox-action-btn lightbox-info';
         infoBtn.type = 'button';
         infoBtn.textContent = 'ⓘ';
         infoBtn.setAttribute('aria-pressed', 'false');
         infoBtn.addEventListener('click', toggleMetaPanel);
+
+        // One consistent action area (top-right) instead of controls
+        // scattered across separately-positioned corners — favorite,
+        // download, fit/actual-size, fullscreen, details, close, in that
+        // order, all sharing .lightbox-action-btn's look/size.
+        const actions = document.createElement('div');
+        actions.className = 'lightbox-actions';
+        actions.append(favBtn, downloadBtn, fitBtn, fullscreenBtn, infoBtn, closeBtn);
 
         stage = document.createElement('div');
         stage.className = 'lightbox-stage';
@@ -124,12 +166,27 @@
         counterEl = document.createElement('div');
         counterEl.className = 'lightbox-counter';
 
+        // Visually hidden — screen readers announce the current item/count
+        // on every navigate()/render() without a sighted user seeing a
+        // second, redundant counter (see app.css's .sr-only).
+        liveRegion = document.createElement('div');
+        liveRegion.className = 'sr-only';
+        liveRegion.setAttribute('aria-live', 'polite');
+
         metaPanel = document.createElement('div');
         metaPanel.className = 'lightbox-meta';
         metaPanel.hidden = true;
 
-        root.append(closeBtn, prevBtn, stage, nextBtn, counterEl, favBtn, infoBtn, metaPanel);
+        root.append(prevBtn, stage, nextBtn, counterEl, actions, liveRegion, metaPanel);
         document.body.appendChild(root);
+
+        document.addEventListener('fullscreenchange', () => {
+            if (!root) return;
+            const isFull = document.fullscreenElement === root;
+            fullscreenBtn.setAttribute('aria-pressed', String(isFull));
+            fullscreenBtn.setAttribute('aria-label', isFull ? 'Exit fullscreen' : 'Fullscreen');
+            fullscreenBtn.setAttribute('title', isFull ? 'Exit fullscreen' : 'Fullscreen');
+        });
 
         // Backdrop click (anywhere that isn't the media itself or a
         // button) closes — mirrors clicking outside a modal.
@@ -186,6 +243,9 @@
             || document.activeElement === prevBtn
             || document.activeElement === nextBtn
             || document.activeElement === favBtn
+            || document.activeElement === downloadBtn
+            || document.activeElement === fitBtn
+            || document.activeElement === fullscreenBtn
             || document.activeElement === infoBtn;
         if (e.key === ' ' && onModalButton) return;
         if ((e.key === ' ' || e.key === 'k') && mediaEl && mediaEl.tagName === 'VIDEO') {
@@ -213,8 +273,15 @@
         // only include mediaEl when it's actually a video — otherwise it'd
         // wrongly become this list's "last" stop even though focus can
         // never actually land on it, breaking the wrap-around below.
-        const els = [closeBtn, prevBtn, nextBtn, favBtn, infoBtn];
+        // Order matters here — first/last below become the trap's
+        // wrap-around points, so this has to match actual DOM order (see
+        // build()'s root.append/actions.append), not an arbitrary list.
+        // mediaEl (a focusable <video controls>) sits inside stage, which
+        // is appended between prevBtn and nextBtn — so it belongs there,
+        // not tacked onto the end after closeBtn.
+        const els = [prevBtn];
         if (mediaEl && mediaEl.tagName === 'VIDEO') els.push(mediaEl);
+        els.push(nextBtn, favBtn, downloadBtn, fitBtn, fullscreenBtn, infoBtn, closeBtn);
         // metaPanel's own links (source link, face chips) come after infoBtn
         // in DOM order (see build()'s root.append) — included only while the
         // panel is actually open, so Tab can reach them and wrap correctly
@@ -244,6 +311,34 @@
         if (!mediaEl || mediaEl.tagName !== 'VIDEO') return;
         if (mediaEl.paused) mediaEl.play().catch(() => {});
         else mediaEl.pause();
+    }
+
+    // Toggles the whole dialog (not just the media element) into the
+    // Fullscreen API — fullscreenchange (wired in build()) is what
+    // actually flips the button's aria-pressed/label, since fullscreen can
+    // also be exited by the browser itself (Escape, F11) without going
+    // through this button at all.
+    function toggleFullscreen() {
+        if (!root) return;
+        if (document.fullscreenElement === root) {
+            document.exitFullscreen().catch(() => {});
+        } else if (root.requestFullscreen) {
+            root.requestFullscreen().catch(() => {});
+        }
+    }
+
+    // Images only — toggles between fit-to-stage (the default) and the
+    // image's natural size inside a scrollable stage. Reset on every
+    // render() (see there) since a new file's own dimensions make the
+    // previous file's choice meaningless.
+    function toggleActualSize() {
+        if (!mediaEl || mediaEl.tagName !== 'IMG') return;
+        actualSize = !actualSize;
+        stage.classList.toggle('is-actual-size', actualSize);
+        fitBtn.setAttribute('aria-pressed', String(actualSize));
+        const label = actualSize ? 'Fit to screen' : 'Actual size';
+        fitBtn.setAttribute('aria-label', label);
+        fitBtn.setAttribute('title', label);
     }
 
     function updateFavBtn() {
@@ -325,6 +420,11 @@
     function render() {
         stage.innerHTML = '';
         stopMedia();
+        actualSize = false;
+        stage.classList.remove('is-actual-size');
+        fitBtn.setAttribute('aria-pressed', 'false');
+        fitBtn.setAttribute('aria-label', 'Actual size');
+        fitBtn.setAttribute('title', 'Actual size');
 
         const file = list[index];
         if (!file) return;
@@ -370,12 +470,20 @@
             stage.appendChild(mediaEl);
         }
 
+        const filename = decodeURIComponent(file.url.split('/').pop() || file.url);
+        downloadBtn.href = file.url;
+        downloadBtn.download = filename;
+        // Fit/actual-size only means anything for an image already scaled
+        // to the stage — a <video>'s own controls/aspect handle its sizing.
+        fitBtn.hidden = file.type === 'video';
+
         counterEl.textContent = `${index + 1} / ${list.length}`;
         counterEl.hidden = list.length <= 1;
         prevBtn.hidden = list.length <= 1;
         nextBtn.hidden = list.length <= 1;
         prevBtn.disabled = index <= 0;
         nextBtn.disabled = index >= list.length - 1;
+        liveRegion.textContent = `${file.type === 'video' ? 'Video' : 'Image'} ${index + 1} of ${list.length}: ${filename}`;
         updateFavBtn();
         renderMetaPanel();
     }
