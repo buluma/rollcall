@@ -2415,6 +2415,12 @@ button.tag-chip:hover {
 }
 
 /* ── Overview tab — rolling media player (public/app.js overview*) ── */
+.overview-intro {
+    color: var(--muted);
+    font-size: 13px;
+    margin: 0 0 12px;
+}
+
 .overview-player {
     display: flex;
     flex-direction: column;
@@ -2488,6 +2494,36 @@ button.tag-chip:hover {
     display: none;
 }
 
+/* Prev/next live on the stage itself now (see index.html) instead of a
+   detached row below it — same edge-overlay treatment as the lightbox's
+   .lightbox-nav, for the same reason: navigation belongs next to what
+   it's navigating. */
+.overview-nav {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+    width: 48px;
+    height: 48px;
+    background: rgba(0, 0, 0, 0.5);
+    color: #fff;
+    border: none;
+    border-radius: 999px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+    line-height: 1;
+}
+
+.overview-nav:hover {
+    background: rgba(0, 0, 0, 0.75);
+}
+
+.overview-prev-btn { left: 16px; }
+.overview-next-btn { right: 16px; }
+
 /* .overview-media-container img above (meant for the slideshow image
    itself) also matches this avatar — it's nested inside .overview-caption,
    which sits inside .overview-media-container — so without this override
@@ -2554,6 +2590,22 @@ button.tag-chip:hover {
     font-size: 13px;
     min-width: 60px;
     text-align: center;
+}
+
+.overview-interval-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.overview-interval-label select {
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
 }
 
 /* ── Toasts (common.js's showToast) — non-blocking replacement for alert() ── */
