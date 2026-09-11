@@ -58,6 +58,9 @@ const photoSearchInput = document.getElementById("photo-search");
 const favPill = document.getElementById("fav-pill");
 const favMediaGrid = document.getElementById("fav-media-grid");
 const favEmptyState = document.getElementById("fav-empty-state");
+const favSortSelect = document.getElementById("fav-sort");
+const favPersonFilterSelect = document.getElementById("fav-person-filter");
+const favTypeFilterEl = document.getElementById("fav-type-filter");
 const albumsGrid = document.getElementById("albums-grid");
 const albumsEmptyState = document.getElementById("albums-empty-state");
 const albumSearchInput = document.getElementById("album-search");
@@ -109,6 +112,10 @@ let mediaOffset = 0;
 let mediaTotal = 0;
 let favoriteUrls = new Set();
 let favoriteMediaFiles = [];
+let favSort = "date-desc"; // "date-desc" | "date-asc" | "person"
+let favTypeFilter = null; // null | "image" | "video"
+let favPersonFilter = null; // null | the exact label renderFavPersonLabel() produced
+let favVisibleFiles = []; // favoriteMediaFiles after favSort/favTypeFilter/favPersonFilter — what's actually on screen, so the lightbox opened from a card navigates the same set it was clicked from
 let photoSearchTerm = "";
 let photoSearchDebounce = null;
 let mediaTags = [];
@@ -973,6 +980,7 @@ async function refreshFavMedia(reset = true) {
     const data = await fetchJson("/api/media/favorites/media");
     if (requestId !== favMediaRequestId) return;
     favoriteMediaFiles = data.media || [];
+    renderFavTypeFilterBar();
     renderFavMedia();
   } catch (err) {
     if (requestId !== favMediaRequestId) return;
@@ -982,20 +990,95 @@ async function refreshFavMedia(reset = true) {
   }
 }
 
+// One person label per file — the same fallback chain wherever a file
+// needs to be grouped, filtered, or sorted "by person": handle first
+// (stable, TikTok-unique), then the free-text author name, then a shared
+// bucket for files with no author metadata at all (manually-added media).
+function favPersonLabel(file) {
+  return file.author?.handle || file.author?.name || "Unknown";
+}
+
+function renderFavPersonFilterOptions() {
+  const labels = Array.from(new Set(favoriteMediaFiles.map(favPersonLabel))).sort(
+    (a, b) => a.localeCompare(b),
+  );
+  const current = favPersonFilterSelect.value;
+  favPersonFilterSelect.innerHTML = "";
+  const allOpt = document.createElement("option");
+  allOpt.value = "";
+  allOpt.textContent = "All people";
+  favPersonFilterSelect.appendChild(allOpt);
+  for (const label of labels) {
+    const opt = document.createElement("option");
+    opt.value = label;
+    opt.textContent = label;
+    favPersonFilterSelect.appendChild(opt);
+  }
+  // Preserve the selection across a refetch unless it no longer exists in
+  // this favorites set (e.g. that person's last favorite got unfavorited).
+  favPersonFilterSelect.value = labels.includes(current) ? current : "";
+  favPersonFilter = favPersonFilterSelect.value || null;
+}
+
+const FAV_TYPE_OPTIONS = [
+  { value: null, label: "All" },
+  { value: "image", label: "Photos" },
+  { value: "video", label: "Videos" },
+];
+
+function renderFavTypeFilterBar() {
+  favTypeFilterEl.innerHTML = "";
+  for (const { value, label } of FAV_TYPE_OPTIONS) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    const isActive = value === favTypeFilter;
+    chip.className = "tag-chip" + (isActive ? " active" : "");
+    chip.setAttribute("aria-pressed", String(isActive));
+    chip.textContent = label;
+    chip.addEventListener("click", () => {
+      if (favTypeFilter === value) return;
+      favTypeFilter = value;
+      renderFavTypeFilterBar();
+      renderFavMedia();
+    });
+    favTypeFilterEl.appendChild(chip);
+  }
+}
+
+function getVisibleFavMedia() {
+  let list = favoriteMediaFiles;
+  if (favTypeFilter) list = list.filter((f) => f.type === favTypeFilter);
+  if (favPersonFilter) {
+    list = list.filter((f) => favPersonLabel(f) === favPersonFilter);
+  }
+  list = list.slice();
+  if (favSort === "date-asc") {
+    list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  } else if (favSort === "person") {
+    list.sort((a, b) => favPersonLabel(a).localeCompare(favPersonLabel(b)));
+  } else {
+    list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); // date-desc, the default
+  }
+  return list;
+}
+
 function renderFavMedia() {
+  renderFavPersonFilterOptions();
+  favVisibleFiles = getVisibleFavMedia();
   favMediaGrid.innerHTML = "";
-  favEmptyState.hidden = favoriteMediaFiles.length > 0;
-  favEmptyState.textContent =
-    "No favorites yet — click the star on any media card.";
-  for (const file of favoriteMediaFiles) {
+  favEmptyState.hidden = favVisibleFiles.length > 0;
+  favEmptyState.textContent = favoriteMediaFiles.length
+    ? "No favorites match the selected filters."
+    : "No favorites yet — click the star on any media card.";
+  for (const file of favVisibleFiles) {
     favMediaGrid.appendChild(renderFavMediaCard(file));
   }
 }
 
 function renderFavMediaCard(file) {
   const openThisFile = () => {
-    const clickedIndex = favoriteMediaFiles.indexOf(file);
-    openLightbox(favoriteMediaFiles, clickedIndex >= 0 ? clickedIndex : 0, {
+    const clickedIndex = favVisibleFiles.indexOf(file);
+    openLightbox(favVisibleFiles, clickedIndex >= 0 ? clickedIndex : 0, {
       favorite: lightboxFavoriteOptions,
       delete: { onDelete: deleteMediaFile },
     });
@@ -2292,6 +2375,15 @@ photoSearchInput.addEventListener("input", (e) => {
 // its card renderer always indexed into mediaFiles even while showing
 // favorites, breaking the lightbox's prev/next. Just route to the tab.
 favPill.addEventListener("click", () => switchTab("favorites"));
+
+favSortSelect.addEventListener("change", () => {
+  favSort = favSortSelect.value;
+  renderFavMedia();
+});
+favPersonFilterSelect.addEventListener("change", () => {
+  favPersonFilter = favPersonFilterSelect.value || null;
+  renderFavMedia();
+});
 
 mediaSelectToggle.addEventListener("click", () =>
   setMediaSelectMode(!mediaSelectMode),

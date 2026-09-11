@@ -402,7 +402,7 @@ button:disabled { opacity: 0.5; cursor: default; }
     color: var(--text);
 }
 
-#download-quality, #persons-sort {
+#download-quality, #persons-sort, #fav-sort, #fav-person-filter {
     padding: 8px 10px;
     border: 1px solid var(--border);
     border-radius: 6px;
