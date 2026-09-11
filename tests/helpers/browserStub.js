@@ -88,6 +88,7 @@ function makeElement(id, tagName) {
         },
         set innerHTML(value) {
             innerHTMLValue = value;
+            for (const child of el.children) child.parentNode = null;
             el.children = [];
         },
         textContent: '',
@@ -125,19 +126,26 @@ function makeElement(id, tagName) {
             delete el.attributes[name];
         },
         appendChild(child) {
+            child.parentNode = el;
             el.children.push(child);
             return child;
         },
         append(...nodes) {
+            nodes.forEach((node) => { if (node && typeof node === 'object') node.parentNode = el; });
             el.children.push(...nodes);
         },
         prepend(...nodes) {
+            nodes.forEach((node) => { if (node && typeof node === 'object') node.parentNode = el; });
             el.children.unshift(...nodes);
         },
         replaceChildren(...nodes) {
             el.children = nodes;
         },
-        remove() {},
+        remove() {
+            if (!el.parentNode) return;
+            el.parentNode.children = el.parentNode.children.filter((child) => child !== el);
+            el.parentNode = null;
+        },
         addEventListener(type, handler) {
             (listeners[type] = listeners[type] || []).push(handler);
         },
@@ -158,8 +166,17 @@ function makeElement(id, tagName) {
         querySelector() {
             return null;
         },
-        querySelectorAll() {
-            return [];
+        querySelectorAll(selector) {
+            if (selector !== '.skeleton-card') return [];
+            const matches = [];
+            const visit = (node) => {
+                for (const child of node.children || []) {
+                    if (String(child.className).split(/\s+/).includes('skeleton-card')) matches.push(child);
+                    visit(child);
+                }
+            };
+            visit(el);
+            return matches;
         },
         closest() {
             return null;

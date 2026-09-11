@@ -11,8 +11,8 @@ const { buildDomSandbox, loadScripts } = require('./helpers/browserStub');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 const FILES = [
-    { url: '/media-files/a.jpg', type: 'image', createdAt: 300, author: { handle: '@bob' } },
-    { url: '/media-files/b.mp4', type: 'video', createdAt: 100, author: { handle: '@alice' } },
+    { url: '/media-files/a.jpg', type: 'image', createdAt: Math.floor(Date.now() / 1000), sourceUrl: 'https://www.tiktok.com/v/1', author: { handle: '@bob' } },
+    { url: '/media-files/b.mp4', type: 'video', createdAt: 100, sourceUrl: 'https://www.tiktok.com/v/2', author: { handle: '@alice' } },
     { url: '/media-files/c.jpg', type: 'image', createdAt: 200, author: { name: 'Carol' } },
 ];
 
@@ -84,6 +84,22 @@ describe('Favorites hierarchy (P1)', () => {
         // every click, so the pressed chip has to be re-found afterward
         // rather than re-checking the (now-discarded) pre-click node.
         expect(findVideoChip().getAttribute('aria-pressed')).toBe('true');
+    });
+
+    test('source and date filters narrow the current favorites', async () => {
+        const { elements } = await setUp();
+        const sources = elements['fav-source-filter'].children.map((o) => o.value);
+        expect(sources).toEqual(['', 'Local media', 'tiktok.com']);
+
+        elements['fav-source-filter'].value = 'Local media';
+        elements['fav-source-filter'].fireEvent('change');
+        expect(cardUrls(elements)).toEqual(['/media-files/c.jpg']);
+
+        elements['fav-source-filter'].value = '';
+        elements['fav-source-filter'].fireEvent('change');
+        elements['fav-date-filter'].value = 'today';
+        elements['fav-date-filter'].fireEvent('change');
+        expect(cardUrls(elements)).toEqual(['/media-files/a.jpg']);
     });
 
     test('empty state distinguishes "no favorites" from "no favorites match the filters"', async () => {

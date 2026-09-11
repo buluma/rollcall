@@ -1,4 +1,5 @@
 "use strict";
+/* global readBrowseContext, writeBrowseContext, renderGridSkeleton, clearGridSkeleton */
 /* exported setTagFilterTo */
 // setTagFilterTo has no caller inside this file — it exists only for
 // command-palette.js's window.setTagFilterTo(), unlike switchTab/
@@ -55,11 +56,15 @@ const mediaDateIndicatorEl = document.getElementById("media-date-indicator");
 const personsLoadMoreBtn = document.getElementById("persons-load-more");
 const mediaLoadMoreBtn = document.getElementById("media-load-more");
 const photoSearchInput = document.getElementById("photo-search");
+const mediaSortSelect = document.getElementById("media-sort");
+const mediaDensitySelect = document.getElementById("media-density");
 const favPill = document.getElementById("fav-pill");
 const favMediaGrid = document.getElementById("fav-media-grid");
 const favEmptyState = document.getElementById("fav-empty-state");
 const favSortSelect = document.getElementById("fav-sort");
 const favPersonFilterSelect = document.getElementById("fav-person-filter");
+const favSourceFilterSelect = document.getElementById("fav-source-filter");
+const favDateFilterSelect = document.getElementById("fav-date-filter");
 const favTypeFilterEl = document.getElementById("fav-type-filter");
 const albumsGrid = document.getElementById("albums-grid");
 const albumsEmptyState = document.getElementById("albums-empty-state");
@@ -95,6 +100,9 @@ const overviewCounter = document.getElementById("overview-counter");
 const overviewPrevBtn = document.getElementById("overview-prev");
 const overviewNextBtn = document.getElementById("overview-next");
 const overviewEmptyState = document.getElementById("overview-empty-state");
+const overviewPersonFilterSelect = document.getElementById("overview-person-filter");
+const overviewTypeFilterSelect = document.getElementById("overview-type-filter");
+const overviewFavoritesFilterCheckbox = document.getElementById("overview-favorites-filter");
 
 const PAGE_SIZE = 60;
 const OVERVIEW_DEFAULT_IMAGE_DURATION = 5000; // ms — flat per-image display time, see plans/overview-media-player.md §3.2
@@ -120,8 +128,12 @@ let favoriteMediaFiles = [];
 let favSort = "date-desc"; // "date-desc" | "date-asc" | "person"
 let favTypeFilter = null; // null | "image" | "video"
 let favPersonFilter = null; // null | the exact label renderFavPersonLabel() produced
+let favSourceFilter = null;
+let favDateFilter = null;
 let favVisibleFiles = []; // favoriteMediaFiles after favSort/favTypeFilter/favPersonFilter — what's actually on screen, so the lightbox opened from a card navigates the same set it was clicked from
 let photoSearchTerm = "";
+let mediaSort = "date-desc";
+let mediaDensity = "standard";
 let photoSearchDebounce = null;
 let mediaTags = [];
 let mediaTagFilter = null;
@@ -148,6 +160,7 @@ let followingLoaded = false; // distinguishes "never loaded" from "loaded, zero 
 // toggling shuffle off restore true chronological order rather than
 // whatever order the last shuffle left things in.
 let overviewBaseList = [];
+let overviewAllMedia = [];
 let overviewMediaList = [];
 let overviewCurrentIndex = 0;
 let overviewIsPlaying = false;
@@ -156,11 +169,74 @@ let overviewIsMuted = true; // starts muted, see loadOverviewMutePreference()
 let overviewIsShuffled = false; // see loadOverviewShufflePreference()
 let overviewImageDuration = OVERVIEW_DEFAULT_IMAGE_DURATION; // ms — user-adjustable via #overview-interval, see loadOverviewIntervalPreference()
 let overviewDisplayTimer = null; // setTimeout for the current item's display duration
+let overviewPersonFilter = null;
+let overviewTypeFilter = null;
+let overviewFavoritesOnly = false;
 
 let personsRequestId = 0;
 let mediaRequestId = 0;
 let favMediaRequestId = 0;
 let mediaCoverage = { indexed: [], detected: [] };
+
+function saveBrowseState() {
+  writeBrowseContext({
+    activeTab,
+    searchTerm,
+    hideSingles: hideSinglesCheckbox.checked,
+    favoritesOnly: favoritesOnlyCheckbox.checked,
+    personsSort: personsSortSelect.value,
+    photoSearchTerm,
+    mediaTagFilter,
+    mediaCoverageFilter,
+    mediaSort,
+    mediaDensity,
+    favSort,
+    favTypeFilter,
+    favPersonFilter,
+    favSourceFilter,
+    favDateFilter,
+    overviewPersonFilter,
+    overviewTypeFilter,
+    overviewFavoritesOnly,
+    scrollY: window.scrollY || 0,
+    personOrder: persons.map((person) => person.id),
+  });
+}
+
+function restoreBrowseState() {
+  const state = readBrowseContext();
+  searchTerm = typeof state.searchTerm === "string" ? state.searchTerm : "";
+  searchInput.value = searchTerm;
+  if (typeof state.hideSingles === "boolean") hideSinglesCheckbox.checked = state.hideSingles;
+  if (typeof state.favoritesOnly === "boolean") favoritesOnlyCheckbox.checked = state.favoritesOnly;
+  if (["", "count"].includes(state.personsSort)) personsSortSelect.value = state.personsSort;
+  photoSearchTerm = typeof state.photoSearchTerm === "string" ? state.photoSearchTerm : "";
+  photoSearchInput.value = photoSearchTerm;
+  mediaTagFilter = typeof state.mediaTagFilter === "string" ? state.mediaTagFilter : null;
+  mediaCoverageFilter = ["faces", "no-faces", "unscanned"].includes(state.mediaCoverageFilter)
+    ? state.mediaCoverageFilter
+    : null;
+  mediaSort = ["date-desc", "date-asc", "name"].includes(state.mediaSort) ? state.mediaSort : "date-desc";
+  mediaSortSelect.value = mediaSort;
+  mediaDensity = ["compact", "standard", "comfortable"].includes(state.mediaDensity)
+    ? state.mediaDensity
+    : "standard";
+  mediaDensitySelect.value = mediaDensity;
+  mediaGrid.dataset.density = mediaDensity;
+  favSort = ["date-desc", "date-asc", "person"].includes(state.favSort) ? state.favSort : "date-desc";
+  favSortSelect.value = favSort;
+  favTypeFilter = ["image", "video"].includes(state.favTypeFilter) ? state.favTypeFilter : null;
+  favPersonFilter = typeof state.favPersonFilter === "string" ? state.favPersonFilter : null;
+  favSourceFilter = typeof state.favSourceFilter === "string" ? state.favSourceFilter : null;
+  favDateFilter = ["today", "week", "month", "older"].includes(state.favDateFilter) ? state.favDateFilter : null;
+  favDateFilterSelect.value = favDateFilter || "";
+  overviewPersonFilter = typeof state.overviewPersonFilter === "string" ? state.overviewPersonFilter : null;
+  overviewTypeFilter = ["image", "video"].includes(state.overviewTypeFilter) ? state.overviewTypeFilter : null;
+  overviewFavoritesOnly = Boolean(state.overviewFavoritesOnly);
+  overviewTypeFilterSelect.value = overviewTypeFilter || "";
+  overviewFavoritesFilterCheckbox.checked = overviewFavoritesOnly;
+  return state;
+}
 
 async function refreshStatus() {
   try {
@@ -276,6 +352,7 @@ const lightboxFavoriteOptions = {
 async function refreshMedia(reset = true) {
   const requestId = ++mediaRequestId;
   const offset = reset ? 0 : mediaOffset;
+  if (reset && mediaFiles.length === 0) renderGridSkeleton(mediaGrid, 10);
   if (!reset) mediaLoadMoreBtn.disabled = true;
   try {
     const term = encodeURIComponent(photoSearchTerm.trim());
@@ -285,8 +362,9 @@ async function refreshMedia(reset = true) {
     const coverageParam = mediaCoverageFilter
       ? `&coverage=${encodeURIComponent(mediaCoverageFilter)}`
       : "";
+    const sortParam = mediaSort === "date-desc" ? "" : `&sort=${encodeURIComponent(mediaSort)}`;
     const data = await fetchJson(
-      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${tagParam}${coverageParam}`,
+      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${tagParam}${coverageParam}${sortParam}`,
     );
     if (requestId !== mediaRequestId) return;
     mediaFiles = reset ? data.files || [] : mediaFiles.concat(data.files || []);
@@ -299,6 +377,7 @@ async function refreshMedia(reset = true) {
     if (requestId !== mediaRequestId) return;
     if (reset) mediaFiles = [];
     mediaGrid.innerHTML = "";
+    mediaGrid.setAttribute("aria-busy", "false");
     mediaEmptyState.hidden = false;
     mediaEmptyState.textContent = `Could not load media: ${err.message}`;
     mediaLoadMoreBtn.hidden = true;
@@ -325,6 +404,7 @@ async function refreshMediaTags() {
 // tag-click filter (see the comment on renderMediaCardMeta's onTagClick).
 function setTagFilter(tag) {
   mediaTagFilter = mediaTagFilter === tag ? null : tag;
+  saveBrowseState();
   refreshMedia(true);
 }
 
@@ -344,6 +424,7 @@ function setTagFilterTo(tag) {
   photoSearchTerm = "";
   photoSearchInput.value = "";
   mediaTagFilter = tag;
+  saveBrowseState();
   refreshMedia(true);
 }
 
@@ -425,6 +506,7 @@ function renderMediaCoverageFilterBar() {
     chip.onclick = () => {
       if (mediaCoverageFilter === value) return;
       mediaCoverageFilter = value;
+      saveBrowseState();
       renderMediaCoverageFilterBar();
       refreshMedia(true);
     };
@@ -497,8 +579,11 @@ function formatMonthYear(unixSeconds) {
 // stand in for everything else — real DOM node count stays bounded
 // regardless of library size, while scrollbar size/position (and the
 // load-more sentinel's real position below the grid) stay correct.
-const MEDIA_MIN_CARD_WIDTH = 200; // matches .media-grid's minmax(200px, 1fr)
-const MEDIA_GRID_GAP = 14; // matches .media-grid's gap
+function mediaGridMetrics() {
+  if (mediaDensity === "compact") return { minWidth: 150, gap: 10 };
+  if (mediaDensity === "comfortable") return { minWidth: 260, gap: 18 };
+  return { minWidth: 200, gap: 14 };
+}
 const MEDIA_OVERSCAN_ROWS = 4;
 const MEDIA_DEFAULT_ROW_HEIGHT = 360; // refined per-row once actually measured
 
@@ -546,9 +631,8 @@ function mediaColumnsPerRow() {
   // decide column count from container width — has to match, or rows here
   // won't correspond to the grid's actual visual rows.
   const width = mediaGrid.clientWidth || 0;
-  const cols = Math.floor(
-    (width + MEDIA_GRID_GAP) / (MEDIA_MIN_CARD_WIDTH + MEDIA_GRID_GAP),
-  );
+  const { minWidth, gap } = mediaGridMetrics();
+  const cols = Math.floor((width + gap) / (minWidth + gap));
   return Math.max(1, cols);
 }
 
@@ -588,15 +672,17 @@ function buildMediaRows() {
     }
   };
   for (const file of mediaFiles) {
-    const dayKey = mediaDayKey(file.createdAt);
-    if (dayKey !== null && dayKey !== lastDayKey) {
-      flush();
-      rows.push({
-        type: "header",
-        label: formatDayHeader(file.createdAt) || "",
-        monthYear: formatMonthYear(file.createdAt) || "",
-      });
-      lastDayKey = dayKey;
+    if (mediaSort !== "name") {
+      const dayKey = mediaDayKey(file.createdAt);
+      if (dayKey !== null && dayKey !== lastDayKey) {
+        flush();
+        rows.push({
+          type: "header",
+          label: formatDayHeader(file.createdAt) || "",
+          monthYear: formatMonthYear(file.createdAt) || "",
+        });
+        lastDayKey = dayKey;
+      }
     }
     currentRowFiles.push(file);
     if (currentRowFiles.length === columns) flush();
@@ -709,7 +795,7 @@ function measureMediaRow(index) {
   mediaRowHeights[index] =
     row.type === "header"
       ? els[0].offsetHeight + (index > 0 ? 6 : 0)
-      : els[0].offsetHeight + MEDIA_GRID_GAP;
+      : els[0].offsetHeight + mediaGridMetrics().gap;
 }
 
 // Mounts real DOM for whichever rows now fall within the viewport (+
@@ -797,6 +883,8 @@ function handleMediaResize() {
 window.addEventListener("resize", handleMediaResize, { passive: true });
 
 function renderMedia() {
+  clearGridSkeleton(mediaGrid);
+  mediaGrid.setAttribute("aria-busy", "false");
   mediaEmptyState.hidden = mediaFiles.length > 0;
   mediaEmptyState.textContent = mediaTagFilter
     ? `No media matches ${mediaTagFilter}.`
@@ -905,7 +993,7 @@ async function bulkFavoriteSelectedMedia() {
 // section), so scanning real elements the way this used to would go
 // stale mid-scroll.
 function updateMediaDateIndicator() {
-  if (activeTab !== "photos" || !mediaRows.length) {
+  if (activeTab !== "photos" || mediaSort === "name" || !mediaRows.length) {
     mediaDateIndicatorEl.hidden = true;
     return;
   }
@@ -942,6 +1030,7 @@ window.addEventListener(
   },
   { passive: true },
 );
+window.addEventListener("pagehide", saveBrowseState);
 
 function renderMediaCard(file) {
   const openThisFile = () => {
@@ -982,15 +1071,18 @@ function renderMediaCard(file) {
 async function refreshFavMedia(reset = true) {
   const requestId = ++favMediaRequestId;
   if (!reset) return;
+  if (favoriteMediaFiles.length === 0) renderGridSkeleton(favMediaGrid, 10);
   try {
     const data = await fetchJson("/api/media/favorites/media");
     if (requestId !== favMediaRequestId) return;
     favoriteMediaFiles = data.media || [];
     renderFavTypeFilterBar();
+    renderFavSourceFilterOptions();
     renderFavMedia();
   } catch (err) {
     if (requestId !== favMediaRequestId) return;
     favMediaGrid.innerHTML = "";
+    favMediaGrid.setAttribute("aria-busy", "false");
     favEmptyState.hidden = false;
     favEmptyState.textContent = `Could not load favorites: ${err.message}`;
   }
@@ -1004,11 +1096,17 @@ function favPersonLabel(file) {
   return file.author?.handle || file.author?.name || "Unknown";
 }
 
+function favSourceLabel(file) {
+  if (!file.sourceUrl) return "Local media";
+  const match = String(file.sourceUrl).match(/^https?:\/\/([^/]+)/i);
+  return match ? match[1].replace(/^www\./, "") : "Other source";
+}
+
 function renderFavPersonFilterOptions() {
   const labels = Array.from(new Set(favoriteMediaFiles.map(favPersonLabel))).sort(
     (a, b) => a.localeCompare(b),
   );
-  const current = favPersonFilterSelect.value;
+  const current = favPersonFilter || favPersonFilterSelect.value;
   favPersonFilterSelect.innerHTML = "";
   const allOpt = document.createElement("option");
   allOpt.value = "";
@@ -1024,6 +1122,41 @@ function renderFavPersonFilterOptions() {
   // this favorites set (e.g. that person's last favorite got unfavorited).
   favPersonFilterSelect.value = labels.includes(current) ? current : "";
   favPersonFilter = favPersonFilterSelect.value || null;
+}
+
+function renderFavSourceFilterOptions() {
+  const labels = Array.from(new Set(favoriteMediaFiles.map(favSourceLabel))).sort(
+    (a, b) => a.localeCompare(b),
+  );
+  const current = favSourceFilter || favSourceFilterSelect.value;
+  favSourceFilterSelect.innerHTML = "";
+  const allOpt = document.createElement("option");
+  allOpt.value = "";
+  allOpt.textContent = "All sources";
+  favSourceFilterSelect.appendChild(allOpt);
+  for (const label of labels) {
+    const opt = document.createElement("option");
+    opt.value = label;
+    opt.textContent = label;
+    favSourceFilterSelect.appendChild(opt);
+  }
+  favSourceFilterSelect.value = labels.includes(current) ? current : "";
+  favSourceFilter = favSourceFilterSelect.value || null;
+}
+
+function favoriteMatchesDate(file) {
+  if (!favDateFilter) return true;
+  const timestamp = Number(file.createdAt || 0) * 1000;
+  const age = Date.now() - timestamp;
+  const day = 24 * 60 * 60 * 1000;
+  if (favDateFilter === "today") {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    return timestamp >= start.getTime();
+  }
+  if (favDateFilter === "week") return age >= 0 && age <= 7 * day;
+  if (favDateFilter === "month") return age >= 0 && age <= 30 * day;
+  return age > 30 * day;
 }
 
 const FAV_TYPE_OPTIONS = [
@@ -1044,6 +1177,7 @@ function renderFavTypeFilterBar() {
     chip.addEventListener("click", () => {
       if (favTypeFilter === value) return;
       favTypeFilter = value;
+      saveBrowseState();
       renderFavTypeFilterBar();
       renderFavMedia();
     });
@@ -1057,6 +1191,8 @@ function getVisibleFavMedia() {
   if (favPersonFilter) {
     list = list.filter((f) => favPersonLabel(f) === favPersonFilter);
   }
+  if (favSourceFilter) list = list.filter((f) => favSourceLabel(f) === favSourceFilter);
+  list = list.filter(favoriteMatchesDate);
   list = list.slice();
   if (favSort === "date-asc") {
     list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -1072,6 +1208,7 @@ function renderFavMedia() {
   renderFavPersonFilterOptions();
   favVisibleFiles = getVisibleFavMedia();
   favMediaGrid.innerHTML = "";
+  favMediaGrid.setAttribute("aria-busy", "false");
   favEmptyState.hidden = favVisibleFiles.length > 0;
   favEmptyState.textContent = favoriteMediaFiles.length
     ? "No favorites match the selected filters."
@@ -1343,6 +1480,7 @@ async function bulkDeleteSelectedDuplicates() {
 async function refreshPersons(reset = true) {
   const offset = reset ? 0 : personsOffset;
   const requestId = ++personsRequestId;
+  if (reset && persons.length === 0) renderGridSkeleton(grid, 10);
   if (!reset) personsLoadMoreBtn.disabled = true;
   try {
     const term = encodeURIComponent(searchTerm.trim());
@@ -1364,6 +1502,7 @@ async function refreshPersons(reset = true) {
     if (requestId !== personsRequestId) return;
     statusBar.classList.add("error");
     statusBar.textContent = `Could not load persons: ${err.message}`;
+    grid.setAttribute("aria-busy", "false");
   } finally {
     if (requestId === personsRequestId) personsLoadMoreBtn.disabled = false;
   }
@@ -1454,6 +1593,10 @@ function renderDuplicateSuggestions(suggestions) {
   reviewEmptyState.hidden = visible.length !== 0;
   reviewCount.hidden = visible.length === 0;
   reviewCount.textContent = String(visible.length);
+  reviewCount.setAttribute(
+    "aria-label",
+    `${visible.length} possible duplicate${visible.length === 1 ? "" : "s"} to review`,
+  );
 
   for (const s of visible) {
     const row = document.createElement("div");
@@ -1514,6 +1657,7 @@ function renderDuplicateSuggestions(suggestions) {
 function renderPersons() {
   buildMergeDatalist();
   grid.innerHTML = "";
+  grid.setAttribute("aria-busy", "false");
   emptyState.hidden = persons.length > 0;
   emptyState.textContent =
     personsTotal === 0
@@ -1541,6 +1685,7 @@ function renderPersonCard(person) {
   img.setAttribute("role", "button");
   img.title = `View all media for ${person.name || person.id}`;
   const openDetail = () => {
+    saveBrowseState();
     window.location.href = `/person.html?id=${encodeURIComponent(person.id)}`;
   };
   img.addEventListener("click", openDetail);
@@ -2321,12 +2466,13 @@ async function downloadFollowingProfile(username, button, statusEl) {
 
 searchInput.addEventListener("input", (e) => {
   searchTerm = e.target.value;
+  saveBrowseState();
   clearTimeout(searchDebounce);
   searchDebounce = setTimeout(() => refreshPersons(true), 300);
 });
-hideSinglesCheckbox.addEventListener("change", () => refreshPersons(true));
-favoritesOnlyCheckbox.addEventListener("change", () => refreshPersons(true));
-personsSortSelect.addEventListener("change", () => refreshPersons(true));
+hideSinglesCheckbox.addEventListener("change", () => { saveBrowseState(); refreshPersons(true); });
+favoritesOnlyCheckbox.addEventListener("change", () => { saveBrowseState(); refreshPersons(true); });
+personsSortSelect.addEventListener("change", () => { saveBrowseState(); refreshPersons(true); });
 personsLoadMoreBtn.addEventListener("click", () => refreshPersons(false));
 
 // Infinite scroll for the persons grid — same approach as the media
@@ -2368,6 +2514,7 @@ mediaLoadMoreObserver.observe(mediaLoadMoreBtn);
 
 photoSearchInput.addEventListener("input", (e) => {
   photoSearchTerm = e.target.value;
+  saveBrowseState();
   clearTimeout(photoSearchDebounce);
   photoSearchDebounce = setTimeout(() => {
     refreshMedia(true);
@@ -2384,11 +2531,36 @@ favPill.addEventListener("click", () => switchTab("favorites"));
 
 favSortSelect.addEventListener("change", () => {
   favSort = favSortSelect.value;
+  saveBrowseState();
   renderFavMedia();
 });
 favPersonFilterSelect.addEventListener("change", () => {
   favPersonFilter = favPersonFilterSelect.value || null;
+  saveBrowseState();
   renderFavMedia();
+});
+favSourceFilterSelect.addEventListener("change", () => {
+  favSourceFilter = favSourceFilterSelect.value || null;
+  saveBrowseState();
+  renderFavMedia();
+});
+favDateFilterSelect.addEventListener("change", () => {
+  favDateFilter = favDateFilterSelect.value || null;
+  saveBrowseState();
+  renderFavMedia();
+});
+mediaSortSelect.addEventListener("change", () => {
+  mediaSort = mediaSortSelect.value;
+  saveBrowseState();
+  refreshMedia(true);
+});
+mediaDensitySelect.addEventListener("change", () => {
+  mediaDensity = mediaDensitySelect.value;
+  mediaGrid.dataset.density = mediaDensity;
+  mediaRowHeights = [];
+  mediaRowKeys = [];
+  saveBrowseState();
+  renderMedia();
 });
 
 mediaSelectToggle.addEventListener("click", () =>
@@ -2430,8 +2602,19 @@ wireSidebarToggle();
 const sidebarItems = document.querySelectorAll(".sidebar-item");
 const tabContents = document.querySelectorAll(".tab-content");
 
+function nextTabRenderBoundary() {
+  return new Promise((resolve) => {
+    if (typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(() => resolve());
+    } else {
+      resolve();
+    }
+  });
+}
+
 function switchTab(tab) {
   activeTab = tab;
+  saveBrowseState();
   sidebarItems.forEach((item) => {
     const isActive = item.dataset.tab === tab;
     item.classList.toggle("active", isActive);
@@ -2448,25 +2631,26 @@ function switchTab(tab) {
   });
   if (tab !== "photos") updateMediaDateIndicator(); // hides it immediately
 
+  let loader = Promise.resolve();
   if (tab === "people") {
-    refreshPersons(true);
-    loadDuplicateSuggestions();
+    loader = Promise.all([refreshPersons(true), loadDuplicateSuggestions()]);
   } else if (tab === "review") {
-    loadDuplicateSuggestions();
+    loader = loadDuplicateSuggestions();
   } else if (tab === "photos") {
-    refreshMedia(true);
+    loader = refreshMedia(true);
   } else if (tab === "favorites") {
-    refreshFavMedia(true);
+    loader = refreshFavMedia(true);
   } else if (tab === "albums") {
-    loadAlbums();
+    loader = loadAlbums();
   } else if (tab === "duplicates") {
     renderDuplicates();
   } else if (tab === "following") {
-    if (!followingLoaded) loadFollowing(true);
+    if (!followingLoaded) loader = loadFollowing(true);
   } else if (tab === "overview") {
-    startOverview();
+    loader = startOverview();
   }
   if (tab !== "overview" && overviewIsPlaying) stopOverview();
+  return Promise.resolve(loader).then(nextTabRenderBoundary);
 }
 
 sidebarItems.forEach((item) => {
@@ -2671,8 +2855,70 @@ async function loadOverviewMedia() {
     const total = typeof data.total === "number" ? data.total : files.length;
     if (!data.files || !data.files.length || offset >= total) break;
   }
-  overviewBaseList = files;
-  overviewMediaList = overviewIsShuffled ? shuffleArray(files) : files;
+  overviewAllMedia = files;
+  renderOverviewPersonFilterOptions();
+  applyOverviewFilters(false);
+}
+
+function overviewPersonLabel(file) {
+  return file.author?.handle || file.author?.name || "Unknown";
+}
+
+function renderOverviewPersonFilterOptions() {
+  const labels = Array.from(new Set(overviewAllMedia.map(overviewPersonLabel))).sort(
+    (a, b) => a.localeCompare(b),
+  );
+  overviewPersonFilterSelect.innerHTML = "";
+  const allOpt = document.createElement("option");
+  allOpt.value = "";
+  allOpt.textContent = "All people";
+  overviewPersonFilterSelect.appendChild(allOpt);
+  for (const label of labels) {
+    const opt = document.createElement("option");
+    opt.value = label;
+    opt.textContent = label;
+    overviewPersonFilterSelect.appendChild(opt);
+  }
+  overviewPersonFilterSelect.value = labels.includes(overviewPersonFilter)
+    ? overviewPersonFilter
+    : "";
+  overviewPersonFilter = overviewPersonFilterSelect.value || null;
+}
+
+function applyOverviewFilters(renderCurrent = true) {
+  const currentUrl = overviewMediaList[overviewCurrentIndex]?.url;
+  overviewBaseList = overviewAllMedia.filter((file) => {
+    if (overviewPersonFilter && overviewPersonLabel(file) !== overviewPersonFilter) return false;
+    if (overviewTypeFilter && file.type !== overviewTypeFilter) return false;
+    return !overviewFavoritesOnly || favoriteUrls.has(file.url);
+  });
+  overviewMediaList = overviewIsShuffled
+    ? shuffleArray(overviewBaseList)
+    : overviewBaseList.slice();
+  const retained = overviewMediaList.findIndex((file) => file.url === currentUrl);
+  overviewCurrentIndex = retained >= 0 ? retained : 0;
+  overviewEmptyState.hidden = overviewMediaList.length > 0;
+  overviewEmptyState.textContent = overviewAllMedia.length
+    ? "No media matches the selected Overview filters."
+    : "No media to play yet — download something or drop files into ROLLCALL_MEDIA_DIR.";
+  if (!overviewMediaList.length) {
+    clearOverviewTimer();
+    overviewVideo.pause();
+    overviewVideo.hidden = true;
+    overviewImage.hidden = true;
+    overviewCaption.hidden = true;
+    overviewCounter.textContent = "0 / 0";
+  } else if (renderCurrent && activeTab === "overview" && overviewIsPlaying) {
+    renderOverviewItem();
+  }
+}
+
+function updateOverviewFilters() {
+  overviewPersonFilter = overviewPersonFilterSelect.value || null;
+  overviewTypeFilter = overviewTypeFilterSelect.value || null;
+  overviewFavoritesOnly = overviewFavoritesFilterCheckbox.checked;
+  saveBrowseState();
+  applyOverviewFilters();
 }
 
 function getItemDuration(file) {
@@ -2832,7 +3078,7 @@ async function startOverview() {
   updateOverviewShuffleBtn();
   loadOverviewIntervalPreference();
   updateOverviewPlayBtn();
-  if (!overviewBaseList.length) {
+  if (!overviewAllMedia.length) {
     try {
       await loadOverviewMedia();
     } catch (err) {
@@ -2905,6 +3151,9 @@ overviewFullscreenBtn.addEventListener("click", toggleOverviewFullscreen);
 overviewIntervalSelect.addEventListener("change", updateOverviewIntervalFromSelect);
 overviewPrevBtn.addEventListener("click", overviewPrev);
 overviewNextBtn.addEventListener("click", overviewNext);
+overviewPersonFilterSelect.addEventListener("change", updateOverviewFilters);
+overviewTypeFilterSelect.addEventListener("change", updateOverviewFilters);
+overviewFavoritesFilterCheckbox.addEventListener("change", updateOverviewFilters);
 
 // Same letter-key aliases the lightbox already uses (ArrowLeft/p,
 // ArrowRight/n, Space/k) — scoped to the Overview tab only, guarded against
@@ -2943,6 +3192,15 @@ document.addEventListener("keydown", (e) => {
 
 // ── Init ──
 (async function init() {
+  const params = new URLSearchParams(window.location.search);
+  const browseState = restoreBrowseState();
+  const revealUrl = params.get("reveal");
+  if (revealUrl) {
+    photoSearchTerm = decodeURIComponent(revealUrl.split("/").pop() || revealUrl);
+    photoSearchInput.value = photoSearchTerm;
+    mediaTagFilter = null;
+    mediaCoverageFilter = null;
+  }
   resyncStoredToken();
   await refreshStatus();
   await refreshCoverage();
@@ -2954,10 +3212,9 @@ document.addEventListener("keydown", (e) => {
 
   // ?tab= lets another page's sidebar link straight into a tab here (e.g.
   // person.html's "Library" link) — People stays the default with no param.
-  const params = new URLSearchParams(window.location.search);
-  const requestedTab = params.get("tab");
-  if (["photos", "albums", "favorites", "duplicates", "following", "overview"].includes(requestedTab)) {
-    switchTab(requestedTab);
+  const requestedTab = params.get("tab") || browseState.activeTab;
+  if (["people", "review", "photos", "albums", "favorites", "duplicates", "following", "overview"].includes(requestedTab)) {
+    await switchTab(requestedTab);
   }
 
   // ?tag= is the Photos-tab equivalent — lets the command palette (see
@@ -2976,5 +3233,9 @@ document.addEventListener("keydown", (e) => {
   // (its "if" only switches away from it), so this just needs to focus.
   if (params.get("focus") === "search") {
     searchInput.focus();
+  }
+
+  if ((params.get("restore") === "1" || !params.has("tab")) && Number.isFinite(browseState.scrollY)) {
+    window.scrollTo?.(0, browseState.scrollY);
   }
 })();

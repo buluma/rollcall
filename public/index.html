@@ -22,9 +22,9 @@
                 <span class="sidebar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg></span>
                 <span class="sidebar-label">People</span>
             </button>
-            <button class="sidebar-item" data-tab="review">
+            <button class="sidebar-item" data-tab="review" title="Review possible duplicate people">
                 <span class="sidebar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg></span>
-                <span class="sidebar-label">Review <span id="review-count" class="sidebar-count" hidden></span></span>
+                <span class="sidebar-label">Review <span id="review-count" class="sidebar-count" aria-live="polite" hidden></span></span>
             </button>
             <button class="sidebar-item" data-tab="photos">
                 <span class="sidebar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z"/><circle cx="12" cy="12.5" r="3.2"/></svg></span>
@@ -38,15 +38,15 @@
                 <span class="sidebar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.9 6.4.6-4.8 4.3 1.4 6.3L12 16.9 6.4 20.1l1.4-6.3-4.8-4.3 6.4-.6L12 3z"/></svg></span>
                 <span class="sidebar-label">Favorites</span>
             </button>
-            <button class="sidebar-item" data-tab="duplicates">
+            <button class="sidebar-item" data-tab="duplicates" title="Find duplicate media files">
                 <span class="sidebar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></span>
                 <span class="sidebar-label">Duplicates</span>
             </button>
-            <button class="sidebar-item" data-tab="following">
+            <button class="sidebar-item" data-tab="following" title="Browse accounts followed by a TikTok profile">
                 <span class="sidebar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.2 2.7-5 6-5s6 1.8 6 5"/><circle cx="17.5" cy="9" r="2.6"/><path d="M15 19c.2-2.6 1.8-4 3.8-4.4"/></svg></span>
                 <span class="sidebar-label">Following</span>
             </button>
-            <button class="sidebar-item" data-tab="overview">
+            <button class="sidebar-item" data-tab="overview" title="Play a hands-off slideshow of your library">
                 <span class="sidebar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5v-7z"/></svg></span>
                 <span class="sidebar-label">Overview</span>
             </button>
@@ -109,6 +109,16 @@
                     <div class="tab-toolbar-left">
                         <input id="photo-search" type="search" class="search-input" placeholder="Search media&#8230;" />
                         <button id="fav-pill" class="favorite-pill" title="Open the Favorites tab">&#9733; Favorites</button>
+                        <select id="media-sort" aria-label="Sort library media">
+                            <option value="date-desc" selected>Newest first</option>
+                            <option value="date-asc">Oldest first</option>
+                            <option value="name">Filename A–Z</option>
+                        </select>
+                        <select id="media-density" aria-label="Library grid density">
+                            <option value="compact">Compact</option>
+                            <option value="standard" selected>Standard</option>
+                            <option value="comfortable">Comfortable</option>
+                        </select>
                     </div>
                     <div class="tab-toolbar-right">
                         <button id="media-select-toggle" class="select-toggle" aria-pressed="false">Select</button>
@@ -149,6 +159,16 @@
                     <select id="fav-person-filter" aria-label="Filter favorites by person">
                         <option value="" selected>All people</option>
                     </select>
+                    <select id="fav-source-filter" aria-label="Filter favorites by source">
+                        <option value="" selected>All sources</option>
+                    </select>
+                    <select id="fav-date-filter" aria-label="Filter favorites by date">
+                        <option value="" selected>Any date</option>
+                        <option value="today">Today</option>
+                        <option value="week">Last 7 days</option>
+                        <option value="month">Last 30 days</option>
+                        <option value="older">Older</option>
+                    </select>
                 </div>
                 <div id="fav-type-filter" class="tag-list-bar"></div>
                 <section id="fav-media-grid" class="media-grid"></section>
@@ -181,6 +201,20 @@
 
             <div class="tab-content" id="tab-overview">
                 <p class="overview-intro">A hands-off slideshow of your whole library &#8212; sit back and watch, or use the controls below to pause, skip, or shuffle.</p>
+                <div class="overview-filters" aria-label="Overview filters">
+                    <select id="overview-person-filter" aria-label="Filter Overview by person">
+                        <option value="" selected>All people</option>
+                    </select>
+                    <select id="overview-type-filter" aria-label="Filter Overview by media type">
+                        <option value="" selected>Photos and videos</option>
+                        <option value="image">Photos</option>
+                        <option value="video">Videos</option>
+                    </select>
+                    <label class="checkbox-label">
+                        <input id="overview-favorites-filter" type="checkbox" />
+                        Favorites only
+                    </label>
+                </div>
                 <div class="overview-player" id="overview-player">
                     <div class="overview-media-container media-viewer-stage" id="overview-media-container">
                         <video id="overview-video" muted playsinline hidden></video>

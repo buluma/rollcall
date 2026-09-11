@@ -386,6 +386,59 @@ describe("GET /api/media/media-list ?person= filter", () => {
   });
 });
 
+describe("media sorting", () => {
+  let tmpDir;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-sort-"));
+  });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  function sortedApp() {
+    return buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => {
+        out.push({ url: "/media-files/b.jpg", type: "image", createdAt: 200 });
+        out.push({ url: "/media-files/a.jpg", type: "image", createdAt: 100 });
+      },
+      getPersonWithFaces: () => ({
+        id: "p1",
+        name: "Alice",
+        mediaUrls: ["/media-files/b.jpg", "/media-files/a.jpg"],
+        faces: [],
+      }),
+    });
+  }
+
+  test("sorts the paginated Library result before slicing", async () => {
+    const res = await request(sortedApp()).get("/api/media/media-list?sort=name&limit=1");
+    expect(res.status).toBe(200);
+    expect(res.body.files.map((file) => file.url)).toEqual(["/media-files/a.jpg"]);
+    expect(res.body.total).toBe(2);
+  });
+
+  test("reverses the scanner's newest-first order for oldest-first", async () => {
+    const res = await request(sortedApp()).get("/api/media/media-list?sort=date-asc&limit=1");
+    expect(res.status).toBe(200);
+    expect(res.body.files.map((file) => file.url)).toEqual(["/media-files/a.jpg"]);
+  });
+
+  test("sorts person media by filename", async () => {
+    const res = await request(sortedApp()).get("/api/media/persons/p1?sort=name");
+    expect(res.status).toBe(200);
+    expect(res.body.files.map((file) => file.url)).toEqual([
+      "/media-files/a.jpg",
+      "/media-files/b.jpg",
+    ]);
+  });
+
+  test("rejects unsupported sort values", async () => {
+    const res = await request(sortedApp()).get("/api/media/media-list?sort=popular");
+    expect(res.status).toBe(400);
+  });
+});
+
 describe("GET /api/media/media-list ?search= matches metadata, not just filename", () => {
   let tmpDir;
   beforeEach(() => {

@@ -1,4 +1,5 @@
 "use strict";
+/* global readBrowseContext, writeBrowseContext, renderGridSkeleton */
 
 const titleEl = document.getElementById("person-title");
 const metaEl = document.getElementById("person-meta");
@@ -7,6 +8,10 @@ const errorEl = document.getElementById("person-error");
 const tagListEl = document.getElementById("person-tag-list");
 const tagFilterEl = document.getElementById("person-tag-filter");
 const gridEl = document.getElementById("person-media-grid");
+const mediaSortSelect = document.getElementById("person-media-sort");
+const typeFilterSelect = document.getElementById("person-type-filter");
+const mediaDensitySelect = document.getElementById("person-media-density");
+const backLink = document.getElementById("person-back-link");
 const emptyStateEl = document.getElementById("person-empty-state");
 const facesToggleEl = document.getElementById("person-faces-toggle");
 const facesGridEl = document.getElementById("person-faces-grid");
@@ -57,6 +62,41 @@ let pendingRejectIds = new Set(); // queued by the x key, cleared on confirm/can
 let favoriteUrls = new Set();
 let selectMode = false; // mirrors app.js's Library tab select mode, scoped to this person's own grid
 let selectedUrls = new Set();
+let mediaSort = "date-desc";
+let typeFilter = null;
+let mediaDensity = "standard";
+
+function restorePersonBrowseState() {
+  const state = readBrowseContext();
+  const requestedId = new URLSearchParams(window.location.search).get("id");
+  tagFilter = state.personId === requestedId && typeof state.personTagFilter === "string"
+    ? state.personTagFilter
+    : null;
+  mediaSort = ["date-desc", "date-asc", "name"].includes(state.personMediaSort)
+    ? state.personMediaSort
+    : "date-desc";
+  typeFilter = ["image", "video"].includes(state.personTypeFilter)
+    ? state.personTypeFilter
+    : null;
+  mediaDensity = ["compact", "standard", "comfortable"].includes(state.personMediaDensity)
+    ? state.personMediaDensity
+    : "standard";
+  mediaSortSelect.value = mediaSort;
+  typeFilterSelect.value = typeFilter || "";
+  mediaDensitySelect.value = mediaDensity;
+  gridEl.dataset.density = mediaDensity;
+  backLink.href = "/?restore=1";
+}
+
+function savePersonBrowseState() {
+  writeBrowseContext({
+    personId: currentPersonId || new URLSearchParams(window.location.search).get("id"),
+    personTagFilter: tagFilter,
+    personMediaSort: mediaSort,
+    personTypeFilter: typeFilter,
+    personMediaDensity: mediaDensity,
+  });
+}
 
 async function loadPersonNames() {
   try {
@@ -74,21 +114,26 @@ async function loadPersonNames() {
 // round trip through the grid; it just isn't guaranteed to match the
 // order that got you here.
 function wirePersonNav() {
-  const index = allPersonNames.findIndex((p) => p.id === currentPersonId);
+  const storedOrder = readBrowseContext().personOrder;
+  const byId = new Map(allPersonNames.map((person) => [person.id, person]));
+  const orderedPeople = Array.isArray(storedOrder) && storedOrder.includes(currentPersonId)
+    ? storedOrder.map((id) => byId.get(id)).filter(Boolean)
+    : allPersonNames;
+  const index = orderedPeople.findIndex((p) => p.id === currentPersonId);
   const hasPrev = index > 0;
-  const hasNext = index >= 0 && index < allPersonNames.length - 1;
-  prevPersonBtn.hidden = allPersonNames.length < 2;
-  nextPersonBtn.hidden = allPersonNames.length < 2;
+  const hasNext = index >= 0 && index < orderedPeople.length - 1;
+  prevPersonBtn.hidden = orderedPeople.length < 2;
+  nextPersonBtn.hidden = orderedPeople.length < 2;
   prevPersonBtn.disabled = !hasPrev;
   nextPersonBtn.disabled = !hasNext;
   prevPersonBtn.onclick = hasPrev
     ? () => {
-        window.location.href = `/person.html?id=${encodeURIComponent(allPersonNames[index - 1].id)}`;
+        window.location.href = `/person.html?id=${encodeURIComponent(orderedPeople[index - 1].id)}`;
       }
     : null;
   nextPersonBtn.onclick = hasNext
     ? () => {
-        window.location.href = `/person.html?id=${encodeURIComponent(allPersonNames[index + 1].id)}`;
+        window.location.href = `/person.html?id=${encodeURIComponent(orderedPeople[index + 1].id)}`;
       }
     : null;
 }
@@ -185,6 +230,7 @@ let loadPersonRequestId = 0;
 // would silently miss matches on later pages.
 function setTagFilter(tag) {
   tagFilter = tag;
+  savePersonBrowseState();
   loadPerson();
 }
 
@@ -622,11 +668,17 @@ facesCancelRejectBtn.addEventListener("click", cancelPendingRejects);
 
 function renderGrid() {
   gridEl.innerHTML = "";
-  emptyStateEl.hidden = currentFiles.length > 0;
+  gridEl.setAttribute("aria-busy", "false");
+  const visibleFiles = typeFilter
+    ? currentFiles.filter((file) => file.type === typeFilter)
+    : currentFiles;
+  emptyStateEl.hidden = visibleFiles.length > 0;
   emptyStateEl.textContent = tagFilter
     ? `No media matches ${tagFilter}.`
-    : "No media found for this person.";
-  for (const file of currentFiles) {
+    : typeFilter
+      ? "No media matches the selected type filter."
+      : "No media found for this person.";
+  for (const file of visibleFiles) {
     gridEl.appendChild(renderMediaCard(file));
   }
   renderTagListBar();
@@ -735,8 +787,11 @@ async function bulkFavoriteSelected() {
 function renderMediaCard(file) {
   emptyStateEl.hidden = true;
   const openThisFile = () => {
-    const clickedIndex = currentFiles.indexOf(file);
-    openLightbox(currentFiles, clickedIndex >= 0 ? clickedIndex : 0, {
+    const visibleFiles = typeFilter
+      ? currentFiles.filter((item) => item.type === typeFilter)
+      : currentFiles;
+    const clickedIndex = visibleFiles.indexOf(file);
+    openLightbox(visibleFiles, clickedIndex >= 0 ? clickedIndex : 0, {
       favorite: lightboxFavoriteOptions,
       delete: { onDelete: deleteCurrentPersonMediaFile },
     });
@@ -910,13 +965,14 @@ async function loadTiktokProfile(handle, requestId) {
 // wrong to render anyway.
 async function fetchAllPersonFiles(id, tag, isActive) {
   const tagQuery = tag ? `tag=${encodeURIComponent(tag)}&` : "";
+  const sortQuery = `sort=${encodeURIComponent(mediaSort)}&`;
   const files = [];
   let offset = 0;
   let person = null;
   for (;;) {
     if (!isActive()) return null;
     const page = await fetchJson(
-      `/api/media/persons/${encodeURIComponent(id)}?${tagQuery}limit=${PERSON_FILES_PAGE_SIZE}&offset=${offset}`,
+      `/api/media/persons/${encodeURIComponent(id)}?${tagQuery}${sortQuery}limit=${PERSON_FILES_PAGE_SIZE}&offset=${offset}`,
     );
     if (!person) person = page;
     files.push(...(page.files || []));
@@ -940,7 +996,7 @@ async function loadPerson() {
   }
 
   errorEl.hidden = true;
-  gridEl.innerHTML = "";
+  renderGridSkeleton(gridEl, 10);
   // Same reasoning as gridEl above — cleared unconditionally before the
   // fetch, not just on success, so a failure (most commonly this exact
   // person having just been deleted by rejectFaceDetection() removing
@@ -1035,6 +1091,7 @@ async function loadPerson() {
     titleSepEl.hidden = true;
     errorEl.hidden = false;
     errorEl.textContent = err.message;
+    gridEl.setAttribute("aria-busy", "false");
     renderTiktokProfile(null);
     prevPersonBtn.hidden = true;
     nextPersonBtn.hidden = true;
@@ -1178,6 +1235,29 @@ personFavoriteBtn.addEventListener("click", togglePersonFavorite);
 selectToggleBtn.addEventListener("click", () => setSelectMode(!selectMode));
 bulkFavoriteBtn.addEventListener("click", bulkFavoriteSelected);
 bulkDeleteBtn.addEventListener("click", bulkDeleteSelected);
+mediaSortSelect.addEventListener("change", () => {
+  mediaSort = mediaSortSelect.value;
+  savePersonBrowseState();
+  loadPerson();
+});
+typeFilterSelect.addEventListener("change", () => {
+  typeFilter = typeFilterSelect.value || null;
+  const visibleUrls = new Set(
+    currentFiles
+      .filter((file) => !typeFilter || file.type === typeFilter)
+      .map((file) => file.url),
+  );
+  for (const url of selectedUrls) {
+    if (!visibleUrls.has(url)) selectedUrls.delete(url);
+  }
+  savePersonBrowseState();
+  renderGrid();
+});
+mediaDensitySelect.addEventListener("change", () => {
+  mediaDensity = mediaDensitySelect.value;
+  gridEl.dataset.density = mediaDensity;
+  savePersonBrowseState();
+});
 
 // "/" jumps to the People tab's search box (see app.js) — this page has
 // no local search input, so it's a full navigation. app.js's init reads
@@ -1236,6 +1316,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+restorePersonBrowseState();
 resyncStoredToken();
 wireSidebarToggle();
 startSidebarJobsPolling();
