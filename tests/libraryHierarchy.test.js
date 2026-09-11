@@ -41,8 +41,23 @@ function fetchFor({ coverage, libraryTotal, failTotal } = {}) {
 describe('Library hierarchy (P1)', () => {
     test('toolbar splits search/favorites left from select/add-media right', () => {
         const html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
-        expect(html).toMatch(/<div class="tab-toolbar-left">[\s\S]*photo-search[\s\S]*fav-pill[\s\S]*<\/div>/);
-        expect(html).toMatch(/<div class="tab-toolbar-right">[\s\S]*media-select-toggle[\s\S]*add-media-btn[\s\S]*<\/div>/);
+
+        // Non-greedy and anchored to each group's own closing </div> — a
+        // greedy [\s\S]* would happily match all the way to the last
+        // </div> in the file, so this would "pass" even if photo-search/
+        // fav-pill weren't actually inside .tab-toolbar-left at all.
+        const leftMatch = html.match(/<div class="tab-toolbar-left">([\s\S]*?)<\/div>/);
+        const rightMatch = html.match(/<div class="tab-toolbar-right">([\s\S]*?)<\/div>/);
+        expect(leftMatch).not.toBeNull();
+        expect(rightMatch).not.toBeNull();
+
+        const left = leftMatch[1];
+        const right = rightMatch[1];
+        expect(left).toContain('id="photo-search"');
+        expect(left).toContain('id="fav-pill"');
+        expect(left).toContain('title="Open the Favorites tab"');
+        expect(right).toContain('id="media-select-toggle"');
+        expect(right).toContain('id="add-media-btn"');
     });
 
     test('coverage summary reports total/with-faces/without-faces/unscanned', async () => {
