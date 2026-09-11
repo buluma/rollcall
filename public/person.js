@@ -213,21 +213,6 @@ async function toggleFav(file) {
     } else {
       favoriteUrls.delete(url);
     }
-    // Compare dataset.url in JS rather than interpolating the raw url into
-    // a CSS attribute selector — a url containing a literal `"` would
-    // otherwise break (or, worse, redirect) the selector.
-    const card = Array.from(gridEl.children).find(
-      (el) => el.dataset.url === url,
-    );
-    if (card) {
-      const btn = card.querySelector(".fav-btn");
-      if (btn) {
-        btn.textContent = favoriteUrls.has(url) ? "★" : "☆";
-        btn.title = favoriteUrls.has(url)
-          ? "Remove from favorites"
-          : "Add to favorites";
-      }
-    }
   } catch (err) {
     showToast(`Favorite toggle failed: ${err.message}`, "error");
   }
@@ -651,6 +636,7 @@ function setSelectMode(on) {
   if (!on) selectedUrls.clear();
   selectToggleBtn.textContent = on ? "Cancel" : "Select";
   selectToggleBtn.classList.toggle("active", on);
+  selectToggleBtn.setAttribute("aria-pressed", String(on));
   renderGrid();
 }
 
@@ -742,23 +728,6 @@ async function bulkFavoriteSelected() {
 
 function renderMediaCard(file) {
   emptyStateEl.hidden = true;
-  const card = document.createElement("div");
-  card.className = "media-card";
-  // toggleFav() looks the card back up by this after the favorite POST
-  // resolves, to patch its star in place — without it the lookup always
-  // missed, so only the (stale, pre-toggle) synchronous update below ever
-  // ran and the star never actually changed until the page was reloaded.
-  card.dataset.url = file.url;
-
-  const thumb = document.createElement("div");
-  thumb.className =
-    file.type === "video" ? "media-thumb is-video" : "media-thumb";
-  thumb.tabIndex = 0;
-  thumb.setAttribute("role", "button");
-  thumb.setAttribute(
-    "aria-label",
-    `Open ${file.type === "video" ? "video" : "image"} ${decodeURIComponent(file.url.split("/").pop() || file.url)}`,
-  );
   const openThisFile = () => {
     const clickedIndex = currentFiles.indexOf(file);
     openLightbox(currentFiles, clickedIndex >= 0 ? clickedIndex : 0, {
@@ -769,72 +738,25 @@ function renderMediaCard(file) {
 
   // Select mode swaps the thumb's click from "open lightbox" to "toggle
   // selection" — same pattern as app.js's Library tab.
-  let checkbox = null;
   const toggleSelected = () => {
     if (selectedUrls.has(file.url)) selectedUrls.delete(file.url);
     else selectedUrls.add(file.url);
-    card.classList.toggle("selected", selectedUrls.has(file.url));
-    if (checkbox) checkbox.checked = selectedUrls.has(file.url);
     updateBulkBar();
+    return selectedUrls.has(file.url);
   };
-  if (selectMode) {
-    checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.className = "media-select-checkbox";
-    checkbox.checked = selectedUrls.has(file.url);
-    checkbox.setAttribute("aria-label", "Select this file");
-    checkbox.addEventListener("click", (e) => e.stopPropagation());
-    checkbox.addEventListener("change", toggleSelected);
-    thumb.appendChild(checkbox);
-    card.classList.toggle("selected", selectedUrls.has(file.url));
-  }
-
-  thumb.appendChild(buildMediaThumbEl(file));
-  thumb.addEventListener("click", () => {
-    if (selectMode) toggleSelected();
-    else openThisFile();
+  return buildMediaCard(file, {
+    onOpen: openThisFile,
+    onTagClick: setTagFilter,
+    selection: {
+      enabled: selectMode,
+      isSelected: () => selectedUrls.has(file.url),
+      onToggle: toggleSelected,
+    },
+    favorite: {
+      isFavorite: () => favoriteUrls.has(file.url),
+      onToggle: () => toggleFav(file),
+    },
   });
-  thumb.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      if (selectMode) toggleSelected();
-      else openThisFile();
-    }
-  });
-  card.appendChild(thumb);
-
-  const row = document.createElement("div");
-  row.className = "media-row";
-
-  const favBtn = document.createElement("button");
-  favBtn.className = "fav-btn";
-  favBtn.textContent = favoriteUrls.has(file.url) ? "★" : "☆";
-  favBtn.title = favoriteUrls.has(file.url)
-    ? "Remove from favorites"
-    : "Add to favorites";
-  favBtn.onclick = (e) => {
-    e.stopPropagation();
-    // toggleFav() is async and patches this button itself (via
-    // card.dataset.url) once the favorite POST resolves — no synchronous
-    // update here, favoriteUrls hasn't been mutated yet at this point.
-    toggleFav(file);
-  };
-  row.appendChild(favBtn);
-  // No standalone per-card Delete here — same reasoning as app.js's
-  // Library tab: select mode + the bulk-delete bar (updateBulkBar/
-  // #person-bulk-delete) covers single-file deletes too.
-
-  card.appendChild(row);
-
-  // Wrapped so app.css can collapse author/stats/caption/tags/date to a
-  // sliver by default and reveal them on hover/focus — same declutter as
-  // app.js's Library cards.
-  const metaWrap = document.createElement("div");
-  metaWrap.className = "media-card-meta";
-  metaWrap.appendChild(renderMediaCardMeta(file, setTagFilter));
-  card.appendChild(metaWrap);
-
-  return card;
 }
 
 // GET /tiktok/profile-summary/:username scrapes the live TikTok profile page
