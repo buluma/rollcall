@@ -140,6 +140,17 @@
             </div>
 
             <div class="tab-content" id="tab-favorites">
+                <div class="tab-toolbar">
+                    <select id="fav-sort" aria-label="Sort favorites by">
+                        <option value="date-desc" selected>Sort: newest first</option>
+                        <option value="date-asc">Sort: oldest first</option>
+                        <option value="person">Sort: person A-Z</option>
+                    </select>
+                    <select id="fav-person-filter" aria-label="Filter favorites by person">
+                        <option value="" selected>All people</option>
+                    </select>
+                </div>
+                <div id="fav-type-filter" class="tag-list-bar"></div>
                 <section id="fav-media-grid" class="media-grid"></section>
                 <p id="fav-empty-state" class="empty-state" hidden>No favorites yet &#8212; click the star on any media card.</p>
             </div>
