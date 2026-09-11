@@ -425,7 +425,9 @@ button:disabled { opacity: 0.5; cursor: default; }
     color: var(--text);
 }
 
-#download-quality, #persons-sort, #fav-sort, #fav-person-filter {
+#download-quality, #persons-sort, #fav-sort, #fav-source-filter, #fav-date-filter, #fav-person-filter,
+#media-sort, #media-density, #overview-person-filter, #overview-type-filter, #person-media-sort,
+#person-type-filter, #person-media-density {
     padding: 8px 10px;
     border: 1px solid var(--border);
     border-radius: 6px;
