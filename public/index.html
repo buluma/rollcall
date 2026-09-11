@@ -180,19 +180,30 @@
             </div>
 
             <div class="tab-content" id="tab-overview">
-                <div class="overview-player">
+                <p class="overview-intro">A hands-off slideshow of your whole library &#8212; sit back and watch, or use the controls below to pause, skip, or shuffle.</p>
+                <div class="overview-player" id="overview-player">
                     <div class="overview-media-container media-viewer-stage" id="overview-media-container">
                         <video id="overview-video" muted playsinline hidden></video>
                         <img id="overview-image" alt="" hidden>
                         <div id="overview-caption" class="overview-caption media-viewer-meta" hidden></div>
+                        <button id="overview-prev" type="button" class="overview-nav overview-prev-btn" aria-label="Previous">&#9664;</button>
+                        <button id="overview-next" type="button" class="overview-nav overview-next-btn" aria-label="Next">&#9654;</button>
                     </div>
                     <div class="overview-controls">
-                        <button id="overview-prev" type="button" aria-label="Previous">&#9664;</button>
                         <button id="overview-shuffle-btn" type="button" aria-label="Shuffle" aria-pressed="false" title="Shuffle play order">&#128256;</button>
                         <button id="overview-play-btn" type="button" aria-label="Pause slideshow" aria-pressed="true" title="Pause slideshow">&#10074;&#10074;</button>
-                        <button id="overview-mute-btn" type="button" aria-label="Toggle mute">&#128264;</button>
+                        <button id="overview-mute-btn" type="button" aria-label="Mute" title="Mute">&#128264;</button>
+                        <button id="overview-fullscreen-btn" type="button" aria-label="Fullscreen" aria-pressed="false" title="Fullscreen">&#9974;</button>
+                        <label class="overview-interval-label">
+                            Interval
+                            <select id="overview-interval" aria-label="Slideshow interval per image">
+                                <option value="3000">3s</option>
+                                <option value="5000" selected>5s</option>
+                                <option value="8000">8s</option>
+                                <option value="12000">12s</option>
+                            </select>
+                        </label>
                         <span id="overview-counter">1 / 0</span>
-                        <button id="overview-next" type="button" aria-label="Next">&#9654;</button>
                     </div>
                 </div>
                 <p id="overview-empty-state" class="empty-state" hidden>No media to play yet &#8212; download something or drop files into ROLLCALL_MEDIA_DIR.</p>

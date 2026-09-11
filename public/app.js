@@ -88,6 +88,9 @@ const overviewCaption = document.getElementById("overview-caption");
 const overviewMuteBtn = document.getElementById("overview-mute-btn");
 const overviewShuffleBtn = document.getElementById("overview-shuffle-btn");
 const overviewPlayBtn = document.getElementById("overview-play-btn");
+const overviewFullscreenBtn = document.getElementById("overview-fullscreen-btn");
+const overviewIntervalSelect = document.getElementById("overview-interval");
+const overviewPlayerEl = document.getElementById("overview-player");
 const overviewCounter = document.getElementById("overview-counter");
 const overviewPrevBtn = document.getElementById("overview-prev");
 const overviewNextBtn = document.getElementById("overview-next");
@@ -98,6 +101,8 @@ const OVERVIEW_DEFAULT_IMAGE_DURATION = 5000; // ms — flat per-image display t
 const OVERVIEW_MAX_VIDEO_DURATION = 15000; // ms — cap so a long video doesn't stall the roll
 const OVERVIEW_STORAGE_KEY = "overview-muted";
 const OVERVIEW_SHUFFLE_STORAGE_KEY = "overview-shuffled";
+const OVERVIEW_INTERVAL_STORAGE_KEY = "overview-interval-ms";
+const OVERVIEW_INTERVAL_OPTIONS_MS = [3000, 5000, 8000, 12000]; // must match #overview-interval's <option> values
 const OVERVIEW_MEDIA_PAGE_SIZE = 200; // server clamps to MAX_PAGE_SIZE regardless (faceRoutes.js)
 const FOLLOWING_HANDLE_STORAGE_KEY = "following-last-handle";
 
@@ -149,6 +154,7 @@ let overviewIsPlaying = false;
 let overviewIsPaused = false; // distinct from stopped — visibilitychange pause keeps position/timing
 let overviewIsMuted = true; // starts muted, see loadOverviewMutePreference()
 let overviewIsShuffled = false; // see loadOverviewShufflePreference()
+let overviewImageDuration = OVERVIEW_DEFAULT_IMAGE_DURATION; // ms — user-adjustable via #overview-interval, see loadOverviewIntervalPreference()
 let overviewDisplayTimer = null; // setTimeout for the current item's display duration
 
 let personsRequestId = 0;
@@ -2590,6 +2596,30 @@ function saveOverviewShufflePreference() {
   }
 }
 
+function loadOverviewIntervalPreference() {
+  try {
+    const stored = Number(localStorage.getItem(OVERVIEW_INTERVAL_STORAGE_KEY));
+    // Only trust a value that's actually one of the known options — a
+    // hand-edited or stale localStorage value could hold anything, and a
+    // bogus per-image duration would silently break the slideshow's own
+    // advance timer.
+    overviewImageDuration = OVERVIEW_INTERVAL_OPTIONS_MS.includes(stored)
+      ? stored
+      : OVERVIEW_DEFAULT_IMAGE_DURATION;
+  } catch {
+    overviewImageDuration = OVERVIEW_DEFAULT_IMAGE_DURATION;
+  }
+  overviewIntervalSelect.value = String(overviewImageDuration);
+}
+
+function saveOverviewIntervalPreference() {
+  try {
+    localStorage.setItem(OVERVIEW_INTERVAL_STORAGE_KEY, String(overviewImageDuration));
+  } catch {
+    // ignore — preference just won't persist across reloads
+  }
+}
+
 // Fisher-Yates — used to build overviewMediaList's play order from
 // overviewBaseList when shuffle is on, so every file plays exactly once per
 // lap (no naive "pick random next" repeats/skips) while still supporting a
@@ -2653,7 +2683,7 @@ function getItemDuration(file) {
     // video.
     return OVERVIEW_MAX_VIDEO_DURATION;
   }
-  return OVERVIEW_DEFAULT_IMAGE_DURATION;
+  return overviewImageDuration;
 }
 
 function updateOverviewMuteBtn() {
@@ -2676,6 +2706,37 @@ function toggleOverviewMute() {
   overviewIsMuted = !overviewIsMuted;
   updateOverviewMuteBtn();
   saveOverviewMutePreference();
+}
+
+// Fullscreens the whole player (controls included), not just the media
+// container — same choice lightbox.js makes for its own dialog, so the
+// slideshow stays pausable/skippable while fullscreen instead of only
+// showing bare media with no way to react to it. Driven by the browser's
+// own fullscreenchange event (wired below), not just this button's click,
+// so the state can't drift when the user exits via Escape/F11 instead.
+function toggleOverviewFullscreen() {
+  if (document.fullscreenElement === overviewPlayerEl) {
+    document.exitFullscreen().catch(() => {});
+  } else if (overviewPlayerEl.requestFullscreen) {
+    overviewPlayerEl.requestFullscreen().catch(() => {});
+  }
+}
+
+document.addEventListener("fullscreenchange", () => {
+  const isFull = document.fullscreenElement === overviewPlayerEl;
+  overviewFullscreenBtn.setAttribute("aria-pressed", String(isFull));
+  overviewFullscreenBtn.setAttribute("aria-label", isFull ? "Exit fullscreen" : "Fullscreen");
+  overviewFullscreenBtn.title = isFull ? "Exit fullscreen" : "Fullscreen";
+});
+
+function updateOverviewIntervalFromSelect() {
+  const ms = Number(overviewIntervalSelect.value);
+  if (!OVERVIEW_INTERVAL_OPTIONS_MS.includes(ms)) return;
+  overviewImageDuration = ms;
+  saveOverviewIntervalPreference();
+  // Only the *next* scheduled advance uses the new interval — rescheduling
+  // an already-running timer would restart the current item's countdown
+  // from zero, which reads as a stutter rather than a preference change.
 }
 
 // Clears whatever's scheduling the next advance — always called before
@@ -2769,6 +2830,7 @@ async function startOverview() {
   updateOverviewMuteBtn();
   loadOverviewShufflePreference();
   updateOverviewShuffleBtn();
+  loadOverviewIntervalPreference();
   updateOverviewPlayBtn();
   if (!overviewBaseList.length) {
     try {
@@ -2839,6 +2901,8 @@ document.addEventListener("visibilitychange", () => {
 overviewMuteBtn.addEventListener("click", toggleOverviewMute);
 overviewShuffleBtn.addEventListener("click", toggleOverviewShuffle);
 overviewPlayBtn.addEventListener("click", toggleOverviewPlayPause);
+overviewFullscreenBtn.addEventListener("click", toggleOverviewFullscreen);
+overviewIntervalSelect.addEventListener("change", updateOverviewIntervalFromSelect);
 overviewPrevBtn.addEventListener("click", overviewPrev);
 overviewNextBtn.addEventListener("click", overviewNext);
 
@@ -2852,6 +2916,7 @@ const OVERVIEW_CONTROL_BTNS = [
   overviewMuteBtn,
   overviewShuffleBtn,
   overviewPlayBtn,
+  overviewFullscreenBtn,
 ];
 document.addEventListener("keydown", (e) => {
   if (activeTab !== "overview" || isTypingTarget(document.activeElement)) return;
