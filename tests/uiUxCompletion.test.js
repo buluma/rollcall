@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 const { buildDomSandbox, loadScripts } = require('./helpers/browserStub');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -36,6 +37,16 @@ describe('UI/UX plan completion', () => {
         expect(elements['media-grid'].children).toHaveLength(0);
     });
 
+    test('rejects malformed browse-context shapes', () => {
+        const { sandbox } = buildDomSandbox('index.html');
+        loadScripts(sandbox, 'common.js');
+
+        for (const value of ['null', '[]', '"photos"', '42']) {
+            sandbox.sessionStorage.setItem('rollcall-browse-context-v1', value);
+            expect(sandbox.readBrowseContext()).toEqual({});
+        }
+    });
+
     test('restores searches, filters, sorting, and density before loading grids', async () => {
         const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
         sandbox.sessionStorage.setItem('rollcall-browse-context-v1', JSON.stringify({
@@ -56,7 +67,78 @@ describe('UI/UX plan completion', () => {
         expect(elements['photo-search'].value).toBe('beach');
         expect(elements['media-sort'].value).toBe('name');
         expect(elements['media-grid'].dataset.density).toBe('compact');
-        expect(elements['review-count'].getAttribute('aria-label')).toBe('0 files to review');
+        expect(elements['review-count'].getAttribute('aria-label')).toBe('0 possible duplicates to review');
+    });
+
+    test('name sorting omits chronological rows and the date indicator', () => {
+        const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
+        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
+
+        const rowTypes = vm.runInContext(`
+            mediaFiles = [
+                { url: '/media-files/alice.jpg', type: 'image', createdAt: 1789056000 },
+                { url: '/media-files/bob.jpg', type: 'image', createdAt: 1788969600 }
+            ];
+            mediaSort = 'name';
+            activeTab = 'photos';
+            buildMediaRows();
+            updateMediaDateIndicator();
+            mediaRows.map((row) => row.type);
+        `, sandbox);
+
+        expect([...rowTypes]).toEqual(['cards', 'cards']);
+        expect(elements['media-date-indicator'].hidden).toBe(true);
+
+        const chronologicalTypes = vm.runInContext(`
+            mediaSort = 'date-desc';
+            buildMediaRows();
+            mediaRows.map((row) => row.type);
+        `, sandbox);
+        expect([...chronologicalTypes]).toEqual(['header', 'cards', 'header', 'cards']);
+    });
+
+    test('density changes invalidate cached virtual-row measurements', () => {
+        const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
+        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
+        vm.runInContext(`
+            mediaRowHeights = [420];
+            mediaRowKeys = ['c:/media-files/old.jpg'];
+            renderMedia = () => {};
+        `, sandbox);
+
+        elements['media-density'].value = 'compact';
+        elements['media-density'].fireEvent('change');
+
+        expect(vm.runInContext('mediaRowHeights.length', sandbox)).toBe(0);
+        expect(vm.runInContext('mediaRowKeys.length', sandbox)).toBe(0);
+    });
+
+    test('restores scroll only after the selected tab loader settles', async () => {
+        let resolveFavorites;
+        const scrollTo = jest.fn();
+        const fetch = (url) => {
+            if (url === '/api/media/favorites/media') {
+                return new Promise((resolve) => { resolveFavorites = resolve; });
+            }
+            return successfulFetch(url);
+        };
+        const { sandbox } = buildDomSandbox('index.html', {
+            fetch,
+            window: { scrollTo },
+        });
+        sandbox.sessionStorage.setItem('rollcall-browse-context-v1', JSON.stringify({
+            activeTab: 'favorites',
+            scrollY: 900,
+        }));
+        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
+        for (let i = 0; i < 8; i++) await flush();
+
+        expect(resolveFavorites).toEqual(expect.any(Function));
+        expect(scrollTo).not.toHaveBeenCalled();
+
+        resolveFavorites({ ok: true, status: 200, json: async () => ({ media: [] }) });
+        for (let i = 0; i < 4; i++) await flush();
+        expect(scrollTo).toHaveBeenCalledWith(0, 900);
     });
 
     test('markup exposes the remaining grid controls, Overview filters, and sidebar explanations', () => {

@@ -1511,7 +1511,7 @@ button.tag-chip:hover {
 
 .lightbox-action-btn.is-danger:hover { background: var(--danger); }
 
-.lightbox-speed {
+.lightbox-action-btn.lightbox-speed {
     width: auto;
     min-width: 48px;
     padding-inline: 10px;

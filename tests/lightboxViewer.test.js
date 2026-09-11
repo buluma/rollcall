@@ -28,6 +28,12 @@ const makeFiles = () => [
     { url: '/media-files/b.mp4', type: 'video' },
 ];
 
+function deferred() {
+    let resolve;
+    const promise = new Promise((done) => { resolve = done; });
+    return { promise, resolve };
+}
+
 describe('lightbox.js unified viewer', () => {
     it('groups favorite/download/fit/fullscreen/details/close into one action area', () => {
         const sandbox = setUp();
@@ -98,6 +104,41 @@ describe('lightbox.js unified viewer', () => {
         speed.fireEvent('click');
         expect(video.playbackRate).toBe(1.5);
         expect(speed.textContent).toBe('1.5×');
+        expect(speed.getAttribute('aria-label')).toBe('Playback speed 1.5 times');
+
+        sandbox.window.openLightbox([
+            { url: '/media-files/c.mp4', type: 'video' },
+        ], 0);
+        expect(speed.textContent).toBe('1×');
+        expect(speed.getAttribute('aria-label')).toBe('Playback speed 1 times');
+    });
+
+    it('does not let stale delete cleanup re-enable a newer session button', async () => {
+        const sandbox = setUp();
+        const first = deferred();
+        const second = deferred();
+        sandbox.window.openLightbox(makeFiles(), 0, {
+            delete: { onDelete: () => first.promise },
+        });
+        const root = findByClassName(sandbox.document.body, 'lightbox');
+        const deleteBtn = findByClassName(root, 'lightbox-action-btn lightbox-delete is-danger');
+        deleteBtn.fireEvent('click');
+        expect(deleteBtn.disabled).toBe(true);
+
+        sandbox.window.openLightbox(makeFiles(), 1, {
+            delete: { onDelete: () => second.promise },
+        });
+        expect(deleteBtn.disabled).toBe(false);
+        deleteBtn.fireEvent('click');
+        expect(deleteBtn.disabled).toBe(true);
+
+        first.resolve(false);
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(deleteBtn.disabled).toBe(true);
+
+        second.resolve(false);
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(deleteBtn.disabled).toBe(false);
     });
 
     it('hides the fit/actual-size toggle for video and toggles it for images', () => {

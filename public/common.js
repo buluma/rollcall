@@ -134,7 +134,10 @@ const BROWSE_CONTEXT_KEY = 'rollcall-browse-context-v1';
 
 function readBrowseContext() {
     try {
-        return JSON.parse(sessionStorage.getItem(BROWSE_CONTEXT_KEY) || '{}');
+        const parsed = JSON.parse(sessionStorage.getItem(BROWSE_CONTEXT_KEY) || '{}');
+        return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? parsed
+            : {};
     } catch {
         return {};
     }

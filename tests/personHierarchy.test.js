@@ -100,4 +100,29 @@ describe('person detail hierarchy (P1)', () => {
         expect(html).toContain('Download profile media');
         expect(html).not.toContain('>Download Profile<');
     });
+
+    test('type filtering removes selected files that become hidden', async () => {
+        const person = {
+            id: 'p1', name: 'Alex', count: 2, total: 2, confidence: 0.7,
+            tags: [], faces: [], files: [
+                { url: '/media-files/a.jpg', type: 'image' },
+                { url: '/media-files/b.mp4', type: 'video' },
+            ],
+        };
+        const { elements } = setUpPersonPage(person, [{ id: 'p1', name: 'Alex' }]);
+        await flush();
+        await flush();
+        await flush();
+
+        elements['person-select-toggle'].fireEvent('click');
+        for (const card of elements['person-media-grid'].children) {
+            card.children[0].children[0].fireEvent('change');
+        }
+        expect(elements['person-bulk-count'].textContent).toBe('2 selected');
+
+        elements['person-type-filter'].value = 'image';
+        elements['person-type-filter'].fireEvent('change');
+        expect(elements['person-media-grid'].children).toHaveLength(1);
+        expect(elements['person-bulk-count'].textContent).toBe('1 selected');
+    });
 });

@@ -672,15 +672,17 @@ function buildMediaRows() {
     }
   };
   for (const file of mediaFiles) {
-    const dayKey = mediaDayKey(file.createdAt);
-    if (dayKey !== null && dayKey !== lastDayKey) {
-      flush();
-      rows.push({
-        type: "header",
-        label: formatDayHeader(file.createdAt) || "",
-        monthYear: formatMonthYear(file.createdAt) || "",
-      });
-      lastDayKey = dayKey;
+    if (mediaSort !== "name") {
+      const dayKey = mediaDayKey(file.createdAt);
+      if (dayKey !== null && dayKey !== lastDayKey) {
+        flush();
+        rows.push({
+          type: "header",
+          label: formatDayHeader(file.createdAt) || "",
+          monthYear: formatMonthYear(file.createdAt) || "",
+        });
+        lastDayKey = dayKey;
+      }
     }
     currentRowFiles.push(file);
     if (currentRowFiles.length === columns) flush();
@@ -991,7 +993,7 @@ async function bulkFavoriteSelectedMedia() {
 // section), so scanning real elements the way this used to would go
 // stale mid-scroll.
 function updateMediaDateIndicator() {
-  if (activeTab !== "photos" || !mediaRows.length) {
+  if (activeTab !== "photos" || mediaSort === "name" || !mediaRows.length) {
     mediaDateIndicatorEl.hidden = true;
     return;
   }
@@ -1593,7 +1595,7 @@ function renderDuplicateSuggestions(suggestions) {
   reviewCount.textContent = String(visible.length);
   reviewCount.setAttribute(
     "aria-label",
-    `${visible.length} file${visible.length === 1 ? "" : "s"} to review`,
+    `${visible.length} possible duplicate${visible.length === 1 ? "" : "s"} to review`,
   );
 
   for (const s of visible) {
@@ -2555,6 +2557,8 @@ mediaSortSelect.addEventListener("change", () => {
 mediaDensitySelect.addEventListener("change", () => {
   mediaDensity = mediaDensitySelect.value;
   mediaGrid.dataset.density = mediaDensity;
+  mediaRowHeights = [];
+  mediaRowKeys = [];
   saveBrowseState();
   renderMedia();
 });
@@ -2598,6 +2602,16 @@ wireSidebarToggle();
 const sidebarItems = document.querySelectorAll(".sidebar-item");
 const tabContents = document.querySelectorAll(".tab-content");
 
+function nextTabRenderBoundary() {
+  return new Promise((resolve) => {
+    if (typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(() => resolve());
+    } else {
+      resolve();
+    }
+  });
+}
+
 function switchTab(tab) {
   activeTab = tab;
   saveBrowseState();
@@ -2617,25 +2631,26 @@ function switchTab(tab) {
   });
   if (tab !== "photos") updateMediaDateIndicator(); // hides it immediately
 
+  let loader = Promise.resolve();
   if (tab === "people") {
-    refreshPersons(true);
-    loadDuplicateSuggestions();
+    loader = Promise.all([refreshPersons(true), loadDuplicateSuggestions()]);
   } else if (tab === "review") {
-    loadDuplicateSuggestions();
+    loader = loadDuplicateSuggestions();
   } else if (tab === "photos") {
-    refreshMedia(true);
+    loader = refreshMedia(true);
   } else if (tab === "favorites") {
-    refreshFavMedia(true);
+    loader = refreshFavMedia(true);
   } else if (tab === "albums") {
-    loadAlbums();
+    loader = loadAlbums();
   } else if (tab === "duplicates") {
     renderDuplicates();
   } else if (tab === "following") {
-    if (!followingLoaded) loadFollowing(true);
+    if (!followingLoaded) loader = loadFollowing(true);
   } else if (tab === "overview") {
-    startOverview();
+    loader = startOverview();
   }
   if (tab !== "overview" && overviewIsPlaying) stopOverview();
+  return Promise.resolve(loader).then(nextTabRenderBoundary);
 }
 
 sidebarItems.forEach((item) => {
@@ -3199,7 +3214,7 @@ document.addEventListener("keydown", (e) => {
   // person.html's "Library" link) — People stays the default with no param.
   const requestedTab = params.get("tab") || browseState.activeTab;
   if (["people", "review", "photos", "albums", "favorites", "duplicates", "following", "overview"].includes(requestedTab)) {
-    switchTab(requestedTab);
+    await switchTab(requestedTab);
   }
 
   // ?tag= is the Photos-tab equivalent — lets the command palette (see

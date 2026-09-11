@@ -1242,6 +1242,14 @@ mediaSortSelect.addEventListener("change", () => {
 });
 typeFilterSelect.addEventListener("change", () => {
   typeFilter = typeFilterSelect.value || null;
+  const visibleUrls = new Set(
+    currentFiles
+      .filter((file) => !typeFilter || file.type === typeFilter)
+      .map((file) => file.url),
+  );
+  for (const url of selectedUrls) {
+    if (!visibleUrls.has(url)) selectedUrls.delete(url);
+  }
   savePersonBrowseState();
   renderGrid();
 });

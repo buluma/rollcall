@@ -474,8 +474,10 @@
         try {
             deleted = await deleteOptions.onDelete(file.url);
         } finally {
-            deleteInFlight = false;
-            deleteBtn.disabled = false;
+            if (token === openToken) {
+                deleteInFlight = false;
+                deleteBtn.disabled = false;
+            }
         }
         // A newer openLightbox() ran while the confirm()/request above was
         // pending (closed and reopened on a different file list) — that
@@ -582,6 +584,7 @@
         zoomInBtn.disabled = false;
         speedBtn.hidden = file.type !== 'video';
         speedBtn.textContent = '1×';
+        speedBtn.setAttribute('aria-label', 'Playback speed 1 times');
 
         counterEl.textContent = `${index + 1} / ${list.length}`;
         counterEl.hidden = list.length <= 1;
@@ -715,6 +718,7 @@
         favoriteOptions = options.favorite || null;
         deleteOptions = options.delete || null;
         deleteInFlight = false;
+        deleteBtn.disabled = false;
         metaOpen = false;
         metaPanel.hidden = true;
         root.classList.remove('has-meta');
