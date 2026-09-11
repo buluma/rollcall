@@ -1516,14 +1516,29 @@ function renderPersonCard(person) {
 
   card.appendChild(renameRow);
 
+  const footer = document.createElement("div");
+  footer.className = "person-card-footer";
+
   const meta = document.createElement("div");
   meta.className = "person-meta";
-  const confidence =
+  const confidenceValue =
     typeof person.confidence === "number"
       ? `${Math.round(person.confidence * 100)}%`
       : "—";
-  meta.innerHTML = `<span>${person.count} face${person.count === 1 ? "" : "s"}</span><span>confidence ${confidence}</span>`;
-  card.appendChild(meta);
+  const faceCountEl = document.createElement("span");
+  faceCountEl.textContent = `${person.count} face${person.count === 1 ? "" : "s"}`;
+  meta.appendChild(faceCountEl);
+
+  const confidenceEl = document.createElement("span");
+  confidenceEl.textContent = `confidence ${confidenceValue}`;
+  // How tightly this person's own faces cluster together, not how sure we
+  // are this is the right person — see computeClusterConfidence() in
+  // lib/faceIndexer.js (distance from each face to the person's centroid,
+  // mapped to 0-1).
+  confidenceEl.title =
+    "How closely this person's detected faces resemble each other, not how sure we are this is the right person.";
+  meta.appendChild(confidenceEl);
+  footer.appendChild(meta);
 
   // Merge/delete are rare, destructive-ish actions — tucked behind a "⋯"
   // menu instead of sitting exposed on every card (the old always-visible
@@ -1538,7 +1553,9 @@ function renderPersonCard(person) {
   moreBtn.setAttribute("aria-haspopup", "true");
   moreBtn.setAttribute("aria-expanded", "false");
   moreBtn.textContent = "⋯";
-  card.appendChild(moreBtn);
+  footer.appendChild(moreBtn);
+
+  card.appendChild(footer);
 
   const actions = document.createElement("div");
   actions.className = "person-actions";

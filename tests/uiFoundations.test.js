@@ -149,6 +149,34 @@ describe('P0 UI foundations', () => {
         expect(elements['system-status-text'].textContent).toBe('healthy');
     });
 
+    test('People grid checkbox uses plain-language copy', () => {
+        const html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+        expect(html).toContain('Hide people with only one match');
+        expect(html).not.toContain('Hide single-face persons');
+    });
+
+    test('person card groups face count, confidence, and overflow in one footer', () => {
+        const { sandbox } = buildDomSandbox('index.html', { fetch: successfulFetch });
+        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
+
+        const card = sandbox.renderPersonCard({
+            id: 'p1',
+            name: 'Alex',
+            count: 3,
+            confidence: 0.82,
+            faceUrl: '/media-files/alex.jpg',
+        });
+
+        const footer = findDescendantByClass(card, 'person-card-footer');
+        expect(footer).not.toBeNull();
+        const meta = findDescendantByClass(footer, 'person-meta');
+        expect(meta.children[0].textContent).toBe('3 faces');
+        const confidenceEl = meta.children[1];
+        expect(confidenceEl.textContent).toBe('confidence 82%');
+        expect(confidenceEl.title.length).toBeGreaterThan(0);
+        expect(findDescendantByClass(footer, 'person-more-btn')).not.toBeNull();
+    });
+
     test('lightbox metadata offsets derive from one panel-width token', () => {
         const css = fs.readFileSync(path.join(PUBLIC_DIR, 'app.css'), 'utf8');
         expect(css).toContain('--lightbox-meta-width: 360px');
