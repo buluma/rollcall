@@ -697,13 +697,13 @@ button:disabled { opacity: 0.5; cursor: default; }
    of the image's own aspect-ratio box. */
 .person-fav-btn {
     position: absolute;
-    top: 18px;
-    right: 18px;
+    top: 12px;
+    right: 12px;
     background: rgba(0, 0, 0, 0.55);
     border: none;
     border-radius: 999px;
-    width: 26px;
-    height: 26px;
+    width: var(--control-size);
+    height: var(--control-size);
     font-size: 15px;
     line-height: 1;
     cursor: pointer;
@@ -741,6 +741,15 @@ button:disabled { opacity: 0.5; cursor: default; }
     gap: 6px;
 }
 
+.person-card .name-row .rename-btn {
+    width: var(--control-size);
+    height: var(--control-size);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+}
+
 /* Same reasoning as #person-rename-row[hidden] above — .name-row's own
    `display: flex` is same-specificity as the browser's default [hidden]
    rule, so toggling between the static name and the rename input needs
@@ -768,18 +777,27 @@ button:disabled { opacity: 0.5; cursor: default; }
     color: var(--text);
 }
 
+/* Structured footer: face count/confidence on the left, the "⋯" overflow
+   menu trigger on the right, one row instead of two stacked elements. */
+.person-card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
 .person-meta {
     font-size: 12px;
     color: var(--muted);
     display: flex;
-    justify-content: space-between;
+    gap: 10px;
 }
 
 /* "⋯" popover trigger for the merge/delete menu — same corner-badge idea
    as .person-fav-btn but plain text, no fixed positioning: it sits with
    normal flow at the end of the card instead of pinned over the image. */
 .person-more-btn {
-    align-self: flex-end;
+    flex: 0 0 auto;
     background: none;
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -787,7 +805,8 @@ button:disabled { opacity: 0.5; cursor: default; }
     cursor: pointer;
     font-size: 15px;
     line-height: 1;
-    padding: 4px 10px;
+    min-width: var(--control-size);
+    min-height: var(--control-size);
 }
 
 .person-more-btn:hover,
