@@ -74,23 +74,24 @@ describe("dedupScanner", () => {
     }
   });
 
-  test("uses stable transitive groups regardless of file order", () => {
+  test("groups only files with the same full content hash", () => {
     const files = [
-      { url: "/media-files/a.jpg", type: "image", phash: "0000" },
-      { url: "/media-files/b.jpg", type: "image", phash: "0001" },
-      { url: "/media-files/c.jpg", type: "image", phash: "0003" },
+      { url: "/media-files/a.jpg", type: "image", phash: "0000", sha256: "same" },
+      { url: "/media-files/b.jpg", type: "image", phash: "0001", sha256: "same" },
+      // It is visually very close to a.jpg/b.jpg but has different content.
+      { url: "/media-files/c.jpg", type: "image", phash: "0000", sha256: "different" },
     ];
 
-    const forward = dedupScanner._private.groupHashedFiles(files, 1);
-    const reversed = dedupScanner._private.groupHashedFiles([...files].reverse(), 1);
+    const forward = dedupScanner._private.groupHashedFiles(files);
+    const reversed = dedupScanner._private.groupHashedFiles([...files].reverse());
 
     expect(forward).toHaveLength(1);
     expect(forward[0].files.map((file) => file.url)).toEqual([
       "/media-files/a.jpg",
       "/media-files/b.jpg",
-      "/media-files/c.jpg",
     ]);
     expect(reversed).toEqual(forward);
+    expect(forward[0].files.every((file) => file.matchType === "exact")).toBe(true);
   });
 
   test("caches hashes to disk and skips rehashing an unchanged file on a second scan", async () => {

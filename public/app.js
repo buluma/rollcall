@@ -1260,7 +1260,12 @@ function renderFavMediaCard(file) {
 function setDuplicateDefaultSelection() {
   dupSelectedUrls = new Set();
   for (const group of dupGroups) {
-    for (const file of group.files.slice(1)) dupSelectedUrls.add(file.url);
+    // Only byte-identical files are safe to preselect. Older saved reports
+    // omit matchType, so leave those untouched until a current scan replaces
+    // them rather than guessing that visual similarity means duplication.
+    if (group.files.every((file) => file.matchType === "exact")) {
+      for (const file of group.files.slice(1)) dupSelectedUrls.add(file.url);
+    }
   }
 }
 
@@ -1371,7 +1376,10 @@ function renderDuplicateGroup(group) {
 
   const heading = document.createElement("h3");
   heading.className = "dup-group-heading";
-  heading.textContent = `Possible duplicates (${group.files.length})`;
+  const isExact = group.files.every((file) => file.matchType === "exact");
+  heading.textContent = isExact
+    ? `Exact duplicates (${group.files.length})`
+    : `Possible duplicates (${group.files.length})`;
   section.appendChild(heading);
 
   const strip = document.createElement("div");
@@ -1431,14 +1439,14 @@ function renderDuplicateCard(file, group) {
   });
   card.appendChild(thumb);
 
-  // Why this file landed in the group — dedupScanner.js's dHash similarity
-  // to the group's first (anchor) file, as a percentage rather than a raw
-  // bit-distance nobody can judge at a glance. Only shown when the scan
-  // actually returned one (older cached results/tests may not).
+  // An exact match is a full-file SHA-256 match. Similarity is retained only
+  // for legacy reports, whose looser visual dHash result is not deletion-safe.
   if (typeof file.similarity === "number") {
     const similarity = document.createElement("div");
     similarity.className = "dup-similarity";
-    similarity.textContent = `${file.similarity}% match`;
+    similarity.textContent = file.matchType === "exact"
+      ? "Exact file match"
+      : `${file.similarity}% visual similarity`;
     card.appendChild(similarity);
   }
 
@@ -1448,7 +1456,7 @@ function renderDuplicateCard(file, group) {
   keepBtn.type = "button";
   keepBtn.className = "media-delete-btn";
   keepBtn.textContent = "Keep this one";
-  keepBtn.title = "Select every other file in this group for delete, deselect this one";
+  keepBtn.title = "Select every other exact duplicate in this group for delete, deselect this one";
   keepBtn.onclick = () => keepOnlyThisDuplicate(file, group);
   row.appendChild(keepBtn);
   const deleteBtn = document.createElement("button");
