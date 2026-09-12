@@ -23,7 +23,7 @@ const logger = require("./lib/logger");
 const PORT = Number(process.env.PORT || 8012);
 const ROLLCALL_MEDIA_DIR = process.env.ROLLCALL_MEDIA_DIR || null;
 
-// Defaults to loopback-only so a bare `npm start` never accidentally exposes
+// Defaults to loopback-only so a bare `bun run start` never accidentally exposes
 // an unauthenticated API on the LAN/internet. Set HOST to a Tailscale
 // address (or 0.0.0.0) to actually serve clients like clipboard-vault-android
 // — that requires INDEXER_AUTH_TOKEN too (enforced below), since Tailscale's

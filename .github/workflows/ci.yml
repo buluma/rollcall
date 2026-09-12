@@ -29,17 +29,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
-          cache: npm
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.0'
 
       # Playwright is only used by lib/tiktokProfileScraper.js, whose tests
       # mock it — no browser download needed here.
       - name: Install dependencies
-        run: npm ci
+        run: bun install --frozen-lockfile
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
 
       - name: Lint
-        run: npm run lint
+        run: bun run lint
 
       - name: Test
-        run: npm test
+        run: bun run test

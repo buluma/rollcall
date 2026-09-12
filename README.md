@@ -16,10 +16,14 @@ externally managed ArcFace sidecar using the `tgdl-faces` contract
 ## Install
 
 ```bash
-npm install
-npx playwright install chromium   # profile scraping renders TikTok's WAF challenge page headlessly
+bun install
+bunx playwright install chromium   # profile scraping renders TikTok's WAF challenge page headlessly
 cp .env.example .env   # every var is optional; the file documents the defaults
 ```
+
+Bun is the canonical package manager for this repository (`bun@1.4.0`). The
+application and Jest suite continue to run on Node.js; use `bun run` for the
+project scripts.
 
 ## Usage
 
@@ -83,7 +87,7 @@ driving its own retry loop doesn't have to infer one from `getStatus()`:
 | `TIKWM_API_BASE_URL` | `https://api.tikwmapi.com` | Override for testing |
 | `LOG_FORMAT` | `text` | `json` makes every log line a single JSON object |
 
-Standalone-server-only (`npm start`, see below — ignored when a host app embeds the library):
+Standalone-server-only (`bun run start`, see below — ignored when a host app embeds the library):
 
 | Var | Default | Purpose |
 | --- | --- | --- |
@@ -108,10 +112,10 @@ For clients that talk to this package directly over the network (e.g.
 run it as its own HTTP server:
 
 ```bash
-HOST=100.x.y.z PORT=8012 INDEXER_AUTH_TOKEN=some-shared-secret npm start
+HOST=100.x.y.z PORT=8012 INDEXER_AUTH_TOKEN=some-shared-secret bun run start
 ```
 
-By default it binds to `127.0.0.1` only (a bare `npm start` never accidentally
+By default it binds to `127.0.0.1` only (a bare `bun run start` never accidentally
 exposes an unauthenticated API). Set `HOST` to your Tailscale address (or
 `0.0.0.0`) to actually serve remote clients — the process refuses to start
 on a non-loopback `HOST` unless `INDEXER_AUTH_TOKEN` is also set.
@@ -152,7 +156,7 @@ routes (under `/api/media`, matching `faceIndexer.js`'s baked-in crop-URL
 prefix) plus a small built-in persons management page at `/`:
 
 ```bash
-ROLLCALL_MEDIA_DIR=/path/to/media ROLLCALL_DATA_DIR=/path/to/data npm start
+ROLLCALL_MEDIA_DIR=/path/to/media ROLLCALL_DATA_DIR=/path/to/data bun run start
 ```
 
 The page (`public/`, plain HTML/CSS/JS, no build step) lets you trigger a
@@ -214,5 +218,5 @@ process is up.
 ## Testing
 
 ```bash
-npm test
+bun run test
 ```
