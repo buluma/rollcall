@@ -5,21 +5,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-npm install
-npx playwright install chromium   # profile scraping renders TikTok's WAF challenge page headlessly
-npm test                          # full suite (jest, testEnvironment: node)
-npx jest tests/faceRoutes.test.js       # one file
-npx jest tests/faceRoutes.test.js -t "tag"   # one test by name (grep on describe/it text)
-npm run lint                      # eslint .
-npm run lint:fix
-npm start                         # standalone server — see below
+bun install
+bunx playwright install chromium   # profile scraping renders TikTok's WAF challenge page headlessly
+bun run test                       # full suite (jest, testEnvironment: node)
+bunx jest tests/faceRoutes.test.js       # one file
+bunx jest tests/faceRoutes.test.js -t "tag"   # one test by name (grep on describe/it text)
+bun run lint                      # eslint .
+bun run lint:fix
+bun run start                     # standalone server — see below
 ```
 
-`npm test` goes through `scripts/run-jest.js` (adds a Node flag conditionally, then execs jest), so `npm test -- <jest args>` also works, but plain `npx jest ...` is simpler for targeting one file/test.
+`bun run test` goes through `scripts/run-jest.js` (adds a Node flag conditionally, then execs Jest), so `bun run test -- <jest args>` also works, but `bunx jest ...` is simpler for targeting one file/test. Bun manages dependencies and scripts; the application and Jest suite continue to run on Node.js.
 
 ## Two ways this code runs
 
-This is a library (`index.js` exports `faceIndexer`, `createFaceRoutes`, `createTiktokRoutes`, etc. for a host app like MessageForge to mount) that also ships its own standalone server (`server.js`, `npm start`) for clients that talk to it directly with no host app in between (e.g. over Tailscale). Most feature work touches `lib/` + `public/`, which both entry points share; `server.js` itself is mostly wiring (auth, an index-queue drain loop, static file serving) — read its top-of-file comment before touching it, it explains the loopback-only/`INDEXER_AUTH_TOKEN` gating.
+This is a library (`index.js` exports `faceIndexer`, `createFaceRoutes`, `createTiktokRoutes`, etc. for a host app like MessageForge to mount) that also ships its own standalone server (`server.js`, `bun run start`) for clients that talk to it directly with no host app in between (e.g. over Tailscale). Most feature work touches `lib/` + `public/`, which both entry points share; `server.js` itself is mostly wiring (auth, an index-queue drain loop, static file serving) — read its top-of-file comment before touching it, it explains the loopback-only/`INDEXER_AUTH_TOKEN` gating.
 
 This package does **not** run face detection itself — it talks HTTP to an externally managed ArcFace sidecar (the `tgdl-faces` contract: `GET /health`, `POST /detect`, `POST /cluster`). `lib/faceSidecarClient.js` is the HTTP client; `ROLLCALL_SIDECAR_URL` points at it. Nothing in this repo can be exercised end-to-end without one running (or mocked).
 
@@ -41,7 +41,7 @@ Deleting a media file permanently excludes its TikTok video/photo id — without
 
 `public/` is plain HTML/CSS/JS loaded as `<script>` tags in a fixed order — no bundler, no modules. `common.js` and `lightbox.js` define functions that `app.js` (People/Library/Albums/Favorites/Duplicates/Following/Overview tabs — one big SPA-ish page) and `person.js` (the per-person page) consume as implicit globals.
 
-**Gotcha that will break CI silently until you look at the right file**: those shared globals are enumerated explicitly in `eslint.config.js`'s `sharedBrowserGlobals` list, and `common.js` itself has a matching `/* exported ... */` comment at its top. Add a function to `common.js` meant for `app.js`/`person.js` to call, and forget either of those two places, and `npm run lint` fails with `no-undef` (in the consumer) or `no-unused-vars` (in `common.js`) — a real trap, easy to hit, easy to fix once you know both spots exist.
+**Gotcha that will break CI silently until you look at the right file**: those shared globals are enumerated explicitly in `eslint.config.js`'s `sharedBrowserGlobals` list, and `common.js` itself has a matching `/* exported ... */` comment at its top. Add a function to `common.js` meant for `app.js`/`person.js` to call, and forget either of those two places, and `bun run lint` fails with `no-undef` (in the consumer) or `no-unused-vars` (in `common.js`) — a real trap, easy to hit, easy to fix once you know both spots exist.
 
 `app.js` and `person.js` duplicate a fair amount of near-identical UI (person cards, media cards, bulk-select bars, keyboard shortcuts) rather than sharing a component layer — that's a deliberate consequence of "no bundler," not an oversight; changes to one often need the mirrored change in the other (grep the other file for the same function/comment before assuming a fix is complete).
 

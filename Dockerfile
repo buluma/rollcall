@@ -1,7 +1,7 @@
 # Playwright's own image ships the exact Chromium build lib/tiktokProfileScraper.js
 # launches (see chromium.launch() there) plus its OS-level deps — cheaper and
 # more reliable than installing playwright-core on a bare node image and
-# running `npx playwright install-deps` ourselves. Keep this tag in sync with
+# running `bunx playwright install-deps` ourselves. Keep this tag in sync with
 # the "playwright" version in package.json.
 FROM mcr.microsoft.com/playwright:v1.63.0-noble
 
@@ -17,13 +17,19 @@ WORKDIR /app
 # gap surfaces as spookily-quiet feature failure — no video faces ever
 # detected, no video dedup hashes, no video grid thumbnails — rather than
 # a loud one.
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+RUN apt-get update && apt-get install -y --no-install-recommends curl unzip ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
-# Dependencies first so `npm ci` only reruns when package*.json actually
+# Pin Bun to the same version declared in package.json. Bun is used for
+# dependency management; the application itself continues to run on Node.js.
+ENV BUN_INSTALL=/opt/bun
+RUN curl -fsSL https://bun.sh/install | bash -s -- bun-v1.4.0
+ENV PATH="/opt/bun/bin:${PATH}"
+
+# Dependencies first so `bun install` only reruns when package.json or bun.lock
 # changes, not on every source edit.
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile --production
 
 COPY . .
 
@@ -31,7 +37,7 @@ COPY . .
 # https://playwright.dev/docs/docker) rather than root — Chromium refuses
 # its own sandbox under root (Playwright falls back to --no-sandbox), which
 # drops a real security boundary for a process that renders untrusted TikTok
-# profile pages. /app must be writable by pwuser since npm ci above ran (and
+# profile pages. /app must be writable by pwuser since Bun installed dependencies above (and
 # left node_modules owned by) root.
 RUN chown -R pwuser:pwuser /app
 USER pwuser
