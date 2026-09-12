@@ -6,7 +6,7 @@ const { buildDomSandbox, loadScripts } = require('./helpers/browserStub');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 function personFile(name) {
-    return { url: `/media-files/${name}.jpg`, type: 'image', similarity: 100 };
+    return { url: `/media-files/${name}.jpg`, type: 'image', similarity: 100, matchType: 'exact' };
 }
 
 function buildApp(responses = {}) {
@@ -61,6 +61,25 @@ describe('Duplicates tab state and deletion handling', () => {
         expect(elements['dup-scan-status'].textContent).toMatch(/1 could not be checked/i);
         expect(elements['dup-scan-status'].title).toContain('broken.jpg');
         expect(elements['dup-bulk-count'].textContent).toBe('1 selected');
+    });
+
+    test('does not preselect legacy visual-similarity results for deletion', () => {
+        const { sandbox, elements } = buildApp();
+        sandbox.applyDuplicateScanState({
+            state: 'complete',
+            groups: [{
+                id: 'visual-only',
+                files: [
+                    { url: '/media-files/a.jpg', type: 'image', similarity: 100 },
+                    { url: '/media-files/b.jpg', type: 'image', similarity: 91 },
+                ],
+            }],
+            total: 2, hashed: 2, skipped: 0, failedUrls: [],
+            scannedAt: '2026-09-12T00:00:00.000Z',
+        });
+
+        expect(elements['dup-bulk-bar'].hidden).toBe(true);
+        expect(elements['dup-groups'].children[0].children[0].textContent).toBe('Possible duplicates (2)');
     });
 
     test('keeps partial batch-delete failures visible and selected', async () => {
