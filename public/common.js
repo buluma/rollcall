@@ -672,3 +672,25 @@ function startSidebarJobsPolling() {
     poll();
     setInterval(poll, 15000);
 }
+
+// Shared by the library and person pages. Keep the control out of the way
+// near the top of the document, then reveal it once returning to the top is
+// meaningfully quicker than scrolling back by hand.
+function wireBackToTop() {
+    const button = document.getElementById('back-to-top');
+    if (!button) return;
+
+    function updateVisibility() {
+        const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+        button.hidden = scrollTop < 400;
+    }
+
+    window.addEventListener('scroll', updateVisibility, { passive: true });
+    button.addEventListener('click', () => {
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+    });
+    updateVisibility();
+}
+
+wireBackToTop();

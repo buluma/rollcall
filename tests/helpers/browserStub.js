@@ -252,12 +252,21 @@ function buildDomSandbox(htmlFileName, overrides = {}) {
     // shouldn't have to also re-supply addEventListener/matchMedia (needed
     // by common.js's sidebar-toggle wiring, run at script-load time) just
     // to avoid losing them to a flat spread.
+    const windowListeners = {};
     const window = {
         location: { search: '' },
         innerHeight: 800,
         scrollY: 0,
-        addEventListener() {},
-        removeEventListener() {},
+        addEventListener(type, handler) {
+            (windowListeners[type] = windowListeners[type] || []).push(handler);
+        },
+        removeEventListener(type, handler) {
+            windowListeners[type] = (windowListeners[type] || []).filter((h) => h !== handler);
+        },
+        fireEvent(type, eventProps = {}) {
+            const event = { type, preventDefault() {}, stopPropagation() {}, ...eventProps };
+            for (const handler of windowListeners[type] || []) handler(event);
+        },
         matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
         alert: alertFn,
         confirm: confirmFn,
