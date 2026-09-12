@@ -3789,6 +3789,28 @@ describe("getDuplicatePersonSuggestions", () => {
     expect(suggestions).toHaveLength(0);
   });
 
+  test("only suggests matches at or above 72% confidence", () => {
+    process.env.ROLLCALL_CLUSTER_EPSILON = "1.05";
+    writeIndex([
+      // distance 0.588 => exactly 72% confidence at epsilon 1.05
+      { id: "p72a", name: "72 A", faceCount: 2, centroid: vec(0) },
+      { id: "p72b", name: "72 B", faceCount: 2, centroid: vec(0.588) },
+      // Kept far from the first pair; distance 0.609 => 71% confidence.
+      { id: "p71a", name: "71 A", faceCount: 2, centroid: vec(10) },
+      { id: "p71b", name: "71 B", faceCount: 2, centroid: vec(10.609) },
+    ]);
+
+    const faceIndexer = require("../lib/faceIndexer");
+    const { suggestions } = faceIndexer.getDuplicatePersonSuggestions();
+
+    expect(suggestions).toHaveLength(1);
+    expect(suggestions[0]).toMatchObject({
+      personA: { id: "p72a" },
+      personB: { id: "p72b" },
+    });
+    expect(suggestions[0].confidence).toBeCloseTo(0.72, 6);
+  });
+
   test("skips persons with no centroid (singleton clusters that never got one)", () => {
     writeIndex([
       { id: "p1", name: "Alice", faceCount: 3, centroid: vec(0) },
