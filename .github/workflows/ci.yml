@@ -20,8 +20,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # This workflow runs on pull_request, so npm ci (install scripts)
-          # and npm test execute code from the PR branch. Nothing here needs
+          # This workflow runs on pull_request, so Bun install scripts and
+          # tests execute code from the PR branch. Nothing here needs
           # to push, so don't leave the token in .git/config for that code
           # to read.
           persist-credentials: false
@@ -46,3 +46,40 @@ jobs:
 
       - name: Test
         run: bun run test
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build Docker image
+        run: docker build --tag rollcall:ci .
+
+      - name: Smoke-test container
+        run: |
+          set -eu
+          container_name=rollcall-ci
+          cleanup() {
+            docker logs "$container_name" || true
+            docker rm --force "$container_name" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          docker run --detach \
+            --name "$container_name" \
+            --publish 8012:8012 \
+            --env INDEXER_AUTH_TOKEN=ci-test-token \
+            --env ROLLCALL_SIDECAR_URL=http://127.0.0.1:9 \
+            rollcall:ci
+
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error http://127.0.0.1:8012/ >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+
+          echo 'Container did not become ready within 30 seconds' >&2
+          exit 1
