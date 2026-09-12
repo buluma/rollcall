@@ -144,6 +144,10 @@ let mediaSelectMode = false;
 let mediaSelectedUrls = new Set();
 let dupGroups = [];
 let dupScanning = false;
+let dupHasScanned = false;
+let dupLoadedScanAt = null;
+let dupStatusRequestId = 0;
+let dupPollTimer = null;
 // Global across every group, not per-group — one "Delete selected" click is
 // meant to clear out everything picked across the whole scan in one go, not
 // just whichever group happens to be on screen.
@@ -943,16 +947,21 @@ async function bulkDeleteSelectedMedia() {
   )
     return;
   try {
-    await fetchJson("/api/media/batch", {
+    const result = await fetchJson("/api/media/batch", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ urls }),
     });
-    setMediaSelectMode(false);
+    const { failedUrls } = partitionBatchDeleteResult(result, urls);
+    mediaSelectedUrls = new Set(failedUrls);
+    setMediaSelectMode(failedUrls.length > 0);
     await refreshCoverage();
     await refreshMedia();
     if (activeTab === "favorites") await refreshFavMedia(true);
     await refreshPersons();
+    if (failedUrls.length) {
+      showToast(`${failedUrls.length} file${failedUrls.length === 1 ? "" : "s"} could not be deleted and remain selected.`, "error");
+    }
   } catch (err) {
     showToast(`Bulk delete failed: ${err.message}`, "error");
   }
@@ -1248,41 +1257,108 @@ function renderFavMediaCard(file) {
 }
 
 // ── Duplicates ──
-// User-triggered rather than auto-run on tab open: hashing every file (and
-// decoding a frame for every video) isn't free, so a library with thousands
-// of files shouldn't get rehashed every time someone glances at the tab.
+function setDuplicateDefaultSelection() {
+  dupSelectedUrls = new Set();
+  for (const group of dupGroups) {
+    for (const file of group.files.slice(1)) dupSelectedUrls.add(file.url);
+  }
+}
+
+function renderDuplicateScanSummary(data) {
+  const skipped = Number(data.skipped) || 0;
+  const skippedCopy = skipped ? ` ${skipped} could not be checked.` : "";
+  dupScanStatusEl.textContent = `Checked ${data.total} files, found ${dupGroups.length} possible duplicate group${dupGroups.length === 1 ? "" : "s"}.${skippedCopy}`;
+  dupScanStatusEl.title = skipped && Array.isArray(data.failedUrls)
+    ? data.failedUrls.join("\n")
+    : "";
+}
+
+function applyDuplicateScanState(data) {
+  clearTimeout(dupPollTimer);
+  dupPollTimer = null;
+
+  if (data.state === "running") {
+    dupScanning = true;
+    dupScanBtn.disabled = true;
+    const processed = Number(data.processed) || 0;
+    const total = Number(data.total) || 0;
+    dupScanStatusEl.textContent = `Scanning ${processed}/${total}…`;
+    renderDuplicates();
+    dupPollTimer = setTimeout(loadDuplicateScanStatus, 750);
+    return;
+  }
+
+  dupScanning = false;
+  dupScanBtn.disabled = false;
+  if (data.state === "complete") {
+    dupHasScanned = true;
+    if (dupLoadedScanAt !== data.scannedAt) {
+      dupGroups = data.groups || [];
+      dupLoadedScanAt = data.scannedAt || null;
+      setDuplicateDefaultSelection();
+    }
+    renderDuplicateScanSummary(data);
+  } else if (data.state === "failed") {
+    dupHasScanned = false;
+    dupScanStatusEl.textContent = `Scan failed: ${data.error || "Unknown error"}`;
+  } else {
+    dupHasScanned = false;
+    dupGroups = [];
+    dupSelectedUrls.clear();
+    dupLoadedScanAt = null;
+    dupScanStatusEl.textContent = "";
+    dupScanStatusEl.title = "";
+  }
+  renderDuplicates();
+}
+
+async function loadDuplicateScanStatus() {
+  const requestId = ++dupStatusRequestId;
+  try {
+    const data = await fetchJson("/api/media/duplicates/status");
+    if (requestId !== dupStatusRequestId) return;
+    applyDuplicateScanState(data);
+  } catch (err) {
+    if (requestId !== dupStatusRequestId) return;
+    dupScanning = false;
+    dupScanBtn.disabled = false;
+    dupScanStatusEl.textContent = `Could not load duplicate scan: ${err.message}`;
+    renderDuplicates();
+  }
+}
+
+// User-triggered rather than auto-run on tab open: loading a saved result is
+// cheap, while hashing new or changed media remains an explicit action.
 async function scanDuplicates() {
   if (dupScanning) return;
   dupScanning = true;
   dupScanBtn.disabled = true;
   dupScanStatusEl.textContent = "Scanning…";
+  dupGroups = [];
+  dupSelectedUrls.clear();
+  dupHasScanned = false;
+  dupLoadedScanAt = null;
+  renderDuplicates();
   try {
     const data = await fetchJson("/api/media/duplicates/scan", {
       method: "POST",
     });
-    dupGroups = data.groups || [];
-    dupSelectedUrls = new Set();
-    // Pre-select every file but the first in each group — a fresh scan's
-    // own default is "keep one, flag the rest", not an empty selection the
-    // user has to build up from scratch every time. Still just a starting
-    // point: renderDuplicateCard's checkboxes let them pick a different one
-    // to keep per group before hitting "Delete selected".
-    for (const group of dupGroups) {
-      for (const file of group.files.slice(1)) dupSelectedUrls.add(file.url);
-    }
-    dupScanStatusEl.textContent = `Checked ${data.total} files, found ${dupGroups.length} possible duplicate group${dupGroups.length === 1 ? "" : "s"}.`;
-    renderDuplicates();
+    applyDuplicateScanState(data);
+    await loadDuplicateScanStatus();
   } catch (err) {
-    dupScanStatusEl.textContent = `Scan failed: ${err.message}`;
-  } finally {
     dupScanning = false;
     dupScanBtn.disabled = false;
+    dupScanStatusEl.textContent = `Scan failed: ${err.message}`;
+    renderDuplicates();
   }
 }
 
 function renderDuplicates() {
   dupGroupsEl.innerHTML = "";
-  dupEmptyState.hidden = dupGroups.length > 0;
+  dupEmptyState.hidden = dupScanning || dupGroups.length > 0;
+  dupEmptyState.textContent = dupHasScanned
+    ? "No duplicates found."
+    : "Run a scan to check for duplicate media.";
   for (const group of dupGroups) {
     dupGroupsEl.appendChild(renderDuplicateGroup(group));
   }
@@ -1456,22 +1532,26 @@ async function bulkDeleteSelectedDuplicates() {
   )
     return;
   try {
-    await fetchJson("/api/media/batch", {
+    const result = await fetchJson("/api/media/batch", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ urls }),
     });
-    const deleted = new Set(urls);
+    const { deletedUrls, failedUrls } = partitionBatchDeleteResult(result, urls);
+    const deleted = new Set(deletedUrls);
     for (const group of dupGroups) {
       group.files = group.files.filter((f) => !deleted.has(f.url));
     }
     dupGroups = dupGroups.filter((g) => g.files.length > 1);
-    dupSelectedUrls.clear();
+    dupSelectedUrls = new Set(failedUrls);
     renderDuplicates();
     await refreshCoverage();
     await refreshMedia();
     if (activeTab === "favorites") await refreshFavMedia(true);
     await refreshPersons();
+    if (failedUrls.length) {
+      showToast(`${failedUrls.length} file${failedUrls.length === 1 ? "" : "s"} could not be deleted and remain selected.`, "error");
+    }
   } catch (err) {
     showToast(`Bulk delete failed: ${err.message}`, "error");
   }
@@ -2643,7 +2723,7 @@ function switchTab(tab) {
   } else if (tab === "albums") {
     loader = loadAlbums();
   } else if (tab === "duplicates") {
-    renderDuplicates();
+    loader = loadDuplicateScanStatus();
   } else if (tab === "following") {
     if (!followingLoaded) loader = loadFollowing(true);
   } else if (tab === "overview") {

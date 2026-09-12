@@ -1,5 +1,5 @@
 'use strict';
-/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, formatBytes, refreshStorageStats, buildMediaThumbEl, buildMediaCard, gridThumbUrl, isTypingTarget, showToast, updateSidebarJobsIndicator, startSidebarJobsPolling, closeMobileSidebarDrawer, readBrowseContext, writeBrowseContext, renderGridSkeleton, clearGridSkeleton */
+/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, formatBytes, refreshStorageStats, buildMediaThumbEl, buildMediaCard, gridThumbUrl, isTypingTarget, showToast, updateSidebarJobsIndicator, startSidebarJobsPolling, closeMobileSidebarDrawer, readBrowseContext, writeBrowseContext, renderGridSkeleton, clearGridSkeleton, partitionBatchDeleteResult */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
@@ -59,6 +59,25 @@ async function fetchJson(url, options = {}, retrying = false) {
         throw new Error(body?.error || `HTTP ${res.status}`);
     }
     return body;
+}
+
+// DELETE /api/media/batch is deliberately partial-success: one bad file must
+// not roll successful deletions back. Consumers need the exact partition so
+// failed files remain visible/selected instead of being reported as gone.
+function partitionBatchDeleteResult(result, requestedUrls) {
+    if (!Array.isArray(result?.results)) {
+        return result?.deleted === requestedUrls.length
+            ? { deletedUrls: [...requestedUrls], failedUrls: [] }
+            : { deletedUrls: [], failedUrls: [...requestedUrls] };
+    }
+    const byUrl = new Map(result.results.map((item) => [item.url, item]));
+    const deletedUrls = [];
+    const failedUrls = [];
+    for (const url of requestedUrls) {
+        if (byUrl.get(url)?.ok) deletedUrls.push(url);
+        else failedUrls.push(url);
+    }
+    return { deletedUrls, failedUrls };
 }
 
 // Re-syncs the auth cookie from a token saved in an earlier session, before

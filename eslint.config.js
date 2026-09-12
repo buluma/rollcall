@@ -30,6 +30,7 @@ const sharedBrowserGlobals = {
     updateSidebarJobsIndicator: 'readonly',
     startSidebarJobsPolling: 'readonly',
     closeMobileSidebarDrawer: 'readonly',
+    partitionBatchDeleteResult: 'readonly',
 };
 
 module.exports = [
