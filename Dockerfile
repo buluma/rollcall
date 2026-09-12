@@ -17,7 +17,7 @@ WORKDIR /app
 # gap surfaces as spookily-quiet feature failure — no video faces ever
 # detected, no video dedup hashes, no video grid thumbnails — rather than
 # a loud one.
-RUN apt-get update && apt-get install -y --no-install-recommends curl ffmpeg \
+RUN apt-get update && apt-get install -y --no-install-recommends curl unzip ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # Pin Bun to the same version declared in package.json. Bun is used for
