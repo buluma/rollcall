@@ -3374,6 +3374,10 @@ describe("deleteMediaFiles batch delete", () => {
     expect(result.total).toBe(2);
     expect(result.results).toHaveLength(2);
     expect(result.results.every((r) => r.ok)).toBe(true);
+    expect(result.results.map((r) => r.url)).toEqual([
+      "/media-files/a.jpg",
+      "/media-files/c.jpg",
+    ]);
 
     const persons = faceIndexer.getPersons();
     expect(persons.map((p) => p.id)).toEqual(["p1"]);

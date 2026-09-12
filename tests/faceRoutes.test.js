@@ -880,6 +880,15 @@ describe("POST /api/media/duplicates/scan", () => {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
+  async function waitForDuplicateScan(app) {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      await new Promise((resolve) => setImmediate(resolve));
+      const status = await request(app).get("/api/media/duplicates/status");
+      if (status.body.state !== "running") return status;
+    }
+    throw new Error("duplicate scan did not finish");
+  }
+
   test("returns groups of visually-duplicate files found in mediaDataDir", async () => {
     const { createFaceRoutes } = require("../lib/faceRoutes");
     const app = express();
@@ -913,10 +922,14 @@ describe("POST /api/media/duplicates/scan", () => {
       }),
     );
 
-    const res = await request(app).post("/api/media/duplicates/scan");
+    const started = await request(app).post("/api/media/duplicates/scan");
+    expect(started.status).toBe(202);
+    expect(started.body).toMatchObject({ state: "running", total: 2 });
+
+    const res = await waitForDuplicateScan(app);
     expect(res.status).toBe(200);
-    expect(res.body.total).toBe(2);
-    expect(res.body.groups.length).toBe(1);
+    expect(res.body).toMatchObject({ state: "complete", total: 2, hashed: 2, skipped: 0 });
+    expect(res.body.groups).toHaveLength(1);
     expect(res.body.groups[0].files.map((f) => f.url).sort()).toEqual([
       "/media-files/a.jpg",
       "/media-files/b.jpg",
@@ -957,7 +970,7 @@ describe("POST /api/media/duplicates/scan", () => {
     expect(res.status).toBe(500);
   });
 
-  // scanAndGroup() does a full load-cache/hash/save-cache cycle — two
+  // scanWithReport() does a full load-cache/hash/save-cache cycle — two
   // concurrent runs would each start from the same cache snapshot, and
   // whichever finishes last clobbers the other's freshly computed hashes.
   // Calls the route handler directly (no HTTP round trip) so the two
@@ -975,7 +988,10 @@ describe("POST /api/media/duplicates/scan", () => {
       releaseScan = resolve;
     });
     jest.doMock("../lib/dedupScanner", () => ({
-      scanAndGroup: jest.fn(() => scanGate.then(() => [])),
+      scanWithReport: jest.fn(() => scanGate),
+      clearScanReport: jest.fn(),
+      saveScanReport: jest.fn(),
+      loadScanReport: jest.fn(() => null),
     }));
 
     const { createFaceRoutes } = require("../lib/faceRoutes");
@@ -1021,16 +1037,20 @@ describe("POST /api/media/duplicates/scan", () => {
     }
 
     const res1 = fakeRes();
-    const pending1 = handle({}, res1);
+    handle({}, res1);
+    await Promise.resolve();
     const res2 = fakeRes();
-    await handle({}, res2);
+    handle({}, res2);
 
     expect(res2.statusCode).toBe(409);
     expect(res2.body.error).toMatch(/already running/);
+    expect(res1.statusCode).toBe(202);
 
-    releaseScan();
-    await pending1;
-    expect(res1.statusCode).toBe(200);
+    releaseScan({
+      groups: [], total: 0, hashed: 0, skipped: 0,
+      failedUrls: [], scannedAt: new Date().toISOString(), fileStates: {},
+    });
+    await new Promise((resolve) => setImmediate(resolve));
   });
 });
 

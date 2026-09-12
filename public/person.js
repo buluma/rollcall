@@ -747,13 +747,18 @@ async function bulkDeleteSelected() {
   )
     return;
   try {
-    await fetchJson("/api/media/batch", {
+    const result = await fetchJson("/api/media/batch", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ urls }),
     });
-    setSelectMode(false);
+    const { failedUrls } = partitionBatchDeleteResult(result, urls);
+    selectedUrls = new Set(failedUrls);
+    setSelectMode(failedUrls.length > 0);
     await loadPerson();
+    if (failedUrls.length) {
+      showToast(`${failedUrls.length} file${failedUrls.length === 1 ? "" : "s"} could not be deleted and remain selected.`, "error");
+    }
   } catch (err) {
     showToast(`Bulk delete failed: ${err.message}`, "error");
   }

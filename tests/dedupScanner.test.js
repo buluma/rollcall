@@ -67,13 +67,30 @@ describe("dedupScanner", () => {
     expect(groups.length).toBe(1);
     const urls = groups[0].files.map((f) => f.url).sort();
     expect(urls).toEqual(["/media-files/a.jpg", "/media-files/b.jpg"]);
-    // a.jpg and b.jpg are byte-identical images — every file's similarity is
-    // relative to the group's own first (anchor) file, so a's own entry is
-    // trivially 100% (distance to itself is 0) and b's should be too since
-    // it's the identical repost, not just "close enough to pass threshold".
+    // a.jpg and b.jpg are byte-identical images, so each one's closest match
+    // in the group is 100%, not merely "close enough to pass threshold".
     for (const file of groups[0].files) {
       expect(file.similarity).toBe(100);
     }
+  });
+
+  test("uses stable transitive groups regardless of file order", () => {
+    const files = [
+      { url: "/media-files/a.jpg", type: "image", phash: "0000" },
+      { url: "/media-files/b.jpg", type: "image", phash: "0001" },
+      { url: "/media-files/c.jpg", type: "image", phash: "0003" },
+    ];
+
+    const forward = dedupScanner._private.groupHashedFiles(files, 1);
+    const reversed = dedupScanner._private.groupHashedFiles([...files].reverse(), 1);
+
+    expect(forward).toHaveLength(1);
+    expect(forward[0].files.map((file) => file.url)).toEqual([
+      "/media-files/a.jpg",
+      "/media-files/b.jpg",
+      "/media-files/c.jpg",
+    ]);
+    expect(reversed).toEqual(forward);
   });
 
   test("caches hashes to disk and skips rehashing an unchanged file on a second scan", async () => {
@@ -118,6 +135,47 @@ describe("dedupScanner", () => {
 
     const cache = JSON.parse(fs.readFileSync(dedupScanner.HASH_FILE, "utf8"));
     expect(cache["broken.jpg"]).toBeUndefined();
+  });
+
+  test("reports skipped files and scan progress accurately", async () => {
+    fs.writeFileSync(path.join(mediaDir, "broken.jpg"), "not a real jpeg");
+    const progress = [];
+    const report = await dedupScanner.scanWithReport(
+      mediaDir,
+      [
+        { url: "/media-files/a.jpg", type: "image" },
+        { url: "/media-files/broken.jpg", type: "image" },
+      ],
+      undefined,
+      { onProgress: (state) => progress.push(state) },
+    );
+
+    expect(report).toMatchObject({ total: 2, hashed: 1, skipped: 1 });
+    expect(report.failedUrls).toEqual(["/media-files/broken.jpg"]);
+    expect(progress.at(-1)).toEqual({ processed: 2, total: 2, hashed: 1, skipped: 1 });
+  });
+
+  test("persists a completed report until the media set changes", async () => {
+    const files = [
+      { url: "/media-files/a.jpg", type: "image" },
+      { url: "/media-files/b.jpg", type: "image" },
+    ];
+    const report = await dedupScanner.scanWithReport(mediaDir, files);
+    dedupScanner.saveScanReport(report);
+
+    expect(dedupScanner.loadScanReport(mediaDir, files)).toMatchObject({
+      total: 2,
+      hashed: 2,
+      skipped: 0,
+      groups: report.groups,
+    });
+
+    await sharp({
+      create: { width: 32, height: 32, channels: 3, background: { r: 0, g: 0, b: 0 } },
+    }).jpeg().toFile(path.join(mediaDir, "a.jpg"));
+    const changedAt = new Date(Date.now() + 5000);
+    fs.utimesSync(path.join(mediaDir, "a.jpg"), changedAt, changedAt);
+    expect(dedupScanner.loadScanReport(mediaDir, files)).toBeNull();
   });
 
   test("returns no groups when nothing matches", async () => {
