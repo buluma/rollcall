@@ -2151,6 +2151,41 @@ button.tag-chip:hover {
     margin-left: 60px;
 }
 
+/* Floating page-level navigation, shared by the library and person pages. */
+.back-to-top {
+    position: fixed;
+    right: max(24px, env(safe-area-inset-right));
+    bottom: max(24px, env(safe-area-inset-bottom));
+    z-index: 40;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--accent) 75%, #000);
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.back-to-top[hidden] {
+    display: none;
+}
+
+.back-to-top:hover {
+    border-color: color-mix(in srgb, var(--accent) 75%, #000);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+}
+
+.back-to-top svg {
+    width: 22px;
+    height: 22px;
+}
+
 /* ── Tab bar ── */
 .tab-bar {
     display: flex;
@@ -2552,6 +2587,8 @@ button.tag-chip:hover {
    of. Only the animation goes; the item swap itself still happens. */
 @media (prefers-reduced-motion: reduce) {
     .skeleton-block { animation: none; }
+    .back-to-top { transition: none; }
+    .back-to-top:hover { transform: none; }
     .overview-media-container img,
     .overview-media-container video {
         transition: none;

@@ -139,6 +139,28 @@ describe('P0 UI foundations', () => {
         expect(css).toContain('--focus-ring: #2563eb');
     });
 
+    test('back-to-top control appears after scrolling and returns smoothly', () => {
+        const scrollTo = jest.fn();
+        const { sandbox, elements } = buildDomSandbox('index.html', {
+            window: { scrollTo },
+        });
+        loadScripts(sandbox, 'common.js');
+
+        const button = elements['back-to-top'];
+        expect(button.hidden).toBe(true);
+
+        sandbox.window.scrollY = 500;
+        sandbox.window.fireEvent('scroll');
+        expect(button.hidden).toBe(false);
+
+        button.fireEvent('click');
+        expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+
+        sandbox.window.scrollY = 0;
+        sandbox.window.fireEvent('scroll');
+        expect(button.hidden).toBe(true);
+    });
+
     test('collapsed sidebar still exposes system status as text', async () => {
         const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
         loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
