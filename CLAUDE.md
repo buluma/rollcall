@@ -17,6 +17,8 @@ bun run start                     # standalone server — see below
 
 `bun run test` goes through `scripts/run-jest.js` (adds a Node flag conditionally, then execs Jest), so `bun run test -- <jest args>` also works, but `bunx jest ...` is simpler for targeting one file/test. Bun manages dependencies and scripts; the application and Jest suite continue to run on Node.js.
 
+`bun install` installs Lefthook's pre-commit hook. It formats staged files with Prettier, then runs the existing ESLint command against staged JavaScript files; ESLint remains the repository's only lint tool.
+
 ## Two ways this code runs
 
 This is a library (`index.js` exports `faceIndexer`, `createFaceRoutes`, `createTiktokRoutes`, etc. for a host app like MessageForge to mount) that also ships its own standalone server (`server.js`, `bun run start`) for clients that talk to it directly with no host app in between (e.g. over Tailscale). Most feature work touches `lib/` + `public/`, which both entry points share; `server.js` itself is mostly wiring (auth, an index-queue drain loop, static file serving) — read its top-of-file comment before touching it, it explains the loopback-only/`INDEXER_AUTH_TOKEN` gating.

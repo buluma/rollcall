@@ -9,7 +9,10 @@
         "test": "node scripts/run-jest.js",
         "test:watch": "node scripts/run-jest.js --watch",
         "lint": "eslint .",
-        "lint:fix": "eslint . --fix"
+        "lint:fix": "eslint . --fix",
+        "format": "prettier --write .",
+        "format:check": "prettier --check .",
+        "prepare": "lefthook install"
     },
     "engines": {
         "node": ">=20.9.0"
@@ -23,8 +26,10 @@
         "sharp": "^0.35.4"
     },
     "devDependencies": {
+        "@arkweid/lefthook": "^0.7.7",
         "eslint": "^9.39.4",
         "jest": "^30.3.0",
+        "prettier": "^3.9.6",
         "supertest": "^7.0.0"
     },
     "jest": {

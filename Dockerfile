@@ -29,7 +29,7 @@ ENV PATH="/opt/bun/bin:${PATH}"
 # Dependencies first so `bun install` only reruns when package.json or bun.lock
 # changes, not on every source edit.
 COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile --production
+RUN bun install --frozen-lockfile --production --ignore-scripts
 
 COPY . .
 
