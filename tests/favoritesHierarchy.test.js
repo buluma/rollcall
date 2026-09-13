@@ -32,7 +32,7 @@ function cardUrls(elements) {
 
 async function setUp() {
     const { sandbox, elements } = buildDomSandbox('index.html', { fetch: fetchFor() });
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'favorites-tab.js', 'overview-tab.js');
     await sandbox.refreshFavMedia(true);
     await flush();
     return { sandbox, elements };
