@@ -29,7 +29,7 @@ async function setUp(overrides = {}) {
     const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch, ...overrides });
     elements['overview-video'].pause = jest.fn();
     elements['overview-video'].play = jest.fn().mockResolvedValue(undefined);
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
     sandbox.switchTab('overview');
     await flush();
     await flush();

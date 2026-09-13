@@ -24,7 +24,7 @@ function setUpAppPage(controlledUrls, { confirmResult = true } = {}) {
         fetch: fetchStub,
         confirm: () => confirmResult,
     });
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'command-palette.js', 'shortcuts-cheatsheet.js');
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js', 'command-palette.js', 'shortcuts-cheatsheet.js');
     return { sandbox, elements, resolveFetch, rejectFetch, resolveFetchAt };
 }
 

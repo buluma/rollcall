@@ -19,7 +19,7 @@ const DUPLICATE_PERSONS_URL = '/api/media/duplicate-persons';
 function setUpAppPage() {
     const { fetchStub, resolveFetchAt, rejectFetchAt } = createFetchController([DUPLICATE_PERSONS_URL]);
     const { sandbox, elements } = buildDomSandbox('index.html', { fetch: fetchStub });
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'command-palette.js', 'shortcuts-cheatsheet.js');
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js', 'command-palette.js', 'shortcuts-cheatsheet.js');
     return { sandbox, elements, resolveFetchAt, rejectFetchAt };
 }
 
