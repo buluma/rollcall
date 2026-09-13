@@ -2663,8 +2663,6 @@ mediaBulkFavoriteBtn.addEventListener("click", bulkFavoriteSelectedMedia);
 mediaBulkDeleteBtn.addEventListener("click", bulkDeleteSelectedMedia);
 dupScanBtn.addEventListener("click", scanDuplicates);
 dupBulkDeleteBtn.addEventListener("click", bulkDeleteSelectedDuplicates);
-followingLoadBtn.addEventListener("click", () => loadFollowing(true));
-followingMoreBtn.addEventListener("click", () => loadFollowing(false));
 
 scanBtn.addEventListener("click", startScan);
 addMediaBtn.addEventListener("click", openAddMediaDialog);
