@@ -6,6 +6,7 @@
 /* global loadAlbums */
 /* global shuffleArray */
 /* exported setTagFilterTo */
+/* exported dupBulkDeleteBtn, scanDuplicates, bulkDeleteSelectedDuplicates */
 /* exported favPill */
 /* exported albumsGrid, albumsEmptyState */
 /* exported overviewFullscreenBtn, overviewNextBtn, overviewPrevBtn */
@@ -2634,8 +2635,6 @@ mediaSelectToggle.addEventListener("click", () =>
 );
 mediaBulkFavoriteBtn.addEventListener("click", bulkFavoriteSelectedMedia);
 mediaBulkDeleteBtn.addEventListener("click", bulkDeleteSelectedMedia);
-dupScanBtn.addEventListener("click", scanDuplicates);
-dupBulkDeleteBtn.addEventListener("click", bulkDeleteSelectedDuplicates);
 
 scanBtn.addEventListener("click", startScan);
 addMediaBtn.addEventListener("click", openAddMediaDialog);
