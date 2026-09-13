@@ -59,7 +59,7 @@ describe('UI/UX plan completion', () => {
             mediaSort: 'name',
             mediaDensity: 'compact',
         }));
-        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
+        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
         for (let i = 0; i < 8; i++) await flush();
 
         expect(elements.search.value).toBe('alice');
@@ -72,7 +72,7 @@ describe('UI/UX plan completion', () => {
 
     test('name sorting omits chronological rows and the date indicator', () => {
         const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
-        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
+        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
 
         const rowTypes = vm.runInContext(`
             mediaFiles = [
@@ -99,7 +99,7 @@ describe('UI/UX plan completion', () => {
 
     test('density changes invalidate cached virtual-row measurements', () => {
         const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
-        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
+        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
         vm.runInContext(`
             mediaRowHeights = [420];
             mediaRowKeys = ['c:/media-files/old.jpg'];
@@ -130,7 +130,7 @@ describe('UI/UX plan completion', () => {
             activeTab: 'favorites',
             scrollY: 900,
         }));
-        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
+        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
         for (let i = 0; i < 8; i++) await flush();
 
         expect(resolveFavorites).toEqual(expect.any(Function));

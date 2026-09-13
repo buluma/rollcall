@@ -1,6 +1,10 @@
 "use strict";
 /* global readBrowseContext, writeBrowseContext, renderGridSkeleton, clearGridSkeleton */
 /* exported setTagFilterTo */
+/* exported overviewFullscreenBtn, overviewNextBtn, overviewPrevBtn */
+/* exported toggleOverviewFullscreen, toggleOverviewMute, toggleOverviewPlayPause */
+/* exported toggleOverviewShuffle, updateOverviewFilters, updateOverviewIntervalFromSelect */
+/* exported overviewNext, overviewPrev */
 // setTagFilterTo has no caller inside this file — it exists only for
 // command-palette.js's window.setTagFilterTo(), unlike switchTab/
 // setTagFilter above it (also consumed externally, but not exclusively —
@@ -103,15 +107,14 @@ const overviewEmptyState = document.getElementById("overview-empty-state");
 const overviewPersonFilterSelect = document.getElementById("overview-person-filter");
 const overviewTypeFilterSelect = document.getElementById("overview-type-filter");
 const overviewFavoritesFilterCheckbox = document.getElementById("overview-favorites-filter");
-
 const PAGE_SIZE = 60;
-const OVERVIEW_DEFAULT_IMAGE_DURATION = 5000; // ms — flat per-image display time, see plans/overview-media-player.md §3.2
-const OVERVIEW_MAX_VIDEO_DURATION = 15000; // ms — cap so a long video doesn't stall the roll
+const OVERVIEW_DEFAULT_IMAGE_DURATION = 5000;
+const OVERVIEW_MAX_VIDEO_DURATION = 15000;
 const OVERVIEW_STORAGE_KEY = "overview-muted";
 const OVERVIEW_SHUFFLE_STORAGE_KEY = "overview-shuffled";
 const OVERVIEW_INTERVAL_STORAGE_KEY = "overview-interval-ms";
-const OVERVIEW_INTERVAL_OPTIONS_MS = [3000, 5000, 8000, 12000]; // must match #overview-interval's <option> values
-const OVERVIEW_MEDIA_PAGE_SIZE = 200; // server clamps to MAX_PAGE_SIZE regardless (faceRoutes.js)
+const OVERVIEW_INTERVAL_OPTIONS_MS = [3000, 5000, 8000, 12000];
+const OVERVIEW_MEDIA_PAGE_SIZE = 200;
 const FOLLOWING_HANDLE_STORAGE_KEY = "following-last-handle";
 
 let persons = [];
@@ -158,25 +161,24 @@ let followingCount = 30; // grows by FOLLOWING_PAGE_SIZE per "Load more" — see
 let followingHasMore = false;
 let followingLoading = false;
 let followingLoaded = false; // distinguishes "never loaded" from "loaded, zero results" for the empty state
-// overviewMediaList is the list actually being played — sequential (server
-// order) normally, or a shuffled permutation of overviewBaseList when
-// overviewIsShuffled is on. Keeping a separate overviewBaseList lets
-// toggling shuffle off restore true chronological order rather than
-// whatever order the last shuffle left things in.
 let overviewBaseList = [];
 let overviewAllMedia = [];
 let overviewMediaList = [];
 let overviewCurrentIndex = 0;
 let overviewIsPlaying = false;
-let overviewIsPaused = false; // distinct from stopped — visibilitychange pause keeps position/timing
-let overviewIsMuted = true; // starts muted, see loadOverviewMutePreference()
-let overviewIsShuffled = false; // see loadOverviewShufflePreference()
-let overviewImageDuration = OVERVIEW_DEFAULT_IMAGE_DURATION; // ms — user-adjustable via #overview-interval, see loadOverviewIntervalPreference()
-let overviewDisplayTimer = null; // setTimeout for the current item's display duration
+let overviewIsPaused = false;
+let overviewIsMuted = true;
+let overviewIsShuffled = false;
+let overviewImageDuration = OVERVIEW_DEFAULT_IMAGE_DURATION;
+let overviewDisplayTimer = null;
 let overviewPersonFilter = null;
 let overviewTypeFilter = null;
 let overviewFavoritesOnly = false;
-
+// overviewMediaList is the list actually being played — sequential (server
+// order) normally, or a shuffled permutation of overviewBaseList when
+// overviewIsShuffled is on. Keeping a separate overviewBaseList lets
+// toggling shuffle off restore true chronological order rather than
+// whatever order the last shuffle left things in.
 let personsRequestId = 0;
 let mediaRequestId = 0;
 let favMediaRequestId = 0;
@@ -3056,13 +3058,6 @@ function toggleOverviewFullscreen() {
   }
 }
 
-document.addEventListener("fullscreenchange", () => {
-  const isFull = document.fullscreenElement === overviewPlayerEl;
-  overviewFullscreenBtn.setAttribute("aria-pressed", String(isFull));
-  overviewFullscreenBtn.setAttribute("aria-label", isFull ? "Exit fullscreen" : "Fullscreen");
-  overviewFullscreenBtn.title = isFull ? "Exit fullscreen" : "Fullscreen";
-});
-
 function updateOverviewIntervalFromSelect() {
   const ms = Number(overviewIntervalSelect.value);
   if (!OVERVIEW_INTERVAL_OPTIONS_MS.includes(ms)) return;
@@ -3222,61 +3217,6 @@ function resumeOverview() {
   }
   scheduleOverviewAdvance();
 }
-
-document.addEventListener("visibilitychange", () => {
-  if (activeTab !== "overview") return;
-  if (document.hidden) {
-    pauseOverview();
-  } else {
-    resumeOverview();
-  }
-});
-
-overviewMuteBtn.addEventListener("click", toggleOverviewMute);
-overviewShuffleBtn.addEventListener("click", toggleOverviewShuffle);
-overviewPlayBtn.addEventListener("click", toggleOverviewPlayPause);
-overviewFullscreenBtn.addEventListener("click", toggleOverviewFullscreen);
-overviewIntervalSelect.addEventListener("change", updateOverviewIntervalFromSelect);
-overviewPrevBtn.addEventListener("click", overviewPrev);
-overviewNextBtn.addEventListener("click", overviewNext);
-overviewPersonFilterSelect.addEventListener("change", updateOverviewFilters);
-overviewTypeFilterSelect.addEventListener("change", updateOverviewFilters);
-overviewFavoritesFilterCheckbox.addEventListener("change", updateOverviewFilters);
-
-// Same letter-key aliases the lightbox already uses (ArrowLeft/p,
-// ArrowRight/n, Space/k) — scoped to the Overview tab only, guarded against
-// hijacking a literal keypress in a real text field the same way the "/"
-// handler above is.
-const OVERVIEW_CONTROL_BTNS = [
-  overviewPrevBtn,
-  overviewNextBtn,
-  overviewMuteBtn,
-  overviewShuffleBtn,
-  overviewPlayBtn,
-  overviewFullscreenBtn,
-];
-document.addEventListener("keydown", (e) => {
-  if (activeTab !== "overview" || isTypingTarget(document.activeElement)) return;
-  // Same reasoning as lightbox.js's onModalButton check: a focused button's
-  // own native Space-activates-click behavior fires *before* this listener
-  // (bubble phase), so without this, Space while focus is sitting on e.g.
-  // the just-clicked Shuffle button would both re-trigger that button's own
-  // click *and* toggle play/pause here. Only Space (not the letter aliases,
-  // which have no native per-button activation semantics) needs the guard.
-  if (e.key === " " && OVERVIEW_CONTROL_BTNS.includes(document.activeElement)) return;
-  if (e.key === "ArrowLeft" || e.key === "p") {
-    overviewPrev();
-  } else if (e.key === "ArrowRight" || e.key === "n") {
-    overviewNext();
-  } else if (e.key === " " || e.key === "k") {
-    e.preventDefault(); // Space would otherwise also activate a focused button
-    toggleOverviewPlayPause();
-  } else if (e.key === "m") {
-    toggleOverviewMute();
-  } else if (e.key === "s") {
-    toggleOverviewShuffle();
-  }
-});
 
 // ── Init ──
 (async function init() {

@@ -25,7 +25,7 @@ function buildApp(responses = {}) {
         fetch,
         confirm: () => true,
     });
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
     return { sandbox, elements, calls };
 }
 

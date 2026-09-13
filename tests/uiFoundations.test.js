@@ -99,7 +99,7 @@ describe('P0 UI foundations', () => {
 
     test('Favorites cards do not expose a permanent delete button', () => {
         const { sandbox } = buildDomSandbox('index.html', { fetch: successfulFetch });
-        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
+        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
 
         const card = sandbox.renderFavMediaCard({
             url: '/media-files/favorite.jpg',
@@ -114,7 +114,7 @@ describe('P0 UI foundations', () => {
         const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
         elements['overview-video'].pause = jest.fn();
         elements['overview-video'].play = jest.fn().mockResolvedValue(undefined);
-        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
+        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
         sandbox.switchTab('overview');
         await flush();
         await flush();
@@ -163,7 +163,7 @@ describe('P0 UI foundations', () => {
 
     test('collapsed sidebar still exposes system status as text', async () => {
         const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
-        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
+        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
         await flush();
         await flush();
 
@@ -179,7 +179,7 @@ describe('P0 UI foundations', () => {
 
     test('person card groups face count, confidence, and overflow in one footer', () => {
         const { sandbox } = buildDomSandbox('index.html', { fetch: successfulFetch });
-        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js');
+        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
 
         const card = sandbox.renderPersonCard({
             id: 'p1',
