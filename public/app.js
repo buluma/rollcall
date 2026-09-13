@@ -1,5 +1,9 @@
 "use strict";
 /* global readBrowseContext, writeBrowseContext, renderGridSkeleton, clearGridSkeleton */
+/* global loadOverviewMutePreference, saveOverviewMutePreference */
+/* global loadOverviewShufflePreference, saveOverviewShufflePreference */
+/* global loadOverviewIntervalPreference, saveOverviewIntervalPreference */
+/* global shuffleArray */
 /* exported setTagFilterTo */
 /* exported overviewFullscreenBtn, overviewNextBtn, overviewPrevBtn */
 /* exported toggleOverviewFullscreen, toggleOverviewMute, toggleOverviewPlayPause */
@@ -110,9 +114,6 @@ const overviewFavoritesFilterCheckbox = document.getElementById("overview-favori
 const PAGE_SIZE = 60;
 const OVERVIEW_DEFAULT_IMAGE_DURATION = 5000;
 const OVERVIEW_MAX_VIDEO_DURATION = 15000;
-const OVERVIEW_STORAGE_KEY = "overview-muted";
-const OVERVIEW_SHUFFLE_STORAGE_KEY = "overview-shuffled";
-const OVERVIEW_INTERVAL_STORAGE_KEY = "overview-interval-ms";
 const OVERVIEW_INTERVAL_OPTIONS_MS = [3000, 5000, 8000, 12000];
 const OVERVIEW_MEDIA_PAGE_SIZE = 200;
 const FOLLOWING_HANDLE_STORAGE_KEY = "following-last-handle";
@@ -2834,79 +2835,6 @@ albumSearchInput.addEventListener("input", () => {
 
 // ── Overview — rolling media player (public/index.html #tab-overview) ──
 // See plans/overview-media-player.md for the design this follows.
-
-function loadOverviewMutePreference() {
-  try {
-    const stored = localStorage.getItem(OVERVIEW_STORAGE_KEY);
-    // Absent key (first visit) also starts muted — see plan §4.3, browser
-    // autoplay policy requires it.
-    overviewIsMuted = stored === null ? true : stored === "true";
-  } catch {
-    overviewIsMuted = true;
-  }
-}
-
-function saveOverviewMutePreference() {
-  try {
-    localStorage.setItem(OVERVIEW_STORAGE_KEY, String(overviewIsMuted));
-  } catch {
-    // ignore — preference just won't persist across reloads
-  }
-}
-
-function loadOverviewShufflePreference() {
-  try {
-    overviewIsShuffled = localStorage.getItem(OVERVIEW_SHUFFLE_STORAGE_KEY) === "true";
-  } catch {
-    overviewIsShuffled = false;
-  }
-}
-
-function saveOverviewShufflePreference() {
-  try {
-    localStorage.setItem(OVERVIEW_SHUFFLE_STORAGE_KEY, String(overviewIsShuffled));
-  } catch {
-    // ignore — preference just won't persist across reloads
-  }
-}
-
-function loadOverviewIntervalPreference() {
-  try {
-    const stored = Number(localStorage.getItem(OVERVIEW_INTERVAL_STORAGE_KEY));
-    // Only trust a value that's actually one of the known options — a
-    // hand-edited or stale localStorage value could hold anything, and a
-    // bogus per-image duration would silently break the slideshow's own
-    // advance timer.
-    overviewImageDuration = OVERVIEW_INTERVAL_OPTIONS_MS.includes(stored)
-      ? stored
-      : OVERVIEW_DEFAULT_IMAGE_DURATION;
-  } catch {
-    overviewImageDuration = OVERVIEW_DEFAULT_IMAGE_DURATION;
-  }
-  overviewIntervalSelect.value = String(overviewImageDuration);
-}
-
-function saveOverviewIntervalPreference() {
-  try {
-    localStorage.setItem(OVERVIEW_INTERVAL_STORAGE_KEY, String(overviewImageDuration));
-  } catch {
-    // ignore — preference just won't persist across reloads
-  }
-}
-
-// Fisher-Yates — used to build overviewMediaList's play order from
-// overviewBaseList when shuffle is on, so every file plays exactly once per
-// lap (no naive "pick random next" repeats/skips) while still supporting a
-// meaningful prev/next since it's a fixed permutation, not re-randomized
-// per step.
-function shuffleArray(arr) {
-  const out = arr.slice();
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
-}
 
 function updateOverviewShuffleBtn() {
   overviewShuffleBtn.setAttribute("aria-pressed", String(overviewIsShuffled));

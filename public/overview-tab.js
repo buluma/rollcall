@@ -8,8 +8,81 @@
 /* global overviewIntervalSelect, overviewPrevBtn, overviewNextBtn */
 /* global overviewPersonFilterSelect, overviewTypeFilterSelect */
 /* global overviewFavoritesFilterCheckbox */
+/* global overviewImageDuration: writable, overviewIsMuted: writable */
+/* global overviewIsShuffled: writable */
+/* global OVERVIEW_INTERVAL_OPTIONS_MS */
+/* global OVERVIEW_DEFAULT_IMAGE_DURATION */
+const OVERVIEW_STORAGE_KEY = "overview-muted";
+const OVERVIEW_SHUFFLE_STORAGE_KEY = "overview-shuffled";
+const OVERVIEW_INTERVAL_STORAGE_KEY = "overview-interval-ms";
 /* global toggleOverviewFullscreen, toggleOverviewMute, toggleOverviewPlayPause */
 /* global toggleOverviewShuffle, updateOverviewFilters, updateOverviewIntervalFromSelect */
+/* exported loadOverviewMutePreference, saveOverviewMutePreference */
+/* exported loadOverviewShufflePreference, saveOverviewShufflePreference */
+/* exported loadOverviewIntervalPreference, saveOverviewIntervalPreference */
+/* exported shuffleArray */
+
+function loadOverviewMutePreference() {
+  try {
+    const stored = localStorage.getItem(OVERVIEW_STORAGE_KEY);
+    overviewIsMuted = stored === null ? true : stored === "true";
+  } catch {
+    overviewIsMuted = true;
+  }
+}
+
+function saveOverviewMutePreference() {
+  try {
+    localStorage.setItem(OVERVIEW_STORAGE_KEY, String(overviewIsMuted));
+  } catch {
+    // ignore — preference just won't persist across reloads
+  }
+}
+
+function loadOverviewShufflePreference() {
+  try {
+    overviewIsShuffled = localStorage.getItem(OVERVIEW_SHUFFLE_STORAGE_KEY) === "true";
+  } catch {
+    overviewIsShuffled = false;
+  }
+}
+
+function saveOverviewShufflePreference() {
+  try {
+    localStorage.setItem(OVERVIEW_SHUFFLE_STORAGE_KEY, String(overviewIsShuffled));
+  } catch {
+    // ignore — preference just won't persist across reloads
+  }
+}
+
+function loadOverviewIntervalPreference() {
+  try {
+    const stored = Number(localStorage.getItem(OVERVIEW_INTERVAL_STORAGE_KEY));
+    overviewImageDuration = OVERVIEW_INTERVAL_OPTIONS_MS.includes(stored)
+      ? stored
+      : OVERVIEW_DEFAULT_IMAGE_DURATION;
+  } catch {
+    overviewImageDuration = OVERVIEW_DEFAULT_IMAGE_DURATION;
+  }
+  overviewIntervalSelect.value = String(overviewImageDuration);
+}
+
+function saveOverviewIntervalPreference() {
+  try {
+    localStorage.setItem(OVERVIEW_INTERVAL_STORAGE_KEY, String(overviewImageDuration));
+  } catch {
+    // ignore — preference just won't persist across reloads
+  }
+}
+
+function shuffleArray(arr) {
+  const out = arr.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 
 document.addEventListener("fullscreenchange", () => {
   const isFull = document.fullscreenElement === overviewPlayerEl;
