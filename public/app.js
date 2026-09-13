@@ -6,6 +6,7 @@
 /* global loadAlbums */
 /* global shuffleArray */
 /* exported setTagFilterTo */
+/* exported favPill */
 /* exported albumsGrid, albumsEmptyState */
 /* exported overviewFullscreenBtn, overviewNextBtn, overviewPrevBtn */
 /* exported toggleOverviewFullscreen, toggleOverviewMute, toggleOverviewPlayPause */
@@ -2614,34 +2615,6 @@ photoSearchInput.addEventListener("input", (e) => {
   }, 300);
 });
 
-// The Photos tab's own favorites toggle used to switch mediaGrid between
-// mediaFiles and favoriteMediaFiles in place, with its own copy of the
-// filtering/rendering — kept drifting out of sync with the dedicated
-// Favorites tab (refreshFavMedia/renderFavMedia) added alongside it, and
-// its card renderer always indexed into mediaFiles even while showing
-// favorites, breaking the lightbox's prev/next. Just route to the tab.
-favPill.addEventListener("click", () => switchTab("favorites"));
-
-favSortSelect.addEventListener("change", () => {
-  favSort = favSortSelect.value;
-  saveBrowseState();
-  renderFavMedia();
-});
-favPersonFilterSelect.addEventListener("change", () => {
-  favPersonFilter = favPersonFilterSelect.value || null;
-  saveBrowseState();
-  renderFavMedia();
-});
-favSourceFilterSelect.addEventListener("change", () => {
-  favSourceFilter = favSourceFilterSelect.value || null;
-  saveBrowseState();
-  renderFavMedia();
-});
-favDateFilterSelect.addEventListener("change", () => {
-  favDateFilter = favDateFilterSelect.value || null;
-  saveBrowseState();
-  renderFavMedia();
-});
 mediaSortSelect.addEventListener("change", () => {
   mediaSort = mediaSortSelect.value;
   saveBrowseState();
