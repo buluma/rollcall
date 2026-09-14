@@ -106,6 +106,7 @@ describe('P0 UI foundations', () => {
       'common.js',
       'lightbox.js',
       'app.js',
+      'photos-tab.js',
       'favorites-tab.js',
       'overview-tab.js',
     );
@@ -123,7 +124,7 @@ describe('P0 UI foundations', () => {
     const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
     elements['overview-video'].pause = jest.fn();
     elements['overview-video'].play = jest.fn().mockResolvedValue(undefined);
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
     sandbox.switchTab('overview');
     await flush();
     await flush();
@@ -172,7 +173,7 @@ describe('P0 UI foundations', () => {
 
   test('collapsed sidebar still exposes system status as text', async () => {
     const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
     await flush();
     await flush();
 
@@ -188,7 +189,7 @@ describe('P0 UI foundations', () => {
 
   test('person card groups face count, confidence, and overflow in one footer', () => {
     const { sandbox } = buildDomSandbox('index.html', { fetch: successfulFetch });
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
 
     const card = sandbox.renderPersonCard({
       id: 'p1',

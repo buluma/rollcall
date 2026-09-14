@@ -32,7 +32,7 @@ async function setUp(overrides = {}) {
   });
   elements['overview-video'].pause = jest.fn();
   elements['overview-video'].play = jest.fn().mockResolvedValue(undefined);
-  loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
+  loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
   sandbox.switchTab('overview');
   await flush();
   await flush();

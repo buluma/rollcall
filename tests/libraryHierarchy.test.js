@@ -68,7 +68,7 @@ describe('Library hierarchy (P1)', () => {
         libraryTotal: 10,
       }),
     });
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
     await sandbox.refreshCoverage();
     await flush();
 
@@ -84,7 +84,7 @@ describe('Library hierarchy (P1)', () => {
         failTotal: true,
       }),
     });
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
     await sandbox.refreshCoverage();
     await flush();
 
@@ -95,7 +95,7 @@ describe('Library hierarchy (P1)', () => {
     const { sandbox, elements } = buildDomSandbox('index.html', {
       fetch: () => Promise.reject(new Error('network down')),
     });
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
     await sandbox.refreshCoverage();
     await flush();
 

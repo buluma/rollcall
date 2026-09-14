@@ -63,6 +63,7 @@ function setUpAppPage({ confirmResult, responses = {} }) {
     'common.js',
     'lightbox.js',
     'app.js',
+    'photos-tab.js',
     'overview-tab.js',
     'command-palette.js',
     'shortcuts-cheatsheet.js',
