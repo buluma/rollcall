@@ -54,23 +54,23 @@ process.env.ROLLCALL_DATA_DIR = '/path/to/your/data';
 
 // Mount the routes on your Express app, e.g. under /api/media:
 app.use(
-    '/api/media',
-    createFaceRoutes({
-        mediaDataDir: DATA_DIR,
-        scanMediaDir, // (dir, base, out[]) => void — your media file scanner
-        mediaExts, // Map of extension -> 'image' | 'video'
-        facesDir: faceIndexer.FACES_DIR,
-        mediaThumbsDir: mediaMeta.THUMBS_DIR, // optional — serves TikTok cover/avatar thumbs
-        facesBuildIndex: faceIndexer.buildIndex,
-        facesStatus: faceIndexer.getStatus,
-        getPersons: faceIndexer.getPersons,
-        getFaceCoverage: faceIndexer.getFaceCoverage,
-        renamePerson: faceIndexer.renamePerson,
-        mergePerson: faceIndexer.mergePerson,
-        deletePerson: faceIndexer.deletePerson,
-        deleteMediaFile: faceIndexer.deleteMediaFile,
-        linkPersonJid: faceIndexer.linkPersonJid,
-    }),
+  '/api/media',
+  createFaceRoutes({
+    mediaDataDir: DATA_DIR,
+    scanMediaDir, // (dir, base, out[]) => void — your media file scanner
+    mediaExts, // Map of extension -> 'image' | 'video'
+    facesDir: faceIndexer.FACES_DIR,
+    mediaThumbsDir: mediaMeta.THUMBS_DIR, // optional — serves TikTok cover/avatar thumbs
+    facesBuildIndex: faceIndexer.buildIndex,
+    facesStatus: faceIndexer.getStatus,
+    getPersons: faceIndexer.getPersons,
+    getFaceCoverage: faceIndexer.getFaceCoverage,
+    renamePerson: faceIndexer.renamePerson,
+    mergePerson: faceIndexer.mergePerson,
+    deletePerson: faceIndexer.deletePerson,
+    deleteMediaFile: faceIndexer.deleteMediaFile,
+    linkPersonJid: faceIndexer.linkPersonJid,
+  }),
 );
 
 // Kick off (or let your own media-watcher call) an index build:

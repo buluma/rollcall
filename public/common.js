@@ -8,76 +8,76 @@
 // person.html) — these are consumed as implicit globals, not exports.
 
 function getStoredToken() {
-    try {
-        return localStorage.getItem('indexerToken') || '';
-    } catch {
-        return '';
-    }
+  try {
+    return localStorage.getItem('indexerToken') || '';
+  } catch {
+    return '';
+  }
 }
 
 function setStoredToken(token) {
-    try {
-        localStorage.setItem('indexerToken', token);
-    } catch {
-        // ignore — token just won't persist across reloads
-    }
-    // fetch() calls attach X-Indexer-Token themselves, but plain <img>/
-    // <video src> requests can't carry a custom header — a same-origin
-    // cookie is what lets those authenticate too. Never put the token in a
-    // query string (it'd end up in logs/history); SameSite=Strict keeps it
-    // off cross-site requests. No Secure flag: this server is plain HTTP by
-    // design (Tailscale is the trust boundary, not TLS — see server.js).
-    try {
-        document.cookie = `indexer_token=${encodeURIComponent(token)}; path=/; SameSite=Strict`;
-    } catch {
-        // ignore — img/video previews just won't authenticate
-    }
+  try {
+    localStorage.setItem('indexerToken', token);
+  } catch {
+    // ignore — token just won't persist across reloads
+  }
+  // fetch() calls attach X-Indexer-Token themselves, but plain <img>/
+  // <video src> requests can't carry a custom header — a same-origin
+  // cookie is what lets those authenticate too. Never put the token in a
+  // query string (it'd end up in logs/history); SameSite=Strict keeps it
+  // off cross-site requests. No Secure flag: this server is plain HTTP by
+  // design (Tailscale is the trust boundary, not TLS — see server.js).
+  try {
+    document.cookie = `indexer_token=${encodeURIComponent(token)}; path=/; SameSite=Strict`;
+  } catch {
+    // ignore — img/video previews just won't authenticate
+  }
 }
 
 async function fetchJson(url, options = {}, retrying = false) {
-    const headers = { ...(options.headers || {}) };
-    const token = getStoredToken();
-    if (token) headers['X-Indexer-Token'] = token;
+  const headers = { ...(options.headers || {}) };
+  const token = getStoredToken();
+  if (token) headers['X-Indexer-Token'] = token;
 
-    const res = await fetch(url, { ...options, headers });
+  const res = await fetch(url, { ...options, headers });
 
-    if (res.status === 401 && !retrying) {
-        const entered = prompt('Indexer requires an auth token (X-Indexer-Token). Enter it:');
-        if (entered) {
-            setStoredToken(entered);
-            return fetchJson(url, options, true);
-        }
+  if (res.status === 401 && !retrying) {
+    const entered = prompt('Indexer requires an auth token (X-Indexer-Token). Enter it:');
+    if (entered) {
+      setStoredToken(entered);
+      return fetchJson(url, options, true);
     }
+  }
 
-    let body = null;
-    try {
-        body = await res.json();
-    } catch {
-        // no body
-    }
-    if (!res.ok) {
-        throw new Error(body?.error || `HTTP ${res.status}`);
-    }
-    return body;
+  let body = null;
+  try {
+    body = await res.json();
+  } catch {
+    // no body
+  }
+  if (!res.ok) {
+    throw new Error(body?.error || `HTTP ${res.status}`);
+  }
+  return body;
 }
 
 // DELETE /api/media/batch is deliberately partial-success: one bad file must
 // not roll successful deletions back. Consumers need the exact partition so
 // failed files remain visible/selected instead of being reported as gone.
 function partitionBatchDeleteResult(result, requestedUrls) {
-    if (!Array.isArray(result?.results)) {
-        return result?.deleted === requestedUrls.length
-            ? { deletedUrls: [...requestedUrls], failedUrls: [] }
-            : { deletedUrls: [], failedUrls: [...requestedUrls] };
-    }
-    const byUrl = new Map(result.results.map((item) => [item.url, item]));
-    const deletedUrls = [];
-    const failedUrls = [];
-    for (const url of requestedUrls) {
-        if (byUrl.get(url)?.ok) deletedUrls.push(url);
-        else failedUrls.push(url);
-    }
-    return { deletedUrls, failedUrls };
+  if (!Array.isArray(result?.results)) {
+    return result?.deleted === requestedUrls.length
+      ? { deletedUrls: [...requestedUrls], failedUrls: [] }
+      : { deletedUrls: [], failedUrls: [...requestedUrls] };
+  }
+  const byUrl = new Map(result.results.map((item) => [item.url, item]));
+  const deletedUrls = [];
+  const failedUrls = [];
+  for (const url of requestedUrls) {
+    if (byUrl.get(url)?.ok) deletedUrls.push(url);
+    else failedUrls.push(url);
+  }
+  return { deletedUrls, failedUrls };
 }
 
 // Re-syncs the auth cookie from a token saved in an earlier session, before
@@ -85,64 +85,64 @@ function partitionBatchDeleteResult(result, requestedUrls) {
 // silently (broken thumbnails) until the next prompt. Call once at the top
 // of each page's init.
 function resyncStoredToken() {
-    const savedToken = getStoredToken();
-    if (savedToken) setStoredToken(savedToken);
+  const savedToken = getStoredToken();
+  if (savedToken) setStoredToken(savedToken);
 }
 
 // Shared by app.js/person.js's sidebar footer — same physical element on
 // both pages (see wireSidebarToggle above). Call once at the top of each
 // page's init, same as resyncStoredToken.
 async function refreshStorageStats() {
-    const sidebarStorageEl = document.getElementById('sidebar-storage');
-    if (!sidebarStorageEl) return;
-    try {
-        const stats = await fetchJson('/api/media/storage-stats');
-        sidebarStorageEl.textContent = `Media: ${formatBytes(stats.mediaBytes)}`;
-    } catch {
-        sidebarStorageEl.textContent = 'Media: unknown';
-    }
+  const sidebarStorageEl = document.getElementById('sidebar-storage');
+  if (!sidebarStorageEl) return;
+  try {
+    const stats = await fetchJson('/api/media/storage-stats');
+    sidebarStorageEl.textContent = `Media: ${formatBytes(stats.mediaBytes)}`;
+  } catch {
+    sidebarStorageEl.textContent = 'Media: unknown';
+  }
 }
 
 function formatBytes(bytes) {
-    if (!Number.isFinite(bytes) || bytes < 0) return '?';
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    let value = bytes;
-    let unit = 0;
-    while (value >= 1024 && unit < units.length - 1) {
-        value /= 1024;
-        unit += 1;
-    }
-    return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+  if (!Number.isFinite(bytes) || bytes < 0) return '?';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
 // Shared by app.js/person.js's media-card rendering (likes/plays/shares/
 // comments, and the post date) — kept here rather than duplicated in both.
 function formatCount(n) {
-    if (typeof n !== 'number' || !Number.isFinite(n)) return null;
-    if (n < 1000) return String(n);
-    if (n < 1000000) return `${(n / 1000).toFixed(n < 10000 ? 1 : 0)}K`;
-    return `${(n / 1000000).toFixed(n < 10000000 ? 1 : 0)}M`;
+  if (typeof n !== 'number' || !Number.isFinite(n)) return null;
+  if (n < 1000) return String(n);
+  if (n < 1000000) return `${(n / 1000).toFixed(n < 10000 ? 1 : 0)}K`;
+  return `${(n / 1000000).toFixed(n < 10000000 ? 1 : 0)}M`;
 }
 
 function formatDate(unixSeconds) {
-    if (typeof unixSeconds !== 'number' || !Number.isFinite(unixSeconds)) return null;
-    try {
-        return new Date(unixSeconds * 1000).toLocaleDateString(undefined, {
-            year: 'numeric',
-            month: 'short',
-            day: 'numeric',
-        });
-    } catch {
-        return null;
-    }
+  if (typeof unixSeconds !== 'number' || !Number.isFinite(unixSeconds)) return null;
+  try {
+    return new Date(unixSeconds * 1000).toLocaleDateString(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+  } catch {
+    return null;
+  }
 }
 
 // \p{L}\p{N}_ (Unicode letter/number + underscore) rather than \w, so an
 // accented or non-Latin hashtag (#café, #東京) comes back intact instead of
 // truncated at the first non-ASCII character. Deduped, original order kept.
 function extractHashtags(description) {
-    if (!description) return [];
-    return Array.from(new Set(description.match(/#[\p{L}\p{N}_]+/gu) || []));
+  if (!description) return [];
+  return Array.from(new Set(description.match(/#[\p{L}\p{N}_]+/gu) || []));
 }
 
 // Cross-page browse state. Kept in sessionStorage because this is navigation
@@ -152,46 +152,44 @@ function extractHashtags(description) {
 const BROWSE_CONTEXT_KEY = 'rollcall-browse-context-v1';
 
 function readBrowseContext() {
-    try {
-        const parsed = JSON.parse(sessionStorage.getItem(BROWSE_CONTEXT_KEY) || '{}');
-        return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-            ? parsed
-            : {};
-    } catch {
-        return {};
-    }
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(BROWSE_CONTEXT_KEY) || '{}');
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
 }
 
 function writeBrowseContext(patch) {
-    const next = { ...readBrowseContext(), ...patch };
-    try {
-        sessionStorage.setItem(BROWSE_CONTEXT_KEY, JSON.stringify(next));
-    } catch {
-        // Storage may be disabled. Navigation still works, just without restore.
-    }
-    return next;
+  const next = { ...readBrowseContext(), ...patch };
+  try {
+    sessionStorage.setItem(BROWSE_CONTEXT_KEY, JSON.stringify(next));
+  } catch {
+    // Storage may be disabled. Navigation still works, just without restore.
+  }
+  return next;
 }
 
 function renderGridSkeleton(container, count = 8) {
-    if (!container) return;
-    container.innerHTML = '';
-    container.setAttribute('aria-busy', 'true');
-    for (let i = 0; i < count; i++) {
-        const card = document.createElement('div');
-        card.className = 'media-card skeleton-card';
-        card.setAttribute('aria-hidden', 'true');
-        const thumb = document.createElement('div');
-        thumb.className = 'skeleton-block skeleton-thumb';
-        const line = document.createElement('div');
-        line.className = 'skeleton-block skeleton-line';
-        card.append(thumb, line);
-        container.appendChild(card);
-    }
+  if (!container) return;
+  container.innerHTML = '';
+  container.setAttribute('aria-busy', 'true');
+  for (let i = 0; i < count; i++) {
+    const card = document.createElement('div');
+    card.className = 'media-card skeleton-card';
+    card.setAttribute('aria-hidden', 'true');
+    const thumb = document.createElement('div');
+    thumb.className = 'skeleton-block skeleton-thumb';
+    const line = document.createElement('div');
+    line.className = 'skeleton-block skeleton-line';
+    card.append(thumb, line);
+    container.appendChild(card);
+  }
 }
 
 function clearGridSkeleton(container) {
-    if (!container) return;
-    for (const card of container.querySelectorAll('.skeleton-card')) card.remove();
+  if (!container) return;
+  for (const card of container.querySelectorAll('.skeleton-card')) card.remove();
 }
 
 // Identical between app.js's media grid and person.js's per-person grid
@@ -214,117 +212,117 @@ function clearGridSkeleton(container) {
 // mid-visit often enough to justify refetching per card.
 let personsByHandlePromise = null;
 function getPersonIdByHandle(handle) {
-    if (!personsByHandlePromise) {
-        personsByHandlePromise = fetchJson('/api/media/persons-names')
-            .then((data) => {
-                const map = new Map();
-                for (const p of data.persons || []) {
-                    if (p.name) map.set(p.name.toLowerCase(), p.id);
-                }
-                return map;
-            })
-            .catch(() => new Map());
-    }
-    return personsByHandlePromise.then((map) => map.get(handle.toLowerCase()) || null);
+  if (!personsByHandlePromise) {
+    personsByHandlePromise = fetchJson('/api/media/persons-names')
+      .then((data) => {
+        const map = new Map();
+        for (const p of data.persons || []) {
+          if (p.name) map.set(p.name.toLowerCase(), p.id);
+        }
+        return map;
+      })
+      .catch(() => new Map());
+  }
+  return personsByHandlePromise.then((map) => map.get(handle.toLowerCase()) || null);
 }
 
 function renderMediaCardMeta(file, onTagClick) {
-    const frag = document.createDocumentFragment();
+  const frag = document.createDocumentFragment();
 
-    if (file.author && (file.author.name || file.author.handle)) {
-        const row = document.createElement('div');
-        row.className = 'media-author';
-        if (file.author.avatarUrl) {
-            const avatar = document.createElement('img');
-            avatar.className = 'media-author-avatar';
-            avatar.src = file.author.avatarUrl;
-            avatar.alt = '';
-            avatar.loading = 'lazy';
-            row.appendChild(avatar);
-        }
-        const handle = file.author.handle;
-        const label = document.createElement(handle ? 'a' : 'span');
-        label.textContent = handle || file.author.name;
-        label.title = [file.author.name, handle].filter(Boolean).join(' · ');
-        if (handle) {
-            label.href = `https://www.tiktok.com/${handle.startsWith('@') ? handle : `@${handle}`}`;
-            label.target = '_blank';
-            label.rel = 'noopener noreferrer';
-            // Sits inside a media-card whose thumbnail opens the lightbox on
-            // click — without this the link's own navigation would fire
-            // alongside (or get swallowed by) whatever the card's other
-            // handlers do with the click.
-            label.addEventListener('click', (e) => e.stopPropagation());
-            // Swap in the person page once/if the lookup resolves — cheap
-            // enough to just always try, and leaves the TikTok link as the
-            // fallback for the (common) case of no matching person. Keeps
-            // target="_blank"/rel from the external fallback above — this
-            // card is one of many in a scrolled grid, so navigating away in
-            // the same tab loses that scroll position.
-            getPersonIdByHandle(handle).then((personId) => {
-                if (!personId) return;
-                label.href = `/person.html?id=${encodeURIComponent(personId)}`;
-            });
-        }
-        row.appendChild(label);
-        frag.appendChild(row);
+  if (file.author && (file.author.name || file.author.handle)) {
+    const row = document.createElement('div');
+    row.className = 'media-author';
+    if (file.author.avatarUrl) {
+      const avatar = document.createElement('img');
+      avatar.className = 'media-author-avatar';
+      avatar.src = file.author.avatarUrl;
+      avatar.alt = '';
+      avatar.loading = 'lazy';
+      row.appendChild(avatar);
     }
-
-    const statEntries = file.stats
-        ? [
-              ['❤', file.stats.likes],
-              ['💬', file.stats.comments],
-              ['🔁', file.stats.shares],
-              ['▶', file.stats.plays],
-          ].filter(([, n]) => formatCount(n) !== null)
-        : [];
-    if (statEntries.length) {
-        const row = document.createElement('div');
-        row.className = 'media-stats';
-        row.textContent = statEntries.map(([icon, n]) => `${icon} ${formatCount(n)}`).join('  ');
-        frag.appendChild(row);
+    const handle = file.author.handle;
+    const label = document.createElement(handle ? 'a' : 'span');
+    label.textContent = handle || file.author.name;
+    label.title = [file.author.name, handle].filter(Boolean).join(' · ');
+    if (handle) {
+      label.href = `https://www.tiktok.com/${handle.startsWith('@') ? handle : `@${handle}`}`;
+      label.target = '_blank';
+      label.rel = 'noopener noreferrer';
+      // Sits inside a media-card whose thumbnail opens the lightbox on
+      // click — without this the link's own navigation would fire
+      // alongside (or get swallowed by) whatever the card's other
+      // handlers do with the click.
+      label.addEventListener('click', (e) => e.stopPropagation());
+      // Swap in the person page once/if the lookup resolves — cheap
+      // enough to just always try, and leaves the TikTok link as the
+      // fallback for the (common) case of no matching person. Keeps
+      // target="_blank"/rel from the external fallback above — this
+      // card is one of many in a scrolled grid, so navigating away in
+      // the same tab loses that scroll position.
+      getPersonIdByHandle(handle).then((personId) => {
+        if (!personId) return;
+        label.href = `/person.html?id=${encodeURIComponent(personId)}`;
+      });
     }
+    row.appendChild(label);
+    frag.appendChild(row);
+  }
 
-    if (file.description) {
-        const desc = document.createElement('div');
-        desc.className = 'media-description';
-        desc.textContent = file.description;
-        desc.title = file.description;
-        frag.appendChild(desc);
+  const statEntries = file.stats
+    ? [
+        ['❤', file.stats.likes],
+        ['💬', file.stats.comments],
+        ['🔁', file.stats.shares],
+        ['▶', file.stats.plays],
+      ].filter(([, n]) => formatCount(n) !== null)
+    : [];
+  if (statEntries.length) {
+    const row = document.createElement('div');
+    row.className = 'media-stats';
+    row.textContent = statEntries.map(([icon, n]) => `${icon} ${formatCount(n)}`).join('  ');
+    frag.appendChild(row);
+  }
+
+  if (file.description) {
+    const desc = document.createElement('div');
+    desc.className = 'media-description';
+    desc.textContent = file.description;
+    desc.title = file.description;
+    frag.appendChild(desc);
+  }
+
+  const tags = extractHashtags(file.description);
+  if (tags.length) {
+    const row = document.createElement('div');
+    row.className = 'media-tags';
+    for (const tag of tags) {
+      const chip = document.createElement(onTagClick ? 'button' : 'span');
+      chip.className = 'tag-chip';
+      chip.textContent = tag;
+      chip.title = tag; // full text on hover — .tag-chip truncates long tags
+      if (onTagClick) {
+        chip.type = 'button';
+        // Same reasoning as the author link above — this sits inside
+        // a card whose thumbnail opens the lightbox on click.
+        chip.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onTagClick(tag);
+        });
+      }
+      row.appendChild(chip);
     }
+    frag.appendChild(row);
+  }
 
-    const tags = extractHashtags(file.description);
-    if (tags.length) {
-        const row = document.createElement('div');
-        row.className = 'media-tags';
-        for (const tag of tags) {
-            const chip = document.createElement(onTagClick ? 'button' : 'span');
-            chip.className = 'tag-chip';
-            chip.textContent = tag;
-            chip.title = tag; // full text on hover — .tag-chip truncates long tags
-            if (onTagClick) {
-                chip.type = 'button';
-                // Same reasoning as the author link above — this sits inside
-                // a card whose thumbnail opens the lightbox on click.
-                chip.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    onTagClick(tag);
-                });
-            }
-            row.appendChild(chip);
-        }
-        frag.appendChild(row);
-    }
+  const dateLabel = formatDate(file.createdAt);
+  if (dateLabel) {
+    const date = document.createElement('div');
+    date.className = 'media-date';
+    date.textContent = dateLabel;
+    frag.appendChild(date);
+  }
 
-    const dateLabel = formatDate(file.createdAt);
-    if (dateLabel) {
-        const date = document.createElement('div');
-        date.className = 'media-date';
-        date.textContent = dateLabel;
-        frag.appendChild(date);
-    }
-
-    return frag;
+  return frag;
 }
 
 // Play-on-hover for a media-card's inline preview <video> (shared by
@@ -337,36 +335,36 @@ function renderMediaCardMeta(file, onTagClick) {
 // No-op on touch devices — nothing calls mouseenter there, so this never
 // interferes with the existing tap-to-open-lightbox behavior.
 function wireHoverPlay(video) {
-    // A fast hover-then-leave can let the unmuted play() above reject (or
-    // just settle) after mouseleave already ran — without this, the muted
-    // fallback below would then start playback back up on a card the user
-    // isn't even hovering anymore. Bumped on every mouseenter/mouseleave;
-    // the fallback only proceeds if it's still the hover that started it.
-    let hoverToken = 0;
+  // A fast hover-then-leave can let the unmuted play() above reject (or
+  // just settle) after mouseleave already ran — without this, the muted
+  // fallback below would then start playback back up on a card the user
+  // isn't even hovering anymore. Bumped on every mouseenter/mouseleave;
+  // the fallback only proceeds if it's still the hover that started it.
+  let hoverToken = 0;
 
-    video.addEventListener('mouseenter', () => {
-        // Unrequested motion on nothing more than a mouse passing over a
-        // grid of cards is exactly what prefers-reduced-motion exists to
-        // opt out of — leave the poster frame showing; the video is still
-        // reachable (and playable) by actually opening it in the lightbox.
-        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-        const token = ++hoverToken;
-        video.muted = false;
-        video.play().catch(() => {
-            if (token !== hoverToken) return; // stale — see comment above
-            video.muted = true;
-            video.play().catch(() => {
-                // Still rejected (e.g. mid-navigation, source not ready
-                // yet) — leave the poster frame showing, nothing to do.
-            });
-        });
+  video.addEventListener('mouseenter', () => {
+    // Unrequested motion on nothing more than a mouse passing over a
+    // grid of cards is exactly what prefers-reduced-motion exists to
+    // opt out of — leave the poster frame showing; the video is still
+    // reachable (and playable) by actually opening it in the lightbox.
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const token = ++hoverToken;
+    video.muted = false;
+    video.play().catch(() => {
+      if (token !== hoverToken) return; // stale — see comment above
+      video.muted = true;
+      video.play().catch(() => {
+        // Still rejected (e.g. mid-navigation, source not ready
+        // yet) — leave the poster frame showing, nothing to do.
+      });
     });
-    video.addEventListener('mouseleave', () => {
-        hoverToken++; // invalidate any in-flight play() from this hover
-        video.pause();
-        video.currentTime = 0;
-        video.muted = true; // reset so the next hover attempts sound again
-    });
+  });
+  video.addEventListener('mouseleave', () => {
+    hoverToken++; // invalidate any in-flight play() from this hover
+    video.pause();
+    video.currentTime = 0;
+    video.muted = true; // reset so the next hover attempts sound again
+  });
 }
 
 // /api/media/thumb/<rel> (lib/thumbnailer.js) generates-and-caches a resized
@@ -376,7 +374,7 @@ function wireHoverPlay(video) {
 // src> still needs the real file to play, and the lightbox's full-size view
 // (lightbox.js) intentionally keeps using file.coverUrl/the original file.
 function gridThumbUrl(fileUrl) {
-    return fileUrl.replace(/^\/media-files\//, '/api/media/thumb/');
+  return fileUrl.replace(/^\/media-files\//, '/api/media/thumb/');
 }
 
 // Builds the <img>/<video> thumbnail element shared by every media-card
@@ -385,21 +383,21 @@ function gridThumbUrl(fileUrl) {
 // each caller still builds its own surrounding .media-thumb wrapper and
 // click/selection handlers, which differ per grid.
 function buildMediaThumbEl(file) {
-    if (file.type === 'video') {
-        const video = document.createElement('video');
-        video.src = file.url;
-        video.preload = 'metadata';
-        video.muted = true;
-        video.playsInline = true; // otherwise iOS Safari hijacks hover-play into fullscreen
-        video.poster = gridThumbUrl(file.url);
-        wireHoverPlay(video);
-        return video;
-    }
-    const img = document.createElement('img');
-    img.src = gridThumbUrl(file.url);
-    img.alt = file.url;
-    img.loading = 'lazy';
-    return img;
+  if (file.type === 'video') {
+    const video = document.createElement('video');
+    video.src = file.url;
+    video.preload = 'metadata';
+    video.muted = true;
+    video.playsInline = true; // otherwise iOS Safari hijacks hover-play into fullscreen
+    video.poster = gridThumbUrl(file.url);
+    wireHoverPlay(video);
+    return video;
+  }
+  const img = document.createElement('img');
+  img.src = gridThumbUrl(file.url);
+  img.alt = file.url;
+  img.loading = 'lazy';
+  return img;
 }
 
 // Shared card shell for the Library, Favorites, and person-detail grids.
@@ -407,107 +405,107 @@ function buildMediaThumbEl(file) {
 // anatomy and state semantics so the same file no longer changes shape or
 // accessibility behavior depending on which grid rendered it.
 function buildMediaCard(file, options = {}) {
-    const card = document.createElement('article');
-    card.className = 'media-card';
-    card.dataset.url = file.url;
+  const card = document.createElement('article');
+  card.className = 'media-card';
+  card.dataset.url = file.url;
 
-    // Wraps the thumb (and, in select mode, the checkbox) so the checkbox
-    // can be positioned over the thumbnail via CSS without being a DOM
-    // descendant of it — thumb carries role="button", and a nested native
-    // control there is invisible to the accessibility tree.
-    const thumbWrap = document.createElement('div');
-    thumbWrap.className = 'media-thumb-wrap';
+  // Wraps the thumb (and, in select mode, the checkbox) so the checkbox
+  // can be positioned over the thumbnail via CSS without being a DOM
+  // descendant of it — thumb carries role="button", and a nested native
+  // control there is invisible to the accessibility tree.
+  const thumbWrap = document.createElement('div');
+  thumbWrap.className = 'media-thumb-wrap';
 
-    const thumb = document.createElement('div');
-    thumb.className = file.type === 'video' ? 'media-thumb is-video' : 'media-thumb';
-    thumb.tabIndex = 0;
-    thumb.setAttribute('role', 'button');
-    const filename = decodeURIComponent(file.url.split('/').pop() || file.url);
-    const selection = options.selection || null;
-    const openLabel = `Open ${file.type === 'video' ? 'video' : 'image'} ${filename}`;
-    thumb.setAttribute(
-        'aria-label',
-        selection && selection.enabled ? `Select ${filename}` : openLabel,
-    );
+  const thumb = document.createElement('div');
+  thumb.className = file.type === 'video' ? 'media-thumb is-video' : 'media-thumb';
+  thumb.tabIndex = 0;
+  thumb.setAttribute('role', 'button');
+  const filename = decodeURIComponent(file.url.split('/').pop() || file.url);
+  const selection = options.selection || null;
+  const openLabel = `Open ${file.type === 'video' ? 'video' : 'image'} ${filename}`;
+  thumb.setAttribute(
+    'aria-label',
+    selection && selection.enabled ? `Select ${filename}` : openLabel,
+  );
 
-    let checkbox = null;
-    // article has no ARIA-supported selected state, so the checkbox's own
-    // native checked/label is the source of truth for selection, not an
-    // aria-selected attribute on the card.
-    const syncSelection = (selected) => {
-        card.classList.toggle('selected', selected);
-        if (checkbox) checkbox.checked = selected;
-    };
-    const activateThumb = () => {
-        if (selection && selection.enabled) {
-            syncSelection(Boolean(selection.onToggle(file)));
-        } else if (options.onOpen) {
-            options.onOpen(file);
-        }
-    };
-
+  let checkbox = null;
+  // article has no ARIA-supported selected state, so the checkbox's own
+  // native checked/label is the source of truth for selection, not an
+  // aria-selected attribute on the card.
+  const syncSelection = (selected) => {
+    card.classList.toggle('selected', selected);
+    if (checkbox) checkbox.checked = selected;
+  };
+  const activateThumb = () => {
     if (selection && selection.enabled) {
-        checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.className = 'media-select-checkbox';
-        checkbox.setAttribute('aria-label', `Select ${filename}`);
-        checkbox.addEventListener('click', (event) => event.stopPropagation());
-        checkbox.addEventListener('change', () => {
-            syncSelection(Boolean(selection.onToggle(file)));
-        });
-        thumbWrap.appendChild(checkbox);
-        syncSelection(Boolean(selection.isSelected(file)));
+      syncSelection(Boolean(selection.onToggle(file)));
+    } else if (options.onOpen) {
+      options.onOpen(file);
     }
+  };
 
-    thumb.appendChild(buildMediaThumbEl(file));
-    thumb.addEventListener('click', activateThumb);
-    thumb.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        activateThumb();
+  if (selection && selection.enabled) {
+    checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.className = 'media-select-checkbox';
+    checkbox.setAttribute('aria-label', `Select ${filename}`);
+    checkbox.addEventListener('click', (event) => event.stopPropagation());
+    checkbox.addEventListener('change', () => {
+      syncSelection(Boolean(selection.onToggle(file)));
     });
-    thumbWrap.appendChild(thumb);
-    card.appendChild(thumbWrap);
+    thumbWrap.appendChild(checkbox);
+    syncSelection(Boolean(selection.isSelected(file)));
+  }
 
-    const actions = document.createElement('div');
-    actions.className = 'media-card-actions';
-    if (options.favorite) {
-        const favBtn = document.createElement('button');
-        favBtn.className = 'fav-btn';
-        favBtn.type = 'button';
-        const syncFavorite = () => {
-            const favorited = Boolean(options.favorite.isFavorite(file));
-            favBtn.textContent = favorited ? '★' : '☆';
-            favBtn.title = favorited ? 'Remove from favorites' : 'Add to favorites';
-            favBtn.setAttribute('aria-label', favBtn.title);
-            favBtn.setAttribute('aria-pressed', String(favorited));
-        };
+  thumb.appendChild(buildMediaThumbEl(file));
+  thumb.addEventListener('click', activateThumb);
+  thumb.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    activateThumb();
+  });
+  thumbWrap.appendChild(thumb);
+  card.appendChild(thumbWrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'media-card-actions';
+  if (options.favorite) {
+    const favBtn = document.createElement('button');
+    favBtn.className = 'fav-btn';
+    favBtn.type = 'button';
+    const syncFavorite = () => {
+      const favorited = Boolean(options.favorite.isFavorite(file));
+      favBtn.textContent = favorited ? '★' : '☆';
+      favBtn.title = favorited ? 'Remove from favorites' : 'Add to favorites';
+      favBtn.setAttribute('aria-label', favBtn.title);
+      favBtn.setAttribute('aria-pressed', String(favorited));
+    };
+    syncFavorite();
+    favBtn.addEventListener('click', async (event) => {
+      event.stopPropagation();
+      favBtn.disabled = true;
+      try {
+        await options.favorite.onToggle(file);
         syncFavorite();
-        favBtn.addEventListener('click', async (event) => {
-            event.stopPropagation();
-            favBtn.disabled = true;
-            try {
-                await options.favorite.onToggle(file);
-                syncFavorite();
-            } finally {
-                favBtn.disabled = false;
-            }
-        });
-        actions.appendChild(favBtn);
-    }
-    card.appendChild(actions);
+      } finally {
+        favBtn.disabled = false;
+      }
+    });
+    actions.appendChild(favBtn);
+  }
+  card.appendChild(actions);
 
-    const metaWrap = document.createElement('div');
-    metaWrap.className = 'media-card-meta';
-    const metadata = renderMediaCardMeta(file, options.onTagClick || null);
-    if (metadata.children.length) {
-        metaWrap.appendChild(metadata);
-    } else {
-        metaWrap.classList.add('is-empty');
-        metaWrap.textContent = file.type === 'video' ? 'Video' : 'Photo';
-    }
-    card.appendChild(metaWrap);
-    return card;
+  const metaWrap = document.createElement('div');
+  metaWrap.className = 'media-card-meta';
+  const metadata = renderMediaCardMeta(file, options.onTagClick || null);
+  if (metadata.children.length) {
+    metaWrap.appendChild(metadata);
+  } else {
+    metaWrap.classList.add('is-empty');
+    metaWrap.textContent = file.type === 'video' ? 'Video' : 'Photo';
+  }
+  card.appendChild(metaWrap);
+  return card;
 }
 
 // Collapse/expand for the #sidebar nav (shared by index.html and
@@ -518,10 +516,10 @@ function buildMediaCard(file, options = {}) {
 // contenteditable; doesn't check <button>/<a> since those don't consume
 // letter keys as text.
 function isTypingTarget(el) {
-    if (!el) return false;
-    const tag = el.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-    return Boolean(el.isContentEditable);
+  if (!el) return false;
+  const tag = el.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return Boolean(el.isContentEditable);
 }
 
 // person.html) — state persists across both pages via one localStorage
@@ -538,59 +536,59 @@ function isTypingTarget(el) {
 const SIDEBAR_MOBILE_QUERY = '(max-width: 768px)';
 
 function wireSidebarToggle() {
-    const sidebar = document.getElementById('sidebar');
-    const sidebarToggle = document.getElementById('sidebar-toggle');
-    const mainContent = document.getElementById('main-content');
-    const backdrop = document.getElementById('sidebar-backdrop');
-    if (!sidebar || !sidebarToggle || !mainContent) return;
+  const sidebar = document.getElementById('sidebar');
+  const sidebarToggle = document.getElementById('sidebar-toggle');
+  const mainContent = document.getElementById('main-content');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  if (!sidebar || !sidebarToggle || !mainContent) return;
 
-    const isMobile = () => window.matchMedia(SIDEBAR_MOBILE_QUERY).matches;
-    let collapsed = false; // desktop-only preference, persisted below
+  const isMobile = () => window.matchMedia(SIDEBAR_MOBILE_QUERY).matches;
+  let collapsed = false; // desktop-only preference, persisted below
 
-    function apply() {
-        if (isMobile()) {
-            sidebar.classList.remove('collapsed');
-            mainContent.classList.remove('expanded');
-            const open = sidebar.classList.contains('mobile-open');
-            if (backdrop) backdrop.hidden = !open;
-            sidebarToggle.textContent = open ? '◀' : '▶';
-        } else {
-            sidebar.classList.remove('mobile-open');
-            if (backdrop) backdrop.hidden = true;
-            sidebar.classList.toggle('collapsed', collapsed);
-            mainContent.classList.toggle('expanded', collapsed);
-            sidebarToggle.textContent = collapsed ? '▶' : '◀';
-        }
+  function apply() {
+    if (isMobile()) {
+      sidebar.classList.remove('collapsed');
+      mainContent.classList.remove('expanded');
+      const open = sidebar.classList.contains('mobile-open');
+      if (backdrop) backdrop.hidden = !open;
+      sidebarToggle.textContent = open ? '◀' : '▶';
+    } else {
+      sidebar.classList.remove('mobile-open');
+      if (backdrop) backdrop.hidden = true;
+      sidebar.classList.toggle('collapsed', collapsed);
+      mainContent.classList.toggle('expanded', collapsed);
+      sidebarToggle.textContent = collapsed ? '▶' : '◀';
     }
+  }
 
-    sidebarToggle.addEventListener('click', () => {
-        if (isMobile()) {
-            sidebar.classList.toggle('mobile-open');
-        } else {
-            collapsed = !collapsed;
-            try {
-                localStorage.setItem('sidebarCollapsed', String(collapsed));
-            } catch {
-                // Private browsing / storage disabled — the toggle still
-                // works for this load, it just won't be remembered next time.
-            }
-        }
-        apply();
-    });
-
-    backdrop?.addEventListener('click', closeMobileSidebarDrawer);
-
-    // A resize crossing the breakpoint (rotating a device, resizing a
-    // desktop browser window) shouldn't leave the drawer/backdrop stuck in
-    // whichever mode was active a moment ago.
-    window.addEventListener('resize', apply);
-
-    try {
-        collapsed = localStorage.getItem('sidebarCollapsed') === 'true';
-    } catch {
-        // localStorage unavailable — just start expanded (the default).
+  sidebarToggle.addEventListener('click', () => {
+    if (isMobile()) {
+      sidebar.classList.toggle('mobile-open');
+    } else {
+      collapsed = !collapsed;
+      try {
+        localStorage.setItem('sidebarCollapsed', String(collapsed));
+      } catch {
+        // Private browsing / storage disabled — the toggle still
+        // works for this load, it just won't be remembered next time.
+      }
     }
     apply();
+  });
+
+  backdrop?.addEventListener('click', closeMobileSidebarDrawer);
+
+  // A resize crossing the breakpoint (rotating a device, resizing a
+  // desktop browser window) shouldn't leave the drawer/backdrop stuck in
+  // whichever mode was active a moment ago.
+  window.addEventListener('resize', apply);
+
+  try {
+    collapsed = localStorage.getItem('sidebarCollapsed') === 'true';
+  } catch {
+    // localStorage unavailable — just start expanded (the default).
+  }
+  apply();
 }
 
 // Called after a same-page tab switch on index.html (app.js's sidebarItems
@@ -600,15 +598,15 @@ function wireSidebarToggle() {
 // classes/backdrop are never applied there) and harmless if the drawer
 // wasn't open to begin with.
 function closeMobileSidebarDrawer() {
-    const sidebar = document.getElementById('sidebar');
-    const backdrop = document.getElementById('sidebar-backdrop');
-    const sidebarToggle = document.getElementById('sidebar-toggle');
-    if (!sidebar) return;
-    sidebar.classList.remove('mobile-open');
-    if (backdrop) backdrop.hidden = true;
-    if (sidebarToggle && window.matchMedia(SIDEBAR_MOBILE_QUERY).matches) {
-        sidebarToggle.textContent = '▶';
-    }
+  const sidebar = document.getElementById('sidebar');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  const sidebarToggle = document.getElementById('sidebar-toggle');
+  if (!sidebar) return;
+  sidebar.classList.remove('mobile-open');
+  if (backdrop) backdrop.hidden = true;
+  if (sidebarToggle && window.matchMedia(SIDEBAR_MOBILE_QUERY).matches) {
+    sidebarToggle.textContent = '▶';
+  }
 }
 
 // Non-blocking replacement for alert() — a failed favorite/rename/delete/
@@ -625,11 +623,11 @@ function closeMobileSidebarDrawer() {
 let toastContainer = null;
 
 function ensureToastContainer() {
-    if (toastContainer) return toastContainer;
-    toastContainer = document.createElement('div');
-    toastContainer.className = 'toast-container';
-    document.body.appendChild(toastContainer);
-    return toastContainer;
+  if (toastContainer) return toastContainer;
+  toastContainer = document.createElement('div');
+  toastContainer.className = 'toast-container';
+  document.body.appendChild(toastContainer);
+  return toastContainer;
 }
 
 /**
@@ -638,22 +636,22 @@ function ensureToastContainer() {
  * actually needs to read before moving on, not just a passive confirmation.
  */
 function showToast(message, type = 'info') {
-    const container = ensureToastContainer();
-    const toast = document.createElement('div');
-    toast.className = type === 'error' ? 'toast toast-error' : 'toast';
-    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
-    const text = document.createElement('span');
-    text.textContent = message;
-    toast.appendChild(text);
-    const dismiss = document.createElement('button');
-    dismiss.type = 'button';
-    dismiss.className = 'toast-dismiss';
-    dismiss.setAttribute('aria-label', 'Dismiss');
-    dismiss.textContent = '×';
-    dismiss.addEventListener('click', () => toast.remove());
-    toast.appendChild(dismiss);
-    container.appendChild(toast);
-    setTimeout(() => toast.remove(), type === 'error' ? 6000 : 4000);
+  const container = ensureToastContainer();
+  const toast = document.createElement('div');
+  toast.className = type === 'error' ? 'toast toast-error' : 'toast';
+  toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  const text = document.createElement('span');
+  text.textContent = message;
+  toast.appendChild(text);
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button';
+  dismiss.className = 'toast-dismiss';
+  dismiss.setAttribute('aria-label', 'Dismiss');
+  dismiss.textContent = '×';
+  dismiss.addEventListener('click', () => toast.remove());
+  toast.appendChild(dismiss);
+  container.appendChild(toast);
+  setTimeout(() => toast.remove(), type === 'error' ? 6000 : 4000);
 }
 
 // Indexing progress, visible from the sidebar regardless of which tab or
@@ -667,14 +665,14 @@ function showToast(message, type = 'info') {
 // /api/media/index-status for its header status bar (see refreshStatus())
 // and passes that same result here, so index.html never double-fetches.
 function updateSidebarJobsIndicator(status) {
-    const el = document.getElementById('sidebar-jobs');
-    if (!el) return;
-    if (status && status.running) {
-        el.hidden = false;
-        el.textContent = `Indexing ${status.done}/${status.total}`;
-    } else {
-        el.hidden = true;
-    }
+  const el = document.getElementById('sidebar-jobs');
+  if (!el) return;
+  if (status && status.running) {
+    el.hidden = false;
+    el.textContent = `Indexing ${status.done}/${status.total}`;
+  } else {
+    el.hidden = true;
+  }
 }
 
 // person.html has no status bar/Scan button of its own to piggyback a
@@ -683,36 +681,36 @@ function updateSidebarJobsIndicator(status) {
 // enough to notice a run start/finish without hammering the endpoint from
 // a page that isn't otherwise doing anything with indexing status.
 function startSidebarJobsPolling() {
-    if (!document.getElementById('sidebar-jobs')) return;
-    async function poll() {
-        try {
-            updateSidebarJobsIndicator(await fetchJson('/api/media/index-status'));
-        } catch {
-            // Transient — leave whatever was showing, the next tick retries.
-        }
+  if (!document.getElementById('sidebar-jobs')) return;
+  async function poll() {
+    try {
+      updateSidebarJobsIndicator(await fetchJson('/api/media/index-status'));
+    } catch {
+      // Transient — leave whatever was showing, the next tick retries.
     }
-    poll();
-    setInterval(poll, 15000);
+  }
+  poll();
+  setInterval(poll, 15000);
 }
 
 // Shared by the library and person pages. Keep the control out of the way
 // near the top of the document, then reveal it once returning to the top is
 // meaningfully quicker than scrolling back by hand.
 function wireBackToTop() {
-    const button = document.getElementById('back-to-top');
-    if (!button) return;
+  const button = document.getElementById('back-to-top');
+  if (!button) return;
 
-    function updateVisibility() {
-        const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
-        button.hidden = scrollTop < 400;
-    }
+  function updateVisibility() {
+    const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+    button.hidden = scrollTop < 400;
+  }
 
-    window.addEventListener('scroll', updateVisibility, { passive: true });
-    button.addEventListener('click', () => {
-        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
-    });
-    updateVisibility();
+  window.addEventListener('scroll', updateVisibility, { passive: true });
+  button.addEventListener('click', () => {
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+  });
+  updateVisibility();
 }
 
 wireBackToTop();

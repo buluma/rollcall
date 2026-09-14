@@ -14,33 +14,33 @@ mediaLoadMoreBtn.addEventListener('click', () => refreshMedia(false));
 // The Load more button doubles as the infinite-scroll sentinel. It remains
 // mounted while rendering changes only its hidden/disabled state.
 const mediaLoadMoreObserver = new IntersectionObserver(
-    (entries) => {
-        if (entries[0].isIntersecting && !mediaLoadMoreBtn.hidden && !mediaLoadMoreBtn.disabled) {
-            refreshMedia(false);
-        }
-    },
-    { rootMargin: '400px' },
+  (entries) => {
+    if (entries[0].isIntersecting && !mediaLoadMoreBtn.hidden && !mediaLoadMoreBtn.disabled) {
+      refreshMedia(false);
+    }
+  },
+  { rootMargin: '400px' },
 );
 mediaLoadMoreObserver.observe(mediaLoadMoreBtn);
 
 photoSearchInput.addEventListener('input', (e) => {
-    photoSearchTerm = e.target.value;
-    saveBrowseState();
-    clearTimeout(photoSearchDebounce);
-    photoSearchDebounce = setTimeout(() => refreshMedia(true), 300);
+  photoSearchTerm = e.target.value;
+  saveBrowseState();
+  clearTimeout(photoSearchDebounce);
+  photoSearchDebounce = setTimeout(() => refreshMedia(true), 300);
 });
 mediaSortSelect.addEventListener('change', () => {
-    mediaSort = mediaSortSelect.value;
-    saveBrowseState();
-    refreshMedia(true);
+  mediaSort = mediaSortSelect.value;
+  saveBrowseState();
+  refreshMedia(true);
 });
 mediaDensitySelect.addEventListener('change', () => {
-    mediaDensity = mediaDensitySelect.value;
-    mediaGrid.dataset.density = mediaDensity;
-    mediaRowHeights = [];
-    mediaRowKeys = [];
-    saveBrowseState();
-    renderMedia();
+  mediaDensity = mediaDensitySelect.value;
+  mediaGrid.dataset.density = mediaDensity;
+  mediaRowHeights = [];
+  mediaRowKeys = [];
+  saveBrowseState();
+  renderMedia();
 });
 mediaSelectToggle.addEventListener('click', () => setMediaSelectMode(!mediaSelectMode));
 mediaBulkFavoriteBtn.addEventListener('click', bulkFavoriteSelectedMedia);
