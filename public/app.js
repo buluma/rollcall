@@ -14,6 +14,9 @@
 /* exported toggleOverviewShuffle, updateOverviewFilters, updateOverviewIntervalFromSelect */
 /* exported overviewNext, overviewPrev */
 /* exported searchTerm, searchDebounce */
+/* exported photoSearchDebounce */
+/* exported mediaBulkFavoriteBtn, mediaBulkDeleteBtn */
+/* exported bulkFavoriteSelectedMedia, bulkDeleteSelectedMedia */
 // setTagFilterTo has no caller inside this file — it exists only for
 // command-palette.js's window.setTagFilterTo(), unlike switchTab/
 // setTagFilter above it (also consumed externally, but not exclusively —
@@ -2550,51 +2553,6 @@ async function downloadFollowingProfile(username, button, statusEl) {
         button.disabled = false;
     }
 }
-
-mediaLoadMoreBtn.addEventListener('click', () => refreshMedia(false));
-
-// Infinite scroll for the media grid: the "Load more" button doubles as
-// the scroll sentinel — it stays in the DOM across renderMedia() calls
-// (only its hidden/disabled state changes), so observing it directly
-// avoids needing a separate placeholder element. rootMargin fires the
-// fetch a bit before it's actually on-screen so new cards are ready by
-// the time the user scrolls to them.
-const mediaLoadMoreObserver = new IntersectionObserver(
-    (entries) => {
-        if (entries[0].isIntersecting && !mediaLoadMoreBtn.hidden && !mediaLoadMoreBtn.disabled) {
-            refreshMedia(false);
-        }
-    },
-    { rootMargin: '400px' },
-);
-mediaLoadMoreObserver.observe(mediaLoadMoreBtn);
-
-photoSearchInput.addEventListener('input', (e) => {
-    photoSearchTerm = e.target.value;
-    saveBrowseState();
-    clearTimeout(photoSearchDebounce);
-    photoSearchDebounce = setTimeout(() => {
-        refreshMedia(true);
-    }, 300);
-});
-
-mediaSortSelect.addEventListener('change', () => {
-    mediaSort = mediaSortSelect.value;
-    saveBrowseState();
-    refreshMedia(true);
-});
-mediaDensitySelect.addEventListener('change', () => {
-    mediaDensity = mediaDensitySelect.value;
-    mediaGrid.dataset.density = mediaDensity;
-    mediaRowHeights = [];
-    mediaRowKeys = [];
-    saveBrowseState();
-    renderMedia();
-});
-
-mediaSelectToggle.addEventListener('click', () => setMediaSelectMode(!mediaSelectMode));
-mediaBulkFavoriteBtn.addEventListener('click', bulkFavoriteSelectedMedia);
-mediaBulkDeleteBtn.addEventListener('click', bulkDeleteSelectedMedia);
 
 scanBtn.addEventListener('click', startScan);
 addMediaBtn.addEventListener('click', openAddMediaDialog);
