@@ -32,6 +32,7 @@ function setUpAppPage(controlledUrls, { confirmResult = true } = {}) {
         'app.js',
         'add-media.js',
         'people-tab.js',
+        'review-tab.js',
         'overview-tab.js',
         'command-palette.js',
         'shortcuts-cheatsheet.js',

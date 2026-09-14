@@ -20,6 +20,7 @@
 /* exported startScan, openAddMediaDialog, closeAddMediaDialog, trapAddMediaDialogFocus */
 /* exported startDownload, startProfileDownload, toggleDownloadHistory */
 /* exported addMediaBtn, addMediaCloseBtn, downloadHistoryToggle */
+/* exported reviewRefreshBtn */
 // setTagFilterTo has no caller inside this file — it exists only for
 // command-palette.js's window.setTagFilterTo(), unlike switchTab/
 // setTagFilter above it (also consumed externally, but not exclusively —
@@ -2556,8 +2557,6 @@ async function downloadFollowingProfile(username, button, statusEl) {
         button.disabled = false;
     }
 }
-
-reviewRefreshBtn.addEventListener('click', loadDuplicateSuggestions);
 
 // ── Sidebar toggle ── (shared with person.html — see common.js)
 wireSidebarToggle();
