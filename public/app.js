@@ -6,11 +6,10 @@
 /* global loadAlbums */
 /* global shuffleArray */
 /* global refreshFavMedia */
-/* global loadDuplicateScanStatus, renderDuplicates */
+/* global loadDuplicateScanStatus */
 /* exported setTagFilterTo */
-/* exported dupScanBtn, dupScanStatusEl, dupBulkDeleteBtn, bulkDeleteSelectedDuplicates */
+/* exported dupScanBtn, dupScanStatusEl, dupBulkDeleteBtn */
 /* exported dupGroupsEl, dupEmptyState, dupBulkBarEl, dupBulkCountEl */
-/* exported dupHasScanned, deleteDuplicateFile */
 /* exported favPill, favMediaGrid, favEmptyState, favPersonFilterSelect */
 /* exported favSourceFilterSelect, favTypeFilterEl */
 /* exported favoriteMediaFiles, favVisibleFiles, favMediaRequestId */
@@ -153,11 +152,6 @@ let mediaTagsExpanded = false; // collapsed to MEDIA_TAG_COLLAPSE_LIMIT until to
 let activeTab = 'people';
 let mediaSelectMode = false;
 let mediaSelectedUrls = new Set();
-let dupGroups = [];
-// Global across every group, not per-group — one "Delete selected" click is
-// meant to clear out everything picked across the whole scan in one go, not
-// just whichever group happens to be on screen.
-let dupSelectedUrls = new Set();
 let followingUsers = [];
 let followingUsername = '';
 let followingCount = 30; // grows by FOLLOWING_PAGE_SIZE per "Load more" — see loadFollowing()
@@ -1087,75 +1081,6 @@ function renderMediaCard(file) {
 }
 
 // ── Duplicates ──
-
-// Same confirm+DELETE flow as deleteMediaFile, but also drops the file out
-// of the in-memory group (and the whole group once only one file is left in
-// it — a "duplicate" of nothing) so the Duplicates tab doesn't need a full
-// rescan just to reflect a delete it already knows about.
-async function deleteDuplicateFile(url, group) {
-  const label = decodeURIComponent(url.split('/').pop() || url);
-  if (!window.confirm(`Delete "${label}"? This removes the file from disk and cannot be undone.`))
-    return;
-  try {
-    await fetchJson('/api/media/media', {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
-    });
-    group.files = group.files.filter((f) => f.url !== url);
-    dupSelectedUrls.delete(url);
-    if (group.files.length < 2) {
-      dupGroups = dupGroups.filter((g) => g.id !== group.id);
-    }
-    renderDuplicates();
-    await refreshCoverage();
-    await refreshMedia();
-    if (activeTab === 'favorites') await refreshFavMedia(true);
-    await refreshPersons();
-  } catch (err) {
-    showToast(`Delete failed: ${err.message}`, 'error');
-  }
-}
-
-// Bulk counterpart to deleteDuplicateFile above — same batch-delete endpoint
-// the Photos tab's bulk delete already uses (DELETE /api/media/batch).
-async function bulkDeleteSelectedDuplicates() {
-  const urls = Array.from(dupSelectedUrls);
-  if (!urls.length) return;
-  if (
-    !window.confirm(
-      `Delete ${urls.length} file${urls.length === 1 ? '' : 's'}? This removes them from disk and cannot be undone.`,
-    )
-  )
-    return;
-  try {
-    const result = await fetchJson('/api/media/batch', {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ urls }),
-    });
-    const { deletedUrls, failedUrls } = partitionBatchDeleteResult(result, urls);
-    const deleted = new Set(deletedUrls);
-    for (const group of dupGroups) {
-      group.files = group.files.filter((f) => !deleted.has(f.url));
-    }
-    dupGroups = dupGroups.filter((g) => g.files.length > 1);
-    dupSelectedUrls = new Set(failedUrls);
-    renderDuplicates();
-    await refreshCoverage();
-    await refreshMedia();
-    if (activeTab === 'favorites') await refreshFavMedia(true);
-    await refreshPersons();
-    if (failedUrls.length) {
-      showToast(
-        `${failedUrls.length} file${failedUrls.length === 1 ? '' : 's'} could not be deleted and remain selected.`,
-        'error',
-      );
-    }
-  } catch (err) {
-    showToast(`Bulk delete failed: ${err.message}`, 'error');
-  }
-}
 
 async function refreshPersons(reset = true) {
   const offset = reset ? 0 : personsOffset;
