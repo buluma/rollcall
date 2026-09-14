@@ -65,7 +65,7 @@ describe('UI/UX plan completion', () => {
         mediaDensity: 'compact',
       }),
     );
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
     for (let i = 0; i < 8; i++) await flush();
 
     expect(elements.search.value).toBe('alice');
@@ -80,7 +80,7 @@ describe('UI/UX plan completion', () => {
 
   test('name sorting omits chronological rows and the date indicator', () => {
     const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
 
     const rowTypes = vm.runInContext(
       `
@@ -157,6 +157,7 @@ describe('UI/UX plan completion', () => {
       'common.js',
       'lightbox.js',
       'app.js',
+      'photos-tab.js',
       'favorites-tab.js',
       'overview-tab.js',
     );

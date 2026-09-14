@@ -29,6 +29,7 @@ function buildApp(responses = {}) {
     'common.js',
     'lightbox.js',
     'app.js',
+    'photos-tab.js',
     'duplicates-tab.js',
     'overview-tab.js',
   );
