@@ -1,931 +1,900 @@
-"use strict";
+'use strict';
 
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
 // Same reasoning as tests/tiktokRoutes.test.js: factory-mock so jest never
 // has to require the real tiktokProfileScraper, whose jsdom dependency
 // pulls in ESM-only transitives that jest's CJS auto-mock loader chokes on.
 // These tests only exercise the face-routes/UI mounting, not TikTok.
-jest.mock("../lib/tiktokClient", () => ({ resolveVideo: jest.fn() }));
-jest.mock("../lib/tiktokProfileScraper", () => ({
-  getProfileWithPosts: jest.fn(),
+jest.mock('../lib/tiktokClient', () => ({ resolveVideo: jest.fn() }));
+jest.mock('../lib/tiktokProfileScraper', () => ({
+    getProfileWithPosts: jest.fn(),
 }));
-jest.mock("../lib/tiktokDownload", () => ({ downloadMedia: jest.fn() }));
+jest.mock('../lib/tiktokDownload', () => ({ downloadMedia: jest.fn() }));
 
-describe("standalone server", () => {
-  let mediaDir;
-  let dataDir;
+describe('standalone server', () => {
+    let mediaDir;
+    let dataDir;
 
-  beforeEach(() => {
-    jest.resetModules();
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-data-"));
-  });
-
-  afterEach(() => {
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    delete process.env.ROLLCALL_MEDIA_DIR;
-    delete process.env.ROLLCALL_DATA_DIR;
-    delete process.env.INDEXER_AUTH_TOKEN;
-  });
-
-  it("does not mount /api/media or the UI when ROLLCALL_MEDIA_DIR is unset", async () => {
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const health = await request(app).get("/health");
-    expect(health.status).toBe(200);
-
-    const ui = await request(app).get("/");
-    expect(ui.status).toBe(404);
-
-    const persons = await request(app).get("/api/media/persons");
-    expect(persons.status).toBe(404);
-  });
-
-  it("mounts the UI and /api/media when ROLLCALL_MEDIA_DIR is set", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const ui = await request(app).get("/");
-    expect(ui.status).toBe(200);
-
-    const persons = await request(app).get("/api/media/persons");
-    expect(persons.status).toBe(200);
-    expect(persons.body).toEqual({
-      persons: [],
-      total: 0,
-      offset: 0,
-      limit: 60,
-    });
-  });
-
-  it("/api/media/media-list reflects the media dir without needing a scan", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    fs.writeFileSync(path.join(mediaDir, "a photo #1.jpg"), "bytes");
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const res = await request(app).get("/api/media/media-list");
-
-    expect(res.status).toBe(200);
-    expect(res.body.files).toEqual([
-      { url: "/media-files/a%20photo%20%231.jpg", type: "image" },
-    ]);
-    expect(res.body).toMatchObject({ total: 1, offset: 0, limit: 60 });
-  });
-
-  it("DELETE /api/media/media removes the file from disk and out of media-list", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    fs.writeFileSync(path.join(mediaDir, "a.jpg"), "bytes");
-    fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes");
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const res = await request(app)
-      .delete("/api/media/media")
-      .send({ url: "/media-files/a.jpg" });
-
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true });
-    expect(fs.existsSync(path.join(mediaDir, "a.jpg"))).toBe(false);
-    expect(fs.existsSync(path.join(mediaDir, "b.jpg"))).toBe(true);
-
-    const list = await request(app).get("/api/media/media-list");
-    expect(list.body.files).toEqual([
-      { url: "/media-files/b.jpg", type: "image" },
-    ]);
-  });
-
-  // Regression: server.js's createFaceRoutes() call wired deleteMediaFile
-  // (singular) but not deleteMediaFiles (plural) — the batch route in
-  // lib/faceRoutes.js only mounts for real when the latter is supplied,
-  // so DELETE /api/media/batch 501'd on the actual standalone server
-  // despite faceIndexer.deleteMediaFiles existing and being unit-tested.
-  it("DELETE /api/media/batch removes multiple files from disk and out of media-list", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    fs.writeFileSync(path.join(mediaDir, "a.jpg"), "bytes");
-    fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes");
-    fs.writeFileSync(path.join(mediaDir, "c.jpg"), "bytes");
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const res = await request(app)
-      .delete("/api/media/batch")
-      .send({ urls: ["/media-files/a.jpg", "/media-files/b.jpg"] });
-
-    expect(res.status).toBe(200);
-    expect(fs.existsSync(path.join(mediaDir, "a.jpg"))).toBe(false);
-    expect(fs.existsSync(path.join(mediaDir, "b.jpg"))).toBe(false);
-    expect(fs.existsSync(path.join(mediaDir, "c.jpg"))).toBe(true);
-
-    const list = await request(app).get("/api/media/media-list");
-    expect(list.body.files).toEqual([
-      { url: "/media-files/c.jpg", type: "image" },
-    ]);
-  });
-
-  it("DELETE /api/media/media 400s without a url, and for a path escaping the media dir", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const noUrl = await request(app).delete("/api/media/media").send({});
-    expect(noUrl.status).toBe(400);
-
-    const traversal = await request(app)
-      .delete("/api/media/media")
-      .send({ url: "/media-files/../../etc/passwd" });
-    expect(traversal.status).toBe(400);
-  });
-
-  it("/api/media/media-list paginates via ?limit=&offset=, clamped to sane bounds", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    for (let i = 0; i < 5; i++) {
-      fs.writeFileSync(path.join(mediaDir, `photo-${i}.jpg`), "bytes");
-    }
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const page1 = await request(app).get(
-      "/api/media/media-list?limit=2&offset=0",
-    );
-    expect(page1.body.files).toHaveLength(2);
-    expect(page1.body).toMatchObject({ total: 5, offset: 0, limit: 2 });
-
-    const page2 = await request(app).get(
-      "/api/media/media-list?limit=2&offset=2",
-    );
-    expect(page2.body.files).toHaveLength(2);
-    expect(page2.body.files[0].url).not.toBe(page1.body.files[0].url);
-
-    // Bogus/oversized limit clamps rather than erroring or returning
-    // everything unbounded.
-    const clamped = await request(app).get("/api/media/media-list?limit=99999");
-    expect(clamped.body.limit).toBe(200);
-  });
-
-  it("/api/media/persons paginates and filters by ?search=", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons: [
-          { id: "p1", name: "Alice", faceCount: 1 },
-          { id: "p2", name: "Bob", faceCount: 1 },
-          { id: "p3", name: "Alicia", faceCount: 1 },
-        ],
-      }),
-    );
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const page1 = await request(app).get("/api/media/persons?limit=2&offset=0");
-    expect(page1.body.persons.map((p) => p.id)).toEqual(["p1", "p2"]);
-    expect(page1.body).toMatchObject({ total: 3, offset: 0, limit: 2 });
-
-    const page2 = await request(app).get("/api/media/persons?limit=2&offset=2");
-    expect(page2.body.persons.map((p) => p.id)).toEqual(["p3"]);
-
-    const searched = await request(app).get("/api/media/persons?search=Alic");
-    expect(searched.body.persons.map((p) => p.id).sort()).toEqual(["p1", "p3"]);
-    expect(searched.body.total).toBe(2);
-
-    // A repeated ?search= key parses to an array, not a string — must
-    // 400 rather than 500ing on `.trim is not a function`.
-    const duplicateKey = await request(app).get(
-      "/api/media/persons?search=a&search=b",
-    );
-    expect(duplicateKey.status).toBe(400);
-  });
-
-  it("/api/media/persons filters by ?minCount= (hiding singleton persons)", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons: [
-          { id: "p1", name: "Solo", faceCount: 1 },
-          { id: "p2", name: "Pair", faceCount: 2 },
-          { id: "p3", name: "Many", faceCount: 5 },
-        ],
-      }),
-    );
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const filtered = await request(app).get("/api/media/persons?minCount=2");
-    expect(filtered.body.persons.map((p) => p.id).sort()).toEqual(["p2", "p3"]);
-    expect(filtered.body.total).toBe(2);
-
-    const unfiltered = await request(app).get("/api/media/persons");
-    expect(unfiltered.body.total).toBe(3);
-
-    const invalid = await request(app).get("/api/media/persons?minCount=nope");
-    expect(invalid.status).toBe(400);
-  });
-
-  it("/api/media/persons?sort=count orders by face count descending; default order is unchanged", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons: [
-          { id: "p1", name: "Solo", faceCount: 1 },
-          { id: "p2", name: "Many", faceCount: 5 },
-          { id: "p3", name: "Pair", faceCount: 2 },
-        ],
-      }),
-    );
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const sorted = await request(app).get("/api/media/persons?sort=count");
-    expect(sorted.body.persons.map((p) => p.id)).toEqual(["p2", "p3", "p1"]);
-
-    // Opt-in only — the default (insertion) order from the fixture above
-    // must survive unchanged when ?sort= isn't passed.
-    const unsorted = await request(app).get("/api/media/persons");
-    expect(unsorted.body.persons.map((p) => p.id)).toEqual(["p1", "p2", "p3"]);
-
-    const invalid = await request(app).get("/api/media/persons?sort=nope");
-    expect(invalid.status).toBe(400);
-  });
-
-  it("PATCH /api/media/persons/:id with {favorite:true} toggles person favorite (regardless of the value sent), 404s on an unknown id", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons: [{ id: "p1", name: "Alice", faceCount: 1, mediaUrls: [] }],
-      }),
-    );
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const on = await request(app)
-      .patch("/api/media/persons/p1")
-      .send({ favorite: true });
-    expect(on.status).toBe(200);
-    expect(on.body).toEqual({ success: true, favorite: true });
-
-    // Toggle-only, like the media favorites route — the value itself is
-    // ignored, only presence of the field matters.
-    const off = await request(app)
-      .patch("/api/media/persons/p1")
-      .send({ favorite: false });
-    expect(off.body).toEqual({ success: true, favorite: false });
-
-    const missing = await request(app)
-      .patch("/api/media/persons/does-not-exist")
-      .send({ favorite: true });
-    expect(missing.status).toBe(404);
-  });
-
-  it("/api/media/persons?favoritesOnly=true filters to favorited persons", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons: [
-          { id: "p1", name: "Alice", faceCount: 1, mediaUrls: [] },
-          { id: "p2", name: "Bob", faceCount: 1, mediaUrls: [] },
-        ],
-      }),
-    );
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    await request(app).patch("/api/media/persons/p1").send({ favorite: true });
-
-    const filtered = await request(app).get("/api/media/persons?favoritesOnly=true");
-    expect(filtered.body.persons.map((p) => p.id)).toEqual(["p1"]);
-    expect(filtered.body.total).toBe(1);
-
-    const unfiltered = await request(app).get("/api/media/persons");
-    expect(unfiltered.body.total).toBe(2);
-  });
-
-  it("/api/media/persons-names returns every person as {id,name}, unpaginated", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    const many = Array.from({ length: 201 }, (_, i) => ({
-      id: `p${i}`,
-      name: `Person ${i}`,
-      faceCount: 1,
-    }));
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons: many,
-      }),
-    );
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const res = await request(app).get("/api/media/persons-names");
-    expect(res.status).toBe(200);
-    // Past the DEFAULT_PAGE_SIZE (60) and MAX_PAGE_SIZE (200) /persons
-    // clamps to — this route is intentionally unpaginated.
-    expect(res.body.persons).toHaveLength(201);
-    expect(res.body.persons[0]).toEqual({ id: "p0", name: "Person 0" });
-  });
-
-  it("/api/media/persons/:id returns the person with mediaUrls resolved to {url,type}, 404s if missing", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons: [
-          {
-            id: "p1",
-            name: "Alice",
-            faceCount: 2,
-            confidence: 0.5,
-            mediaUrls: [
-              "/media-files/clip.mp4",
-              "/media-files/a%20photo%20%231.jpg",
-            ],
-          },
-        ],
-      }),
-    );
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const res = await request(app).get("/api/media/persons/p1");
-    expect(res.status).toBe(200);
-    expect(res.body.name).toBe("Alice");
-    expect(res.body.files).toEqual([
-      { url: "/media-files/clip.mp4", type: "video" },
-      { url: "/media-files/a%20photo%20%231.jpg", type: "image" },
-    ]);
-
-    const missing = await request(app).get("/api/media/persons/does-not-exist");
-    expect(missing.status).toBe(404);
-  });
-
-  it("/api/media/persons/:id surfaces identityHandle/sourceHandles — the client's canonical-handle source", async () => {
-    // person.js prefers identityHandle over scanning its own files for the
-    // first author handle (arbitrary/file-order-dependent for a person
-    // merged out of a second handle) — this only works if the route
-    // actually forwards the field getPersonWithFaces() returns, which it
-    // does explicitly rather than spreading the person object.
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons: [
-          {
-            id: "p1",
-            name: "@handled",
-            faceCount: 1,
-            mediaUrls: [],
-            identityHandle: "@handled",
-            sourceHandles: ["@handled"],
-          },
-          { id: "p2", name: "Handleless", faceCount: 1, mediaUrls: [] },
-        ],
-      }),
-    );
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const handled = await request(app).get("/api/media/persons/p1");
-    expect(handled.body.identityHandle).toBe("@handled");
-    expect(handled.body.sourceHandles).toEqual(["@handled"]);
-
-    const handleless = await request(app).get("/api/media/persons/p2");
-    expect(handleless.body.identityHandle).toBeNull();
-    expect(handleless.body.sourceHandles).toEqual([]);
-  });
-
-  it("enriches /api/media/persons/:id files and /api/media/media-list with stored mediaMeta", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    fs.writeFileSync(path.join(mediaDir, "clip.mp4"), "bytes");
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons: [
-          {
-            id: "p1",
-            name: "Alice",
-            faceCount: 1,
-            mediaUrls: ["/media-files/clip.mp4"],
-          },
-        ],
-      }),
-    );
-    fs.writeFileSync(
-      path.join(dataDir, "media-meta.json"),
-      JSON.stringify({
-        "clip.mp4": {
-          author: "Kookie Promotions UG",
-          authorHandle: "@nze.kookie",
-          authorAvatarUrl: "/api/media/media-thumbs/x-avatar.jpg",
-          coverUrl: "/api/media/media-thumbs/x-cover.jpg",
-          createdAt: 1783279226,
-          description: "a caption",
-          stats: {
-            likes: 5,
-            plays: 10,
-            shares: 1,
-            comments: 2,
-            downloads: 0,
-            collects: 0,
-          },
-        },
-      }),
-    );
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const expectedFile = {
-      url: "/media-files/clip.mp4",
-      type: "video",
-      coverUrl: "/api/media/media-thumbs/x-cover.jpg",
-      createdAt: 1783279226,
-      author: {
-        name: "Kookie Promotions UG",
-        handle: "@nze.kookie",
-        avatarUrl: "/api/media/media-thumbs/x-avatar.jpg",
-      },
-      stats: {
-        likes: 5,
-        plays: 10,
-        shares: 1,
-        comments: 2,
-        downloads: 0,
-        collects: 0,
-      },
-      description: "a caption",
-    };
-
-    const person = await request(app).get("/api/media/persons/p1");
-    expect(person.body.files).toEqual([expectedFile]);
-
-    const list = await request(app).get("/api/media/media-list");
-    expect(list.body.files).toEqual([expectedFile]);
-  });
-
-  it("serves cover/avatar thumbnails at /api/media/media-thumbs/*", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    const thumbsDir = path.join(dataDir, ".media-thumbs");
-    fs.mkdirSync(thumbsDir, { recursive: true });
-    fs.writeFileSync(path.join(thumbsDir, "x-cover.jpg"), "fake-jpeg-bytes");
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const res = await request(app).get("/api/media/media-thumbs/x-cover.jpg");
-    expect(res.status).toBe(200);
-    expect(Buffer.from(res.body).toString()).toBe("fake-jpeg-bytes");
-  });
-
-  it("gates /api/media and /media-files behind INDEXER_AUTH_TOKEN but leaves the UI open", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    process.env.INDEXER_AUTH_TOKEN = "secret123";
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const uiNoToken = await request(app).get("/");
-    expect(uiNoToken.status).toBe(200);
-
-    const noToken = await request(app).get("/api/media/persons");
-    expect(noToken.status).toBe(401);
-
-    const withToken = await request(app)
-      .get("/api/media/persons")
-      .set("X-Indexer-Token", "secret123");
-    expect(withToken.status).toBe(200);
-
-    fs.writeFileSync(path.join(mediaDir, "photo.jpg"), "fake-image-bytes");
-
-    const mediaNoToken = await request(app).get("/media-files/photo.jpg");
-    expect(mediaNoToken.status).toBe(401);
-
-    const mediaWithToken = await request(app)
-      .get("/media-files/photo.jpg")
-      .set("X-Indexer-Token", "secret123");
-    expect(mediaWithToken.status).toBe(200);
-  });
-
-  it("also accepts the token via cookie, for <img>/<video> requests that cannot set headers", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    process.env.INDEXER_AUTH_TOKEN = "secret123";
-    fs.writeFileSync(path.join(mediaDir, "photo.jpg"), "fake-image-bytes");
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const wrongCookie = await request(app)
-      .get("/media-files/photo.jpg")
-      .set("Cookie", "indexer_token=wrong");
-    expect(wrongCookie.status).toBe(401);
-
-    const rightCookie = await request(app)
-      .get("/media-files/photo.jpg")
-      .set("Cookie", "indexer_token=secret123");
-    expect(rightCookie.status).toBe(200);
-  });
-
-  it("/health reports sidecar+mediaDir status when ROLLCALL_MEDIA_DIR is set, and 503s when the sidecar is down", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest
-        .fn()
-        .mockResolvedValue({ ok: false, error: "sidecar unreachable" }),
-    }));
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const res = await request(app).get("/health");
-
-    expect(res.status).toBe(503);
-    expect(res.body).toEqual({
-      ok: false,
-      checks: {
-        server: true,
-        mediaDir: true,
-        sidecar: false,
-        sidecarError: "sidecar unreachable",
-      },
-    });
-  });
-
-  it("/health returns 200 when the sidecar is reachable", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-    }));
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const res = await request(app).get("/health");
-
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({
-      ok: true,
-      checks: { server: true, mediaDir: true, sidecar: true },
-    });
-  });
-
-  it("/api/media/media-list 500s (not a silent empty list) when the dir is unreadable", async () => {
-    process.env.ROLLCALL_MEDIA_DIR = path.join(mediaDir, "does-not-exist");
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    const request = require("supertest");
-    const { createApp } = require("../server");
-    const app = createApp();
-
-    const res = await request(app).get("/api/media/media-list");
-
-    expect(res.status).toBe(500);
-    expect(res.body.error).toMatch(/Cannot read media directory/);
-  });
-
-  describe("indexing queue for /tiktok/download", () => {
     beforeEach(() => {
-      jest.mock("../lib/faceIndexer", () => ({
-        FACES_DIR: "/tmp/faces",
-        buildIndex: jest.fn().mockResolvedValue({
-          ok: true,
-          indexed: 1,
-          skipped: [],
-          retryable: false,
-        }),
-        getStatus: jest.fn().mockReturnValue({ running: false }),
-        getPersons: jest.fn(() => []),
-        getFaceCoverage: jest.fn(() => ({ indexed: [], detected: [] })),
-        getDuplicatePersonSuggestions: jest.fn(() => ({ suggestions: [], capped: false })),
-        renamePerson: jest.fn(),
-        mergePerson: jest.fn(),
-        deletePerson: jest.fn(),
-        getPersonWithFaces: jest.fn(() => null),
-        rejectFace: jest.fn(),
-        reassignFace: jest.fn(),
-        unpinFace: jest.fn(),
-        setFaceCover: jest.fn(),
-        deleteMediaFile: jest.fn(),
-        linkPersonJid: jest.fn(),
-        getFavorites: jest.fn(() => []),
-        toggleFavorite: jest.fn((_url) => true),
-        isFavorite: jest.fn(() => false),
-        getFavoriteMedia: jest.fn(() => []),
-      }));
-      jest.useFakeTimers();
+        jest.resetModules();
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-data-'));
     });
 
     afterEach(() => {
-      jest.useRealTimers();
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        delete process.env.ROLLCALL_MEDIA_DIR;
+        delete process.env.ROLLCALL_DATA_DIR;
+        delete process.env.INDEXER_AUTH_TOKEN;
     });
 
-    it("indexes a download immediately when nothing else is running", async () => {
-      process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-      process.env.ROLLCALL_DATA_DIR = dataDir;
-      const request = require("supertest");
-      const tiktokDownload = require("../lib/tiktokDownload");
-      const faceIndexer = require("../lib/faceIndexer");
-      const { createApp } = require("../server");
+    it('does not mount /api/media or the UI when ROLLCALL_MEDIA_DIR is unset', async () => {
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
 
-      tiktokDownload.downloadMedia.mockResolvedValue({
-        ok: true,
-        files: [{ url: "/media-files/tiktok-1.mp4", type: "video" }],
-      });
+        const health = await request(app).get('/health');
+        expect(health.status).toBe(200);
 
-      const app = createApp();
-      await request(app)
-        .post("/tiktok/download")
-        .send({ url: "https://vt.tiktok.com/x" });
-      await jest.advanceTimersByTimeAsync(0);
+        const ui = await request(app).get('/');
+        expect(ui.status).toBe(404);
 
-      expect(faceIndexer.buildIndex).toHaveBeenCalledWith([
-        { url: "/media-files/tiktok-1.mp4", type: "video" },
-      ]);
+        const persons = await request(app).get('/api/media/persons');
+        expect(persons.status).toBe(404);
     });
 
-    it("queues a download instead of dropping it when a scan is already running", async () => {
-      process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-      process.env.ROLLCALL_DATA_DIR = dataDir;
-      const request = require("supertest");
-      const tiktokDownload = require("../lib/tiktokDownload");
-      const faceIndexer = require("../lib/faceIndexer");
-      const { createApp } = require("../server");
+    it('mounts the UI and /api/media when ROLLCALL_MEDIA_DIR is set', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
 
-      tiktokDownload.downloadMedia.mockResolvedValue({
-        ok: true,
-        files: [{ url: "/media-files/tiktok-1.mp4", type: "video" }],
-      });
-      // Simulate an in-progress "Scan & index" run for the first poll,
-      // then report it as finished.
-      faceIndexer.getStatus
-        .mockReturnValueOnce({ running: true })
-        .mockReturnValue({ running: false });
+        const ui = await request(app).get('/');
+        expect(ui.status).toBe(200);
 
-      const app = createApp();
-      await request(app)
-        .post("/tiktok/download")
-        .send({ url: "https://vt.tiktok.com/x" });
-
-      // Queue is polling faceIndexer.getStatus() on a 1s timer while it
-      // reports running — nothing should be indexed yet.
-      expect(faceIndexer.buildIndex).not.toHaveBeenCalled();
-
-      await jest.advanceTimersByTimeAsync(1000);
-
-      expect(faceIndexer.buildIndex).toHaveBeenCalledWith([
-        { url: "/media-files/tiktok-1.mp4", type: "video" },
-      ]);
+        const persons = await request(app).get('/api/media/persons');
+        expect(persons.status).toBe(200);
+        expect(persons.body).toEqual({
+            persons: [],
+            total: 0,
+            offset: 0,
+            limit: 60,
+        });
     });
 
-    it("retries a batch that failed (buildIndex resolved with a retryable outcome), then succeeds", async () => {
-      process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-      process.env.ROLLCALL_DATA_DIR = dataDir;
-      const request = require("supertest");
-      const tiktokDownload = require("../lib/tiktokDownload");
-      const faceIndexer = require("../lib/faceIndexer");
-      const { createApp } = require("../server");
+    it('/api/media/media-list reflects the media dir without needing a scan', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        fs.writeFileSync(path.join(mediaDir, 'a photo #1.jpg'), 'bytes');
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
 
-      tiktokDownload.downloadMedia.mockResolvedValue({
-        ok: true,
-        files: [{ url: "/media-files/tiktok-1.mp4", type: "video" }],
-      });
-      // First attempt fails outright (sidecar down); second succeeds.
-      faceIndexer.buildIndex
-        .mockResolvedValueOnce({
-          ok: false,
-          error: "Sidecar unreachable",
-          retryable: true,
-        })
-        .mockResolvedValue({
-          ok: true,
-          indexed: 1,
-          skipped: [],
-          retryable: false,
+        const res = await request(app).get('/api/media/media-list');
+
+        expect(res.status).toBe(200);
+        expect(res.body.files).toEqual([
+            { url: '/media-files/a%20photo%20%231.jpg', type: 'image' },
+        ]);
+        expect(res.body).toMatchObject({ total: 1, offset: 0, limit: 60 });
+    });
+
+    it('DELETE /api/media/media removes the file from disk and out of media-list', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        fs.writeFileSync(path.join(mediaDir, 'a.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'b.jpg'), 'bytes');
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app)
+            .delete('/api/media/media')
+            .send({ url: '/media-files/a.jpg' });
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ success: true });
+        expect(fs.existsSync(path.join(mediaDir, 'a.jpg'))).toBe(false);
+        expect(fs.existsSync(path.join(mediaDir, 'b.jpg'))).toBe(true);
+
+        const list = await request(app).get('/api/media/media-list');
+        expect(list.body.files).toEqual([{ url: '/media-files/b.jpg', type: 'image' }]);
+    });
+
+    // Regression: server.js's createFaceRoutes() call wired deleteMediaFile
+    // (singular) but not deleteMediaFiles (plural) — the batch route in
+    // lib/faceRoutes.js only mounts for real when the latter is supplied,
+    // so DELETE /api/media/batch 501'd on the actual standalone server
+    // despite faceIndexer.deleteMediaFiles existing and being unit-tested.
+    it('DELETE /api/media/batch removes multiple files from disk and out of media-list', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        fs.writeFileSync(path.join(mediaDir, 'a.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'b.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'c.jpg'), 'bytes');
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app)
+            .delete('/api/media/batch')
+            .send({ urls: ['/media-files/a.jpg', '/media-files/b.jpg'] });
+
+        expect(res.status).toBe(200);
+        expect(fs.existsSync(path.join(mediaDir, 'a.jpg'))).toBe(false);
+        expect(fs.existsSync(path.join(mediaDir, 'b.jpg'))).toBe(false);
+        expect(fs.existsSync(path.join(mediaDir, 'c.jpg'))).toBe(true);
+
+        const list = await request(app).get('/api/media/media-list');
+        expect(list.body.files).toEqual([{ url: '/media-files/c.jpg', type: 'image' }]);
+    });
+
+    it('DELETE /api/media/media 400s without a url, and for a path escaping the media dir', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const noUrl = await request(app).delete('/api/media/media').send({});
+        expect(noUrl.status).toBe(400);
+
+        const traversal = await request(app)
+            .delete('/api/media/media')
+            .send({ url: '/media-files/../../etc/passwd' });
+        expect(traversal.status).toBe(400);
+    });
+
+    it('/api/media/media-list paginates via ?limit=&offset=, clamped to sane bounds', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        for (let i = 0; i < 5; i++) {
+            fs.writeFileSync(path.join(mediaDir, `photo-${i}.jpg`), 'bytes');
+        }
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const page1 = await request(app).get('/api/media/media-list?limit=2&offset=0');
+        expect(page1.body.files).toHaveLength(2);
+        expect(page1.body).toMatchObject({ total: 5, offset: 0, limit: 2 });
+
+        const page2 = await request(app).get('/api/media/media-list?limit=2&offset=2');
+        expect(page2.body.files).toHaveLength(2);
+        expect(page2.body.files[0].url).not.toBe(page1.body.files[0].url);
+
+        // Bogus/oversized limit clamps rather than erroring or returning
+        // everything unbounded.
+        const clamped = await request(app).get('/api/media/media-list?limit=99999');
+        expect(clamped.body.limit).toBe(200);
+    });
+
+    it('/api/media/persons paginates and filters by ?search=', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [
+                    { id: 'p1', name: 'Alice', faceCount: 1 },
+                    { id: 'p2', name: 'Bob', faceCount: 1 },
+                    { id: 'p3', name: 'Alicia', faceCount: 1 },
+                ],
+            }),
+        );
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const page1 = await request(app).get('/api/media/persons?limit=2&offset=0');
+        expect(page1.body.persons.map((p) => p.id)).toEqual(['p1', 'p2']);
+        expect(page1.body).toMatchObject({ total: 3, offset: 0, limit: 2 });
+
+        const page2 = await request(app).get('/api/media/persons?limit=2&offset=2');
+        expect(page2.body.persons.map((p) => p.id)).toEqual(['p3']);
+
+        const searched = await request(app).get('/api/media/persons?search=Alic');
+        expect(searched.body.persons.map((p) => p.id).sort()).toEqual(['p1', 'p3']);
+        expect(searched.body.total).toBe(2);
+
+        // A repeated ?search= key parses to an array, not a string — must
+        // 400 rather than 500ing on `.trim is not a function`.
+        const duplicateKey = await request(app).get('/api/media/persons?search=a&search=b');
+        expect(duplicateKey.status).toBe(400);
+    });
+
+    it('/api/media/persons filters by ?minCount= (hiding singleton persons)', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [
+                    { id: 'p1', name: 'Solo', faceCount: 1 },
+                    { id: 'p2', name: 'Pair', faceCount: 2 },
+                    { id: 'p3', name: 'Many', faceCount: 5 },
+                ],
+            }),
+        );
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const filtered = await request(app).get('/api/media/persons?minCount=2');
+        expect(filtered.body.persons.map((p) => p.id).sort()).toEqual(['p2', 'p3']);
+        expect(filtered.body.total).toBe(2);
+
+        const unfiltered = await request(app).get('/api/media/persons');
+        expect(unfiltered.body.total).toBe(3);
+
+        const invalid = await request(app).get('/api/media/persons?minCount=nope');
+        expect(invalid.status).toBe(400);
+    });
+
+    it('/api/media/persons?sort=count orders by face count descending; default order is unchanged', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [
+                    { id: 'p1', name: 'Solo', faceCount: 1 },
+                    { id: 'p2', name: 'Many', faceCount: 5 },
+                    { id: 'p3', name: 'Pair', faceCount: 2 },
+                ],
+            }),
+        );
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const sorted = await request(app).get('/api/media/persons?sort=count');
+        expect(sorted.body.persons.map((p) => p.id)).toEqual(['p2', 'p3', 'p1']);
+
+        // Opt-in only — the default (insertion) order from the fixture above
+        // must survive unchanged when ?sort= isn't passed.
+        const unsorted = await request(app).get('/api/media/persons');
+        expect(unsorted.body.persons.map((p) => p.id)).toEqual(['p1', 'p2', 'p3']);
+
+        const invalid = await request(app).get('/api/media/persons?sort=nope');
+        expect(invalid.status).toBe(400);
+    });
+
+    it('PATCH /api/media/persons/:id with {favorite:true} toggles person favorite (regardless of the value sent), 404s on an unknown id', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [{ id: 'p1', name: 'Alice', faceCount: 1, mediaUrls: [] }],
+            }),
+        );
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const on = await request(app).patch('/api/media/persons/p1').send({ favorite: true });
+        expect(on.status).toBe(200);
+        expect(on.body).toEqual({ success: true, favorite: true });
+
+        // Toggle-only, like the media favorites route — the value itself is
+        // ignored, only presence of the field matters.
+        const off = await request(app).patch('/api/media/persons/p1').send({ favorite: false });
+        expect(off.body).toEqual({ success: true, favorite: false });
+
+        const missing = await request(app)
+            .patch('/api/media/persons/does-not-exist')
+            .send({ favorite: true });
+        expect(missing.status).toBe(404);
+    });
+
+    it('/api/media/persons?favoritesOnly=true filters to favorited persons', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [
+                    { id: 'p1', name: 'Alice', faceCount: 1, mediaUrls: [] },
+                    { id: 'p2', name: 'Bob', faceCount: 1, mediaUrls: [] },
+                ],
+            }),
+        );
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        await request(app).patch('/api/media/persons/p1').send({ favorite: true });
+
+        const filtered = await request(app).get('/api/media/persons?favoritesOnly=true');
+        expect(filtered.body.persons.map((p) => p.id)).toEqual(['p1']);
+        expect(filtered.body.total).toBe(1);
+
+        const unfiltered = await request(app).get('/api/media/persons');
+        expect(unfiltered.body.total).toBe(2);
+    });
+
+    it('/api/media/persons-names returns every person as {id,name}, unpaginated', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        const many = Array.from({ length: 201 }, (_, i) => ({
+            id: `p${i}`,
+            name: `Person ${i}`,
+            faceCount: 1,
+        }));
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: many,
+            }),
+        );
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app).get('/api/media/persons-names');
+        expect(res.status).toBe(200);
+        // Past the DEFAULT_PAGE_SIZE (60) and MAX_PAGE_SIZE (200) /persons
+        // clamps to — this route is intentionally unpaginated.
+        expect(res.body.persons).toHaveLength(201);
+        expect(res.body.persons[0]).toEqual({ id: 'p0', name: 'Person 0' });
+    });
+
+    it('/api/media/persons/:id returns the person with mediaUrls resolved to {url,type}, 404s if missing', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [
+                    {
+                        id: 'p1',
+                        name: 'Alice',
+                        faceCount: 2,
+                        confidence: 0.5,
+                        mediaUrls: ['/media-files/clip.mp4', '/media-files/a%20photo%20%231.jpg'],
+                    },
+                ],
+            }),
+        );
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app).get('/api/media/persons/p1');
+        expect(res.status).toBe(200);
+        expect(res.body.name).toBe('Alice');
+        expect(res.body.files).toEqual([
+            { url: '/media-files/clip.mp4', type: 'video' },
+            { url: '/media-files/a%20photo%20%231.jpg', type: 'image' },
+        ]);
+
+        const missing = await request(app).get('/api/media/persons/does-not-exist');
+        expect(missing.status).toBe(404);
+    });
+
+    it("/api/media/persons/:id surfaces identityHandle/sourceHandles — the client's canonical-handle source", async () => {
+        // person.js prefers identityHandle over scanning its own files for the
+        // first author handle (arbitrary/file-order-dependent for a person
+        // merged out of a second handle) — this only works if the route
+        // actually forwards the field getPersonWithFaces() returns, which it
+        // does explicitly rather than spreading the person object.
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [
+                    {
+                        id: 'p1',
+                        name: '@handled',
+                        faceCount: 1,
+                        mediaUrls: [],
+                        identityHandle: '@handled',
+                        sourceHandles: ['@handled'],
+                    },
+                    { id: 'p2', name: 'Handleless', faceCount: 1, mediaUrls: [] },
+                ],
+            }),
+        );
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const handled = await request(app).get('/api/media/persons/p1');
+        expect(handled.body.identityHandle).toBe('@handled');
+        expect(handled.body.sourceHandles).toEqual(['@handled']);
+
+        const handleless = await request(app).get('/api/media/persons/p2');
+        expect(handleless.body.identityHandle).toBeNull();
+        expect(handleless.body.sourceHandles).toEqual([]);
+    });
+
+    it('enriches /api/media/persons/:id files and /api/media/media-list with stored mediaMeta', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        fs.writeFileSync(path.join(mediaDir, 'clip.mp4'), 'bytes');
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [
+                    {
+                        id: 'p1',
+                        name: 'Alice',
+                        faceCount: 1,
+                        mediaUrls: ['/media-files/clip.mp4'],
+                    },
+                ],
+            }),
+        );
+        fs.writeFileSync(
+            path.join(dataDir, 'media-meta.json'),
+            JSON.stringify({
+                'clip.mp4': {
+                    author: 'Kookie Promotions UG',
+                    authorHandle: '@nze.kookie',
+                    authorAvatarUrl: '/api/media/media-thumbs/x-avatar.jpg',
+                    coverUrl: '/api/media/media-thumbs/x-cover.jpg',
+                    createdAt: 1783279226,
+                    description: 'a caption',
+                    stats: {
+                        likes: 5,
+                        plays: 10,
+                        shares: 1,
+                        comments: 2,
+                        downloads: 0,
+                        collects: 0,
+                    },
+                },
+            }),
+        );
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const expectedFile = {
+            url: '/media-files/clip.mp4',
+            type: 'video',
+            coverUrl: '/api/media/media-thumbs/x-cover.jpg',
+            createdAt: 1783279226,
+            author: {
+                name: 'Kookie Promotions UG',
+                handle: '@nze.kookie',
+                avatarUrl: '/api/media/media-thumbs/x-avatar.jpg',
+            },
+            stats: {
+                likes: 5,
+                plays: 10,
+                shares: 1,
+                comments: 2,
+                downloads: 0,
+                collects: 0,
+            },
+            description: 'a caption',
+        };
+
+        const person = await request(app).get('/api/media/persons/p1');
+        expect(person.body.files).toEqual([expectedFile]);
+
+        const list = await request(app).get('/api/media/media-list');
+        expect(list.body.files).toEqual([expectedFile]);
+    });
+
+    it('serves cover/avatar thumbnails at /api/media/media-thumbs/*', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        const thumbsDir = path.join(dataDir, '.media-thumbs');
+        fs.mkdirSync(thumbsDir, { recursive: true });
+        fs.writeFileSync(path.join(thumbsDir, 'x-cover.jpg'), 'fake-jpeg-bytes');
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app).get('/api/media/media-thumbs/x-cover.jpg');
+        expect(res.status).toBe(200);
+        expect(Buffer.from(res.body).toString()).toBe('fake-jpeg-bytes');
+    });
+
+    it('gates /api/media and /media-files behind INDEXER_AUTH_TOKEN but leaves the UI open', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        process.env.INDEXER_AUTH_TOKEN = 'secret123';
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const uiNoToken = await request(app).get('/');
+        expect(uiNoToken.status).toBe(200);
+
+        const noToken = await request(app).get('/api/media/persons');
+        expect(noToken.status).toBe(401);
+
+        const withToken = await request(app)
+            .get('/api/media/persons')
+            .set('X-Indexer-Token', 'secret123');
+        expect(withToken.status).toBe(200);
+
+        fs.writeFileSync(path.join(mediaDir, 'photo.jpg'), 'fake-image-bytes');
+
+        const mediaNoToken = await request(app).get('/media-files/photo.jpg');
+        expect(mediaNoToken.status).toBe(401);
+
+        const mediaWithToken = await request(app)
+            .get('/media-files/photo.jpg')
+            .set('X-Indexer-Token', 'secret123');
+        expect(mediaWithToken.status).toBe(200);
+    });
+
+    it('also accepts the token via cookie, for <img>/<video> requests that cannot set headers', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        process.env.INDEXER_AUTH_TOKEN = 'secret123';
+        fs.writeFileSync(path.join(mediaDir, 'photo.jpg'), 'fake-image-bytes');
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const wrongCookie = await request(app)
+            .get('/media-files/photo.jpg')
+            .set('Cookie', 'indexer_token=wrong');
+        expect(wrongCookie.status).toBe(401);
+
+        const rightCookie = await request(app)
+            .get('/media-files/photo.jpg')
+            .set('Cookie', 'indexer_token=secret123');
+        expect(rightCookie.status).toBe(200);
+    });
+
+    it('/health reports sidecar+mediaDir status when ROLLCALL_MEDIA_DIR is set, and 503s when the sidecar is down', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: false, error: 'sidecar unreachable' }),
+        }));
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app).get('/health');
+
+        expect(res.status).toBe(503);
+        expect(res.body).toEqual({
+            ok: false,
+            checks: {
+                server: true,
+                mediaDir: true,
+                sidecar: false,
+                sidecarError: 'sidecar unreachable',
+            },
+        });
+    });
+
+    it('/health returns 200 when the sidecar is reachable', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+        }));
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app).get('/health');
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({
+            ok: true,
+            checks: { server: true, mediaDir: true, sidecar: true },
+        });
+    });
+
+    it('/api/media/media-list 500s (not a silent empty list) when the dir is unreadable', async () => {
+        process.env.ROLLCALL_MEDIA_DIR = path.join(mediaDir, 'does-not-exist');
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        const request = require('supertest');
+        const { createApp } = require('../server');
+        const app = createApp();
+
+        const res = await request(app).get('/api/media/media-list');
+
+        expect(res.status).toBe(500);
+        expect(res.body.error).toMatch(/Cannot read media directory/);
+    });
+
+    describe('indexing queue for /tiktok/download', () => {
+        beforeEach(() => {
+            jest.mock('../lib/faceIndexer', () => ({
+                FACES_DIR: '/tmp/faces',
+                buildIndex: jest.fn().mockResolvedValue({
+                    ok: true,
+                    indexed: 1,
+                    skipped: [],
+                    retryable: false,
+                }),
+                getStatus: jest.fn().mockReturnValue({ running: false }),
+                getPersons: jest.fn(() => []),
+                getFaceCoverage: jest.fn(() => ({ indexed: [], detected: [] })),
+                getDuplicatePersonSuggestions: jest.fn(() => ({ suggestions: [], capped: false })),
+                renamePerson: jest.fn(),
+                mergePerson: jest.fn(),
+                deletePerson: jest.fn(),
+                getPersonWithFaces: jest.fn(() => null),
+                rejectFace: jest.fn(),
+                reassignFace: jest.fn(),
+                unpinFace: jest.fn(),
+                setFaceCover: jest.fn(),
+                deleteMediaFile: jest.fn(),
+                linkPersonJid: jest.fn(),
+                getFavorites: jest.fn(() => []),
+                toggleFavorite: jest.fn((_url) => true),
+                isFavorite: jest.fn(() => false),
+                getFavoriteMedia: jest.fn(() => []),
+            }));
+            jest.useFakeTimers();
         });
 
-      const app = createApp();
-      await request(app)
-        .post("/tiktok/download")
-        .send({ url: "https://vt.tiktok.com/x" });
-      await jest.advanceTimersByTimeAsync(0);
-      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
-
-      await jest.advanceTimersByTimeAsync(5000);
-      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(2);
-    });
-
-    it("gives up after MAX_INDEX_BATCH_RETRIES consecutive failures", async () => {
-      process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-      process.env.ROLLCALL_DATA_DIR = dataDir;
-      const request = require("supertest");
-      const tiktokDownload = require("../lib/tiktokDownload");
-      const faceIndexer = require("../lib/faceIndexer");
-      const { createApp } = require("../server");
-
-      tiktokDownload.downloadMedia.mockResolvedValue({
-        ok: true,
-        files: [{ url: "/media-files/tiktok-1.mp4", type: "video" }],
-      });
-      faceIndexer.buildIndex.mockResolvedValue({
-        ok: false,
-        error: "Sidecar unreachable",
-        retryable: true,
-      });
-
-      const app = createApp();
-      await request(app)
-        .post("/tiktok/download")
-        .send({ url: "https://vt.tiktok.com/x" });
-      await jest.advanceTimersByTimeAsync(0);
-      await jest.advanceTimersByTimeAsync(5000);
-      await jest.advanceTimersByTimeAsync(5000);
-
-      // 3 attempts total (MAX_INDEX_BATCH_RETRIES), then stop retrying
-      // this batch — no more calls no matter how much more time passes.
-      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(3);
-      await jest.advanceTimersByTimeAsync(30000);
-      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(3);
-    });
-
-    // buildIndex() sets status.error for a file it permanently wrote off
-    // (a corrupt image), even though the run itself succeeded. Retrying
-    // that batch can only ever produce the same result — the file is
-    // already recorded as processed and won't even be re-attempted.
-    it("does not retry a run that merely skipped a permanently-broken file", async () => {
-      process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-      process.env.ROLLCALL_DATA_DIR = dataDir;
-      const request = require("supertest");
-      const tiktokDownload = require("../lib/tiktokDownload");
-      const faceIndexer = require("../lib/faceIndexer");
-      const { createApp } = require("../server");
-
-      tiktokDownload.downloadMedia.mockResolvedValue({
-        ok: true,
-        files: [{ url: "/media-files/tiktok-1.mp4", type: "video" }],
-      });
-      faceIndexer.buildIndex.mockResolvedValue({
-        ok: true,
-        indexed: 1,
-        skipped: [
-          {
-            url: "/media-files/tiktok-1.mp4",
-            reason: "image_decode_failed",
-            transient: false,
-          },
-        ],
-        retryable: false,
-      });
-      faceIndexer.getStatus.mockReturnValue({
-        running: false,
-        error: "Skipped /media-files/tiktok-1.mp4: image_decode_failed",
-      });
-
-      const app = createApp();
-      await request(app)
-        .post("/tiktok/download")
-        .send({ url: "https://vt.tiktok.com/x" });
-      await jest.advanceTimersByTimeAsync(0);
-
-      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
-      await jest.advanceTimersByTimeAsync(30000);
-      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
-    });
-
-    // A "Scan & index" click landing between the drain loop's running
-    // check and its buildIndex() call makes that call a no-op. Burning a
-    // retry attempt on it would let three such collisions discard the
-    // batch entirely — exactly what queueing was meant to prevent.
-    it("re-queues a batch that raced a scan instead of burning a retry on it", async () => {
-      process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-      process.env.ROLLCALL_DATA_DIR = dataDir;
-      const request = require("supertest");
-      const tiktokDownload = require("../lib/tiktokDownload");
-      const faceIndexer = require("../lib/faceIndexer");
-      const { createApp } = require("../server");
-
-      tiktokDownload.downloadMedia.mockResolvedValue({
-        ok: true,
-        files: [{ url: "/media-files/tiktok-1.mp4", type: "video" }],
-      });
-      faceIndexer.buildIndex
-        .mockResolvedValueOnce({ ok: false, busy: true })
-        .mockResolvedValue({
-          ok: true,
-          indexed: 1,
-          skipped: [],
-          retryable: false,
+        afterEach(() => {
+            jest.useRealTimers();
         });
 
-      const app = createApp();
-      await request(app)
-        .post("/tiktok/download")
-        .send({ url: "https://vt.tiktok.com/x" });
-      await jest.advanceTimersByTimeAsync(0);
-      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
+        it('indexes a download immediately when nothing else is running', async () => {
+            process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+            process.env.ROLLCALL_DATA_DIR = dataDir;
+            const request = require('supertest');
+            const tiktokDownload = require('../lib/tiktokDownload');
+            const faceIndexer = require('../lib/faceIndexer');
+            const { createApp } = require('../server');
 
-      // Retried on the 1s busy-wait, not the 5s failure backoff, and
-      // with the batch intact.
-      await jest.advanceTimersByTimeAsync(1000);
-      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(2);
-      expect(faceIndexer.buildIndex).toHaveBeenLastCalledWith([
-        { url: "/media-files/tiktok-1.mp4", type: "video" },
-      ]);
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+            });
+
+            const app = createApp();
+            await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
+            await jest.advanceTimersByTimeAsync(0);
+
+            expect(faceIndexer.buildIndex).toHaveBeenCalledWith([
+                { url: '/media-files/tiktok-1.mp4', type: 'video' },
+            ]);
+        });
+
+        it('queues a download instead of dropping it when a scan is already running', async () => {
+            process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+            process.env.ROLLCALL_DATA_DIR = dataDir;
+            const request = require('supertest');
+            const tiktokDownload = require('../lib/tiktokDownload');
+            const faceIndexer = require('../lib/faceIndexer');
+            const { createApp } = require('../server');
+
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+            });
+            // Simulate an in-progress "Scan & index" run for the first poll,
+            // then report it as finished.
+            faceIndexer.getStatus
+                .mockReturnValueOnce({ running: true })
+                .mockReturnValue({ running: false });
+
+            const app = createApp();
+            await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
+
+            // Queue is polling faceIndexer.getStatus() on a 1s timer while it
+            // reports running — nothing should be indexed yet.
+            expect(faceIndexer.buildIndex).not.toHaveBeenCalled();
+
+            await jest.advanceTimersByTimeAsync(1000);
+
+            expect(faceIndexer.buildIndex).toHaveBeenCalledWith([
+                { url: '/media-files/tiktok-1.mp4', type: 'video' },
+            ]);
+        });
+
+        it('retries a batch that failed (buildIndex resolved with a retryable outcome), then succeeds', async () => {
+            process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+            process.env.ROLLCALL_DATA_DIR = dataDir;
+            const request = require('supertest');
+            const tiktokDownload = require('../lib/tiktokDownload');
+            const faceIndexer = require('../lib/faceIndexer');
+            const { createApp } = require('../server');
+
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+            });
+            // First attempt fails outright (sidecar down); second succeeds.
+            faceIndexer.buildIndex
+                .mockResolvedValueOnce({
+                    ok: false,
+                    error: 'Sidecar unreachable',
+                    retryable: true,
+                })
+                .mockResolvedValue({
+                    ok: true,
+                    indexed: 1,
+                    skipped: [],
+                    retryable: false,
+                });
+
+            const app = createApp();
+            await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
+            await jest.advanceTimersByTimeAsync(0);
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
+
+            await jest.advanceTimersByTimeAsync(5000);
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(2);
+        });
+
+        it('gives up after MAX_INDEX_BATCH_RETRIES consecutive failures', async () => {
+            process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+            process.env.ROLLCALL_DATA_DIR = dataDir;
+            const request = require('supertest');
+            const tiktokDownload = require('../lib/tiktokDownload');
+            const faceIndexer = require('../lib/faceIndexer');
+            const { createApp } = require('../server');
+
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+            });
+            faceIndexer.buildIndex.mockResolvedValue({
+                ok: false,
+                error: 'Sidecar unreachable',
+                retryable: true,
+            });
+
+            const app = createApp();
+            await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
+            await jest.advanceTimersByTimeAsync(0);
+            await jest.advanceTimersByTimeAsync(5000);
+            await jest.advanceTimersByTimeAsync(5000);
+
+            // 3 attempts total (MAX_INDEX_BATCH_RETRIES), then stop retrying
+            // this batch — no more calls no matter how much more time passes.
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(3);
+            await jest.advanceTimersByTimeAsync(30000);
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(3);
+        });
+
+        // buildIndex() sets status.error for a file it permanently wrote off
+        // (a corrupt image), even though the run itself succeeded. Retrying
+        // that batch can only ever produce the same result — the file is
+        // already recorded as processed and won't even be re-attempted.
+        it('does not retry a run that merely skipped a permanently-broken file', async () => {
+            process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+            process.env.ROLLCALL_DATA_DIR = dataDir;
+            const request = require('supertest');
+            const tiktokDownload = require('../lib/tiktokDownload');
+            const faceIndexer = require('../lib/faceIndexer');
+            const { createApp } = require('../server');
+
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+            });
+            faceIndexer.buildIndex.mockResolvedValue({
+                ok: true,
+                indexed: 1,
+                skipped: [
+                    {
+                        url: '/media-files/tiktok-1.mp4',
+                        reason: 'image_decode_failed',
+                        transient: false,
+                    },
+                ],
+                retryable: false,
+            });
+            faceIndexer.getStatus.mockReturnValue({
+                running: false,
+                error: 'Skipped /media-files/tiktok-1.mp4: image_decode_failed',
+            });
+
+            const app = createApp();
+            await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
+            await jest.advanceTimersByTimeAsync(0);
+
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
+            await jest.advanceTimersByTimeAsync(30000);
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
+        });
+
+        // A "Scan & index" click landing between the drain loop's running
+        // check and its buildIndex() call makes that call a no-op. Burning a
+        // retry attempt on it would let three such collisions discard the
+        // batch entirely — exactly what queueing was meant to prevent.
+        it('re-queues a batch that raced a scan instead of burning a retry on it', async () => {
+            process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+            process.env.ROLLCALL_DATA_DIR = dataDir;
+            const request = require('supertest');
+            const tiktokDownload = require('../lib/tiktokDownload');
+            const faceIndexer = require('../lib/faceIndexer');
+            const { createApp } = require('../server');
+
+            tiktokDownload.downloadMedia.mockResolvedValue({
+                ok: true,
+                files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+            });
+            faceIndexer.buildIndex
+                .mockResolvedValueOnce({ ok: false, busy: true })
+                .mockResolvedValue({
+                    ok: true,
+                    indexed: 1,
+                    skipped: [],
+                    retryable: false,
+                });
+
+            const app = createApp();
+            await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
+            await jest.advanceTimersByTimeAsync(0);
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
+
+            // Retried on the 1s busy-wait, not the 5s failure backoff, and
+            // with the batch intact.
+            await jest.advanceTimersByTimeAsync(1000);
+            expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(2);
+            expect(faceIndexer.buildIndex).toHaveBeenLastCalledWith([
+                { url: '/media-files/tiktok-1.mp4', type: 'video' },
+            ]);
+        });
     });
-  });
 });

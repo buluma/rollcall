@@ -78,7 +78,9 @@ async function main() {
 
     const health = await faceSidecar.health();
     if (!health.ok) {
-        console.error(`Sidecar unreachable (${health.error || 'unknown error'}) — this needs a live tgdl-faces sidecar to recluster handle-less faces, same as a normal scan.`);
+        console.error(
+            `Sidecar unreachable (${health.error || 'unknown error'}) — this needs a live tgdl-faces sidecar to recluster handle-less faces, same as a normal scan.`,
+        );
         process.exitCode = 1;
         return;
     }
@@ -143,7 +145,9 @@ async function main() {
         // filter) — their identity/custom name doesn't carry over to any one
         // of the new handle-keyed persons that replace them, by design: no
         // plausible way to guess which split should inherit it.
-        console.log(`${removedPersons.length} old person(s) had no remaining match and were replaced:`);
+        console.log(
+            `${removedPersons.length} old person(s) had no remaining match and were replaced:`,
+        );
         for (const p of removedPersons) console.log(`  - ${describePerson(p)}`);
     }
 

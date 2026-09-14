@@ -86,15 +86,15 @@ describe('scripts/resplit-persons.js', () => {
             }
             if (req.method === 'POST' && req.url === '/cluster') {
                 let raw = '';
-                req.on('data', (chunk) => { raw += chunk; });
+                req.on('data', (chunk) => {
+                    raw += chunk;
+                });
                 req.on('end', () => {
                     const { faces } = JSON.parse(raw);
                     res.writeHead(200, { 'Content-Type': 'application/json' });
                     // Every face its own noise point — sufficient coverage,
                     // no grouping needed for this test's assertions.
-                    res.end(
-                        JSON.stringify({ clusters: [], noise: faces.map((_, i) => i) }),
-                    );
+                    res.end(JSON.stringify({ clusters: [], noise: faces.map((_, i) => i) }));
                 });
                 return;
             }

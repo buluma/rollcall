@@ -58,7 +58,15 @@ function setUpAppPage({ confirmResult, responses = {} }) {
         fetch: fetchStub,
         confirm: () => confirmResult,
     });
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js', 'command-palette.js', 'shortcuts-cheatsheet.js');
+    loadScripts(
+        sandbox,
+        'common.js',
+        'lightbox.js',
+        'app.js',
+        'overview-tab.js',
+        'command-palette.js',
+        'shortcuts-cheatsheet.js',
+    );
     return { sandbox, elements, calls };
 }
 

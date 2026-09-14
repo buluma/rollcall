@@ -64,7 +64,9 @@ describe('mediaMeta', () => {
         expect(await mediaMeta.downloadThumb(null, 'b-cover.jpg')).toBeNull();
 
         downloadToFile.mockRejectedValueOnce(new Error('network'));
-        expect(await mediaMeta.downloadThumb('https://cdn.example/x.jpg', 'c-cover.jpg')).toBeNull();
+        expect(
+            await mediaMeta.downloadThumb('https://cdn.example/x.jpg', 'c-cover.jpg'),
+        ).toBeNull();
     });
 
     test('deleteMediaMeta() removes the record and its thumbnail files, no-ops for an unknown file', () => {
@@ -92,12 +94,8 @@ describe('mediaMeta', () => {
     test('excludeVideoId() extracts the id from a video or photo-post URL, ignores anything else', () => {
         const mediaMeta = require('../lib/mediaMeta');
 
-        expect(
-            mediaMeta.excludeVideoId('https://www.tiktok.com/@alice/video/111'),
-        ).toBe('111');
-        expect(
-            mediaMeta.excludeVideoId('https://www.tiktok.com/@alice/photo/222'),
-        ).toBe('222');
+        expect(mediaMeta.excludeVideoId('https://www.tiktok.com/@alice/video/111')).toBe('111');
+        expect(mediaMeta.excludeVideoId('https://www.tiktok.com/@alice/photo/222')).toBe('222');
         // No id to find — not an error, just nothing excluded.
         expect(mediaMeta.excludeVideoId('https://vt.tiktok.com/x')).toBeNull();
         expect(mediaMeta.excludeVideoId(null)).toBeNull();
@@ -129,7 +127,7 @@ describe('mediaMeta', () => {
         expect(reloaded.getExcludedVideoIds()).toEqual(['111']);
     });
 
-    test('deleteMediaMeta() permanently excludes the deleted file\'s video id, so a future auto-download run skips it', () => {
+    test("deleteMediaMeta() permanently excludes the deleted file's video id, so a future auto-download run skips it", () => {
         const mediaMeta = require('../lib/mediaMeta');
         mediaMeta.setMediaMeta('clip.mp4', {
             sourceUrl: 'https://www.tiktok.com/@alice/video/111',
@@ -158,7 +156,10 @@ describe('mediaMeta', () => {
             sourceUrl: 'https://tiktok.com/b',
             metaFetchedAt: 200,
         });
-        mediaMeta.setMediaMeta('stale.mp4', { sourceUrl: 'https://tiktok.com/c', metaFetchedAt: 100 });
+        mediaMeta.setMediaMeta('stale.mp4', {
+            sourceUrl: 'https://tiktok.com/c',
+            metaFetchedAt: 100,
+        });
 
         expect(mediaMeta.getRefreshCandidates(10)).toEqual([
             { relPath: 'never-refreshed.mp4', sourceUrl: 'https://tiktok.com/a' },

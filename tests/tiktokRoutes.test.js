@@ -287,15 +287,26 @@ describe('tiktokRoutes', () => {
 
             expect(res.status).toBe(200);
             expect(res.body.username).toBe('shadowwalker652');
-            expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledWith('shadowwalker652', {
-                count: undefined,
-            });
+            expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledWith(
+                'shadowwalker652',
+                {
+                    count: undefined,
+                },
+            );
         });
 
         it('defaults to config.TIKWM_FOLLOWING_USERNAME and passes count through', async () => {
             tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
                 ok: true,
-                users: [{ uid: '1', uniqueId: 'someuser', secUid: 'sec', nickname: 'Some User', avatar: null }],
+                users: [
+                    {
+                        uid: '1',
+                        uniqueId: 'someuser',
+                        secUid: 'sec',
+                        nickname: 'Some User',
+                        avatar: null,
+                    },
+                ],
                 hasMore: false,
                 total: 1,
             });
@@ -306,9 +317,12 @@ describe('tiktokRoutes', () => {
             expect(res.body.ok).toBe(true);
             expect(res.body.username).toBe('shadowwalker652');
             expect(res.body.users).toHaveLength(1);
-            expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledWith('shadowwalker652', {
-                count: 30,
-            });
+            expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledWith(
+                'shadowwalker652',
+                {
+                    count: 30,
+                },
+            );
         });
 
         it('clamps ?count= to [1, 500] instead of relaying it as-is', async () => {
@@ -320,22 +334,40 @@ describe('tiktokRoutes', () => {
             });
 
             await request(buildApp()).get('/tiktok/following?count=99999');
-            expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledWith('shadowwalker652', {
-                count: 500,
-            });
+            expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledWith(
+                'shadowwalker652',
+                {
+                    count: 500,
+                },
+            );
 
             await request(buildApp()).get('/tiktok/following?count=-5');
-            expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledWith('shadowwalker652', {
-                count: 1,
-            });
+            expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledWith(
+                'shadowwalker652',
+                {
+                    count: 1,
+                },
+            );
         });
 
         it('flags inLibrary:true for a followed handle with downloaded media on file', async () => {
             tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
                 ok: true,
                 users: [
-                    { uid: '1', uniqueId: 'alreadyhave', secUid: 'sec1', nickname: 'Already Have', avatar: null },
-                    { uid: '2', uniqueId: 'newperson', secUid: 'sec2', nickname: 'New Person', avatar: null },
+                    {
+                        uid: '1',
+                        uniqueId: 'alreadyhave',
+                        secUid: 'sec1',
+                        nickname: 'Already Have',
+                        avatar: null,
+                    },
+                    {
+                        uid: '2',
+                        uniqueId: 'newperson',
+                        secUid: 'sec2',
+                        nickname: 'New Person',
+                        avatar: null,
+                    },
                 ],
                 hasMore: false,
                 total: 2,
@@ -347,8 +379,16 @@ describe('tiktokRoutes', () => {
             const res = await request(buildApp()).get('/tiktok/following');
 
             expect(res.body.users).toEqual([
-                expect.objectContaining({ uniqueId: 'alreadyhave', inLibrary: true, personId: null }),
-                expect.objectContaining({ uniqueId: 'newperson', inLibrary: false, personId: null }),
+                expect.objectContaining({
+                    uniqueId: 'alreadyhave',
+                    inLibrary: true,
+                    personId: null,
+                }),
+                expect.objectContaining({
+                    uniqueId: 'newperson',
+                    inLibrary: false,
+                    personId: null,
+                }),
             ]);
         });
 
@@ -356,8 +396,20 @@ describe('tiktokRoutes', () => {
             tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
                 ok: true,
                 users: [
-                    { uid: '1', uniqueId: 'SomeUser', secUid: 'sec1', nickname: 'Some User', avatar: null },
-                    { uid: '2', uniqueId: 'OtherUser', secUid: 'sec2', nickname: 'Other User', avatar: null },
+                    {
+                        uid: '1',
+                        uniqueId: 'SomeUser',
+                        secUid: 'sec1',
+                        nickname: 'Some User',
+                        avatar: null,
+                    },
+                    {
+                        uid: '2',
+                        uniqueId: 'OtherUser',
+                        secUid: 'sec2',
+                        nickname: 'Other User',
+                        avatar: null,
+                    },
                 ],
                 hasMore: false,
                 total: 2,
@@ -366,12 +418,20 @@ describe('tiktokRoutes', () => {
                 'file1.mp4': { authorHandle: '@otheruser' }, // lowercase, followed handle is 'OtherUser'
             });
 
-            const res = await request(buildApp({ getPersons: () => [
-                { id: 'person-1', name: 'Alice', sourceHandles: ['@someuser'] }, // lowercase, followed handle is 'SomeUser'
-            ] })).get('/tiktok/following');
+            const res = await request(
+                buildApp({
+                    getPersons: () => [
+                        { id: 'person-1', name: 'Alice', sourceHandles: ['@someuser'] }, // lowercase, followed handle is 'SomeUser'
+                    ],
+                }),
+            ).get('/tiktok/following');
 
             expect(res.body.users).toEqual([
-                expect.objectContaining({ uniqueId: 'SomeUser', inLibrary: true, personId: 'person-1' }),
+                expect.objectContaining({
+                    uniqueId: 'SomeUser',
+                    inLibrary: true,
+                    personId: 'person-1',
+                }),
                 expect.objectContaining({ uniqueId: 'OtherUser', inLibrary: true, personId: null }),
             ]);
         });
@@ -379,14 +439,26 @@ describe('tiktokRoutes', () => {
         it('prefers a matched Person record (sourceHandles) over the mediaMeta fallback, and surfaces personId/personName', async () => {
             tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
                 ok: true,
-                users: [{ uid: '1', uniqueId: 'knownperson', secUid: 'sec1', nickname: 'Known Person', avatar: null }],
+                users: [
+                    {
+                        uid: '1',
+                        uniqueId: 'knownperson',
+                        secUid: 'sec1',
+                        nickname: 'Known Person',
+                        avatar: null,
+                    },
+                ],
                 hasMore: false,
                 total: 2,
             });
 
-            const res = await request(buildApp({ getPersons: () => [
-                { id: 'person-1', name: 'Alice', sourceHandles: ['@knownperson'] },
-            ] })).get('/tiktok/following');
+            const res = await request(
+                buildApp({
+                    getPersons: () => [
+                        { id: 'person-1', name: 'Alice', sourceHandles: ['@knownperson'] },
+                    ],
+                }),
+            ).get('/tiktok/following');
 
             expect(res.body.users).toEqual([
                 expect.objectContaining({
@@ -401,7 +473,15 @@ describe('tiktokRoutes', () => {
         it('resolves personId via mediaUrl ownership when sourceHandles is empty (pre-existing person, no rebuild yet)', async () => {
             tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
                 ok: true,
-                users: [{ uid: '1', uniqueId: 'oldperson', secUid: 'sec1', nickname: 'Old Person', avatar: null }],
+                users: [
+                    {
+                        uid: '1',
+                        uniqueId: 'oldperson',
+                        secUid: 'sec1',
+                        nickname: 'Old Person',
+                        avatar: null,
+                    },
+                ],
                 hasMore: false,
                 total: 1,
             });
@@ -409,14 +489,18 @@ describe('tiktokRoutes', () => {
                 'oldperson_video.mp4': { authorHandle: '@oldperson' },
             });
 
-            const res = await request(buildApp({ getPersons: () => [
-                {
-                    id: 'person-2',
-                    name: 'Bob',
-                    sourceHandles: [], // indexed before this field existed
-                    mediaUrls: ['/media-files/oldperson_video.mp4'],
-                },
-            ] })).get('/tiktok/following');
+            const res = await request(
+                buildApp({
+                    getPersons: () => [
+                        {
+                            id: 'person-2',
+                            name: 'Bob',
+                            sourceHandles: [], // indexed before this field existed
+                            mediaUrls: ['/media-files/oldperson_video.mp4'],
+                        },
+                    ],
+                }),
+            ).get('/tiktok/following');
 
             expect(res.body.users).toEqual([
                 expect.objectContaining({
@@ -740,7 +824,10 @@ describe('tiktokRoutes', () => {
         it('rejects a second request while one is in progress (409), and releases the lock once it finishes', async () => {
             let resolveProfile;
             tiktokScraper.getProfileWithPosts.mockImplementationOnce(
-                () => new Promise((resolve) => { resolveProfile = resolve; }),
+                () =>
+                    new Promise((resolve) => {
+                        resolveProfile = resolve;
+                    }),
             );
 
             const app = buildApp({ downloadDir: '/tmp/media' });
@@ -794,7 +881,10 @@ describe('tiktokRoutes', () => {
             mediaMeta.getAllMediaMeta.mockReturnValue({});
             let resolveFirstDownload;
             tiktokDownload.downloadMedia.mockImplementationOnce(
-                () => new Promise((resolve) => { resolveFirstDownload = resolve; }),
+                () =>
+                    new Promise((resolve) => {
+                        resolveFirstDownload = resolve;
+                    }),
             );
 
             const app = buildApp({ downloadDir: '/tmp/media' });
@@ -891,7 +981,10 @@ describe('tiktokRoutes', () => {
                 videos: [{ id: '111' }, { id: '222' }],
             });
             tiktokDownload.downloadMedia
-                .mockResolvedValueOnce({ ok: true, files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }] })
+                .mockResolvedValueOnce({
+                    ok: true,
+                    files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+                })
                 .mockResolvedValueOnce({ ok: false, error: 'storage_error: disk full' });
 
             const app = buildApp({ downloadDir: '/tmp/media' });
@@ -1088,7 +1181,10 @@ describe('tiktokRoutes', () => {
         it('shares its in-progress lock with /download-profile', async () => {
             let resolveProfile;
             tiktokScraper.getProfileWithPosts.mockImplementationOnce(
-                () => new Promise((resolve) => { resolveProfile = resolve; }),
+                () =>
+                    new Promise((resolve) => {
+                        resolveProfile = resolve;
+                    }),
             );
             const getPersons = () => [
                 { id: 'p1', name: '@alice', favorite: true, sourceHandles: ['@alice'] },
@@ -1177,7 +1273,10 @@ describe('tiktokRoutes', () => {
                 { relPath: 'a.mp4', sourceUrl: 'https://tiktok.com/a' },
             ]);
             tiktokDownload.refreshMeta.mockImplementationOnce(
-                () => new Promise((resolve) => { resolveFirstRefresh = resolve; }),
+                () =>
+                    new Promise((resolve) => {
+                        resolveFirstRefresh = resolve;
+                    }),
             );
 
             const app = buildApp();

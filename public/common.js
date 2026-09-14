@@ -425,7 +425,10 @@ function buildMediaCard(file, options = {}) {
     const filename = decodeURIComponent(file.url.split('/').pop() || file.url);
     const selection = options.selection || null;
     const openLabel = `Open ${file.type === 'video' ? 'video' : 'image'} ${filename}`;
-    thumb.setAttribute('aria-label', selection && selection.enabled ? `Select ${filename}` : openLabel);
+    thumb.setAttribute(
+        'aria-label',
+        selection && selection.enabled ? `Select ${filename}` : openLabel,
+    );
 
     let checkbox = null;
     // article has no ARIA-supported selected state, so the checkbox's own

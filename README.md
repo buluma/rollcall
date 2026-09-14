@@ -53,22 +53,25 @@ process.env.ROLLCALL_SIDECAR_URL = 'http://127.0.0.1:8011';
 process.env.ROLLCALL_DATA_DIR = '/path/to/your/data';
 
 // Mount the routes on your Express app, e.g. under /api/media:
-app.use('/api/media', createFaceRoutes({
-    mediaDataDir: DATA_DIR,
-    scanMediaDir,          // (dir, base, out[]) => void — your media file scanner
-    mediaExts,             // Map of extension -> 'image' | 'video'
-    facesDir: faceIndexer.FACES_DIR,
-    mediaThumbsDir: mediaMeta.THUMBS_DIR,   // optional — serves TikTok cover/avatar thumbs
-    facesBuildIndex: faceIndexer.buildIndex,
-    facesStatus: faceIndexer.getStatus,
-    getPersons: faceIndexer.getPersons,
-    getFaceCoverage: faceIndexer.getFaceCoverage,
-    renamePerson: faceIndexer.renamePerson,
-    mergePerson: faceIndexer.mergePerson,
-    deletePerson: faceIndexer.deletePerson,
-    deleteMediaFile: faceIndexer.deleteMediaFile,
-    linkPersonJid: faceIndexer.linkPersonJid,
-}));
+app.use(
+    '/api/media',
+    createFaceRoutes({
+        mediaDataDir: DATA_DIR,
+        scanMediaDir, // (dir, base, out[]) => void — your media file scanner
+        mediaExts, // Map of extension -> 'image' | 'video'
+        facesDir: faceIndexer.FACES_DIR,
+        mediaThumbsDir: mediaMeta.THUMBS_DIR, // optional — serves TikTok cover/avatar thumbs
+        facesBuildIndex: faceIndexer.buildIndex,
+        facesStatus: faceIndexer.getStatus,
+        getPersons: faceIndexer.getPersons,
+        getFaceCoverage: faceIndexer.getFaceCoverage,
+        renamePerson: faceIndexer.renamePerson,
+        mergePerson: faceIndexer.mergePerson,
+        deletePerson: faceIndexer.deletePerson,
+        deleteMediaFile: faceIndexer.deleteMediaFile,
+        linkPersonJid: faceIndexer.linkPersonJid,
+    }),
+);
 
 // Kick off (or let your own media-watcher call) an index build:
 await faceIndexer.buildIndex(allMediaFiles); // [{ url: '/media-files/...', type: 'image' | 'video' }]
@@ -80,39 +83,39 @@ throws on a missing one rather than mounting a router that 500s later.
 `buildIndex()` resolves with an outcome rather than throwing, so a caller
 driving its own retry loop doesn't have to infer one from `getStatus()`:
 
-| Result | Meaning |
-| --- | --- |
-| `{ ok: false, busy: true }` | A scan was already running; nothing was done. Wait and re-submit. |
-| `{ ok: false, error, retryable: true }` | The run failed outright (sidecar down, cluster call failed). Worth retrying. |
+| Result                                      | Meaning                                                                                                                                                                                                                                        |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ ok: false, busy: true }`                 | A scan was already running; nothing was done. Wait and re-submit.                                                                                                                                                                              |
+| `{ ok: false, error, retryable: true }`     | The run failed outright (sidecar down, cluster call failed). Worth retrying.                                                                                                                                                                   |
 | `{ ok: true, indexed, skipped, retryable }` | The run completed. `skipped` lists per-file failures; `retryable` is true only if one of them was transient. A permanently rejected file (a corrupt image) is a **successful** run — it's recorded as processed and retrying achieves nothing. |
 
 ## Config (env vars)
 
-| Var | Default | Purpose |
-| --- | --- | --- |
-| `ROLLCALL_DATA_DIR` | `./data` (cwd) | Where `rollcall-index.json`, `media-meta.json`, `.rollcall/` crops and `.media-thumbs/` live |
-| `ROLLCALL_MEDIA_DIR` | falls back to `ROLLCALL_DATA_DIR` | Where `/media-files/<rel>` URLs resolve on disk. Setting it is also what enables the standalone server's face API, UI and `/tiktok/download` |
-| `ROLLCALL_SIDECAR_URL` | `http://127.0.0.1:8011` | tgdl-faces sidecar base URL |
-| `ROLLCALL_SIDECAR_TIMEOUT_MS` | `60000` | Per-request timeout to the sidecar |
-| `ROLLCALL_CLUSTER_TIMEOUT_MS` | `300000` | Timeout for the `/cluster` call |
-| `ROLLCALL_CLUSTER_EPSILON` | `0.98` | DBSCAN eps for person clustering |
-| `ROLLCALL_CLUSTER_MIN_POINTS` | `2` | DBSCAN min points |
-| `ROLLCALL_PRIMARY_PATH_MODE` | `false` | Send file paths instead of base64 to `/detect` (only if sidecar shares your filesystem) |
-| `ROLLCALL_SCAN_VIDEO` | `true` | Whether to sample frames from videos |
-| `ROLLCALL_VIDEO_MAX_FRAMES` | `3` | Max frames sampled per video |
-| `ROLLCALL_VIDEO_MIN_SPACING_SEC` | `2` | Min spacing between sampled frames |
-| `TIKWM_API_KEY` | unset | Paid [tikwmapi.com](https://tikwmapi.com) key, metered on a free tier — powers profile-download listings and the Following feed. Unset means those listings cannot be fetched (TikTok's own internal API for them is dead) |
-| `TIKWM_API_BASE_URL` | `https://api.tikwmapi.com` | Override for testing |
-| `TIKWM_FOLLOWING_USERNAME` | `shadowwalker652` | TikTok handle shown by `GET /tiktok/following` when no `username` query parameter is supplied; it also requires `TIKWM_API_KEY` |
-| `LOG_FORMAT` | `text` | `json` makes every log line a single JSON object |
+| Var                              | Default                           | Purpose                                                                                                                                                                                                                    |
+| -------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ROLLCALL_DATA_DIR`              | `./data` (cwd)                    | Where `rollcall-index.json`, `media-meta.json`, `.rollcall/` crops and `.media-thumbs/` live                                                                                                                               |
+| `ROLLCALL_MEDIA_DIR`             | falls back to `ROLLCALL_DATA_DIR` | Where `/media-files/<rel>` URLs resolve on disk. Setting it is also what enables the standalone server's face API, UI and `/tiktok/download`                                                                               |
+| `ROLLCALL_SIDECAR_URL`           | `http://127.0.0.1:8011`           | tgdl-faces sidecar base URL                                                                                                                                                                                                |
+| `ROLLCALL_SIDECAR_TIMEOUT_MS`    | `60000`                           | Per-request timeout to the sidecar                                                                                                                                                                                         |
+| `ROLLCALL_CLUSTER_TIMEOUT_MS`    | `300000`                          | Timeout for the `/cluster` call                                                                                                                                                                                            |
+| `ROLLCALL_CLUSTER_EPSILON`       | `0.98`                            | DBSCAN eps for person clustering                                                                                                                                                                                           |
+| `ROLLCALL_CLUSTER_MIN_POINTS`    | `2`                               | DBSCAN min points                                                                                                                                                                                                          |
+| `ROLLCALL_PRIMARY_PATH_MODE`     | `false`                           | Send file paths instead of base64 to `/detect` (only if sidecar shares your filesystem)                                                                                                                                    |
+| `ROLLCALL_SCAN_VIDEO`            | `true`                            | Whether to sample frames from videos                                                                                                                                                                                       |
+| `ROLLCALL_VIDEO_MAX_FRAMES`      | `3`                               | Max frames sampled per video                                                                                                                                                                                               |
+| `ROLLCALL_VIDEO_MIN_SPACING_SEC` | `2`                               | Min spacing between sampled frames                                                                                                                                                                                         |
+| `TIKWM_API_KEY`                  | unset                             | Paid [tikwmapi.com](https://tikwmapi.com) key, metered on a free tier — powers profile-download listings and the Following feed. Unset means those listings cannot be fetched (TikTok's own internal API for them is dead) |
+| `TIKWM_API_BASE_URL`             | `https://api.tikwmapi.com`        | Override for testing                                                                                                                                                                                                       |
+| `TIKWM_FOLLOWING_USERNAME`       | `shadowwalker652`                 | TikTok handle shown by `GET /tiktok/following` when no `username` query parameter is supplied; it also requires `TIKWM_API_KEY`                                                                                            |
+| `LOG_FORMAT`                     | `text`                            | `json` makes every log line a single JSON object                                                                                                                                                                           |
 
 Standalone-server-only (`bun run start`, see below — ignored when a host app embeds the library):
 
-| Var | Default | Purpose |
-| --- | --- | --- |
-| `HOST` | `127.0.0.1` | Bind address. A non-loopback value requires `INDEXER_AUTH_TOKEN` or the process refuses to start |
-| `PORT` | `8012` | Listen port |
-| `INDEXER_AUTH_TOKEN` | unset | Shared secret required on `/tiktok/*` and `/api/media/*` via `X-Indexer-Token` |
+| Var                  | Default     | Purpose                                                                                          |
+| -------------------- | ----------- | ------------------------------------------------------------------------------------------------ |
+| `HOST`               | `127.0.0.1` | Bind address. A non-loopback value requires `INDEXER_AUTH_TOKEN` or the process refuses to start |
+| `PORT`               | `8012`      | Listen port                                                                                      |
+| `INDEXER_AUTH_TOKEN` | unset       | Shared secret required on `/tiktok/*` and `/api/media/*` via `X-Indexer-Token`                   |
 
 ## What moved here from MessageForge
 
@@ -141,19 +144,19 @@ on a non-loopback `HOST` unless `INDEXER_AUTH_TOKEN` is also set.
 
 This always mounts the TikTok routes:
 
-| Route | Method | Body/Params | Response |
-| --- | --- | --- | --- |
-| `/health` | GET | — | `{ ok, checks: { server, mediaDir?, sidecar?, sidecarError? } }` — 503 if `ROLLCALL_MEDIA_DIR` is set but unreadable, or the sidecar is unreachable |
-| `/tiktok/resolve` | POST | `{ url, quality?: 'hd' }` | Resolved no-watermark video URL + candidates (no server-side download/storage) |
-| `/tiktok/download` | POST | `{ url, quality?: 'hd' }` | Downloads the resolved video/photos into `ROLLCALL_MEDIA_DIR` and kicks off face-indexing on them. 503s if `ROLLCALL_MEDIA_DIR` isn't set |
-| `/tiktok/refresh-meta` | POST | `{ limit?: 1-50, default 15 }` | Re-resolves already-downloaded files' `sourceUrl` and merges fresh stats, author and description back into media-meta.json — oldest-refreshed first, one request every 1.5s. Meant for a periodic cron hit, not the UI: this metadata is otherwise captured once at download time and never updated |
-| `/tiktok/download-profile` | POST | `{ username, limit?: 1-300, default 100, quality?: 'hd' }` | Downloads a TikTok profile's recent posts (skips anything already in the library by video id). Needs `TIKWM_API_KEY` for the video listing |
-| `/tiktok/download-favorites` | POST | `{ limit?: 1-300, default 20, quality?: 'hd' }` | Same as `/tiktok/download-profile`, run for every favorited person (People grid's ★) with a known handle — an incremental "anything new since last time" check, not a full backfill, so its default `limit` is much smaller. Meant for a periodic cron hit, not the UI. Shares its in-progress lock with `/tiktok/download-profile` |
-| `/tiktok/download-profile/status` | GET | — | Current profile/favorites download progress, or `{ running: false }` when idle |
-| `/tiktok/download-history` | GET | — | The newest-first, in-memory history of the most recent 20 profile/favorites download runs |
-| `/tiktok/profile/:username` | GET | — | Public profile stats + recent videos |
-| `/tiktok/profile-summary/:username` | GET | — | Public profile summary without the post list |
-| `/tiktok/following` | GET | `?username=<handle>` optional | Profiles followed by `TIKWM_FOLLOWING_USERNAME`, or the supplied handle; requires `TIKWM_API_KEY` |
+| Route                               | Method | Body/Params                                                | Response                                                                                                                                                                                                                                                                                                                            |
+| ----------------------------------- | ------ | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/health`                           | GET    | —                                                          | `{ ok, checks: { server, mediaDir?, sidecar?, sidecarError? } }` — 503 if `ROLLCALL_MEDIA_DIR` is set but unreadable, or the sidecar is unreachable                                                                                                                                                                                 |
+| `/tiktok/resolve`                   | POST   | `{ url, quality?: 'hd' }`                                  | Resolved no-watermark video URL + candidates (no server-side download/storage)                                                                                                                                                                                                                                                      |
+| `/tiktok/download`                  | POST   | `{ url, quality?: 'hd' }`                                  | Downloads the resolved video/photos into `ROLLCALL_MEDIA_DIR` and kicks off face-indexing on them. 503s if `ROLLCALL_MEDIA_DIR` isn't set                                                                                                                                                                                           |
+| `/tiktok/refresh-meta`              | POST   | `{ limit?: 1-50, default 15 }`                             | Re-resolves already-downloaded files' `sourceUrl` and merges fresh stats, author and description back into media-meta.json — oldest-refreshed first, one request every 1.5s. Meant for a periodic cron hit, not the UI: this metadata is otherwise captured once at download time and never updated                                 |
+| `/tiktok/download-profile`          | POST   | `{ username, limit?: 1-300, default 100, quality?: 'hd' }` | Downloads a TikTok profile's recent posts (skips anything already in the library by video id). Needs `TIKWM_API_KEY` for the video listing                                                                                                                                                                                          |
+| `/tiktok/download-favorites`        | POST   | `{ limit?: 1-300, default 20, quality?: 'hd' }`            | Same as `/tiktok/download-profile`, run for every favorited person (People grid's ★) with a known handle — an incremental "anything new since last time" check, not a full backfill, so its default `limit` is much smaller. Meant for a periodic cron hit, not the UI. Shares its in-progress lock with `/tiktok/download-profile` |
+| `/tiktok/download-profile/status`   | GET    | —                                                          | Current profile/favorites download progress, or `{ running: false }` when idle                                                                                                                                                                                                                                                      |
+| `/tiktok/download-history`          | GET    | —                                                          | The newest-first, in-memory history of the most recent 20 profile/favorites download runs                                                                                                                                                                                                                                           |
+| `/tiktok/profile/:username`         | GET    | —                                                          | Public profile stats + recent videos                                                                                                                                                                                                                                                                                                |
+| `/tiktok/profile-summary/:username` | GET    | —                                                          | Public profile summary without the post list                                                                                                                                                                                                                                                                                        |
+| `/tiktok/following`                 | GET    | `?username=<handle>` optional                              | Profiles followed by `TIKWM_FOLLOWING_USERNAME`, or the supplied handle; requires `TIKWM_API_KEY`                                                                                                                                                                                                                                   |
 
 If `INDEXER_AUTH_TOKEN` is set, `/tiktok/*` and `/api/media/*` require an
 `X-Indexer-Token` header matching it.
@@ -161,7 +164,7 @@ If `INDEXER_AUTH_TOKEN` is set, `/tiktok/*` and `/api/media/*` require an
 Deleting a media file (`DELETE /api/media/media` or `/media/batch`) permanently
 excludes its TikTok video/photo id (`data/excluded-video-ids.json`) — without
 this, `/download-profile`/`/download-favorites` only dedup against what's
-*currently* stored in `media-meta.json`, so a deleted file's post would just
+_currently_ stored in `media-meta.json`, so a deleted file's post would just
 look new again on the next run and get re-downloaded.
 
 `lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` are ported from
@@ -237,6 +240,9 @@ object, easier to grep/ship from a log file or container stdout than the
 default human-readable text. `GET /health` reports whether the sidecar and
 `ROLLCALL_MEDIA_DIR` are actually reachable (503 if not), not just that the
 process is up.
+
+For data ownership, backup/restore, and common degraded-health recovery,
+see [operations](docs/OPERATIONS.md).
 
 ## Testing
 

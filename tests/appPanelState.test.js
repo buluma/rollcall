@@ -19,12 +19,21 @@ const DUPLICATE_PERSONS_URL = '/api/media/duplicate-persons';
 const DOWNLOAD_HISTORY_URL = '/tiktok/download-history';
 
 function setUpAppPage(controlledUrls, { confirmResult = true } = {}) {
-    const { fetchStub, resolveFetch, rejectFetch, resolveFetchAt } = createFetchController(controlledUrls);
+    const { fetchStub, resolveFetch, rejectFetch, resolveFetchAt } =
+        createFetchController(controlledUrls);
     const { sandbox, elements } = buildDomSandbox('index.html', {
         fetch: fetchStub,
         confirm: () => confirmResult,
     });
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js', 'command-palette.js', 'shortcuts-cheatsheet.js');
+    loadScripts(
+        sandbox,
+        'common.js',
+        'lightbox.js',
+        'app.js',
+        'overview-tab.js',
+        'command-palette.js',
+        'shortcuts-cheatsheet.js',
+    );
     return { sandbox, elements, resolveFetch, rejectFetch, resolveFetchAt };
 }
 
@@ -38,7 +47,13 @@ describe('duplicate-suggestions review queue', () => {
         await flush();
 
         resolveFetch(DUPLICATE_PERSONS_URL, {
-            suggestions: [{ personA: person('p1', 'Alice', 3), personB: person('p2', '@alice_alt', 2), confidence: 0.9 }],
+            suggestions: [
+                {
+                    personA: person('p1', 'Alice', 3),
+                    personB: person('p2', '@alice_alt', 2),
+                    confidence: 0.9,
+                },
+            ],
         });
         await flush();
         await flush();
@@ -51,12 +66,23 @@ describe('duplicate-suggestions review queue', () => {
     });
 
     it('removes a kept-separate pair from the queue and persists the decision', async () => {
-        const { elements, resolveFetch } = setUpAppPage([DUPLICATE_PERSONS_URL, '/api/media/duplicate-persons/dismiss']);
+        const { elements, resolveFetch } = setUpAppPage([
+            DUPLICATE_PERSONS_URL,
+            '/api/media/duplicate-persons/dismiss',
+        ]);
         await flush();
         resolveFetch(DUPLICATE_PERSONS_URL, {
             suggestions: [
-                { personA: person('p1', 'Alice', 3), personB: person('p2', '@alice_alt', 2), confidence: 0.9 },
-                { personA: person('p3', 'Bob', 5), personB: person('p4', '@bob_alt', 4), confidence: 0.8 },
+                {
+                    personA: person('p1', 'Alice', 3),
+                    personB: person('p2', '@alice_alt', 2),
+                    confidence: 0.9,
+                },
+                {
+                    personA: person('p3', 'Bob', 5),
+                    personB: person('p4', '@bob_alt', 4),
+                    confidence: 0.8,
+                },
             ],
         });
         await flush();
@@ -83,7 +109,13 @@ describe('duplicate-suggestions review queue', () => {
         ]);
         await flush();
         resolveFetch(DUPLICATE_PERSONS_URL, {
-            suggestions: [{ personA: person('p1', 'Alice', 3), personB: person('p2', '@alice_alt', 2), confidence: 0.9 }],
+            suggestions: [
+                {
+                    personA: person('p1', 'Alice', 3),
+                    personB: person('p2', '@alice_alt', 2),
+                    confidence: 0.9,
+                },
+            ],
         });
         await flush();
         await flush();
@@ -134,7 +166,19 @@ describe('download-history toggle', () => {
         await flush();
 
         let openPromise = sandbox.toggleDownloadHistory();
-        resolveFetch(DOWNLOAD_HISTORY_URL, { runs: [{ trigger: 'manual', username: 'alice', startedAt: new Date().toISOString(), ok: true, downloaded: 1, skipped: 0, failed: 0 }] });
+        resolveFetch(DOWNLOAD_HISTORY_URL, {
+            runs: [
+                {
+                    trigger: 'manual',
+                    username: 'alice',
+                    startedAt: new Date().toISOString(),
+                    ok: true,
+                    downloaded: 1,
+                    skipped: 0,
+                    failed: 0,
+                },
+            ],
+        });
         await openPromise;
         expect(elements['download-history-list'].children).toHaveLength(1);
 

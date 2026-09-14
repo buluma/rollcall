@@ -131,11 +131,15 @@ function makeElement(id, tagName) {
             return child;
         },
         append(...nodes) {
-            nodes.forEach((node) => { if (node && typeof node === 'object') node.parentNode = el; });
+            nodes.forEach((node) => {
+                if (node && typeof node === 'object') node.parentNode = el;
+            });
             el.children.push(...nodes);
         },
         prepend(...nodes) {
-            nodes.forEach((node) => { if (node && typeof node === 'object') node.parentNode = el; });
+            nodes.forEach((node) => {
+                if (node && typeof node === 'object') node.parentNode = el;
+            });
             el.children.unshift(...nodes);
         },
         replaceChildren(...nodes) {
@@ -157,7 +161,13 @@ function makeElement(id, tagName) {
         // registered via addEventListener, so a test can simulate a real
         // user action instead of reaching into internal functions.
         fireEvent(type = 'click', eventProps = {}) {
-            const event = { type, preventDefault() {}, stopPropagation() {}, target: el, ...eventProps };
+            const event = {
+                type,
+                preventDefault() {},
+                stopPropagation() {},
+                target: el,
+                ...eventProps,
+            };
             for (const handler of listeners[type] || []) handler(event);
         },
         click() {
@@ -171,7 +181,8 @@ function makeElement(id, tagName) {
             const matches = [];
             const visit = (node) => {
                 for (const child of node.children || []) {
-                    if (String(child.className).split(/\s+/).includes('skeleton-card')) matches.push(child);
+                    if (String(child.className).split(/\s+/).includes('skeleton-card'))
+                        matches.push(child);
                     visit(child);
                 }
             };
@@ -301,7 +312,9 @@ function buildDomSandbox(htmlFileName, overrides = {}) {
                 (documentListeners[type] = documentListeners[type] || []).push(handler);
             },
             removeEventListener(type, handler) {
-                documentListeners[type] = (documentListeners[type] || []).filter((h) => h !== handler);
+                documentListeners[type] = (documentListeners[type] || []).filter(
+                    (h) => h !== handler,
+                );
             },
             fireEvent(type, eventProps = {}) {
                 const event = { type, preventDefault() {}, stopPropagation() {}, ...eventProps };

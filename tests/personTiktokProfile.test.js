@@ -81,7 +81,10 @@ describe('person.js TikTok profile card', () => {
         // Request #2 — same person reloads (e.g. a face action) and fails.
         sandbox.loadPerson();
         await flush();
-        rejectFetch('/api/media/persons/p1?sort=date-desc&limit=200&offset=0', new Error('network error'));
+        rejectFetch(
+            '/api/media/persons/p1?sort=date-desc&limit=200&offset=0',
+            new Error('network error'),
+        );
         await flush();
         await flush();
 
@@ -135,13 +138,19 @@ describe('person.js TikTok profile card', () => {
         resolveFetchAt(url, 1, { ok: true, uniqueId: 'alice', followerCount: 100 });
         await flush();
         await flush();
-        expect(JSON.parse(sandbox.sessionStorage.getItem('tiktok-profile:alice')).profile.followerCount).toBe(100);
+        expect(
+            JSON.parse(sandbox.sessionStorage.getItem('tiktok-profile:alice')).profile
+                .followerCount,
+        ).toBe(100);
 
         // #1 (stale — superseded before it resolved) resolves after, with
         // older data. It must not overwrite what #2 already cached.
         resolveFetchAt(url, 0, { ok: true, uniqueId: 'alice', followerCount: 1 });
         await flush();
         await flush();
-        expect(JSON.parse(sandbox.sessionStorage.getItem('tiktok-profile:alice')).profile.followerCount).toBe(100);
+        expect(
+            JSON.parse(sandbox.sessionStorage.getItem('tiktok-profile:alice')).profile
+                .followerCount,
+        ).toBe(100);
     });
 });

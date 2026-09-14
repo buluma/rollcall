@@ -1,637 +1,616 @@
-"use strict";
+'use strict';
 
-jest.mock("../lib/logger", () => ({
-  custom: jest.fn(),
-  error: jest.fn(),
-  warn: jest.fn(),
-  info: jest.fn(),
+jest.mock('../lib/logger', () => ({
+    custom: jest.fn(),
+    error: jest.fn(),
+    warn: jest.fn(),
+    info: jest.fn(),
 }));
 
-describe("computePersonConfidence", () => {
-  let computePersonConfidence;
+describe('computePersonConfidence', () => {
+    let computePersonConfidence;
 
-  beforeAll(() => {
-    ({ computePersonConfidence } = require("../lib/faceIndexer"));
-  });
-
-  test("returns 0 for a person with a single descriptor", () => {
-    const person = { descriptors: [new Float32Array([0.1, 0.2, 0.3])] };
-    expect(computePersonConfidence(person)).toBe(0);
-  });
-
-  test("returns 0 for a person with no descriptors", () => {
-    const person = { descriptors: [] };
-    expect(computePersonConfidence(person)).toBe(0);
-  });
-
-  test("returns 0 when two identical descriptors are compared", () => {
-    const desc = new Float32Array([0, 0, 0, 0]);
-    const person = { descriptors: [desc, desc] };
-    expect(computePersonConfidence(person)).toBe(0);
-  });
-
-  test("returns positive value for two different descriptors", () => {
-    const person = {
-      descriptors: [new Float32Array([0, 0, 0]), new Float32Array([1, 1, 1])],
-    };
-    expect(computePersonConfidence(person)).toBeCloseTo(Math.sqrt(3), 5);
-  });
-
-  test("averages pairwise distances for three descriptors", () => {
-    const A = new Float32Array([0, 0]);
-    const B = new Float32Array([3, 4]);
-    const C = new Float32Array([0, 0]);
-    const person = { descriptors: [A, B, C] };
-    expect(computePersonConfidence(person)).toBeCloseTo(10 / 3, 5);
-  });
-});
-
-describe("computeFaceQualityScore", () => {
-  test("scores sane faces higher than tiny elongated faces", () => {
-    const { computeFaceQualityScore } = require("../lib/faceIndexer");
-    const good = computeFaceQualityScore({ score: 0.95, w: 140, h: 140 });
-    const poor = computeFaceQualityScore({ score: 0.6, w: 20, h: 100 });
-    expect(good).toBeGreaterThan(poor);
-  });
-});
-
-describe("startup migration from face-people-indexer-branded data files", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
-
-  let dataDir;
-  let origEnv;
-
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-migrate-data-"));
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
-
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
-
-  test("renames face-index.json/.faces to rollcall-index.json/.rollcall on require, preserving content", () => {
-    fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons: [],
-      }),
-    );
-    fs.mkdirSync(path.join(dataDir, ".faces"));
-    fs.writeFileSync(path.join(dataDir, ".faces", "personA.jpg"), "crop-bytes");
-
-    require("../lib/faceIndexer");
-
-    expect(fs.existsSync(path.join(dataDir, "face-index.json"))).toBe(false);
-    expect(fs.existsSync(path.join(dataDir, ".faces"))).toBe(false);
-    expect(fs.existsSync(path.join(dataDir, "rollcall-index.json"))).toBe(true);
-    expect(
-      fs.readFileSync(path.join(dataDir, ".rollcall", "personA.jpg"), "utf8"),
-    ).toBe("crop-bytes");
-  });
-
-  test("does nothing when only the new names exist", () => {
-    fs.mkdirSync(path.join(dataDir, ".rollcall"));
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({ version: 2, model: "buffalo_l", dim: 512 }),
-    );
-
-    expect(() => require("../lib/faceIndexer")).not.toThrow();
-
-    expect(fs.existsSync(path.join(dataDir, "face-index.json"))).toBe(false);
-    expect(fs.existsSync(path.join(dataDir, "rollcall-index.json"))).toBe(true);
-  });
-
-  test("never overwrites an already-migrated rollcall-index.json with a stale legacy one", () => {
-    fs.writeFileSync(
-      path.join(dataDir, "face-index.json"),
-      JSON.stringify({ version: 2, model: "buffalo_l", dim: 512, marker: "legacy" }),
-    );
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({ version: 2, model: "buffalo_l", dim: 512, marker: "current" }),
-    );
-
-    require("../lib/faceIndexer");
-
-    const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, "rollcall-index.json"), "utf8"),
-    );
-    expect(persisted.marker).toBe("current");
-    // Legacy file is left alone (not renamed away, not deleted) since the
-    // new name already exists — surfaces the conflict instead of silently
-    // discarding whichever side loses.
-    expect(fs.existsSync(path.join(dataDir, "face-index.json"))).toBe(true);
-  });
-});
-
-describe("buildIndex backfills indexedUrls for a legacy index.json", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
-  const crypto = require("crypto");
-
-  let mediaDir;
-  let dataDir;
-  let origEnv;
-
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
-
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
-
-  test("reports a legacy-indexed file in getFaceCoverage() without reprocessing it, and persists it", async () => {
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn(), // should never be called for the already-indexed file below
-    }));
-
-    const filename = "already-indexed.jpg";
-    fs.writeFileSync(path.join(mediaDir, filename), "bytes");
-
-    const rel = filename;
-    const hash = crypto.createHash("sha1").update(rel).digest("hex");
-
-    // A rollcall-index.json written before `indexedUrls` existed: the file
-    // is already marked processed (by hash) but has no URL recorded.
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [hash],
-        faces: [],
-        persons: [],
-      }),
-    );
-
-    const faceIndexer = require("../lib/faceIndexer");
-    const faceSidecar = require("../lib/faceSidecarClient");
-
-    await faceIndexer.buildIndex([
-      { url: `/media-files/${filename}`, type: "image" },
-    ]);
-
-    expect(faceSidecar.detectFaces).not.toHaveBeenCalled();
-    expect(faceIndexer.getFaceCoverage().indexed).toEqual([
-      `/media-files/${filename}`,
-    ]);
-
-    const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, "rollcall-index.json"), "utf8"),
-    );
-    expect(persisted.indexedUrls).toEqual([`/media-files/${filename}`]);
-  });
-});
-
-describe("buildIndex retries a file after a transient detection failure", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
-
-  let mediaDir;
-  let dataDir;
-  let origEnv;
-
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
-
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
-
-  test("a transient failure (no HTTP response) leaves the file eligible; a permanent one does not", async () => {
-    const detectFaces = jest.fn();
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces,
-    }));
-
-    fs.writeFileSync(path.join(mediaDir, "transient.jpg"), "bytes");
-    fs.writeFileSync(path.join(mediaDir, "permanent.jpg"), "bytes");
-    const files = [
-      { url: "/media-files/transient.jpg", type: "image" },
-      { url: "/media-files/permanent.jpg", type: "image" },
-    ];
-
-    const faceIndexer = require("../lib/faceIndexer");
-
-    // First scan: sidecar unreachable for "transient.jpg" (no response
-    // at all -> no `status` field), and rejects "permanent.jpg" outright
-    // (a real HTTP response -> `status` present).
-    detectFaces.mockImplementation(async (absPath) => {
-      if (absPath.endsWith("transient.jpg"))
-        return { ok: false, error: "timeout" };
-      return { ok: false, error: "image_decode_failed", status: 400 };
+    beforeAll(() => {
+        ({ computePersonConfidence } = require('../lib/faceIndexer'));
     });
-    await faceIndexer.buildIndex(files);
 
-    expect(faceIndexer.getFaceCoverage().indexed).toEqual([
-      "/media-files/permanent.jpg",
-    ]);
+    test('returns 0 for a person with a single descriptor', () => {
+        const person = { descriptors: [new Float32Array([0.1, 0.2, 0.3])] };
+        expect(computePersonConfidence(person)).toBe(0);
+    });
 
-    // Second scan: sidecar back up for everyone. Only the transient
-    // file should still be eligible — the permanent one was already
-    // marked processed and must not be retried.
-    detectFaces.mockReset();
-    detectFaces.mockResolvedValue({ ok: true, faces: [] });
-    await faceIndexer.buildIndex(files);
+    test('returns 0 for a person with no descriptors', () => {
+        const person = { descriptors: [] };
+        expect(computePersonConfidence(person)).toBe(0);
+    });
 
-    expect(detectFaces).toHaveBeenCalledTimes(1);
-    expect(detectFaces).toHaveBeenCalledWith(
-      expect.stringContaining("transient.jpg"),
-    );
-    expect(faceIndexer.getFaceCoverage().indexed.sort()).toEqual([
-      "/media-files/permanent.jpg",
-      "/media-files/transient.jpg",
-    ]);
-  });
+    test('returns 0 when two identical descriptors are compared', () => {
+        const desc = new Float32Array([0, 0, 0, 0]);
+        const person = { descriptors: [desc, desc] };
+        expect(computePersonConfidence(person)).toBe(0);
+    });
 
-  // A file listed in allMediaFiles but missing on disk at the moment
-  // indexFile() gets to it (write still in flight, deleted between the
-  // scan's file list being built and this file's turn) used to be
-  // reported ok:true with zero faces — permanently marking it indexed
-  // with nothing ever looking at it again.
-  test("a file missing on disk is left eligible for retry, not marked indexed", async () => {
-    const detectFaces = jest.fn().mockResolvedValue({ ok: true, faces: [] });
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces,
-    }));
+    test('returns positive value for two different descriptors', () => {
+        const person = {
+            descriptors: [new Float32Array([0, 0, 0]), new Float32Array([1, 1, 1])],
+        };
+        expect(computePersonConfidence(person)).toBeCloseTo(Math.sqrt(3), 5);
+    });
 
-    // Deliberately not written to mediaDir.
-    const files = [{ url: "/media-files/missing.jpg", type: "image" }];
-
-    const faceIndexer = require("../lib/faceIndexer");
-    const result = await faceIndexer.buildIndex(files);
-
-    expect(detectFaces).not.toHaveBeenCalled();
-    expect(result.retryable).toBe(true);
-    expect(faceIndexer.getFaceCoverage().indexed).toEqual([]);
-
-    // Once the file actually shows up, a later scan indexes it normally.
-    fs.writeFileSync(path.join(mediaDir, "missing.jpg"), "bytes");
-    await faceIndexer.buildIndex(files);
-    expect(detectFaces).toHaveBeenCalledTimes(1);
-    expect(faceIndexer.getFaceCoverage().indexed).toEqual([
-      "/media-files/missing.jpg",
-    ]);
-  });
+    test('averages pairwise distances for three descriptors', () => {
+        const A = new Float32Array([0, 0]);
+        const B = new Float32Array([3, 4]);
+        const C = new Float32Array([0, 0]);
+        const person = { descriptors: [A, B, C] };
+        expect(computePersonConfidence(person)).toBeCloseTo(10 / 3, 5);
+    });
 });
 
-describe("rebuildPersons does not produce or perpetuate duplicate default names", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
-
-  let mediaDir;
-  let dataDir;
-  let origEnv;
-
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
-
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
-
-  // Reproduces the bug from the screenshot: two genuinely different
-  // persons ('pA' and 'pB') already share the literal name "Person 3" in
-  // an old index (as could happen before this fix — each rebuild's
-  // default-name counter reset to 1). A fresh rebuild that matches both
-  // back to their existing IDs must not perpetuate the collision.
-  test("a rebuild renames the second of two persons that already share a default name", async () => {
-    fs.writeFileSync(path.join(mediaDir, "a.jpg"), "bytes-a");
-    fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes-b");
-
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons: [
-          {
-            id: "pA",
-            name: "Person 3",
-            mediaUrls: ["/media-files/a.jpg"],
-            faceCount: 1,
-          },
-          {
-            id: "pB",
-            name: "Person 3",
-            mediaUrls: ["/media-files/b.jpg"],
-            faceCount: 1,
-          },
-        ],
-      }),
-    );
-
-    const embeddingFor = (n) => new Array(512).fill(n);
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn(async (absPath) => ({
-        ok: true,
-        faces: [
-          {
-            x: 0,
-            y: 0,
-            w: 10,
-            h: 10,
-            score: 0.9,
-            embedding: embeddingFor(absPath.endsWith("a.jpg") ? 0.1 : 0.2),
-          },
-        ],
-      })),
-      // One face per cluster, no centroid — forces matchExistingPerson
-      // to match by mediaUrl overlap, which is what actually carries
-      // the pre-existing "Person 3" name forward for both.
-      clusterFaces: jest.fn(async (faces) => ({
-        ok: true,
-        clusters: faces.map((face, i) => ({
-          memberIdxs: [i],
-          faceCount: 1,
-          centroid: null,
-        })),
-        noise: [],
-      })),
-    }));
-
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex([
-      { url: "/media-files/a.jpg", type: "image" },
-      { url: "/media-files/b.jpg", type: "image" },
-    ]);
-
-    const persons = faceIndexer.getPersons();
-    expect(persons).toHaveLength(2);
-    const names = persons.map((p) => p.name).sort();
-    expect(new Set(names).size).toBe(2); // no duplicates
-    expect(names).toEqual(["Person 3", "Person 4"]); // renumbered past the existing max, not restarted at 1
-  });
-
-  // A user who deliberately renames someone to the literal text "Person 5"
-  // must never have that name reassigned by the dedup pass, even if it
-  // collides with an actual auto-generated default name — the dedup is
-  // driven by the persisted nameSource field, not a regex on the text.
-  test("an intentional custom name that looks like a default is never renamed", async () => {
-    fs.writeFileSync(path.join(mediaDir, "custom.jpg"), "bytes-c");
-    fs.writeFileSync(path.join(mediaDir, "legacy.jpg"), "bytes-l");
-
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons: [
-          {
-            id: "pCustom",
-            name: "Person 5",
-            nameSource: "custom", // user explicitly typed this
-            mediaUrls: ["/media-files/custom.jpg"],
-            faceCount: 1,
-          },
-          {
-            id: "pLegacy",
-            name: "Person 5", // pre-existing collision, no nameSource (legacy data)
-            mediaUrls: ["/media-files/legacy.jpg"],
-            faceCount: 1,
-          },
-        ],
-      }),
-    );
-
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn(async (absPath) => ({
-        ok: true,
-        faces: [
-          {
-            x: 0,
-            y: 0,
-            w: 10,
-            h: 10,
-            score: 0.9,
-            embedding: new Array(512).fill(
-              absPath.endsWith("custom.jpg") ? 0.1 : 0.2,
-            ),
-          },
-        ],
-      })),
-      clusterFaces: jest.fn(async (faces) => ({
-        ok: true,
-        clusters: faces.map((face, i) => ({
-          memberIdxs: [i],
-          faceCount: 1,
-          centroid: null,
-        })),
-        noise: [],
-      })),
-    }));
-
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex([
-      { url: "/media-files/custom.jpg", type: "image" },
-      { url: "/media-files/legacy.jpg", type: "image" },
-    ]);
-
-    const persons = faceIndexer._private.loadIndex().persons;
-    const custom = persons.find((p) => p.id === "pCustom");
-    const legacy = persons.find((p) => p.id === "pLegacy");
-    expect(custom.name).toBe("Person 5"); // untouched
-    expect(custom.nameSource).toBe("custom");
-    expect(legacy.name).not.toBe("Person 5"); // renamed to resolve the collision
-    expect(legacy.nameSource).toBe("default");
-  });
-
-  test("renamePerson() marks the new name as custom, exempting it from future dedup", () => {
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons: [
-          { id: "p1", name: "Person 1", nameSource: "default", faceCount: 1 },
-        ],
-      }),
-    );
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.renamePerson("p1", "Person 5")).toBe(true);
-    const person = faceIndexer._private
-      .loadIndex()
-      .persons.find((p) => p.id === "p1");
-    expect(person.name).toBe("Person 5");
-    expect(person.nameSource).toBe("custom");
-  });
+describe('computeFaceQualityScore', () => {
+    test('scores sane faces higher than tiny elongated faces', () => {
+        const { computeFaceQualityScore } = require('../lib/faceIndexer');
+        const good = computeFaceQualityScore({ score: 0.95, w: 140, h: 140 });
+        const poor = computeFaceQualityScore({ score: 0.6, w: 20, h: 100 });
+        expect(good).toBeGreaterThan(poor);
+    });
 });
 
-describe("rebuildPersons turns DBSCAN noise into singleton persons", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
+describe('startup migration from face-people-indexer-branded data files', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
 
-  let mediaDir;
-  let dataDir;
-  let origEnv;
+    let dataDir;
+    let origEnv;
 
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-migrate-data-'));
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
 
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
 
-  // A single appearance of someone new falls below ROLLCALL_CLUSTER_MIN_POINTS
-  // (default 2) and comes back as sidecar "noise" rather than a cluster.
-  // That used to be dropped outright — a face detected on the media card
-  // with nobody to show for it in the persons grid.
-  test("a lone face below min_points still becomes a person, not nothing", async () => {
-    fs.writeFileSync(path.join(mediaDir, "solo.jpg"), "bytes");
+    test('renames face-index.json/.faces to rollcall-index.json/.rollcall on require, preserving content', () => {
+        fs.writeFileSync(
+            path.join(dataDir, 'face-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [],
+            }),
+        );
+        fs.mkdirSync(path.join(dataDir, '.faces'));
+        fs.writeFileSync(path.join(dataDir, '.faces', 'personA.jpg'), 'crop-bytes');
 
-    const embedding = new Array(512).fill(0.4);
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn().mockResolvedValue({
-        ok: true,
-        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding }],
-      }),
-      // Sidecar found one face and couldn't cluster it with anything
-      // else — reported as noise, not a cluster.
-      clusterFaces: jest.fn(async () => ({
-        ok: true,
-        clusters: [],
-        noise: [0],
-      })),
-    }));
+        require('../lib/faceIndexer');
 
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex([
-      { url: "/media-files/solo.jpg", type: "image" },
-    ]);
+        expect(fs.existsSync(path.join(dataDir, 'face-index.json'))).toBe(false);
+        expect(fs.existsSync(path.join(dataDir, '.faces'))).toBe(false);
+        expect(fs.existsSync(path.join(dataDir, 'rollcall-index.json'))).toBe(true);
+        expect(fs.readFileSync(path.join(dataDir, '.rollcall', 'personA.jpg'), 'utf8')).toBe(
+            'crop-bytes',
+        );
+    });
 
-    const persons = faceIndexer.getPersons();
-    expect(persons).toHaveLength(1);
-    expect(persons[0].count).toBe(1);
-    expect(persons[0].mediaUrls).toEqual(["/media-files/solo.jpg"]);
-  });
+    test('does nothing when only the new names exist', () => {
+        fs.mkdirSync(path.join(dataDir, '.rollcall'));
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({ version: 2, model: 'buffalo_l', dim: 512 }),
+        );
 
-  // matchExistingPerson() only does embedding-distance matching when
-  // cluster.centroid is set — a singleton noise cluster needs its own
-  // face's embedding as its centroid, or an isolated re-appearance of an
-  // existing person (a new video, no shared mediaUrl) can never re-match
-  // and always mints a duplicate person instead.
-  test("a lone face re-matches an existing person by embedding, not just mediaUrl overlap", async () => {
-    fs.writeFileSync(path.join(mediaDir, "again.jpg"), "bytes");
+        expect(() => require('../lib/faceIndexer')).not.toThrow();
 
-    const embedding = new Array(512).fill(0.4);
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons: [
-          {
-            id: "pExisting",
-            name: "Alice",
-            nameSource: "custom",
-            mediaUrls: ["/media-files/other.jpg"], // no overlap with the new file
-            centroid: embedding,
-            faceCount: 1,
-          },
-        ],
-      }),
-    );
+        expect(fs.existsSync(path.join(dataDir, 'face-index.json'))).toBe(false);
+        expect(fs.existsSync(path.join(dataDir, 'rollcall-index.json'))).toBe(true);
+    });
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn().mockResolvedValue({
-        ok: true,
-        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding }],
-      }),
-      clusterFaces: jest.fn(async () => ({
-        ok: true,
-        clusters: [],
-        noise: [0],
-      })),
-    }));
+    test('never overwrites an already-migrated rollcall-index.json with a stale legacy one', () => {
+        fs.writeFileSync(
+            path.join(dataDir, 'face-index.json'),
+            JSON.stringify({ version: 2, model: 'buffalo_l', dim: 512, marker: 'legacy' }),
+        );
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({ version: 2, model: 'buffalo_l', dim: 512, marker: 'current' }),
+        );
 
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex([
-      { url: "/media-files/again.jpg", type: "image" },
-    ]);
+        require('../lib/faceIndexer');
 
-    const persons = faceIndexer.getPersons();
-    expect(persons).toHaveLength(1);
-    expect(persons[0].id).toBe("pExisting");
-    expect(persons[0].name).toBe("Alice");
-  });
+        const persisted = JSON.parse(
+            fs.readFileSync(path.join(dataDir, 'rollcall-index.json'), 'utf8'),
+        );
+        expect(persisted.marker).toBe('current');
+        // Legacy file is left alone (not renamed away, not deleted) since the
+        // new name already exists — surfaces the conflict instead of silently
+        // discarding whichever side loses.
+        expect(fs.existsSync(path.join(dataDir, 'face-index.json'))).toBe(true);
+    });
+});
+
+describe('buildIndex backfills indexedUrls for a legacy index.json', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const crypto = require('crypto');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    test('reports a legacy-indexed file in getFaceCoverage() without reprocessing it, and persists it', async () => {
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn(), // should never be called for the already-indexed file below
+        }));
+
+        const filename = 'already-indexed.jpg';
+        fs.writeFileSync(path.join(mediaDir, filename), 'bytes');
+
+        const rel = filename;
+        const hash = crypto.createHash('sha1').update(rel).digest('hex');
+
+        // A rollcall-index.json written before `indexedUrls` existed: the file
+        // is already marked processed (by hash) but has no URL recorded.
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [hash],
+                faces: [],
+                persons: [],
+            }),
+        );
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const faceSidecar = require('../lib/faceSidecarClient');
+
+        await faceIndexer.buildIndex([{ url: `/media-files/${filename}`, type: 'image' }]);
+
+        expect(faceSidecar.detectFaces).not.toHaveBeenCalled();
+        expect(faceIndexer.getFaceCoverage().indexed).toEqual([`/media-files/${filename}`]);
+
+        const persisted = JSON.parse(
+            fs.readFileSync(path.join(dataDir, 'rollcall-index.json'), 'utf8'),
+        );
+        expect(persisted.indexedUrls).toEqual([`/media-files/${filename}`]);
+    });
+});
+
+describe('buildIndex retries a file after a transient detection failure', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    test('a transient failure (no HTTP response) leaves the file eligible; a permanent one does not', async () => {
+        const detectFaces = jest.fn();
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces,
+        }));
+
+        fs.writeFileSync(path.join(mediaDir, 'transient.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'permanent.jpg'), 'bytes');
+        const files = [
+            { url: '/media-files/transient.jpg', type: 'image' },
+            { url: '/media-files/permanent.jpg', type: 'image' },
+        ];
+
+        const faceIndexer = require('../lib/faceIndexer');
+
+        // First scan: sidecar unreachable for "transient.jpg" (no response
+        // at all -> no `status` field), and rejects "permanent.jpg" outright
+        // (a real HTTP response -> `status` present).
+        detectFaces.mockImplementation(async (absPath) => {
+            if (absPath.endsWith('transient.jpg')) return { ok: false, error: 'timeout' };
+            return { ok: false, error: 'image_decode_failed', status: 400 };
+        });
+        await faceIndexer.buildIndex(files);
+
+        expect(faceIndexer.getFaceCoverage().indexed).toEqual(['/media-files/permanent.jpg']);
+
+        // Second scan: sidecar back up for everyone. Only the transient
+        // file should still be eligible — the permanent one was already
+        // marked processed and must not be retried.
+        detectFaces.mockReset();
+        detectFaces.mockResolvedValue({ ok: true, faces: [] });
+        await faceIndexer.buildIndex(files);
+
+        expect(detectFaces).toHaveBeenCalledTimes(1);
+        expect(detectFaces).toHaveBeenCalledWith(expect.stringContaining('transient.jpg'));
+        expect(faceIndexer.getFaceCoverage().indexed.sort()).toEqual([
+            '/media-files/permanent.jpg',
+            '/media-files/transient.jpg',
+        ]);
+    });
+
+    // A file listed in allMediaFiles but missing on disk at the moment
+    // indexFile() gets to it (write still in flight, deleted between the
+    // scan's file list being built and this file's turn) used to be
+    // reported ok:true with zero faces — permanently marking it indexed
+    // with nothing ever looking at it again.
+    test('a file missing on disk is left eligible for retry, not marked indexed', async () => {
+        const detectFaces = jest.fn().mockResolvedValue({ ok: true, faces: [] });
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces,
+        }));
+
+        // Deliberately not written to mediaDir.
+        const files = [{ url: '/media-files/missing.jpg', type: 'image' }];
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const result = await faceIndexer.buildIndex(files);
+
+        expect(detectFaces).not.toHaveBeenCalled();
+        expect(result.retryable).toBe(true);
+        expect(faceIndexer.getFaceCoverage().indexed).toEqual([]);
+
+        // Once the file actually shows up, a later scan indexes it normally.
+        fs.writeFileSync(path.join(mediaDir, 'missing.jpg'), 'bytes');
+        await faceIndexer.buildIndex(files);
+        expect(detectFaces).toHaveBeenCalledTimes(1);
+        expect(faceIndexer.getFaceCoverage().indexed).toEqual(['/media-files/missing.jpg']);
+    });
+});
+
+describe('rebuildPersons does not produce or perpetuate duplicate default names', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    // Reproduces the bug from the screenshot: two genuinely different
+    // persons ('pA' and 'pB') already share the literal name "Person 3" in
+    // an old index (as could happen before this fix — each rebuild's
+    // default-name counter reset to 1). A fresh rebuild that matches both
+    // back to their existing IDs must not perpetuate the collision.
+    test('a rebuild renames the second of two persons that already share a default name', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'a.jpg'), 'bytes-a');
+        fs.writeFileSync(path.join(mediaDir, 'b.jpg'), 'bytes-b');
+
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [
+                    {
+                        id: 'pA',
+                        name: 'Person 3',
+                        mediaUrls: ['/media-files/a.jpg'],
+                        faceCount: 1,
+                    },
+                    {
+                        id: 'pB',
+                        name: 'Person 3',
+                        mediaUrls: ['/media-files/b.jpg'],
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
+
+        const embeddingFor = (n) => new Array(512).fill(n);
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn(async (absPath) => ({
+                ok: true,
+                faces: [
+                    {
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        embedding: embeddingFor(absPath.endsWith('a.jpg') ? 0.1 : 0.2),
+                    },
+                ],
+            })),
+            // One face per cluster, no centroid — forces matchExistingPerson
+            // to match by mediaUrl overlap, which is what actually carries
+            // the pre-existing "Person 3" name forward for both.
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: faces.map((face, i) => ({
+                    memberIdxs: [i],
+                    faceCount: 1,
+                    centroid: null,
+                })),
+                noise: [],
+            })),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex([
+            { url: '/media-files/a.jpg', type: 'image' },
+            { url: '/media-files/b.jpg', type: 'image' },
+        ]);
+
+        const persons = faceIndexer.getPersons();
+        expect(persons).toHaveLength(2);
+        const names = persons.map((p) => p.name).sort();
+        expect(new Set(names).size).toBe(2); // no duplicates
+        expect(names).toEqual(['Person 3', 'Person 4']); // renumbered past the existing max, not restarted at 1
+    });
+
+    // A user who deliberately renames someone to the literal text "Person 5"
+    // must never have that name reassigned by the dedup pass, even if it
+    // collides with an actual auto-generated default name — the dedup is
+    // driven by the persisted nameSource field, not a regex on the text.
+    test('an intentional custom name that looks like a default is never renamed', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'custom.jpg'), 'bytes-c');
+        fs.writeFileSync(path.join(mediaDir, 'legacy.jpg'), 'bytes-l');
+
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [
+                    {
+                        id: 'pCustom',
+                        name: 'Person 5',
+                        nameSource: 'custom', // user explicitly typed this
+                        mediaUrls: ['/media-files/custom.jpg'],
+                        faceCount: 1,
+                    },
+                    {
+                        id: 'pLegacy',
+                        name: 'Person 5', // pre-existing collision, no nameSource (legacy data)
+                        mediaUrls: ['/media-files/legacy.jpg'],
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
+
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn(async (absPath) => ({
+                ok: true,
+                faces: [
+                    {
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        embedding: new Array(512).fill(absPath.endsWith('custom.jpg') ? 0.1 : 0.2),
+                    },
+                ],
+            })),
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: faces.map((face, i) => ({
+                    memberIdxs: [i],
+                    faceCount: 1,
+                    centroid: null,
+                })),
+                noise: [],
+            })),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex([
+            { url: '/media-files/custom.jpg', type: 'image' },
+            { url: '/media-files/legacy.jpg', type: 'image' },
+        ]);
+
+        const persons = faceIndexer._private.loadIndex().persons;
+        const custom = persons.find((p) => p.id === 'pCustom');
+        const legacy = persons.find((p) => p.id === 'pLegacy');
+        expect(custom.name).toBe('Person 5'); // untouched
+        expect(custom.nameSource).toBe('custom');
+        expect(legacy.name).not.toBe('Person 5'); // renamed to resolve the collision
+        expect(legacy.nameSource).toBe('default');
+    });
+
+    test('renamePerson() marks the new name as custom, exempting it from future dedup', () => {
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [{ id: 'p1', name: 'Person 1', nameSource: 'default', faceCount: 1 }],
+            }),
+        );
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.renamePerson('p1', 'Person 5')).toBe(true);
+        const person = faceIndexer._private.loadIndex().persons.find((p) => p.id === 'p1');
+        expect(person.name).toBe('Person 5');
+        expect(person.nameSource).toBe('custom');
+    });
+});
+
+describe('rebuildPersons turns DBSCAN noise into singleton persons', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    // A single appearance of someone new falls below ROLLCALL_CLUSTER_MIN_POINTS
+    // (default 2) and comes back as sidecar "noise" rather than a cluster.
+    // That used to be dropped outright — a face detected on the media card
+    // with nobody to show for it in the persons grid.
+    test('a lone face below min_points still becomes a person, not nothing', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'solo.jpg'), 'bytes');
+
+        const embedding = new Array(512).fill(0.4);
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: true,
+                faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding }],
+            }),
+            // Sidecar found one face and couldn't cluster it with anything
+            // else — reported as noise, not a cluster.
+            clusterFaces: jest.fn(async () => ({
+                ok: true,
+                clusters: [],
+                noise: [0],
+            })),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex([{ url: '/media-files/solo.jpg', type: 'image' }]);
+
+        const persons = faceIndexer.getPersons();
+        expect(persons).toHaveLength(1);
+        expect(persons[0].count).toBe(1);
+        expect(persons[0].mediaUrls).toEqual(['/media-files/solo.jpg']);
+    });
+
+    // matchExistingPerson() only does embedding-distance matching when
+    // cluster.centroid is set — a singleton noise cluster needs its own
+    // face's embedding as its centroid, or an isolated re-appearance of an
+    // existing person (a new video, no shared mediaUrl) can never re-match
+    // and always mints a duplicate person instead.
+    test('a lone face re-matches an existing person by embedding, not just mediaUrl overlap', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'again.jpg'), 'bytes');
+
+        const embedding = new Array(512).fill(0.4);
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons: [
+                    {
+                        id: 'pExisting',
+                        name: 'Alice',
+                        nameSource: 'custom',
+                        mediaUrls: ['/media-files/other.jpg'], // no overlap with the new file
+                        centroid: embedding,
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
+
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: true,
+                faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding }],
+            }),
+            clusterFaces: jest.fn(async () => ({
+                ok: true,
+                clusters: [],
+                noise: [0],
+            })),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex([{ url: '/media-files/again.jpg', type: 'image' }]);
+
+        const persons = faceIndexer.getPersons();
+        expect(persons).toHaveLength(1);
+        expect(persons[0].id).toBe('pExisting');
+        expect(persons[0].name).toBe('Alice');
+    });
 });
 
 // The actual point of reassignFace()/pinnedPersonId: a manual reassignment
@@ -640,378 +619,369 @@ describe("rebuildPersons turns DBSCAN noise into singleton persons", () => {
 // check), not just look right until then. Without the pin, this rebuild's
 // fresh DBSCAN clustering would put fA's embedding back wherever it's
 // actually closest to, silently undoing the reassignment.
-describe("rebuildPersons respects a pinned face across a real rescan", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
+describe('rebuildPersons respects a pinned face across a real rescan', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
 
-  let mediaDir;
-  let dataDir;
-  let origEnv;
+    let mediaDir;
+    let dataDir;
+    let origEnv;
 
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-pin-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-pin-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-pin-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-pin-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
 
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
 
-  test("a face reassigned away from its natural cluster stays with its pin target instead of reclustering back", async () => {
-    fs.writeFileSync(path.join(mediaDir, "alice.jpg"), "bytes-alice");
-    fs.writeFileSync(path.join(mediaDir, "bob.jpg"), "bytes-bob");
-    fs.writeFileSync(path.join(mediaDir, "new.jpg"), "bytes-new"); // not yet indexed — forces a real rebuild
+    test('a face reassigned away from its natural cluster stays with its pin target instead of reclustering back', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'alice.jpg'), 'bytes-alice');
+        fs.writeFileSync(path.join(mediaDir, 'bob.jpg'), 'bytes-bob');
+        fs.writeFileSync(path.join(mediaDir, 'new.jpg'), 'bytes-new'); // not yet indexed — forces a real rebuild
 
-    const embeddingA = new Array(512).fill(0.1);
-    const embeddingB = new Array(512).fill(0.9);
-    const embeddingNew = new Array(512).fill(0.5);
-    // eligibleFiles() skips a file whose sha1(relPath) is already in
-    // `indexed` — matching the real hash (not a placeholder string) is
-    // what actually makes alice.jpg/bob.jpg "already indexed" here, so
-    // only new.jpg goes through detectFaces below.
-    const hashOf = (rel) =>
-      require("crypto").createHash("sha1").update(rel).digest("hex");
+        const embeddingA = new Array(512).fill(0.1);
+        const embeddingB = new Array(512).fill(0.9);
+        const embeddingNew = new Array(512).fill(0.5);
+        // eligibleFiles() skips a file whose sha1(relPath) is already in
+        // `indexed` — matching the real hash (not a placeholder string) is
+        // what actually makes alice.jpg/bob.jpg "already indexed" here, so
+        // only new.jpg goes through detectFaces below.
+        const hashOf = (rel) => require('crypto').createHash('sha1').update(rel).digest('hex');
 
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [hashOf("alice.jpg"), hashOf("bob.jpg")],
-        indexedUrls: ["/media-files/alice.jpg", "/media-files/bob.jpg"],
-        faces: [
-          {
-            id: "fA",
-            mediaUrl: "/media-files/alice.jpg",
-            personId: "personA",
-            embedding: embeddingA,
-            qualityScore: 0.9,
-          },
-          {
-            id: "fB",
-            mediaUrl: "/media-files/bob.jpg",
-            personId: "personB",
-            embedding: embeddingB,
-            qualityScore: 0.9,
-          },
-        ],
-        persons: [
-          {
-            id: "personA",
-            name: "Alice",
-            nameSource: "custom",
-            mediaUrls: ["/media-files/alice.jpg"],
-            centroid: embeddingA,
-            faceCount: 1,
-          },
-          {
-            id: "personB",
-            name: "Bob",
-            nameSource: "custom",
-            mediaUrls: ["/media-files/bob.jpg"],
-            centroid: embeddingB,
-            faceCount: 1,
-          },
-        ],
-      }),
-    );
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [hashOf('alice.jpg'), hashOf('bob.jpg')],
+                indexedUrls: ['/media-files/alice.jpg', '/media-files/bob.jpg'],
+                faces: [
+                    {
+                        id: 'fA',
+                        mediaUrl: '/media-files/alice.jpg',
+                        personId: 'personA',
+                        embedding: embeddingA,
+                        qualityScore: 0.9,
+                    },
+                    {
+                        id: 'fB',
+                        mediaUrl: '/media-files/bob.jpg',
+                        personId: 'personB',
+                        embedding: embeddingB,
+                        qualityScore: 0.9,
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'personA',
+                        name: 'Alice',
+                        nameSource: 'custom',
+                        mediaUrls: ['/media-files/alice.jpg'],
+                        centroid: embeddingA,
+                        faceCount: 1,
+                    },
+                    {
+                        id: 'personB',
+                        name: 'Bob',
+                        nameSource: 'custom',
+                        mediaUrls: ['/media-files/bob.jpg'],
+                        centroid: embeddingB,
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
 
-    let clusterFacesCallArg = null;
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      // Only new.jpg is eligible for detection — alice.jpg/bob.jpg are
-      // already indexed above.
-      detectFaces: jest.fn().mockResolvedValue({
-        ok: true,
-        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
-      }),
-      clusterFaces: jest.fn(async (faces) => {
-        clusterFacesCallArg = faces;
-        // Everyone as noise/singletons — fB re-matches personB by
-        // (unchanged) embedding distance, the new face mints fresh.
-        return { ok: true, clusters: [], noise: faces.map((_, i) => i) };
-      }),
-    }));
+        let clusterFacesCallArg = null;
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            // Only new.jpg is eligible for detection — alice.jpg/bob.jpg are
+            // already indexed above.
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: true,
+                faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+            }),
+            clusterFaces: jest.fn(async (faces) => {
+                clusterFacesCallArg = faces;
+                // Everyone as noise/singletons — fB re-matches personB by
+                // (unchanged) embedding distance, the new face mints fresh.
+                return { ok: true, clusters: [], noise: faces.map((_, i) => i) };
+            }),
+        }));
 
-    const faceIndexer = require("../lib/faceIndexer");
+        const faceIndexer = require('../lib/faceIndexer');
 
-    // The manual reassignment this whole test is protecting — a person
-    // curating their library decided fA is actually Bob, not Alice.
-    expect(faceIndexer.reassignFace("fA", "personB")).toBe(true);
-    expect(faceIndexer.getPersons().find((p) => p.id === "personA")).toBeUndefined();
+        // The manual reassignment this whole test is protecting — a person
+        // curating their library decided fA is actually Bob, not Alice.
+        expect(faceIndexer.reassignFace('fA', 'personB')).toBe(true);
+        expect(faceIndexer.getPersons().find((p) => p.id === 'personA')).toBeUndefined();
 
-    await faceIndexer.buildIndex([
-      { url: "/media-files/alice.jpg", type: "image" },
-      { url: "/media-files/bob.jpg", type: "image" },
-      { url: "/media-files/new.jpg", type: "image" },
-    ]);
+        await faceIndexer.buildIndex([
+            { url: '/media-files/alice.jpg', type: 'image' },
+            { url: '/media-files/bob.jpg', type: 'image' },
+            { url: '/media-files/new.jpg', type: 'image' },
+        ]);
 
-    // The pinned face (fA) never reached the clusterer at all — only fB
-    // and the genuinely-new face did.
-    expect(clusterFacesCallArg).toHaveLength(2);
-    expect(clusterFacesCallArg.some((f) => f.id === "fA")).toBe(false);
-    expect(clusterFacesCallArg.some((f) => f.id === "fB")).toBe(true);
+        // The pinned face (fA) never reached the clusterer at all — only fB
+        // and the genuinely-new face did.
+        expect(clusterFacesCallArg).toHaveLength(2);
+        expect(clusterFacesCallArg.some((f) => f.id === 'fA')).toBe(false);
+        expect(clusterFacesCallArg.some((f) => f.id === 'fB')).toBe(true);
 
-    const persons = faceIndexer.getPersons();
-    expect(persons.find((p) => p.id === "personA")).toBeUndefined(); // stays gone
-    const bob = persons.find((p) => p.id === "personB");
-    expect(bob.name).toBe("Bob"); // identity preserved, not renumbered
-    expect(bob.count).toBe(2); // fB + the pinned fA
-    expect(bob.mediaUrls.sort()).toEqual([
-      "/media-files/alice.jpg",
-      "/media-files/bob.jpg",
-    ]);
+        const persons = faceIndexer.getPersons();
+        expect(persons.find((p) => p.id === 'personA')).toBeUndefined(); // stays gone
+        const bob = persons.find((p) => p.id === 'personB');
+        expect(bob.name).toBe('Bob'); // identity preserved, not renumbered
+        expect(bob.count).toBe(2); // fB + the pinned fA
+        expect(bob.mediaUrls.sort()).toEqual(['/media-files/alice.jpg', '/media-files/bob.jpg']);
 
-    // The genuinely new face still gets its own person, unaffected by the
-    // pin bookkeeping running alongside it.
-    expect(persons).toHaveLength(2); // Bob + the new person from new.jpg
-  });
+        // The genuinely new face still gets its own person, unaffected by the
+        // pin bookkeeping running alongside it.
+        expect(persons).toHaveLength(2); // Bob + the new person from new.jpg
+    });
 
-  test("a stale pin (target person no longer exists) is dropped, letting the face recluster normally instead of getting lost", async () => {
-    fs.writeFileSync(path.join(mediaDir, "a.jpg"), "bytes-a");
-    fs.writeFileSync(path.join(mediaDir, "new.jpg"), "bytes-new");
+    test('a stale pin (target person no longer exists) is dropped, letting the face recluster normally instead of getting lost', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'a.jpg'), 'bytes-a');
+        fs.writeFileSync(path.join(mediaDir, 'new.jpg'), 'bytes-new');
 
-    const embeddingA = new Array(512).fill(0.1);
-    const embeddingNew = new Array(512).fill(0.5);
-    const hashOf = (rel) =>
-      require("crypto").createHash("sha1").update(rel).digest("hex");
+        const embeddingA = new Array(512).fill(0.1);
+        const embeddingNew = new Array(512).fill(0.5);
+        const hashOf = (rel) => require('crypto').createHash('sha1').update(rel).digest('hex');
 
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [hashOf("a.jpg")],
-        indexedUrls: ["/media-files/a.jpg"],
-        // fA is pinned to "personB", but personB isn't in `persons` below —
-        // e.g. deletePerson('personB') ran at some point without also
-        // clearing fA's pin (deletePerson only ever resets personId).
-        faces: [
-          {
-            id: "fA",
-            mediaUrl: "/media-files/a.jpg",
-            personId: "personB",
-            pinnedPersonId: "personB",
-            embedding: embeddingA,
-            qualityScore: 0.9,
-          },
-        ],
-        persons: [],
-      }),
-    );
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [hashOf('a.jpg')],
+                indexedUrls: ['/media-files/a.jpg'],
+                // fA is pinned to "personB", but personB isn't in `persons` below —
+                // e.g. deletePerson('personB') ran at some point without also
+                // clearing fA's pin (deletePerson only ever resets personId).
+                faces: [
+                    {
+                        id: 'fA',
+                        mediaUrl: '/media-files/a.jpg',
+                        personId: 'personB',
+                        pinnedPersonId: 'personB',
+                        embedding: embeddingA,
+                        qualityScore: 0.9,
+                    },
+                ],
+                persons: [],
+            }),
+        );
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn().mockResolvedValue({
-        ok: true,
-        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
-      }),
-      clusterFaces: jest.fn(async (faces) => ({
-        ok: true,
-        clusters: [],
-        noise: faces.map((_, i) => i),
-      })),
-    }));
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: true,
+                faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+            }),
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: [],
+                noise: faces.map((_, i) => i),
+            })),
+        }));
 
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex([
-      { url: "/media-files/a.jpg", type: "image" },
-      { url: "/media-files/new.jpg", type: "image" },
-    ]);
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex([
+            { url: '/media-files/a.jpg', type: 'image' },
+            { url: '/media-files/new.jpg', type: 'image' },
+        ]);
 
-    const persons = faceIndexer.getPersons();
-    expect(persons.find((p) => p.id === "personB")).toBeUndefined();
-    // fA got a real cluster of its own instead of vanishing — it went
-    // through normal (re)clustering once its stale pin was dropped.
-    const withA = persons.find((p) =>
-      faceIndexer.getPersonWithFaces(p.id).faces.some((f) => f.id === "fA"),
-    );
-    expect(withA).toBeDefined();
-    expect(persons).toHaveLength(2); // fA's new person + new.jpg's
-  });
+        const persons = faceIndexer.getPersons();
+        expect(persons.find((p) => p.id === 'personB')).toBeUndefined();
+        // fA got a real cluster of its own instead of vanishing — it went
+        // through normal (re)clustering once its stale pin was dropped.
+        const withA = persons.find((p) =>
+            faceIndexer.getPersonWithFaces(p.id).faces.some((f) => f.id === 'fA'),
+        );
+        expect(withA).toBeDefined();
+        expect(persons).toHaveLength(2); // fA's new person + new.jpg's
+    });
 
-  test("reconstructs a person from the old index when every one of their faces is a pinned one (none survived normal clustering)", async () => {
-    fs.writeFileSync(path.join(mediaDir, "d2.jpg"), "bytes-d2");
-    fs.writeFileSync(path.join(mediaDir, "new.jpg"), "bytes-new");
+    test('reconstructs a person from the old index when every one of their faces is a pinned one (none survived normal clustering)', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'd2.jpg'), 'bytes-d2');
+        fs.writeFileSync(path.join(mediaDir, 'new.jpg'), 'bytes-new');
 
-    const embeddingD2 = new Array(512).fill(0.3);
-    const embeddingNew = new Array(512).fill(0.5);
-    const hashOf = (rel) =>
-      require("crypto").createHash("sha1").update(rel).digest("hex");
+        const embeddingD2 = new Array(512).fill(0.3);
+        const embeddingNew = new Array(512).fill(0.5);
+        const hashOf = (rel) => require('crypto').createHash('sha1').update(rel).digest('hex');
 
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [hashOf("d2.jpg")],
-        indexedUrls: ["/media-files/d2.jpg"],
-        // personD's *only* remaining face (fD2) is a pinned one — e.g.
-        // their one natural-cluster face was rejected earlier, leaving
-        // nothing of theirs eligible for this rebuild's own clustering
-        // pass to rebuild "personD" from.
-        faces: [
-          {
-            id: "fD2",
-            mediaUrl: "/media-files/d2.jpg",
-            personId: "personD",
-            pinnedPersonId: "personD",
-            embedding: embeddingD2,
-            qualityScore: 0.9,
-          },
-        ],
-        persons: [
-          {
-            id: "personD",
-            name: "Dave",
-            nameSource: "custom",
-            mediaUrls: ["/media-files/d2.jpg"],
-            centroid: embeddingD2,
-            faceCount: 1,
-            jid: "1234@example.com",
-          },
-        ],
-      }),
-    );
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [hashOf('d2.jpg')],
+                indexedUrls: ['/media-files/d2.jpg'],
+                // personD's *only* remaining face (fD2) is a pinned one — e.g.
+                // their one natural-cluster face was rejected earlier, leaving
+                // nothing of theirs eligible for this rebuild's own clustering
+                // pass to rebuild "personD" from.
+                faces: [
+                    {
+                        id: 'fD2',
+                        mediaUrl: '/media-files/d2.jpg',
+                        personId: 'personD',
+                        pinnedPersonId: 'personD',
+                        embedding: embeddingD2,
+                        qualityScore: 0.9,
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'personD',
+                        name: 'Dave',
+                        nameSource: 'custom',
+                        mediaUrls: ['/media-files/d2.jpg'],
+                        centroid: embeddingD2,
+                        faceCount: 1,
+                        jid: '1234@example.com',
+                    },
+                ],
+            }),
+        );
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn().mockResolvedValue({
-        ok: true,
-        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
-      }),
-      // Only new.jpg's face reaches the clusterer — fD2 is pinned.
-      clusterFaces: jest.fn(async (faces) => ({
-        ok: true,
-        clusters: [],
-        noise: faces.map((_, i) => i),
-      })),
-    }));
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: true,
+                faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+            }),
+            // Only new.jpg's face reaches the clusterer — fD2 is pinned.
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: [],
+                noise: faces.map((_, i) => i),
+            })),
+        }));
 
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex([
-      { url: "/media-files/d2.jpg", type: "image" },
-      { url: "/media-files/new.jpg", type: "image" },
-    ]);
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex([
+            { url: '/media-files/d2.jpg', type: 'image' },
+            { url: '/media-files/new.jpg', type: 'image' },
+        ]);
 
-    const dave = faceIndexer.getPersons().find((p) => p.id === "personD");
-    expect(dave).toBeDefined();
-    expect(dave.name).toBe("Dave"); // identity/jid preserved from the old index
-    expect(dave.jid).toBe("1234@example.com");
-    expect(dave.count).toBe(1);
-    expect(dave.mediaUrls).toEqual(["/media-files/d2.jpg"]);
-  });
+        const dave = faceIndexer.getPersons().find((p) => p.id === 'personD');
+        expect(dave).toBeDefined();
+        expect(dave.name).toBe('Dave'); // identity/jid preserved from the old index
+        expect(dave.jid).toBe('1234@example.com');
+        expect(dave.count).toBe(1);
+        expect(dave.mediaUrls).toEqual(['/media-files/d2.jpg']);
+    });
 
-  // mergePerson() moves a source person's faces onto the target's personId
-  // but (before this was fixed) never touched pinnedPersonId — a face
-  // pinned to the source stayed "pinned to a person id that no longer
-  // exists" post-merge, which the very next rebuild's stale-pin cleanup
-  // then correctly-but-wrongly treats as abandoned and reclusters by
-  // embedding, silently undoing the original manual reassignment the merge
-  // was supposed to carry forward.
-  test("mergePerson carries a pinned face's pin to the merge target, so it still skips clustering on the next rebuild", async () => {
-    fs.writeFileSync(path.join(mediaDir, "target.jpg"), "bytes-target");
-    fs.writeFileSync(path.join(mediaDir, "pinned.jpg"), "bytes-pinned");
-    fs.writeFileSync(path.join(mediaDir, "new.jpg"), "bytes-new");
+    // mergePerson() moves a source person's faces onto the target's personId
+    // but (before this was fixed) never touched pinnedPersonId — a face
+    // pinned to the source stayed "pinned to a person id that no longer
+    // exists" post-merge, which the very next rebuild's stale-pin cleanup
+    // then correctly-but-wrongly treats as abandoned and reclusters by
+    // embedding, silently undoing the original manual reassignment the merge
+    // was supposed to carry forward.
+    test("mergePerson carries a pinned face's pin to the merge target, so it still skips clustering on the next rebuild", async () => {
+        fs.writeFileSync(path.join(mediaDir, 'target.jpg'), 'bytes-target');
+        fs.writeFileSync(path.join(mediaDir, 'pinned.jpg'), 'bytes-pinned');
+        fs.writeFileSync(path.join(mediaDir, 'new.jpg'), 'bytes-new');
 
-    const embeddingTarget = new Array(512).fill(0.95); // deliberately far from embeddingPinned
-    const embeddingPinned = new Array(512).fill(0.05);
-    const embeddingNew = new Array(512).fill(0.5);
-    const hashOf = (rel) =>
-      require("crypto").createHash("sha1").update(rel).digest("hex");
+        const embeddingTarget = new Array(512).fill(0.95); // deliberately far from embeddingPinned
+        const embeddingPinned = new Array(512).fill(0.05);
+        const embeddingNew = new Array(512).fill(0.5);
+        const hashOf = (rel) => require('crypto').createHash('sha1').update(rel).digest('hex');
 
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [hashOf("target.jpg"), hashOf("pinned.jpg")],
-        indexedUrls: ["/media-files/target.jpg", "/media-files/pinned.jpg"],
-        faces: [
-          {
-            id: "fTarget",
-            mediaUrl: "/media-files/target.jpg",
-            personId: "personTarget",
-            embedding: embeddingTarget,
-            qualityScore: 0.9,
-          },
-          {
-            id: "fPinned",
-            mediaUrl: "/media-files/pinned.jpg",
-            personId: "personSource",
-            pinnedPersonId: "personSource",
-            embedding: embeddingPinned,
-            qualityScore: 0.9,
-          },
-        ],
-        persons: [
-          {
-            id: "personTarget",
-            name: "Target",
-            mediaUrls: ["/media-files/target.jpg"],
-            centroid: embeddingTarget,
-            faceCount: 1,
-          },
-          {
-            id: "personSource",
-            name: "Source",
-            mediaUrls: ["/media-files/pinned.jpg"],
-            centroid: embeddingPinned,
-            faceCount: 1,
-          },
-        ],
-      }),
-    );
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [hashOf('target.jpg'), hashOf('pinned.jpg')],
+                indexedUrls: ['/media-files/target.jpg', '/media-files/pinned.jpg'],
+                faces: [
+                    {
+                        id: 'fTarget',
+                        mediaUrl: '/media-files/target.jpg',
+                        personId: 'personTarget',
+                        embedding: embeddingTarget,
+                        qualityScore: 0.9,
+                    },
+                    {
+                        id: 'fPinned',
+                        mediaUrl: '/media-files/pinned.jpg',
+                        personId: 'personSource',
+                        pinnedPersonId: 'personSource',
+                        embedding: embeddingPinned,
+                        qualityScore: 0.9,
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'personTarget',
+                        name: 'Target',
+                        mediaUrls: ['/media-files/target.jpg'],
+                        centroid: embeddingTarget,
+                        faceCount: 1,
+                    },
+                    {
+                        id: 'personSource',
+                        name: 'Source',
+                        mediaUrls: ['/media-files/pinned.jpg'],
+                        centroid: embeddingPinned,
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
 
-    let clusterFacesCallArg = null;
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn().mockResolvedValue({
-        ok: true,
-        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
-      }),
-      clusterFaces: jest.fn(async (faces) => {
-        clusterFacesCallArg = faces;
-        return { ok: true, clusters: [], noise: faces.map((_, i) => i) };
-      }),
-    }));
+        let clusterFacesCallArg = null;
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: true,
+                faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+            }),
+            clusterFaces: jest.fn(async (faces) => {
+                clusterFacesCallArg = faces;
+                return { ok: true, clusters: [], noise: faces.map((_, i) => i) };
+            }),
+        }));
 
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.mergePerson("personSource", "personTarget")).toBe(true);
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.mergePerson('personSource', 'personTarget')).toBe(true);
 
-    await faceIndexer.buildIndex([
-      { url: "/media-files/target.jpg", type: "image" },
-      { url: "/media-files/pinned.jpg", type: "image" },
-      { url: "/media-files/new.jpg", type: "image" },
-    ]);
+        await faceIndexer.buildIndex([
+            { url: '/media-files/target.jpg', type: 'image' },
+            { url: '/media-files/pinned.jpg', type: 'image' },
+            { url: '/media-files/new.jpg', type: 'image' },
+        ]);
 
-    // fPinned's pin followed it to personTarget — it never reached the
-    // clusterer at all, same as before the merge.
-    expect(clusterFacesCallArg.some((f) => f.id === "fPinned")).toBe(false);
-    expect(clusterFacesCallArg).toHaveLength(2); // fTarget + the new face
+        // fPinned's pin followed it to personTarget — it never reached the
+        // clusterer at all, same as before the merge.
+        expect(clusterFacesCallArg.some((f) => f.id === 'fPinned')).toBe(false);
+        expect(clusterFacesCallArg).toHaveLength(2); // fTarget + the new face
 
-    const target = faceIndexer
-      .getPersons()
-      .find((p) => p.id === "personTarget");
-    expect(target).toBeDefined();
-    expect(target.count).toBe(2); // fTarget + the still-pinned fPinned
-    expect(target.mediaUrls.sort()).toEqual([
-      "/media-files/pinned.jpg",
-      "/media-files/target.jpg",
-    ]);
-  });
+        const target = faceIndexer.getPersons().find((p) => p.id === 'personTarget');
+        expect(target).toBeDefined();
+        expect(target.count).toBe(2); // fTarget + the still-pinned fPinned
+        expect(target.mediaUrls.sort()).toEqual([
+            '/media-files/pinned.jpg',
+            '/media-files/target.jpg',
+        ]);
+    });
 });
 
 // Bug report: manually moving faces around eventually left two frequently
@@ -1023,1669 +993,1630 @@ describe("rebuildPersons respects a pinned face across a real rescan", () => {
 // cluster's own media to be *majority* covered by a candidate person's
 // history, not just non-zero overlap, before treating it as that person's
 // identity continuing.
-describe("rebuildPersons does not merge two different people who share one video", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
+describe('rebuildPersons does not merge two different people who share one video', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
 
-  let mediaDir;
-  let dataDir;
-  let origEnv;
+    let mediaDir;
+    let dataDir;
+    let origEnv;
 
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
 
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
 
-  test("a new person appearing alongside an existing person in one shared video doesn't steal that person's identity", async () => {
-    // Alice is an existing person with two of her own faces on file: the
-    // video she and Carol both appear in, plus a video that's only her.
-    fs.writeFileSync(path.join(mediaDir, "carol-solo.jpg"), "bytes-carol");
-    fs.writeFileSync(path.join(mediaDir, "group-video.jpg"), "bytes-group");
-    fs.writeFileSync(path.join(mediaDir, "alice-solo.jpg"), "bytes-alice");
+    test("a new person appearing alongside an existing person in one shared video doesn't steal that person's identity", async () => {
+        // Alice is an existing person with two of her own faces on file: the
+        // video she and Carol both appear in, plus a video that's only her.
+        fs.writeFileSync(path.join(mediaDir, 'carol-solo.jpg'), 'bytes-carol');
+        fs.writeFileSync(path.join(mediaDir, 'group-video.jpg'), 'bytes-group');
+        fs.writeFileSync(path.join(mediaDir, 'alice-solo.jpg'), 'bytes-alice');
 
-    const aliceEmbedding = new Array(512).fill(0.1);
-    const carolEmbedding = new Array(512).fill(0.4);
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        // Order matters: this is exactly how rebuildPersons will see them
-        // (existing faces first, then anything newly detected below),
-        // which in turn controls which mocked cluster maps to whom.
-        faces: [
-          {
-            id: "fAlice1",
-            mediaUrl: "/media-files/group-video.jpg",
-            embedding: aliceEmbedding,
-            qualityScore: 0.9,
-          },
-          {
-            id: "fAlice2",
-            mediaUrl: "/media-files/alice-solo.jpg",
-            embedding: aliceEmbedding,
-            qualityScore: 0.9,
-          },
-          {
-            id: "fCarolGroup",
-            mediaUrl: "/media-files/group-video.jpg",
-            embedding: carolEmbedding,
-            qualityScore: 0.9,
-          },
-        ],
-        persons: [
-          {
-            id: "pAlice",
-            name: "Alice",
-            nameSource: "custom",
-            mediaUrls: [
-              "/media-files/group-video.jpg",
-              "/media-files/alice-solo.jpg",
-            ],
-            faceCount: 2,
-          },
-        ],
-      }),
-    );
+        const aliceEmbedding = new Array(512).fill(0.1);
+        const carolEmbedding = new Array(512).fill(0.4);
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                // Order matters: this is exactly how rebuildPersons will see them
+                // (existing faces first, then anything newly detected below),
+                // which in turn controls which mocked cluster maps to whom.
+                faces: [
+                    {
+                        id: 'fAlice1',
+                        mediaUrl: '/media-files/group-video.jpg',
+                        embedding: aliceEmbedding,
+                        qualityScore: 0.9,
+                    },
+                    {
+                        id: 'fAlice2',
+                        mediaUrl: '/media-files/alice-solo.jpg',
+                        embedding: aliceEmbedding,
+                        qualityScore: 0.9,
+                    },
+                    {
+                        id: 'fCarolGroup',
+                        mediaUrl: '/media-files/group-video.jpg',
+                        embedding: carolEmbedding,
+                        qualityScore: 0.9,
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'pAlice',
+                        name: 'Alice',
+                        nameSource: 'custom',
+                        mediaUrls: ['/media-files/group-video.jpg', '/media-files/alice-solo.jpg'],
+                        faceCount: 2,
+                    },
+                ],
+            }),
+        );
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn().mockResolvedValue({
-        ok: true,
-        faces: [
-          { x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: carolEmbedding },
-        ],
-      }),
-      // Carol's cluster (idx 2 + the newly-detected idx 3) is reported
-      // *before* Alice's own (idx 0 + 1) — a real DBSCAN run makes no
-      // ordering promise, and the bug this guards against only shows up
-      // when the newcomer's cluster is resolved first. No centroids, so
-      // matchExistingPerson falls through to the mediaUrl-overlap path for
-      // both.
-      clusterFaces: jest.fn(async () => ({
-        ok: true,
-        clusters: [
-          { memberIdxs: [2, 3], faceCount: 2, centroid: null },
-          { memberIdxs: [0, 1], faceCount: 2, centroid: null },
-        ],
-        noise: [],
-      })),
-    }));
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: true,
+                faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: carolEmbedding }],
+            }),
+            // Carol's cluster (idx 2 + the newly-detected idx 3) is reported
+            // *before* Alice's own (idx 0 + 1) — a real DBSCAN run makes no
+            // ordering promise, and the bug this guards against only shows up
+            // when the newcomer's cluster is resolved first. No centroids, so
+            // matchExistingPerson falls through to the mediaUrl-overlap path for
+            // both.
+            clusterFaces: jest.fn(async () => ({
+                ok: true,
+                clusters: [
+                    { memberIdxs: [2, 3], faceCount: 2, centroid: null },
+                    { memberIdxs: [0, 1], faceCount: 2, centroid: null },
+                ],
+                noise: [],
+            })),
+        }));
 
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex([
-      { url: "/media-files/carol-solo.jpg", type: "image" },
-    ]);
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex([{ url: '/media-files/carol-solo.jpg', type: 'image' }]);
 
-    const persons = faceIndexer.getPersons();
-    expect(persons).toHaveLength(2);
+        const persons = faceIndexer.getPersons();
+        expect(persons).toHaveLength(2);
 
-    const alice = persons.find((p) => p.id === "pAlice");
-    // Alice keeps her identity — she must not have been shut out of her
-    // own person id by Carol's cluster claiming it first via a single
-    // shared video.
-    expect(alice).toBeTruthy();
-    expect(alice.name).toBe("Alice");
-    expect(alice.mediaUrls.sort()).toEqual([
-      "/media-files/alice-solo.jpg",
-      "/media-files/group-video.jpg",
-    ]);
+        const alice = persons.find((p) => p.id === 'pAlice');
+        // Alice keeps her identity — she must not have been shut out of her
+        // own person id by Carol's cluster claiming it first via a single
+        // shared video.
+        expect(alice).toBeTruthy();
+        expect(alice.name).toBe('Alice');
+        expect(alice.mediaUrls.sort()).toEqual([
+            '/media-files/alice-solo.jpg',
+            '/media-files/group-video.jpg',
+        ]);
 
-    const carol = persons.find((p) => p.id !== "pAlice");
-    expect(carol).toBeTruthy();
-    expect(carol.name).not.toBe("Alice");
-  });
+        const carol = persons.find((p) => p.id !== 'pAlice');
+        expect(carol).toBeTruthy();
+        expect(carol.name).not.toBe('Alice');
+    });
 
-  // CodeRabbit review follow-up: the majority check above (bestOverlap >
-  // clusterUrls.size / 2) still let a *one-file* newcomer cluster through,
-  // since 1 is trivially "more than half" of a cluster whose own size is
-  // 1 — the exact same identity theft as the test above, just with the
-  // newcomer's cluster shrunk to nothing but the shared file itself.
-  test("a new person whose only file is one shared video doesn't steal an established person's identity", async () => {
-    fs.writeFileSync(path.join(mediaDir, "group-video.jpg"), "bytes-group");
-    fs.writeFileSync(path.join(mediaDir, "alice-solo.jpg"), "bytes-alice");
-    fs.writeFileSync(path.join(mediaDir, "extra.jpg"), "bytes-extra");
+    // CodeRabbit review follow-up: the majority check above (bestOverlap >
+    // clusterUrls.size / 2) still let a *one-file* newcomer cluster through,
+    // since 1 is trivially "more than half" of a cluster whose own size is
+    // 1 — the exact same identity theft as the test above, just with the
+    // newcomer's cluster shrunk to nothing but the shared file itself.
+    test("a new person whose only file is one shared video doesn't steal an established person's identity", async () => {
+        fs.writeFileSync(path.join(mediaDir, 'group-video.jpg'), 'bytes-group');
+        fs.writeFileSync(path.join(mediaDir, 'alice-solo.jpg'), 'bytes-alice');
+        fs.writeFileSync(path.join(mediaDir, 'extra.jpg'), 'bytes-extra');
 
-    const aliceEmbedding = new Array(512).fill(0.1);
-    const carolEmbedding = new Array(512).fill(0.4);
-    const extraEmbedding = new Array(512).fill(0.7);
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        // Carol's only detected face so far is the one she shares with
-        // Alice — no second file of her own yet. extra.jpg (a third,
-        // unrelated person) is only here to give this run something new
-        // to detect, which is what actually triggers rebuildPersons().
-        faces: [
-          {
-            id: "fAlice1",
-            mediaUrl: "/media-files/group-video.jpg",
-            embedding: aliceEmbedding,
-            qualityScore: 0.9,
-          },
-          {
-            id: "fAlice2",
-            mediaUrl: "/media-files/alice-solo.jpg",
-            embedding: aliceEmbedding,
-            qualityScore: 0.9,
-          },
-          {
-            id: "fCarolGroup",
-            mediaUrl: "/media-files/group-video.jpg",
-            embedding: carolEmbedding,
-            qualityScore: 0.9,
-          },
-        ],
-        persons: [
-          {
-            id: "pAlice",
-            name: "Alice",
-            nameSource: "custom",
-            mediaUrls: [
-              "/media-files/group-video.jpg",
-              "/media-files/alice-solo.jpg",
-            ],
-            faceCount: 2,
-          },
-        ],
-      }),
-    );
+        const aliceEmbedding = new Array(512).fill(0.1);
+        const carolEmbedding = new Array(512).fill(0.4);
+        const extraEmbedding = new Array(512).fill(0.7);
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                // Carol's only detected face so far is the one she shares with
+                // Alice — no second file of her own yet. extra.jpg (a third,
+                // unrelated person) is only here to give this run something new
+                // to detect, which is what actually triggers rebuildPersons().
+                faces: [
+                    {
+                        id: 'fAlice1',
+                        mediaUrl: '/media-files/group-video.jpg',
+                        embedding: aliceEmbedding,
+                        qualityScore: 0.9,
+                    },
+                    {
+                        id: 'fAlice2',
+                        mediaUrl: '/media-files/alice-solo.jpg',
+                        embedding: aliceEmbedding,
+                        qualityScore: 0.9,
+                    },
+                    {
+                        id: 'fCarolGroup',
+                        mediaUrl: '/media-files/group-video.jpg',
+                        embedding: carolEmbedding,
+                        qualityScore: 0.9,
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'pAlice',
+                        name: 'Alice',
+                        nameSource: 'custom',
+                        mediaUrls: ['/media-files/group-video.jpg', '/media-files/alice-solo.jpg'],
+                        faceCount: 2,
+                    },
+                ],
+            }),
+        );
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn().mockResolvedValue({
-        ok: true,
-        faces: [
-          { x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: extraEmbedding },
-        ],
-      }),
-      // Carol's lone face (idx 2) resolved before Alice's own pair (idx
-      // 0, 1) — same no-ordering-guarantee reasoning as the test above.
-      // extra.jpg (idx 3) is its own unrelated singleton.
-      clusterFaces: jest.fn(async () => ({
-        ok: true,
-        clusters: [
-          { memberIdxs: [2], faceCount: 1, centroid: null },
-          { memberIdxs: [0, 1], faceCount: 2, centroid: null },
-        ],
-        noise: [3],
-      })),
-    }));
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: true,
+                faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: extraEmbedding }],
+            }),
+            // Carol's lone face (idx 2) resolved before Alice's own pair (idx
+            // 0, 1) — same no-ordering-guarantee reasoning as the test above.
+            // extra.jpg (idx 3) is its own unrelated singleton.
+            clusterFaces: jest.fn(async () => ({
+                ok: true,
+                clusters: [
+                    { memberIdxs: [2], faceCount: 1, centroid: null },
+                    { memberIdxs: [0, 1], faceCount: 2, centroid: null },
+                ],
+                noise: [3],
+            })),
+        }));
 
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex([
-      { url: "/media-files/extra.jpg", type: "image" },
-    ]);
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex([{ url: '/media-files/extra.jpg', type: 'image' }]);
 
-    const persons = faceIndexer.getPersons();
-    const alice = persons.find((p) => p.id === "pAlice");
-    expect(alice).toBeTruthy();
-    expect(alice.name).toBe("Alice");
-    expect(alice.mediaUrls.sort()).toEqual([
-      "/media-files/alice-solo.jpg",
-      "/media-files/group-video.jpg",
-    ]);
+        const persons = faceIndexer.getPersons();
+        const alice = persons.find((p) => p.id === 'pAlice');
+        expect(alice).toBeTruthy();
+        expect(alice.name).toBe('Alice');
+        expect(alice.mediaUrls.sort()).toEqual([
+            '/media-files/alice-solo.jpg',
+            '/media-files/group-video.jpg',
+        ]);
 
-    const carol = persons.find((p) => p.id !== "pAlice");
-    expect(carol).toBeTruthy();
-    expect(carol.name).not.toBe("Alice");
-  });
+        const carol = persons.find((p) => p.id !== 'pAlice');
+        expect(carol).toBeTruthy();
+        expect(carol.name).not.toBe('Alice');
+    });
 
-  // CodeRabbit review follow-up: when *every* file in a candidate person's
-  // history is currently pinned elsewhere, the person-side denominator
-  // (bestPersonUrlCount) hits 0 — and `bestOverlap > 0 / 2` is trivially
-  // true for any positive overlap, silently defeating the whole
-  // majority check for this one degenerate case.
-  test("a person whose entire history is pinned elsewhere can't win an overlap match at all", async () => {
-    fs.writeFileSync(path.join(mediaDir, "only-file.jpg"), "bytes-only");
-    fs.writeFileSync(path.join(mediaDir, "extra.jpg"), "bytes-extra");
+    // CodeRabbit review follow-up: when *every* file in a candidate person's
+    // history is currently pinned elsewhere, the person-side denominator
+    // (bestPersonUrlCount) hits 0 — and `bestOverlap > 0 / 2` is trivially
+    // true for any positive overlap, silently defeating the whole
+    // majority check for this one degenerate case.
+    test("a person whose entire history is pinned elsewhere can't win an overlap match at all", async () => {
+        fs.writeFileSync(path.join(mediaDir, 'only-file.jpg'), 'bytes-only');
+        fs.writeFileSync(path.join(mediaDir, 'extra.jpg'), 'bytes-extra');
 
-    const zedEmbedding = new Array(512).fill(0.1);
-    const strangerEmbedding = new Array(512).fill(0.4);
-    const extraEmbedding = new Array(512).fill(0.7);
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [
-          // Zed's only known file, already pinned to him (e.g. by an
-          // earlier reassignFace()) — his mediaUrls total is 1, and it's
-          // entirely covered by a pinned face.
-          {
-            id: "fZedPinned",
-            mediaUrl: "/media-files/only-file.jpg",
-            personId: "pZed",
-            pinnedPersonId: "pZed",
-            embedding: zedEmbedding,
-            qualityScore: 0.9,
-          },
-          // A second, unrelated person's face detected in that same
-          // file — unpinned, so it goes through normal clustering.
-          {
-            id: "fStranger",
-            mediaUrl: "/media-files/only-file.jpg",
-            embedding: strangerEmbedding,
-            qualityScore: 0.9,
-          },
-        ],
-        persons: [
-          {
-            id: "pZed",
-            name: "Zed",
-            nameSource: "custom",
-            mediaUrls: ["/media-files/only-file.jpg"],
-            faceCount: 1,
-          },
-        ],
-      }),
-    );
+        const zedEmbedding = new Array(512).fill(0.1);
+        const strangerEmbedding = new Array(512).fill(0.4);
+        const extraEmbedding = new Array(512).fill(0.7);
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [
+                    // Zed's only known file, already pinned to him (e.g. by an
+                    // earlier reassignFace()) — his mediaUrls total is 1, and it's
+                    // entirely covered by a pinned face.
+                    {
+                        id: 'fZedPinned',
+                        mediaUrl: '/media-files/only-file.jpg',
+                        personId: 'pZed',
+                        pinnedPersonId: 'pZed',
+                        embedding: zedEmbedding,
+                        qualityScore: 0.9,
+                    },
+                    // A second, unrelated person's face detected in that same
+                    // file — unpinned, so it goes through normal clustering.
+                    {
+                        id: 'fStranger',
+                        mediaUrl: '/media-files/only-file.jpg',
+                        embedding: strangerEmbedding,
+                        qualityScore: 0.9,
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'pZed',
+                        name: 'Zed',
+                        nameSource: 'custom',
+                        mediaUrls: ['/media-files/only-file.jpg'],
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn().mockResolvedValue({
-        ok: true,
-        faces: [
-          { x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: extraEmbedding },
-        ],
-      }),
-      // Only fStranger and the newly-detected extra face reach the
-      // clusterer (fZedPinned is excluded — it's pinned). fStranger
-      // resolves as its own singleton, sharing only-file.jpg with Zed
-      // by pure coincidence of both being in that one video.
-      clusterFaces: jest.fn(async () => ({
-        ok: true,
-        clusters: [{ memberIdxs: [0], faceCount: 1, centroid: null }],
-        noise: [1],
-      })),
-    }));
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: true,
+                faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: extraEmbedding }],
+            }),
+            // Only fStranger and the newly-detected extra face reach the
+            // clusterer (fZedPinned is excluded — it's pinned). fStranger
+            // resolves as its own singleton, sharing only-file.jpg with Zed
+            // by pure coincidence of both being in that one video.
+            clusterFaces: jest.fn(async () => ({
+                ok: true,
+                clusters: [{ memberIdxs: [0], faceCount: 1, centroid: null }],
+                noise: [1],
+            })),
+        }));
 
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex([
-      { url: "/media-files/extra.jpg", type: "image" },
-    ]);
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex([{ url: '/media-files/extra.jpg', type: 'image' }]);
 
-    const persons = faceIndexer.getPersons();
-    const zed = persons.find((p) => p.id === "pZed");
-    expect(zed).toBeTruthy();
-    expect(zed.name).toBe("Zed");
-    expect(zed.mediaUrls).toEqual(["/media-files/only-file.jpg"]);
-    // The bug: fStranger silently merging into Zed doesn't change his
-    // mediaUrls (same file either way) but does bump his face count —
-    // this is the assertion that actually catches it.
-    expect(zed.count).toBe(1);
+        const persons = faceIndexer.getPersons();
+        const zed = persons.find((p) => p.id === 'pZed');
+        expect(zed).toBeTruthy();
+        expect(zed.name).toBe('Zed');
+        expect(zed.mediaUrls).toEqual(['/media-files/only-file.jpg']);
+        // The bug: fStranger silently merging into Zed doesn't change his
+        // mediaUrls (same file either way) but does bump his face count —
+        // this is the assertion that actually catches it.
+        expect(zed.count).toBe(1);
 
-    // fStranger must show up as their own person, sharing that one file
-    // with Zed rather than having been absorbed into his identity.
-    const stranger = persons.find(
-      (p) => p.id !== "pZed" && p.mediaUrls.includes("/media-files/only-file.jpg"),
-    );
-    expect(stranger).toBeTruthy();
-    expect(stranger.name).not.toBe("Zed");
-  });
+        // fStranger must show up as their own person, sharing that one file
+        // with Zed rather than having been absorbed into his identity.
+        const stranger = persons.find(
+            (p) => p.id !== 'pZed' && p.mediaUrls.includes('/media-files/only-file.jpg'),
+        );
+        expect(stranger).toBeTruthy();
+        expect(stranger.name).not.toBe('Zed');
+    });
 });
 
 describe("rebuildPersons defaults a new person's name to the TikTok handle their video came from", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
 
-  let mediaDir;
-  let dataDir;
-  let origEnv;
+    let mediaDir;
+    let dataDir;
+    let origEnv;
 
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
 
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
 
-  test("handle-known faces are keyed by their own handle, never merged across handles by clustering; handle-less faces still fall back to Person N", async () => {
-    // single.jpg: one file, one handle, one new person -> named "@nze.kookie".
-    // multiA.jpg + multiB.jpg: two DIFFERENT handles' faces land in the
-    // *same* DBSCAN cluster (simulating the real jumbling bug — two
-    // people from different accounts' videos clustering as one person by
-    // embedding similarity) -> must still split into two separate
-    // handle-keyed persons, not merge or fall back to an ambiguous name.
-    // nohandle.jpg: no sourceHandle (e.g. a file dropped into
-    // ROLLCALL_MEDIA_DIR directly, not downloaded via /tiktok/download) ->
-    // still resolved by clustering, falls back to Person N as before.
-    // partialA.jpg (handled) + partialB.jpg (no handle) land in the same
-    // cluster -> partialA peels off to its own @carol person regardless of
-    // cluster membership; partialB is left as a handle-less singleton,
-    // resolved by clustering same as nohandle.jpg.
-    fs.writeFileSync(path.join(mediaDir, "single.jpg"), "bytes");
-    fs.writeFileSync(path.join(mediaDir, "multiA.jpg"), "bytes");
-    fs.writeFileSync(path.join(mediaDir, "multiB.jpg"), "bytes");
-    fs.writeFileSync(path.join(mediaDir, "nohandle.jpg"), "bytes");
-    fs.writeFileSync(path.join(mediaDir, "partialA.jpg"), "bytes");
-    fs.writeFileSync(path.join(mediaDir, "partialB.jpg"), "bytes");
+    test('handle-known faces are keyed by their own handle, never merged across handles by clustering; handle-less faces still fall back to Person N', async () => {
+        // single.jpg: one file, one handle, one new person -> named "@nze.kookie".
+        // multiA.jpg + multiB.jpg: two DIFFERENT handles' faces land in the
+        // *same* DBSCAN cluster (simulating the real jumbling bug — two
+        // people from different accounts' videos clustering as one person by
+        // embedding similarity) -> must still split into two separate
+        // handle-keyed persons, not merge or fall back to an ambiguous name.
+        // nohandle.jpg: no sourceHandle (e.g. a file dropped into
+        // ROLLCALL_MEDIA_DIR directly, not downloaded via /tiktok/download) ->
+        // still resolved by clustering, falls back to Person N as before.
+        // partialA.jpg (handled) + partialB.jpg (no handle) land in the same
+        // cluster -> partialA peels off to its own @carol person regardless of
+        // cluster membership; partialB is left as a handle-less singleton,
+        // resolved by clustering same as nohandle.jpg.
+        fs.writeFileSync(path.join(mediaDir, 'single.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'multiA.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'multiB.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'nohandle.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'partialA.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'partialB.jpg'), 'bytes');
 
-    const files = [
-      {
-        url: "/media-files/single.jpg",
-        type: "image",
-        sourceHandle: "@nze.kookie",
-      },
-      { url: "/media-files/multiA.jpg", type: "image", sourceHandle: "@alice" },
-      { url: "/media-files/multiB.jpg", type: "image", sourceHandle: "@bob" },
-      { url: "/media-files/nohandle.jpg", type: "image" }, // no sourceHandle at all
-      {
-        url: "/media-files/partialA.jpg",
-        type: "image",
-        sourceHandle: "@carol",
-      },
-      { url: "/media-files/partialB.jpg", type: "image" }, // no sourceHandle
-    ];
+        const files = [
+            {
+                url: '/media-files/single.jpg',
+                type: 'image',
+                sourceHandle: '@nze.kookie',
+            },
+            { url: '/media-files/multiA.jpg', type: 'image', sourceHandle: '@alice' },
+            { url: '/media-files/multiB.jpg', type: 'image', sourceHandle: '@bob' },
+            { url: '/media-files/nohandle.jpg', type: 'image' }, // no sourceHandle at all
+            {
+                url: '/media-files/partialA.jpg',
+                type: 'image',
+                sourceHandle: '@carol',
+            },
+            { url: '/media-files/partialB.jpg', type: 'image' }, // no sourceHandle
+        ];
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn(async (absPath) => ({
-        ok: true,
-        faces: [
-          {
-            x: 0,
-            y: 0,
-            w: 10,
-            h: 10,
-            score: 0.9,
-            embedding: new Array(512).fill(
-              absPath.endsWith("single.jpg")
-                ? 0.1
-                : absPath.endsWith("multiA.jpg")
-                  ? 0.2
-                  : absPath.endsWith("multiB.jpg")
-                    ? 0.3
-                    : absPath.endsWith("nohandle.jpg")
-                      ? 0.4
-                      : absPath.endsWith("partialA.jpg")
-                        ? 0.5
-                        : 0.6,
-            ),
-          },
-        ],
-      })),
-      // Cluster order tracks detection order (single, multiA, multiB,
-      // nohandle, partialA, partialB) -> face indices 0-5. Group
-      // multiA+multiB (1,2) for the mixed-handle case and
-      // partialA+partialB (4,5) for the handle+no-handle case; single
-      // (0) and nohandle (3) each get their own single-face cluster.
-      clusterFaces: jest.fn(async (faces) => ({
-        ok: true,
-        clusters: [
-          { memberIdxs: [0], faceCount: 1, centroid: null },
-          { memberIdxs: [1, 2], faceCount: 2, centroid: null },
-          { memberIdxs: [3], faceCount: 1, centroid: null },
-          { memberIdxs: [4, 5], faceCount: 2, centroid: null },
-        ].filter((c) => c.memberIdxs.every((i) => i < faces.length)),
-        noise: [],
-      })),
-    }));
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn(async (absPath) => ({
+                ok: true,
+                faces: [
+                    {
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        embedding: new Array(512).fill(
+                            absPath.endsWith('single.jpg')
+                                ? 0.1
+                                : absPath.endsWith('multiA.jpg')
+                                  ? 0.2
+                                  : absPath.endsWith('multiB.jpg')
+                                    ? 0.3
+                                    : absPath.endsWith('nohandle.jpg')
+                                      ? 0.4
+                                      : absPath.endsWith('partialA.jpg')
+                                        ? 0.5
+                                        : 0.6,
+                        ),
+                    },
+                ],
+            })),
+            // Cluster order tracks detection order (single, multiA, multiB,
+            // nohandle, partialA, partialB) -> face indices 0-5. Group
+            // multiA+multiB (1,2) for the mixed-handle case and
+            // partialA+partialB (4,5) for the handle+no-handle case; single
+            // (0) and nohandle (3) each get their own single-face cluster.
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: [
+                    { memberIdxs: [0], faceCount: 1, centroid: null },
+                    { memberIdxs: [1, 2], faceCount: 2, centroid: null },
+                    { memberIdxs: [3], faceCount: 1, centroid: null },
+                    { memberIdxs: [4, 5], faceCount: 2, centroid: null },
+                ].filter((c) => c.memberIdxs.every((i) => i < faces.length)),
+                noise: [],
+            })),
+        }));
 
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex(files);
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex(files);
 
-    const persons = faceIndexer.getPersons();
-    // single, alice, bob, carol, nohandle, partialB -> 6 distinct persons,
-    // not 4: the old test's "ambiguous mixed-handle cluster" and
-    // "handle+no-handle cluster" cases no longer collapse into one shared
-    // fallback person each.
-    expect(persons).toHaveLength(6);
-    const byMediaUrl = (url) => persons.find((p) => p.mediaUrls.includes(url));
+        const persons = faceIndexer.getPersons();
+        // single, alice, bob, carol, nohandle, partialB -> 6 distinct persons,
+        // not 4: the old test's "ambiguous mixed-handle cluster" and
+        // "handle+no-handle cluster" cases no longer collapse into one shared
+        // fallback person each.
+        expect(persons).toHaveLength(6);
+        const byMediaUrl = (url) => persons.find((p) => p.mediaUrls.includes(url));
 
-    expect(byMediaUrl("/media-files/single.jpg").name).toBe("@nze.kookie");
-    expect(byMediaUrl("/media-files/single.jpg").sourceHandles).toEqual([
-      "@nze.kookie",
-    ]);
+        expect(byMediaUrl('/media-files/single.jpg').name).toBe('@nze.kookie');
+        expect(byMediaUrl('/media-files/single.jpg').sourceHandles).toEqual(['@nze.kookie']);
 
-    // The actual bug fix: two handles DBSCAN clustered together must still
-    // end up as two separate persons, each named after its own handle.
-    expect(byMediaUrl("/media-files/multiA.jpg").name).toBe("@alice");
-    expect(byMediaUrl("/media-files/multiB.jpg").name).toBe("@bob");
-    expect(byMediaUrl("/media-files/multiA.jpg").id).not.toBe(
-      byMediaUrl("/media-files/multiB.jpg").id,
-    );
-    expect(byMediaUrl("/media-files/multiA.jpg").sourceHandles).toEqual([
-      "@alice",
-    ]);
-    expect(byMediaUrl("/media-files/multiB.jpg").sourceHandles).toEqual([
-      "@bob",
-    ]);
+        // The actual bug fix: two handles DBSCAN clustered together must still
+        // end up as two separate persons, each named after its own handle.
+        expect(byMediaUrl('/media-files/multiA.jpg').name).toBe('@alice');
+        expect(byMediaUrl('/media-files/multiB.jpg').name).toBe('@bob');
+        expect(byMediaUrl('/media-files/multiA.jpg').id).not.toBe(
+            byMediaUrl('/media-files/multiB.jpg').id,
+        );
+        expect(byMediaUrl('/media-files/multiA.jpg').sourceHandles).toEqual(['@alice']);
+        expect(byMediaUrl('/media-files/multiB.jpg').sourceHandles).toEqual(['@bob']);
 
-    expect(byMediaUrl("/media-files/nohandle.jpg").name).toMatch(
-      /^Person \d+$/,
-    );
-    expect(byMediaUrl("/media-files/nohandle.jpg").sourceHandles).toEqual([]);
+        expect(byMediaUrl('/media-files/nohandle.jpg').name).toMatch(/^Person \d+$/);
+        expect(byMediaUrl('/media-files/nohandle.jpg').sourceHandles).toEqual([]);
 
-    // partialA (handled) peels off to its own @carol person even though it
-    // shared a DBSCAN cluster with the handle-less partialB.
-    expect(byMediaUrl("/media-files/partialA.jpg").name).toBe("@carol");
-    expect(byMediaUrl("/media-files/partialA.jpg").sourceHandles).toEqual([
-      "@carol",
-    ]);
-    expect(byMediaUrl("/media-files/partialA.jpg").id).not.toBe(
-      byMediaUrl("/media-files/partialB.jpg").id,
-    );
-    expect(byMediaUrl("/media-files/partialB.jpg").name).toMatch(
-      /^Person \d+$/,
-    );
-    expect(byMediaUrl("/media-files/partialB.jpg").sourceHandles).toEqual([]);
-  });
+        // partialA (handled) peels off to its own @carol person even though it
+        // shared a DBSCAN cluster with the handle-less partialB.
+        expect(byMediaUrl('/media-files/partialA.jpg').name).toBe('@carol');
+        expect(byMediaUrl('/media-files/partialA.jpg').sourceHandles).toEqual(['@carol']);
+        expect(byMediaUrl('/media-files/partialA.jpg').id).not.toBe(
+            byMediaUrl('/media-files/partialB.jpg').id,
+        );
+        expect(byMediaUrl('/media-files/partialB.jpg').name).toMatch(/^Person \d+$/);
+        expect(byMediaUrl('/media-files/partialB.jpg').sourceHandles).toEqual([]);
+    });
 
-  test("a partially-handled DBSCAN cluster's leftover person gets aggregates from the surviving faces, not the raw cluster", async () => {
-    // Regression: cluster.faceCount/cluster.centroid describe DBSCAN's
-    // *unfiltered* membership (both faces below). Once dave.jpg (handled)
-    // is peeled off to its own @dave person, the handle-less leftover
-    // person's faceCount/centroid must come from stranger.jpg alone — using
-    // the raw cluster values would report an inflated count (2 instead of
-    // 1) and a centroid still blended with a face that no longer belongs
-    // to this person at all.
-    fs.writeFileSync(path.join(mediaDir, "dave.jpg"), "bytes");
-    fs.writeFileSync(path.join(mediaDir, "stranger.jpg"), "bytes");
+    test("a partially-handled DBSCAN cluster's leftover person gets aggregates from the surviving faces, not the raw cluster", async () => {
+        // Regression: cluster.faceCount/cluster.centroid describe DBSCAN's
+        // *unfiltered* membership (both faces below). Once dave.jpg (handled)
+        // is peeled off to its own @dave person, the handle-less leftover
+        // person's faceCount/centroid must come from stranger.jpg alone — using
+        // the raw cluster values would report an inflated count (2 instead of
+        // 1) and a centroid still blended with a face that no longer belongs
+        // to this person at all.
+        fs.writeFileSync(path.join(mediaDir, 'dave.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'stranger.jpg'), 'bytes');
 
-    const files = [
-      { url: "/media-files/dave.jpg", type: "image", sourceHandle: "@dave" },
-      { url: "/media-files/stranger.jpg", type: "image" }, // no handle
-    ];
+        const files = [
+            { url: '/media-files/dave.jpg', type: 'image', sourceHandle: '@dave' },
+            { url: '/media-files/stranger.jpg', type: 'image' }, // no handle
+        ];
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn(async (absPath) => ({
-        ok: true,
-        faces: [
-          {
-            x: 0,
-            y: 0,
-            w: 10,
-            h: 10,
-            score: 0.9,
-            embedding: new Array(512).fill(absPath.endsWith("dave.jpg") ? 0.1 : 0.3),
-          },
-        ],
-      })),
-      // face 0 = dave.jpg, face 1 = stranger.jpg — DBSCAN put them in the
-      // SAME cluster (simulating them looking alike), with faceCount/
-      // centroid describing both faces together.
-      clusterFaces: jest.fn(async (faces) => ({
-        ok: true,
-        clusters: [
-          { memberIdxs: [0, 1], faceCount: 2, centroid: new Array(512).fill(0.9) },
-        ].filter((c) => c.memberIdxs.every((i) => i < faces.length)),
-        noise: [],
-      })),
-    }));
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn(async (absPath) => ({
+                ok: true,
+                faces: [
+                    {
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        embedding: new Array(512).fill(absPath.endsWith('dave.jpg') ? 0.1 : 0.3),
+                    },
+                ],
+            })),
+            // face 0 = dave.jpg, face 1 = stranger.jpg — DBSCAN put them in the
+            // SAME cluster (simulating them looking alike), with faceCount/
+            // centroid describing both faces together.
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: [
+                    { memberIdxs: [0, 1], faceCount: 2, centroid: new Array(512).fill(0.9) },
+                ].filter((c) => c.memberIdxs.every((i) => i < faces.length)),
+                noise: [],
+            })),
+        }));
 
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex(files);
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex(files);
 
-    const persons = faceIndexer.getPersons();
-    const dave = persons.find((p) => p.mediaUrls.includes("/media-files/dave.jpg"));
-    const stranger = persons.find((p) => p.mediaUrls.includes("/media-files/stranger.jpg"));
+        const persons = faceIndexer.getPersons();
+        const dave = persons.find((p) => p.mediaUrls.includes('/media-files/dave.jpg'));
+        const stranger = persons.find((p) => p.mediaUrls.includes('/media-files/stranger.jpg'));
 
-    expect(dave.id).not.toBe(stranger.id);
-    expect(dave.name).toBe("@dave");
-    // The bug: without filtering, this would be 2 (the raw cluster's
-    // faceCount) instead of 1 (stranger.jpg's own single face).
-    expect(stranger.count).toBe(1);
-    expect(stranger.name).toMatch(/^Person \d+$/);
-  });
+        expect(dave.id).not.toBe(stranger.id);
+        expect(dave.name).toBe('@dave');
+        // The bug: without filtering, this would be 2 (the raw cluster's
+        // faceCount) instead of 1 (stranger.jpg's own single face).
+        expect(stranger.count).toBe(1);
+        expect(stranger.name).toMatch(/^Person \d+$/);
+    });
 
-  test("a handle owner's identity survives a foreign-handle face being manually pinned onto them", async () => {
-    // Regression: recomputePersonFromFaces() (run by reassignFace()/the
-    // pinned-face reattach pass) recomputes sourceHandles from a person's
-    // *current* full face set — so pinning an @bob face onto @alice's
-    // person pushes her sourceHandles to ["@alice", "@bob"]. If the
-    // handle-group loop matched old persons by sourceHandles.length === 1,
-    // @alice would silently lose her identity (id/name/jid) on the very
-    // next rebuild, replaced by a brand-new person for the same handle.
-    fs.writeFileSync(path.join(mediaDir, "alice.jpg"), "bytes");
-    fs.writeFileSync(path.join(mediaDir, "bob-pinned.jpg"), "bytes");
+    test("a handle owner's identity survives a foreign-handle face being manually pinned onto them", async () => {
+        // Regression: recomputePersonFromFaces() (run by reassignFace()/the
+        // pinned-face reattach pass) recomputes sourceHandles from a person's
+        // *current* full face set — so pinning an @bob face onto @alice's
+        // person pushes her sourceHandles to ["@alice", "@bob"]. If the
+        // handle-group loop matched old persons by sourceHandles.length === 1,
+        // @alice would silently lose her identity (id/name/jid) on the very
+        // next rebuild, replaced by a brand-new person for the same handle.
+        fs.writeFileSync(path.join(mediaDir, 'alice.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'bob-pinned.jpg'), 'bytes');
 
-    const oldIndexFile = path.join(dataDir, "rollcall-index.json");
-    fs.writeFileSync(
-      oldIndexFile,
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        persons: [
-          {
-            id: "person_alice",
-            name: "@alice",
-            nameSource: "default",
-            mediaUrls: ["/media-files/alice.jpg", "/media-files/bob-pinned.jpg"],
-            centroid: new Array(512).fill(0.1),
-            faceCount: 2,
-            identityHandle: "@alice",
-            // Contaminated by an earlier pin, exactly as recomputePersonFromFaces()
-            // would leave it — this is the field the fix must NOT rely on.
-            sourceHandles: ["@alice", "@bob"],
-          },
-        ],
-        faces: [
-          {
-            id: "face_alice",
-            mediaUrl: "/media-files/alice.jpg",
-            embedding: new Array(512).fill(0.1),
-            sourceHandle: "@alice",
-            personId: "person_alice",
-            pinnedPersonId: null,
-          },
-          {
-            id: "face_bob_pinned",
-            mediaUrl: "/media-files/bob-pinned.jpg",
-            embedding: new Array(512).fill(0.7),
-            sourceHandle: "@bob",
-            personId: "person_alice",
-            pinnedPersonId: "person_alice",
-          },
-        ],
-        indexed: [],
-        indexedUrls: [],
-      }),
-    );
+        const oldIndexFile = path.join(dataDir, 'rollcall-index.json');
+        fs.writeFileSync(
+            oldIndexFile,
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                persons: [
+                    {
+                        id: 'person_alice',
+                        name: '@alice',
+                        nameSource: 'default',
+                        mediaUrls: ['/media-files/alice.jpg', '/media-files/bob-pinned.jpg'],
+                        centroid: new Array(512).fill(0.1),
+                        faceCount: 2,
+                        identityHandle: '@alice',
+                        // Contaminated by an earlier pin, exactly as recomputePersonFromFaces()
+                        // would leave it — this is the field the fix must NOT rely on.
+                        sourceHandles: ['@alice', '@bob'],
+                    },
+                ],
+                faces: [
+                    {
+                        id: 'face_alice',
+                        mediaUrl: '/media-files/alice.jpg',
+                        embedding: new Array(512).fill(0.1),
+                        sourceHandle: '@alice',
+                        personId: 'person_alice',
+                        pinnedPersonId: null,
+                    },
+                    {
+                        id: 'face_bob_pinned',
+                        mediaUrl: '/media-files/bob-pinned.jpg',
+                        embedding: new Array(512).fill(0.7),
+                        sourceHandle: '@bob',
+                        personId: 'person_alice',
+                        pinnedPersonId: 'person_alice',
+                    },
+                ],
+                indexed: [],
+                indexedUrls: [],
+            }),
+        );
 
-    // Re-feed alice.jpg this rebuild (a rescan re-detects it same as any
-    // other file) — bob-pinned.jpg is NOT re-fed: it's already indexed, so
-    // a real rescan wouldn't re-run detection on it either; its pinned face
-    // record from the old index carries it into this rebuild via allFaces.
-    const files = [{ url: "/media-files/alice.jpg", type: "image", sourceHandle: "@alice" }];
+        // Re-feed alice.jpg this rebuild (a rescan re-detects it same as any
+        // other file) — bob-pinned.jpg is NOT re-fed: it's already indexed, so
+        // a real rescan wouldn't re-run detection on it either; its pinned face
+        // record from the old index carries it into this rebuild via allFaces.
+        const files = [{ url: '/media-files/alice.jpg', type: 'image', sourceHandle: '@alice' }];
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn(async () => ({
-        ok: true,
-        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.1) }],
-      })),
-      clusterFaces: jest.fn(async (faces) => ({
-        ok: true,
-        clusters: [{ memberIdxs: [0], faceCount: 1, centroid: new Array(512).fill(0.1) }].filter(
-          (c) => c.memberIdxs.every((i) => i < faces.length),
-        ),
-        noise: [],
-      })),
-    }));
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn(async () => ({
+                ok: true,
+                faces: [
+                    { x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.1) },
+                ],
+            })),
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: [
+                    { memberIdxs: [0], faceCount: 1, centroid: new Array(512).fill(0.1) },
+                ].filter((c) => c.memberIdxs.every((i) => i < faces.length)),
+                noise: [],
+            })),
+        }));
 
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex(files);
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex(files);
 
-    const persons = faceIndexer.getPersons();
-    const alice = persons.find((p) => p.id === "person_alice");
+        const persons = faceIndexer.getPersons();
+        const alice = persons.find((p) => p.id === 'person_alice');
 
-    // The bug: without identityHandle, this would come back as a
-    // brand-new person id/name for @alice instead of the same one.
-    expect(alice).toBeTruthy();
-    expect(alice.name).toBe("@alice");
-    expect(alice.mediaUrls).toEqual(
-      expect.arrayContaining(["/media-files/alice.jpg", "/media-files/bob-pinned.jpg"]),
-    );
-  });
+        // The bug: without identityHandle, this would come back as a
+        // brand-new person id/name for @alice instead of the same one.
+        expect(alice).toBeTruthy();
+        expect(alice.name).toBe('@alice');
+        expect(alice.mediaUrls).toEqual(
+            expect.arrayContaining(['/media-files/alice.jpg', '/media-files/bob-pinned.jpg']),
+        );
+    });
 
-  test("a handle-less person survives a handle-bearing face being manually pinned onto them", async () => {
-    // Mirror of the previous test, other direction: pinning an @carl face
-    // onto an otherwise handle-less person (Pat, a genuine "Person N"
-    // default-named identity) pushes her sourceHandles to length 1
-    // (["@carl"]) via recomputePersonFromFaces() — even though she's not a
-    // handle owner at all. Matching old persons on sourceHandles.length===1
-    // would have wrongly excluded her from oldPersonsForClustering, so her
-    // own remaining handle-less face could never re-match her again.
-    fs.writeFileSync(path.join(mediaDir, "pat.jpg"), "bytes");
-    fs.writeFileSync(path.join(mediaDir, "carl-pinned.jpg"), "bytes");
+    test('a handle-less person survives a handle-bearing face being manually pinned onto them', async () => {
+        // Mirror of the previous test, other direction: pinning an @carl face
+        // onto an otherwise handle-less person (Pat, a genuine "Person N"
+        // default-named identity) pushes her sourceHandles to length 1
+        // (["@carl"]) via recomputePersonFromFaces() — even though she's not a
+        // handle owner at all. Matching old persons on sourceHandles.length===1
+        // would have wrongly excluded her from oldPersonsForClustering, so her
+        // own remaining handle-less face could never re-match her again.
+        fs.writeFileSync(path.join(mediaDir, 'pat.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'carl-pinned.jpg'), 'bytes');
 
-    const oldIndexFile = path.join(dataDir, "rollcall-index.json");
-    fs.writeFileSync(
-      oldIndexFile,
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        persons: [
-          {
-            id: "person_pat",
-            name: "Person 1",
-            nameSource: "default",
-            mediaUrls: ["/media-files/pat.jpg", "/media-files/carl-pinned.jpg"],
-            centroid: new Array(512).fill(0.4),
-            faceCount: 2,
-            identityHandle: null,
-            // Contaminated by an earlier pin, exactly as recomputePersonFromFaces()
-            // would leave it — length 1, which the old buggy predicate
-            // would have misread as "already a clean handle owner".
-            sourceHandles: ["@carl"],
-          },
-        ],
-        faces: [
-          {
-            id: "face_carl_pinned",
-            mediaUrl: "/media-files/carl-pinned.jpg",
-            embedding: new Array(512).fill(0.9),
-            sourceHandle: "@carl",
-            personId: "person_pat",
-            pinnedPersonId: "person_pat",
-          },
-        ],
-        indexed: [],
-        indexedUrls: [],
-      }),
-    );
+        const oldIndexFile = path.join(dataDir, 'rollcall-index.json');
+        fs.writeFileSync(
+            oldIndexFile,
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                persons: [
+                    {
+                        id: 'person_pat',
+                        name: 'Person 1',
+                        nameSource: 'default',
+                        mediaUrls: ['/media-files/pat.jpg', '/media-files/carl-pinned.jpg'],
+                        centroid: new Array(512).fill(0.4),
+                        faceCount: 2,
+                        identityHandle: null,
+                        // Contaminated by an earlier pin, exactly as recomputePersonFromFaces()
+                        // would leave it — length 1, which the old buggy predicate
+                        // would have misread as "already a clean handle owner".
+                        sourceHandles: ['@carl'],
+                    },
+                ],
+                faces: [
+                    {
+                        id: 'face_carl_pinned',
+                        mediaUrl: '/media-files/carl-pinned.jpg',
+                        embedding: new Array(512).fill(0.9),
+                        sourceHandle: '@carl',
+                        personId: 'person_pat',
+                        pinnedPersonId: 'person_pat',
+                    },
+                ],
+                indexed: [],
+                indexedUrls: [],
+            }),
+        );
 
-    const files = [{ url: "/media-files/pat.jpg", type: "image" }]; // no handle
+        const files = [{ url: '/media-files/pat.jpg', type: 'image' }]; // no handle
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      // Same embedding as @pat's stored centroid — distance 0, well inside
-      // eps, so the embedding-distance phase matches her IF she's actually
-      // in the candidate pool.
-      detectFaces: jest.fn(async () => ({
-        ok: true,
-        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.4) }],
-      })),
-      clusterFaces: jest.fn(async (faces) => ({
-        ok: true,
-        clusters: [{ memberIdxs: [0], faceCount: 1, centroid: new Array(512).fill(0.4) }].filter(
-          (c) => c.memberIdxs.every((i) => i < faces.length),
-        ),
-        noise: [],
-      })),
-    }));
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            // Same embedding as @pat's stored centroid — distance 0, well inside
+            // eps, so the embedding-distance phase matches her IF she's actually
+            // in the candidate pool.
+            detectFaces: jest.fn(async () => ({
+                ok: true,
+                faces: [
+                    { x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.4) },
+                ],
+            })),
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: [
+                    { memberIdxs: [0], faceCount: 1, centroid: new Array(512).fill(0.4) },
+                ].filter((c) => c.memberIdxs.every((i) => i < faces.length)),
+                noise: [],
+            })),
+        }));
 
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex(files);
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex(files);
 
-    const persons = faceIndexer.getPersons();
-    const pat = persons.find((p) => p.id === "person_pat");
+        const persons = faceIndexer.getPersons();
+        const pat = persons.find((p) => p.id === 'person_pat');
 
-    // The bug: without identityHandle-based exclusion, Pat would have been
-    // wrongly dropped from the clustering candidate pool and come back as
-    // a brand-new person instead of the same "Person 1".
-    expect(pat).toBeTruthy();
-    expect(pat.name).toBe("Person 1");
-    expect(pat.mediaUrls).toEqual(
-      expect.arrayContaining(["/media-files/pat.jpg", "/media-files/carl-pinned.jpg"]),
-    );
-  });
+        // The bug: without identityHandle-based exclusion, Pat would have been
+        // wrongly dropped from the clustering candidate pool and come back as
+        // a brand-new person instead of the same "Person 1".
+        expect(pat).toBeTruthy();
+        expect(pat.name).toBe('Person 1');
+        expect(pat.mediaUrls).toEqual(
+            expect.arrayContaining(['/media-files/pat.jpg', '/media-files/carl-pinned.jpg']),
+        );
+    });
 
-  test("an old person that was already a clean single handle is never re-matched by handle-less clustering", async () => {
-    // Regression for the back-door contamination path: matchExistingPerson()
-    // has no handle awareness, so without excluding handle-keyed old
-    // persons from its candidate pool, a handle-less face whose embedding
-    // happens to land close to an existing @carol's stored centroid could
-    // get matched onto her person id directly via the ordinary
-    // embedding-distance phase — re-contaminating an already-clean
-    // handle-keyed person with an unrelated stranger's face.
-    //
-    // Deliberately no carol.jpg in this rebuild's own files: her own face
-    // re-matching her own old person (the ordinary, correct case) already
-    // claims her id before a handle-less cluster ever gets a turn — that
-    // claimed-set ordering would mask the exact bug this covers, so this
-    // isolates it by making the handle-less stranger the *only* candidate
-    // that ever gets to consider matching her.
-    fs.writeFileSync(path.join(mediaDir, "stranger.jpg"), "bytes");
+    test('an old person that was already a clean single handle is never re-matched by handle-less clustering', async () => {
+        // Regression for the back-door contamination path: matchExistingPerson()
+        // has no handle awareness, so without excluding handle-keyed old
+        // persons from its candidate pool, a handle-less face whose embedding
+        // happens to land close to an existing @carol's stored centroid could
+        // get matched onto her person id directly via the ordinary
+        // embedding-distance phase — re-contaminating an already-clean
+        // handle-keyed person with an unrelated stranger's face.
+        //
+        // Deliberately no carol.jpg in this rebuild's own files: her own face
+        // re-matching her own old person (the ordinary, correct case) already
+        // claims her id before a handle-less cluster ever gets a turn — that
+        // claimed-set ordering would mask the exact bug this covers, so this
+        // isolates it by making the handle-less stranger the *only* candidate
+        // that ever gets to consider matching her.
+        fs.writeFileSync(path.join(mediaDir, 'stranger.jpg'), 'bytes');
 
-    const oldIndexFile = path.join(dataDir, "rollcall-index.json");
-    fs.writeFileSync(
-      oldIndexFile,
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        persons: [
-          {
-            id: "person_carol",
-            name: "@carol",
-            nameSource: "default",
-            mediaUrls: ["/media-files/carol.jpg"],
-            centroid: new Array(512).fill(0.5),
-            faceCount: 1,
-            identityHandle: "@carol",
-            sourceHandles: ["@carol"],
-          },
-        ],
-        faces: [],
-        indexed: [],
-        indexedUrls: [],
-      }),
-    );
+        const oldIndexFile = path.join(dataDir, 'rollcall-index.json');
+        fs.writeFileSync(
+            oldIndexFile,
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                persons: [
+                    {
+                        id: 'person_carol',
+                        name: '@carol',
+                        nameSource: 'default',
+                        mediaUrls: ['/media-files/carol.jpg'],
+                        centroid: new Array(512).fill(0.5),
+                        faceCount: 1,
+                        identityHandle: '@carol',
+                        sourceHandles: ['@carol'],
+                    },
+                ],
+                faces: [],
+                indexed: [],
+                indexedUrls: [],
+            }),
+        );
 
-    const files = [{ url: "/media-files/stranger.jpg", type: "image" }]; // no handle
+        const files = [{ url: '/media-files/stranger.jpg', type: 'image' }]; // no handle
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      // Same embedding as @carol's stored centroid on purpose — distance 0,
-      // well inside the default eps — so matchExistingPerson()'s
-      // embedding-distance phase would trip if @carol were ever allowed
-      // into its candidate pool for this handle-less cluster.
-      detectFaces: jest.fn(async () => ({
-        ok: true,
-        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.5) }],
-      })),
-      clusterFaces: jest.fn(async (faces) => ({
-        ok: true,
-        clusters: [{ memberIdxs: [0], faceCount: 1, centroid: new Array(512).fill(0.5) }].filter(
-          (c) => c.memberIdxs.every((i) => i < faces.length),
-        ),
-        noise: [],
-      })),
-    }));
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            // Same embedding as @carol's stored centroid on purpose — distance 0,
+            // well inside the default eps — so matchExistingPerson()'s
+            // embedding-distance phase would trip if @carol were ever allowed
+            // into its candidate pool for this handle-less cluster.
+            detectFaces: jest.fn(async () => ({
+                ok: true,
+                faces: [
+                    { x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.5) },
+                ],
+            })),
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: [
+                    { memberIdxs: [0], faceCount: 1, centroid: new Array(512).fill(0.5) },
+                ].filter((c) => c.memberIdxs.every((i) => i < faces.length)),
+                noise: [],
+            })),
+        }));
 
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex(files);
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex(files);
 
-    const persons = faceIndexer.getPersons();
-    expect(persons).toHaveLength(1);
-    const [stranger] = persons;
+        const persons = faceIndexer.getPersons();
+        expect(persons).toHaveLength(1);
+        const [stranger] = persons;
 
-    // The bug: without excluding handle-keyed old persons from the
-    // clustering candidate pool, this would come back as id "person_carol"
-    // with @carol's name/sourceHandles instead of a fresh identity.
-    expect(stranger.id).not.toBe("person_carol");
-    expect(stranger.name).not.toBe("@carol");
-    expect(stranger.mediaUrls).toEqual(["/media-files/stranger.jpg"]);
-    expect(stranger.sourceHandles).toEqual([]);
-  });
+        // The bug: without excluding handle-keyed old persons from the
+        // clustering candidate pool, this would come back as id "person_carol"
+        // with @carol's name/sourceHandles instead of a fresh identity.
+        expect(stranger.id).not.toBe('person_carol');
+        expect(stranger.name).not.toBe('@carol');
+        expect(stranger.mediaUrls).toEqual(['/media-files/stranger.jpg']);
+        expect(stranger.sourceHandles).toEqual([]);
+    });
 
-  test("reads the handle from file.author.handle too, not just file.sourceHandle", async () => {
-    // mediaScanner.js's scanMediaDir() (the /index-faces rescan path) hands
-    // indexFile() a nested file.author.handle via mediaMeta.applyMediaMeta()
-    // — a different shape than tiktokDownload.js's onDownloaded hook, which
-    // sets a flat file.sourceHandle instead (covered by the test above).
-    // Both must resolve to the same handle so a rescan doesn't lose
-    // attribution a fresh download would have kept.
-    fs.writeFileSync(path.join(mediaDir, "rescanned.jpg"), "bytes");
+    test('reads the handle from file.author.handle too, not just file.sourceHandle', async () => {
+        // mediaScanner.js's scanMediaDir() (the /index-faces rescan path) hands
+        // indexFile() a nested file.author.handle via mediaMeta.applyMediaMeta()
+        // — a different shape than tiktokDownload.js's onDownloaded hook, which
+        // sets a flat file.sourceHandle instead (covered by the test above).
+        // Both must resolve to the same handle so a rescan doesn't lose
+        // attribution a fresh download would have kept.
+        fs.writeFileSync(path.join(mediaDir, 'rescanned.jpg'), 'bytes');
 
-    const files = [
-      {
-        url: "/media-files/rescanned.jpg",
-        type: "image",
-        author: { name: "Kookie", handle: "@nze.kookie", avatarUrl: null },
-      },
-    ];
+        const files = [
+            {
+                url: '/media-files/rescanned.jpg',
+                type: 'image',
+                author: { name: 'Kookie', handle: '@nze.kookie', avatarUrl: null },
+            },
+        ];
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn(async () => ({
-        ok: true,
-        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.1) }],
-      })),
-      clusterFaces: jest.fn(async (faces) => ({
-        ok: true,
-        clusters: [{ memberIdxs: [0], faceCount: 1, centroid: null }].filter(
-          (c) => c.memberIdxs.every((i) => i < faces.length),
-        ),
-        noise: [],
-      })),
-    }));
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn(async () => ({
+                ok: true,
+                faces: [
+                    { x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.1) },
+                ],
+            })),
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: [{ memberIdxs: [0], faceCount: 1, centroid: null }].filter((c) =>
+                    c.memberIdxs.every((i) => i < faces.length),
+                ),
+                noise: [],
+            })),
+        }));
 
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex(files);
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex(files);
 
-    const persons = faceIndexer.getPersons();
-    expect(persons).toHaveLength(1);
-    expect(persons[0].name).toBe("@nze.kookie");
-    expect(persons[0].sourceHandles).toEqual(["@nze.kookie"]);
-  });
+        const persons = faceIndexer.getPersons();
+        expect(persons).toHaveLength(1);
+        expect(persons[0].name).toBe('@nze.kookie');
+        expect(persons[0].sourceHandles).toEqual(['@nze.kookie']);
+    });
 });
 
-describe("deleteMediaFile", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
+describe('deleteMediaFile', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
 
-  let mediaDir;
-  let dataDir;
-  let origEnv;
+    let mediaDir;
+    let dataDir;
+    let origEnv;
 
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
 
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
 
-  const embedding = (fill) => Array(512).fill(fill);
+    const embedding = (fill) => Array(512).fill(fill);
 
-  // Two files clustered onto the same person (multi.jpg + solo-a.jpg), and
-  // a second person with only one file (solo-b.jpg) — set up directly as a
-  // rollcall-index.json fixture (same pattern as the describe blocks above)
-  // rather than going through buildIndex()/rebuildPersons(), since this is
-  // testing deleteMediaFile()'s own bookkeeping, not clustering.
-  function seedIndex() {
-    fs.writeFileSync(path.join(mediaDir, "multi.jpg"), "bytes");
-    fs.writeFileSync(path.join(mediaDir, "solo-a.jpg"), "bytes");
-    fs.writeFileSync(path.join(mediaDir, "solo-b.jpg"), "bytes");
+    // Two files clustered onto the same person (multi.jpg + solo-a.jpg), and
+    // a second person with only one file (solo-b.jpg) — set up directly as a
+    // rollcall-index.json fixture (same pattern as the describe blocks above)
+    // rather than going through buildIndex()/rebuildPersons(), since this is
+    // testing deleteMediaFile()'s own bookkeeping, not clustering.
+    function seedIndex() {
+        fs.writeFileSync(path.join(mediaDir, 'multi.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'solo-a.jpg'), 'bytes');
+        fs.writeFileSync(path.join(mediaDir, 'solo-b.jpg'), 'bytes');
 
-    const facesDir = path.join(dataDir, ".rollcall");
-    fs.mkdirSync(facesDir, { recursive: true });
-    fs.writeFileSync(path.join(facesDir, "face-multi.jpg"), "crop");
-    fs.writeFileSync(path.join(facesDir, "face-solo-a.jpg"), "crop");
-    fs.writeFileSync(path.join(facesDir, "face-solo-b.jpg"), "crop");
-    fs.writeFileSync(path.join(facesDir, "personA.jpg"), "crop");
-    fs.writeFileSync(path.join(facesDir, "personB.jpg"), "crop");
+        const facesDir = path.join(dataDir, '.rollcall');
+        fs.mkdirSync(facesDir, { recursive: true });
+        fs.writeFileSync(path.join(facesDir, 'face-multi.jpg'), 'crop');
+        fs.writeFileSync(path.join(facesDir, 'face-solo-a.jpg'), 'crop');
+        fs.writeFileSync(path.join(facesDir, 'face-solo-b.jpg'), 'crop');
+        fs.writeFileSync(path.join(facesDir, 'personA.jpg'), 'crop');
+        fs.writeFileSync(path.join(facesDir, 'personB.jpg'), 'crop');
 
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: ["hash-multi", "hash-solo-a", "hash-solo-b"],
-        indexedUrls: [
-          "/media-files/multi.jpg",
-          "/media-files/solo-a.jpg",
-          "/media-files/solo-b.jpg",
-        ],
-        faces: [
-          {
-            id: "face1",
-            mediaUrl: "/media-files/multi.jpg",
-            personId: "personA",
-            embedding: embedding(0.1),
-            qualityScore: 0.9,
-            cropUrl: "/api/media/face/face-multi.jpg",
-          },
-          {
-            id: "face2",
-            mediaUrl: "/media-files/solo-a.jpg",
-            personId: "personA",
-            embedding: embedding(0.2),
-            qualityScore: 0.5,
-            cropUrl: "/api/media/face/face-solo-a.jpg",
-          },
-          {
-            id: "face3",
-            mediaUrl: "/media-files/solo-b.jpg",
-            personId: "personB",
-            embedding: embedding(0.9),
-            qualityScore: 0.7,
-            cropUrl: "/api/media/face/face-solo-b.jpg",
-          },
-        ],
-        persons: [
-          {
-            id: "personA",
-            name: "Alice",
-            faceUrl: "/api/media/face/personA.jpg",
-            mediaUrls: ["/media-files/multi.jpg", "/media-files/solo-a.jpg"],
-            faceCount: 2,
-          },
-          {
-            id: "personB",
-            name: "Bob",
-            faceUrl: "/api/media/face/personB.jpg",
-            mediaUrls: ["/media-files/solo-b.jpg"],
-            faceCount: 1,
-          },
-        ],
-      }),
-    );
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: ['hash-multi', 'hash-solo-a', 'hash-solo-b'],
+                indexedUrls: [
+                    '/media-files/multi.jpg',
+                    '/media-files/solo-a.jpg',
+                    '/media-files/solo-b.jpg',
+                ],
+                faces: [
+                    {
+                        id: 'face1',
+                        mediaUrl: '/media-files/multi.jpg',
+                        personId: 'personA',
+                        embedding: embedding(0.1),
+                        qualityScore: 0.9,
+                        cropUrl: '/api/media/face/face-multi.jpg',
+                    },
+                    {
+                        id: 'face2',
+                        mediaUrl: '/media-files/solo-a.jpg',
+                        personId: 'personA',
+                        embedding: embedding(0.2),
+                        qualityScore: 0.5,
+                        cropUrl: '/api/media/face/face-solo-a.jpg',
+                    },
+                    {
+                        id: 'face3',
+                        mediaUrl: '/media-files/solo-b.jpg',
+                        personId: 'personB',
+                        embedding: embedding(0.9),
+                        qualityScore: 0.7,
+                        cropUrl: '/api/media/face/face-solo-b.jpg',
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'personA',
+                        name: 'Alice',
+                        faceUrl: '/api/media/face/personA.jpg',
+                        mediaUrls: ['/media-files/multi.jpg', '/media-files/solo-a.jpg'],
+                        faceCount: 2,
+                    },
+                    {
+                        id: 'personB',
+                        name: 'Bob',
+                        faceUrl: '/api/media/face/personB.jpg',
+                        mediaUrls: ['/media-files/solo-b.jpg'],
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
 
-    return { facesDir };
-  }
+        return { facesDir };
+    }
 
-  test("deletes the file from disk and its face/index entries, keeping the person alive on remaining faces", () => {
-    const { facesDir } = seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
+    test('deletes the file from disk and its face/index entries, keeping the person alive on remaining faces', () => {
+        const { facesDir } = seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
 
-    const result = faceIndexer.deleteMediaFile("/media-files/multi.jpg");
-    expect(result).toEqual({ ok: true, rel: "multi.jpg" });
-    expect(fs.existsSync(path.join(mediaDir, "multi.jpg"))).toBe(false);
+        const result = faceIndexer.deleteMediaFile('/media-files/multi.jpg');
+        expect(result).toEqual({ ok: true, rel: 'multi.jpg' });
+        expect(fs.existsSync(path.join(mediaDir, 'multi.jpg'))).toBe(false);
 
-    const persons = faceIndexer.getPersons();
-    expect(persons).toHaveLength(2); // personA survives (solo-a.jpg face remains)
-    const alice = persons.find((p) => p.id === "personA");
-    expect(alice.mediaUrls).toEqual(["/media-files/solo-a.jpg"]);
-    expect(alice.count).toBe(1);
+        const persons = faceIndexer.getPersons();
+        expect(persons).toHaveLength(2); // personA survives (solo-a.jpg face remains)
+        const alice = persons.find((p) => p.id === 'personA');
+        expect(alice.mediaUrls).toEqual(['/media-files/solo-a.jpg']);
+        expect(alice.count).toBe(1);
 
-    expect(faceIndexer.getFaceCoverage().indexed).not.toContain(
-      "/media-files/multi.jpg",
-    );
-    expect(faceIndexer.getFaceCoverage().detected).not.toContain(
-      "/media-files/multi.jpg",
-    );
+        expect(faceIndexer.getFaceCoverage().indexed).not.toContain('/media-files/multi.jpg');
+        expect(faceIndexer.getFaceCoverage().detected).not.toContain('/media-files/multi.jpg');
 
-    // The deleted face's own crop file is gone; the surviving face's
-    // crop (still referenced by personA) is untouched.
-    expect(fs.existsSync(path.join(facesDir, "face-multi.jpg"))).toBe(false);
-    expect(fs.existsSync(path.join(facesDir, "face-solo-a.jpg"))).toBe(true);
-  });
+        // The deleted face's own crop file is gone; the surviving face's
+        // crop (still referenced by personA) is untouched.
+        expect(fs.existsSync(path.join(facesDir, 'face-multi.jpg'))).toBe(false);
+        expect(fs.existsSync(path.join(facesDir, 'face-solo-a.jpg'))).toBe(true);
+    });
 
-  test("removes the person entirely (and their face crop) when their last file is deleted", () => {
-    const { facesDir } = seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
+    test('removes the person entirely (and their face crop) when their last file is deleted', () => {
+        const { facesDir } = seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
 
-    const result = faceIndexer.deleteMediaFile("/media-files/solo-b.jpg");
-    expect(result).toEqual({ ok: true, rel: "solo-b.jpg" });
-    expect(fs.existsSync(path.join(mediaDir, "solo-b.jpg"))).toBe(false);
+        const result = faceIndexer.deleteMediaFile('/media-files/solo-b.jpg');
+        expect(result).toEqual({ ok: true, rel: 'solo-b.jpg' });
+        expect(fs.existsSync(path.join(mediaDir, 'solo-b.jpg'))).toBe(false);
 
-    const persons = faceIndexer.getPersons();
-    expect(persons.map((p) => p.id)).toEqual(["personA"]); // personB is gone
-    expect(fs.existsSync(path.join(facesDir, "personB.jpg"))).toBe(false);
-  });
+        const persons = faceIndexer.getPersons();
+        expect(persons.map((p) => p.id)).toEqual(['personA']); // personB is gone
+        expect(fs.existsSync(path.join(facesDir, 'personB.jpg'))).toBe(false);
+    });
 
-  test("rejects a url outside /media-files/ without touching disk or the index", () => {
-    seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
+    test('rejects a url outside /media-files/ without touching disk or the index', () => {
+        seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
 
-    const result = faceIndexer.deleteMediaFile("/etc/passwd");
-    expect(result.ok).toBe(false);
-    expect(result.status).toBe(400);
-    expect(faceIndexer.getPersons()).toHaveLength(2);
-  });
+        const result = faceIndexer.deleteMediaFile('/etc/passwd');
+        expect(result.ok).toBe(false);
+        expect(result.status).toBe(400);
+        expect(faceIndexer.getPersons()).toHaveLength(2);
+    });
 
-  test("is a no-op-safe success for a file that was never indexed (still deletes it from disk)", () => {
-    fs.writeFileSync(path.join(mediaDir, "untracked.jpg"), "bytes");
-    const faceIndexer = require("../lib/faceIndexer");
+    test('is a no-op-safe success for a file that was never indexed (still deletes it from disk)', () => {
+        fs.writeFileSync(path.join(mediaDir, 'untracked.jpg'), 'bytes');
+        const faceIndexer = require('../lib/faceIndexer');
 
-    const result = faceIndexer.deleteMediaFile("/media-files/untracked.jpg");
-    expect(result).toEqual({ ok: true, rel: "untracked.jpg" });
-    expect(fs.existsSync(path.join(mediaDir, "untracked.jpg"))).toBe(false);
-  });
+        const result = faceIndexer.deleteMediaFile('/media-files/untracked.jpg');
+        expect(result).toEqual({ ok: true, rel: 'untracked.jpg' });
+        expect(fs.existsSync(path.join(mediaDir, 'untracked.jpg'))).toBe(false);
+    });
 
-  test("getPersonWithFaces returns the person plus each of their faces' own crop info", () => {
-    seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
+    test("getPersonWithFaces returns the person plus each of their faces' own crop info", () => {
+        seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
 
-    const person = faceIndexer.getPersonWithFaces("personA");
-    expect(person).toMatchObject({ id: "personA", name: "Alice" });
-    expect(person.faces).toEqual([
-      {
-        id: "face1",
-        cropUrl: "/api/media/face/face-multi.jpg",
-        mediaUrl: "/media-files/multi.jpg",
-        qualityScore: 0.9,
-        pinned: false,
-        isCover: false,
-      },
-      {
-        id: "face2",
-        cropUrl: "/api/media/face/face-solo-a.jpg",
-        mediaUrl: "/media-files/solo-a.jpg",
-        qualityScore: 0.5,
-        pinned: false,
-        isCover: false,
-      },
-    ]);
-  });
+        const person = faceIndexer.getPersonWithFaces('personA');
+        expect(person).toMatchObject({ id: 'personA', name: 'Alice' });
+        expect(person.faces).toEqual([
+            {
+                id: 'face1',
+                cropUrl: '/api/media/face/face-multi.jpg',
+                mediaUrl: '/media-files/multi.jpg',
+                qualityScore: 0.9,
+                pinned: false,
+                isCover: false,
+            },
+            {
+                id: 'face2',
+                cropUrl: '/api/media/face/face-solo-a.jpg',
+                mediaUrl: '/media-files/solo-a.jpg',
+                qualityScore: 0.5,
+                pinned: false,
+                isCover: false,
+            },
+        ]);
+    });
 
-  test("getPersonWithFaces returns null for an unknown person id", () => {
-    seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.getPersonWithFaces("nope")).toBeNull();
-  });
+    test('getPersonWithFaces returns null for an unknown person id', () => {
+        seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.getPersonWithFaces('nope')).toBeNull();
+    });
 
-  test("rejectFace removes one face, keeps the person alive on remaining faces, and recomputes their stats/crop", () => {
-    const { facesDir } = seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
+    test('rejectFace removes one face, keeps the person alive on remaining faces, and recomputes their stats/crop', () => {
+        const { facesDir } = seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
 
-    const result = faceIndexer.rejectFace("face2"); // personA's solo-a.jpg face
-    expect(result).toBe(true);
+        const result = faceIndexer.rejectFace('face2'); // personA's solo-a.jpg face
+        expect(result).toBe(true);
 
-    const alice = faceIndexer.getPersons().find((p) => p.id === "personA");
-    expect(alice.count).toBe(1);
-    // solo-a.jpg dropped from mediaUrls — no remaining face of personA's
-    // references it anymore (multi.jpg's face2 has none).
-    expect(alice.mediaUrls).toEqual(["/media-files/multi.jpg"]);
-    expect(faceIndexer.getPersonWithFaces("personA").faces).toEqual([
-      {
-        id: "face1",
-        cropUrl: "/api/media/face/face-multi.jpg",
-        mediaUrl: "/media-files/multi.jpg",
-        qualityScore: 0.9,
-        pinned: false,
-        isCover: false,
-      },
-    ]);
+        const alice = faceIndexer.getPersons().find((p) => p.id === 'personA');
+        expect(alice.count).toBe(1);
+        // solo-a.jpg dropped from mediaUrls — no remaining face of personA's
+        // references it anymore (multi.jpg's face2 has none).
+        expect(alice.mediaUrls).toEqual(['/media-files/multi.jpg']);
+        expect(faceIndexer.getPersonWithFaces('personA').faces).toEqual([
+            {
+                id: 'face1',
+                cropUrl: '/api/media/face/face-multi.jpg',
+                mediaUrl: '/media-files/multi.jpg',
+                qualityScore: 0.9,
+                pinned: false,
+                isCover: false,
+            },
+        ]);
 
-    // The rejected face's own crop file is gone; the media file itself is
-    // untouched — rejectFace removes the detection, not the media.
-    expect(fs.existsSync(path.join(facesDir, "face-solo-a.jpg"))).toBe(false);
-    expect(fs.existsSync(path.join(mediaDir, "solo-a.jpg"))).toBe(true);
-  });
+        // The rejected face's own crop file is gone; the media file itself is
+        // untouched — rejectFace removes the detection, not the media.
+        expect(fs.existsSync(path.join(facesDir, 'face-solo-a.jpg'))).toBe(false);
+        expect(fs.existsSync(path.join(mediaDir, 'solo-a.jpg'))).toBe(true);
+    });
 
-  // personA's auto-pick is face1 (qualityScore 0.9 beats face2's 0.5) —
-  // setFaceCover overrides that with a manual choice.
-  test("setFaceCover overrides the auto-picked cover, and toggles back off", () => {
-    const { facesDir } = seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
+    // personA's auto-pick is face1 (qualityScore 0.9 beats face2's 0.5) —
+    // setFaceCover overrides that with a manual choice.
+    test('setFaceCover overrides the auto-picked cover, and toggles back off', () => {
+        const { facesDir } = seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
 
-    // Confirm the baseline auto-pick before overriding it.
-    expect(faceIndexer.getPersons().find((p) => p.id === "personA").faceUrl).toBe(
-      "/api/media/face/personA.jpg",
-    );
-    expect(
-      fs.readFileSync(path.join(facesDir, "personA.jpg"), "utf8"),
-    ).toBe("crop"); // copied from face-multi.jpg's crop (face1)
+        // Confirm the baseline auto-pick before overriding it.
+        expect(faceIndexer.getPersons().find((p) => p.id === 'personA').faceUrl).toBe(
+            '/api/media/face/personA.jpg',
+        );
+        expect(fs.readFileSync(path.join(facesDir, 'personA.jpg'), 'utf8')).toBe('crop'); // copied from face-multi.jpg's crop (face1)
 
-    const result = faceIndexer.setFaceCover("face2"); // the lower-quality face
-    expect(result).toEqual({ ok: true, cover: true });
+        const result = faceIndexer.setFaceCover('face2'); // the lower-quality face
+        expect(result).toEqual({ ok: true, cover: true });
 
-    const faces = faceIndexer.getPersonWithFaces("personA").faces;
-    expect(faces.find((f) => f.id === "face2").isCover).toBe(true);
-    expect(faces.find((f) => f.id === "face1").isCover).toBe(false);
-    // Cover crop file now holds face2's bytes (face-solo-a.jpg), not face1's.
-    expect(
-      fs.readFileSync(path.join(facesDir, "personA.jpg"), "utf8"),
-    ).toBe(
-      fs.readFileSync(path.join(facesDir, "face-solo-a.jpg"), "utf8"),
-    );
+        const faces = faceIndexer.getPersonWithFaces('personA').faces;
+        expect(faces.find((f) => f.id === 'face2').isCover).toBe(true);
+        expect(faces.find((f) => f.id === 'face1').isCover).toBe(false);
+        // Cover crop file now holds face2's bytes (face-solo-a.jpg), not face1's.
+        expect(fs.readFileSync(path.join(facesDir, 'personA.jpg'), 'utf8')).toBe(
+            fs.readFileSync(path.join(facesDir, 'face-solo-a.jpg'), 'utf8'),
+        );
 
-    // Calling it again on the same face clears the override — back to the
-    // auto-pick (face1, highest quality score).
-    const cleared = faceIndexer.setFaceCover("face2");
-    expect(cleared).toEqual({ ok: true, cover: false });
-    expect(
-      faceIndexer.getPersonWithFaces("personA").faces.find((f) => f.id === "face2")
-        .isCover,
-    ).toBe(false);
-  });
+        // Calling it again on the same face clears the override — back to the
+        // auto-pick (face1, highest quality score).
+        const cleared = faceIndexer.setFaceCover('face2');
+        expect(cleared).toEqual({ ok: true, cover: false });
+        expect(
+            faceIndexer.getPersonWithFaces('personA').faces.find((f) => f.id === 'face2').isCover,
+        ).toBe(false);
+    });
 
-  test("setFaceCover returns { ok: false } for an unknown face id", () => {
-    seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.setFaceCover("nope")).toEqual({ ok: false });
-  });
+    test('setFaceCover returns { ok: false } for an unknown face id', () => {
+        seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.setFaceCover('nope')).toEqual({ ok: false });
+    });
 
-  // Rejecting the face that's currently the manual cover pick must not leave
-  // a dangling pin — the person falls back to the auto-pick among what's left.
-  test("rejectFace clears a cover pin pointing at the rejected face", () => {
-    const { facesDir } = seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
+    // Rejecting the face that's currently the manual cover pick must not leave
+    // a dangling pin — the person falls back to the auto-pick among what's left.
+    test('rejectFace clears a cover pin pointing at the rejected face', () => {
+        const { facesDir } = seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
 
-    faceIndexer.setFaceCover("face2");
-    expect(faceIndexer.rejectFace("face2")).toBe(true);
+        faceIndexer.setFaceCover('face2');
+        expect(faceIndexer.rejectFace('face2')).toBe(true);
 
-    // Only face1 is left — the auto-pick now, with no override lingering.
-    expect(
-      fs.readFileSync(path.join(facesDir, "personA.jpg"), "utf8"),
-    ).toBe(
-      fs.readFileSync(path.join(facesDir, "face-multi.jpg"), "utf8"),
-    );
-  });
+        // Only face1 is left — the auto-pick now, with no override lingering.
+        expect(fs.readFileSync(path.join(facesDir, 'personA.jpg'), 'utf8')).toBe(
+            fs.readFileSync(path.join(facesDir, 'face-multi.jpg'), 'utf8'),
+        );
+    });
 
-  // seedIndex() gives every face its own distinct mediaUrl — this covers
-  // the other branch of rejectFace's mediaUrls filter: two faces of the
-  // *same* person sharing one file (e.g. two people's faces both detected
-  // in one video frame, twice for personA by coincidence), where rejecting
-  // one of them must NOT drop that file from mediaUrls since the other
-  // still references it.
-  test("keeps a shared mediaUrl in the person's list when another of their faces still references it", () => {
-    fs.writeFileSync(path.join(mediaDir, "multi.jpg"), "bytes");
-    const facesDir = path.join(dataDir, ".rollcall");
-    fs.mkdirSync(facesDir, { recursive: true });
-    fs.writeFileSync(path.join(facesDir, "face-multi-x.jpg"), "crop");
-    fs.writeFileSync(path.join(facesDir, "face-multi-y.jpg"), "crop");
-    fs.writeFileSync(path.join(facesDir, "personA.jpg"), "crop");
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: ["hash-multi"],
-        indexedUrls: ["/media-files/multi.jpg"],
-        faces: [
-          {
-            id: "faceX",
-            mediaUrl: "/media-files/multi.jpg",
-            personId: "personA",
-            embedding: embedding(0.1),
-            qualityScore: 0.9,
-            cropUrl: "/api/media/face/face-multi-x.jpg",
-          },
-          {
-            id: "faceY",
-            mediaUrl: "/media-files/multi.jpg",
-            personId: "personA",
-            embedding: embedding(0.15),
-            qualityScore: 0.6,
-            cropUrl: "/api/media/face/face-multi-y.jpg",
-          },
-        ],
-        persons: [
-          {
-            id: "personA",
-            name: "Alice",
-            faceUrl: "/api/media/face/personA.jpg",
-            mediaUrls: ["/media-files/multi.jpg"],
-            faceCount: 2,
-          },
-        ],
-      }),
-    );
-    const faceIndexer = require("../lib/faceIndexer");
+    // seedIndex() gives every face its own distinct mediaUrl — this covers
+    // the other branch of rejectFace's mediaUrls filter: two faces of the
+    // *same* person sharing one file (e.g. two people's faces both detected
+    // in one video frame, twice for personA by coincidence), where rejecting
+    // one of them must NOT drop that file from mediaUrls since the other
+    // still references it.
+    test("keeps a shared mediaUrl in the person's list when another of their faces still references it", () => {
+        fs.writeFileSync(path.join(mediaDir, 'multi.jpg'), 'bytes');
+        const facesDir = path.join(dataDir, '.rollcall');
+        fs.mkdirSync(facesDir, { recursive: true });
+        fs.writeFileSync(path.join(facesDir, 'face-multi-x.jpg'), 'crop');
+        fs.writeFileSync(path.join(facesDir, 'face-multi-y.jpg'), 'crop');
+        fs.writeFileSync(path.join(facesDir, 'personA.jpg'), 'crop');
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: ['hash-multi'],
+                indexedUrls: ['/media-files/multi.jpg'],
+                faces: [
+                    {
+                        id: 'faceX',
+                        mediaUrl: '/media-files/multi.jpg',
+                        personId: 'personA',
+                        embedding: embedding(0.1),
+                        qualityScore: 0.9,
+                        cropUrl: '/api/media/face/face-multi-x.jpg',
+                    },
+                    {
+                        id: 'faceY',
+                        mediaUrl: '/media-files/multi.jpg',
+                        personId: 'personA',
+                        embedding: embedding(0.15),
+                        qualityScore: 0.6,
+                        cropUrl: '/api/media/face/face-multi-y.jpg',
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'personA',
+                        name: 'Alice',
+                        faceUrl: '/api/media/face/personA.jpg',
+                        mediaUrls: ['/media-files/multi.jpg'],
+                        faceCount: 2,
+                    },
+                ],
+            }),
+        );
+        const faceIndexer = require('../lib/faceIndexer');
 
-    const result = faceIndexer.rejectFace("faceY");
-    expect(result).toBe(true);
+        const result = faceIndexer.rejectFace('faceY');
+        expect(result).toBe(true);
 
-    const alice = faceIndexer.getPersons().find((p) => p.id === "personA");
-    expect(alice.count).toBe(1);
-    expect(alice.mediaUrls).toEqual(["/media-files/multi.jpg"]);
-  });
+        const alice = faceIndexer.getPersons().find((p) => p.id === 'personA');
+        expect(alice.count).toBe(1);
+        expect(alice.mediaUrls).toEqual(['/media-files/multi.jpg']);
+    });
 
-  test("rejectFace removes the person entirely (and their face crop) when their last face is rejected", () => {
-    const { facesDir } = seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
+    test('rejectFace removes the person entirely (and their face crop) when their last face is rejected', () => {
+        const { facesDir } = seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
 
-    const result = faceIndexer.rejectFace("face3"); // personB's only face
-    expect(result).toBe(true);
-    expect(faceIndexer.getPersons().map((p) => p.id)).toEqual(["personA"]);
-    expect(fs.existsSync(path.join(facesDir, "personB.jpg"))).toBe(false);
-  });
+        const result = faceIndexer.rejectFace('face3'); // personB's only face
+        expect(result).toBe(true);
+        expect(faceIndexer.getPersons().map((p) => p.id)).toEqual(['personA']);
+        expect(fs.existsSync(path.join(facesDir, 'personB.jpg'))).toBe(false);
+    });
 
-  test("rejectFace returns false for an unknown face id, without touching the index", () => {
-    seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.rejectFace("nope")).toBe(false);
-    expect(faceIndexer.getPersons()).toHaveLength(2);
-  });
+    test('rejectFace returns false for an unknown face id, without touching the index', () => {
+        seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.rejectFace('nope')).toBe(false);
+        expect(faceIndexer.getPersons()).toHaveLength(2);
+    });
 
-  test("reassignFace moves a face to a different person, updating both persons' stats/mediaUrls and pinning it", () => {
-    seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
+    test("reassignFace moves a face to a different person, updating both persons' stats/mediaUrls and pinning it", () => {
+        seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
 
-    const result = faceIndexer.reassignFace("face2", "personB"); // was personA's solo-a.jpg face
-    expect(result).toBe(true);
+        const result = faceIndexer.reassignFace('face2', 'personB'); // was personA's solo-a.jpg face
+        expect(result).toBe(true);
 
-    const persons = faceIndexer.getPersons();
-    const alice = persons.find((p) => p.id === "personA");
-    const bob = persons.find((p) => p.id === "personB");
-    expect(alice.count).toBe(1);
-    expect(alice.mediaUrls).toEqual(["/media-files/multi.jpg"]);
-    expect(bob.count).toBe(2);
-    expect(bob.mediaUrls.sort()).toEqual([
-      "/media-files/solo-a.jpg",
-      "/media-files/solo-b.jpg",
-    ]);
+        const persons = faceIndexer.getPersons();
+        const alice = persons.find((p) => p.id === 'personA');
+        const bob = persons.find((p) => p.id === 'personB');
+        expect(alice.count).toBe(1);
+        expect(alice.mediaUrls).toEqual(['/media-files/multi.jpg']);
+        expect(bob.count).toBe(2);
+        expect(bob.mediaUrls.sort()).toEqual([
+            '/media-files/solo-a.jpg',
+            '/media-files/solo-b.jpg',
+        ]);
 
-    const bobFaces = faceIndexer.getPersonWithFaces("personB").faces;
-    expect(bobFaces.map((f) => f.id).sort()).toEqual(["face2", "face3"]);
-  });
+        const bobFaces = faceIndexer.getPersonWithFaces('personB').faces;
+        expect(bobFaces.map((f) => f.id).sort()).toEqual(['face2', 'face3']);
+    });
 
-  test("reassignFace removes the old person entirely when it was their last face", () => {
-    const { facesDir } = seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
+    test('reassignFace removes the old person entirely when it was their last face', () => {
+        const { facesDir } = seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
 
-    const result = faceIndexer.reassignFace("face3", "personA"); // personB's only face
-    expect(result).toBe(true);
-    expect(faceIndexer.getPersons().map((p) => p.id)).toEqual(["personA"]);
-    expect(fs.existsSync(path.join(facesDir, "personB.jpg"))).toBe(false);
-  });
+        const result = faceIndexer.reassignFace('face3', 'personA'); // personB's only face
+        expect(result).toBe(true);
+        expect(faceIndexer.getPersons().map((p) => p.id)).toEqual(['personA']);
+        expect(fs.existsSync(path.join(facesDir, 'personB.jpg'))).toBe(false);
+    });
 
-  test("reassignFace returns false for an unknown face id or an unknown target person id", () => {
-    seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.reassignFace("nope", "personB")).toBe(false);
-    expect(faceIndexer.reassignFace("face1", "nope")).toBe(false);
-    // Neither call touched anything.
-    expect(faceIndexer.getPersons()).toHaveLength(2);
-  });
+    test('reassignFace returns false for an unknown face id or an unknown target person id', () => {
+        seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.reassignFace('nope', 'personB')).toBe(false);
+        expect(faceIndexer.reassignFace('face1', 'nope')).toBe(false);
+        // Neither call touched anything.
+        expect(faceIndexer.getPersons()).toHaveLength(2);
+    });
 
-  test("unpinFace clears a manual reassignment without moving the face back", () => {
-    seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
-    faceIndexer.reassignFace("face2", "personB");
+    test('unpinFace clears a manual reassignment without moving the face back', () => {
+        seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
+        faceIndexer.reassignFace('face2', 'personB');
 
-    expect(faceIndexer.unpinFace("face2")).toBe(true);
-    // Still with personB right now — unpinning only affects the *next*
-    // rescan's clustering, it doesn't itself recluster anything.
-    expect(
-      faceIndexer.getPersonWithFaces("personB").faces.map((f) => f.id),
-    ).toContain("face2");
-  });
+        expect(faceIndexer.unpinFace('face2')).toBe(true);
+        // Still with personB right now — unpinning only affects the *next*
+        // rescan's clustering, it doesn't itself recluster anything.
+        expect(faceIndexer.getPersonWithFaces('personB').faces.map((f) => f.id)).toContain('face2');
+    });
 
-  test("unpinFace returns false for an unknown face id or a face that was never pinned", () => {
-    seedIndex();
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.unpinFace("nope")).toBe(false);
-    expect(faceIndexer.unpinFace("face1")).toBe(false); // never reassigned
-  });
+    test('unpinFace returns false for an unknown face id or a face that was never pinned', () => {
+        seedIndex();
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.unpinFace('nope')).toBe(false);
+        expect(faceIndexer.unpinFace('face1')).toBe(false); // never reassigned
+    });
 });
 
 // buildIndex spends minutes awaiting the sidecar between loading the index
 // and writing it back. Anything the user does to rollcall-index.json in that
 // window (renaming a person from the UI, deleting a media file) used to be
 // silently overwritten by the scan's stale in-memory copy on save.
-describe("buildIndex does not clobber edits made while it was running", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
-  const crypto = require("crypto");
+describe('buildIndex does not clobber edits made while it was running', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const crypto = require('crypto');
 
-  let mediaDir;
-  let dataDir;
-  let origEnv;
+    let mediaDir;
+    let dataDir;
+    let origEnv;
 
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-race-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-race-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
-
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
-
-  const embeddingFor = (n) => new Array(512).fill(n);
-  const hashOf = (rel) => crypto.createHash("sha1").update(rel).digest("hex");
-
-  function mockSidecar(detectImpl) {
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn(detectImpl),
-      // One cluster per face, no centroid — matchExistingPerson then
-      // matches by mediaUrl overlap, which is what carries an existing
-      // person's name forward.
-      clusterFaces: jest.fn(async (faces) => ({
-        ok: true,
-        clusters: faces.map((face, i) => ({
-          memberIdxs: [i],
-          faceCount: 1,
-          centroid: null,
-        })),
-        noise: [],
-      })),
-    }));
-  }
-
-  test("a rename that lands mid-scan survives the scan writing the index back", async () => {
-    fs.writeFileSync(path.join(mediaDir, "a.jpg"), "bytes-a");
-    fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes-b");
-
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [hashOf("a.jpg")],
-        indexedUrls: ["/media-files/a.jpg"],
-        faces: [
-          {
-            id: "faceA",
-            mediaUrl: "/media-files/a.jpg",
-            x: 0,
-            y: 0,
-            w: 10,
-            h: 10,
-            score: 0.9,
-            qualityScore: 0.9,
-            embedding: embeddingFor(0.1),
-            personId: "personA",
-          },
-        ],
-        persons: [
-          {
-            id: "personA",
-            name: "Person 1",
-            nameSource: "default",
-            mediaUrls: ["/media-files/a.jpg"],
-            centroid: embeddingFor(0.1),
-            faceCount: 1,
-          },
-        ],
-      }),
-    );
-
-    let faceIndexer;
-    // The user hits "rename" from the UI while b.jpg is being detected.
-    mockSidecar(async () => {
-      faceIndexer.renamePerson("personA", "Alice");
-      return {
-        ok: true,
-        faces: [
-          {
-            x: 0,
-            y: 0,
-            w: 10,
-            h: 10,
-            score: 0.9,
-            embedding: embeddingFor(0.2),
-          },
-        ],
-      };
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-race-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-race-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
     });
-    faceIndexer = require("../lib/faceIndexer");
 
-    await faceIndexer.buildIndex([
-      { url: "/media-files/a.jpg", type: "image" },
-      { url: "/media-files/b.jpg", type: "image" },
-    ]);
-
-    const personA = faceIndexer.getPersons().find((p) => p.id === "personA");
-    expect(personA.name).toBe("Alice");
-  });
-
-  test("a media file deleted mid-scan is not resurrected by the scan", async () => {
-    fs.writeFileSync(path.join(mediaDir, "doomed.jpg"), "bytes-d");
-    fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes-b");
-
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [hashOf("doomed.jpg")],
-        indexedUrls: ["/media-files/doomed.jpg"],
-        faces: [
-          {
-            id: "faceD",
-            mediaUrl: "/media-files/doomed.jpg",
-            x: 0,
-            y: 0,
-            w: 10,
-            h: 10,
-            score: 0.9,
-            qualityScore: 0.9,
-            embedding: embeddingFor(0.1),
-            personId: "personD",
-          },
-        ],
-        persons: [
-          {
-            id: "personD",
-            name: "Person 1",
-            nameSource: "default",
-            mediaUrls: ["/media-files/doomed.jpg"],
-            centroid: embeddingFor(0.1),
-            faceCount: 1,
-          },
-        ],
-      }),
-    );
-
-    let faceIndexer;
-    mockSidecar(async () => {
-      faceIndexer.deleteMediaFile("/media-files/doomed.jpg");
-      return {
-        ok: true,
-        faces: [
-          {
-            x: 0,
-            y: 0,
-            w: 10,
-            h: 10,
-            score: 0.9,
-            embedding: embeddingFor(0.2),
-          },
-        ],
-      };
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
     });
-    faceIndexer = require("../lib/faceIndexer");
 
-    await faceIndexer.buildIndex([
-      { url: "/media-files/doomed.jpg", type: "image" },
-      { url: "/media-files/b.jpg", type: "image" },
-    ]);
-
-    const coverage = faceIndexer.getFaceCoverage();
-    expect(coverage.indexed).not.toContain("/media-files/doomed.jpg");
-    expect(coverage.detected).not.toContain("/media-files/doomed.jpg");
-    expect(faceIndexer.getPersons().map((p) => p.id)).not.toContain("personD");
-  });
-
-  test("a file deleted after its own detection is not written into the index", async () => {
-    fs.writeFileSync(path.join(mediaDir, "vanishing.jpg"), "bytes-v");
-
-    let faceIndexer;
-    mockSidecar(async () => {
-      const faces = [
-        { x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingFor(0.3) },
-      ];
-      faceIndexer.deleteMediaFile("/media-files/vanishing.jpg");
-      return { ok: true, faces };
-    });
-    faceIndexer = require("../lib/faceIndexer");
-
-    await faceIndexer.buildIndex([
-      { url: "/media-files/vanishing.jpg", type: "image" },
-    ]);
-
-    const coverage = faceIndexer.getFaceCoverage();
-    expect(coverage.indexed).not.toContain("/media-files/vanishing.jpg");
-    expect(coverage.detected).not.toContain("/media-files/vanishing.jpg");
-  });
-});
-
-describe("buildIndex return value distinguishes busy / fatal / skipped-file outcomes", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
-
-  let mediaDir;
-  let dataDir;
-  let origEnv;
-
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-ret-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-ret-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
-
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
-
-  test("a permanently-rejected file is a successful, non-retryable run", async () => {
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn().mockResolvedValue({
-        ok: false,
-        error: "image_decode_failed",
-        status: 400,
-      }),
-      clusterFaces: jest.fn(),
-    }));
-    fs.writeFileSync(path.join(mediaDir, "corrupt.jpg"), "bytes");
-
-    const faceIndexer = require("../lib/faceIndexer");
-    const result = await faceIndexer.buildIndex([
-      { url: "/media-files/corrupt.jpg", type: "image" },
-    ]);
-
-    expect(result.ok).toBe(true);
-    expect(result.retryable).toBe(false);
-    expect(result.skipped).toEqual([
-      {
-        url: "/media-files/corrupt.jpg",
-        reason: "image_decode_failed",
-        transient: false,
-      },
-    ]);
-  });
-
-  test("a transiently-failed file makes the run retryable", async () => {
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn().mockResolvedValue({ ok: false, error: "timeout" }),
-      clusterFaces: jest.fn(),
-    }));
-    fs.writeFileSync(path.join(mediaDir, "slow.jpg"), "bytes");
-
-    const faceIndexer = require("../lib/faceIndexer");
-    const result = await faceIndexer.buildIndex([
-      { url: "/media-files/slow.jpg", type: "image" },
-    ]);
-
-    expect(result.ok).toBe(true);
-    expect(result.retryable).toBe(true);
-  });
-
-  test("an unreachable sidecar is a fatal, retryable failure", async () => {
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: false, error: "ECONNREFUSED" }),
-      detectFaces: jest.fn(),
-      clusterFaces: jest.fn(),
-    }));
-
-    const faceIndexer = require("../lib/faceIndexer");
-    const result = await faceIndexer.buildIndex([]);
-
-    expect(result.ok).toBe(false);
-    expect(result.retryable).toBe(true);
-    expect(result.error).toMatch(/Sidecar unreachable/);
-  });
-
-  test("a concurrent call reports busy rather than looking like a failure", async () => {
-    let releaseHealth;
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn(
-        () =>
-          new Promise((resolve) => {
-            releaseHealth = () => resolve({ ok: true });
-          }),
-      ),
-      detectFaces: jest.fn(),
-      clusterFaces: jest.fn(),
-    }));
-
-    const faceIndexer = require("../lib/faceIndexer");
-    const first = faceIndexer.buildIndex([]);
-    await Promise.resolve();
-
-    const second = await faceIndexer.buildIndex([]);
-    expect(second).toEqual({ ok: false, busy: true });
-
-    releaseHealth();
-    await first;
-  });
-});
-
-describe("mergePerson keeps faceCount consistent with the faces actually held", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
-
-  let mediaDir;
-  let dataDir;
-  let origEnv;
-
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-merge-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-merge-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
-
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
-
-  test("a stale faceCount on either side does not inflate the merged total", () => {
     const embeddingFor = (n) => new Array(512).fill(n);
-    const face = (id, mediaUrl, personId, n) => ({
-      id,
-      mediaUrl,
-      x: 0,
-      y: 0,
-      w: 10,
-      h: 10,
-      score: 0.9,
-      qualityScore: 0.9,
-      embedding: embeddingFor(n),
-      personId,
+    const hashOf = (rel) => crypto.createHash('sha1').update(rel).digest('hex');
+
+    function mockSidecar(detectImpl) {
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn(detectImpl),
+            // One cluster per face, no centroid — matchExistingPerson then
+            // matches by mediaUrl overlap, which is what carries an existing
+            // person's name forward.
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: faces.map((face, i) => ({
+                    memberIdxs: [i],
+                    faceCount: 1,
+                    centroid: null,
+                })),
+                noise: [],
+            })),
+        }));
+    }
+
+    test('a rename that lands mid-scan survives the scan writing the index back', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'a.jpg'), 'bytes-a');
+        fs.writeFileSync(path.join(mediaDir, 'b.jpg'), 'bytes-b');
+
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [hashOf('a.jpg')],
+                indexedUrls: ['/media-files/a.jpg'],
+                faces: [
+                    {
+                        id: 'faceA',
+                        mediaUrl: '/media-files/a.jpg',
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        qualityScore: 0.9,
+                        embedding: embeddingFor(0.1),
+                        personId: 'personA',
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'personA',
+                        name: 'Person 1',
+                        nameSource: 'default',
+                        mediaUrls: ['/media-files/a.jpg'],
+                        centroid: embeddingFor(0.1),
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
+
+        let faceIndexer;
+        // The user hits "rename" from the UI while b.jpg is being detected.
+        mockSidecar(async () => {
+            faceIndexer.renamePerson('personA', 'Alice');
+            return {
+                ok: true,
+                faces: [
+                    {
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        embedding: embeddingFor(0.2),
+                    },
+                ],
+            };
+        });
+        faceIndexer = require('../lib/faceIndexer');
+
+        await faceIndexer.buildIndex([
+            { url: '/media-files/a.jpg', type: 'image' },
+            { url: '/media-files/b.jpg', type: 'image' },
+        ]);
+
+        const personA = faceIndexer.getPersons().find((p) => p.id === 'personA');
+        expect(personA.name).toBe('Alice');
     });
 
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [
-          face("f1", "/media-files/a.jpg", "target", 0.1),
-          face("f2", "/media-files/b.jpg", "source", 0.2),
-        ],
-        persons: [
-          // faceCount deliberately inflated (as it drifts after
-          // repeated merges) — the merged person must report the
-          // two faces it actually holds, not 9 + 4.
-          {
-            id: "target",
-            name: "Target",
-            mediaUrls: ["/media-files/a.jpg"],
-            centroid: embeddingFor(0.1),
-            faceCount: 9,
-          },
-          {
-            id: "source",
-            name: "Source",
-            mediaUrls: ["/media-files/b.jpg"],
-            centroid: embeddingFor(0.2),
-            faceCount: 4,
-          },
-        ],
-      }),
-    );
+    test('a media file deleted mid-scan is not resurrected by the scan', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'doomed.jpg'), 'bytes-d');
+        fs.writeFileSync(path.join(mediaDir, 'b.jpg'), 'bytes-b');
 
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.mergePerson("source", "target")).toBe(true);
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [hashOf('doomed.jpg')],
+                indexedUrls: ['/media-files/doomed.jpg'],
+                faces: [
+                    {
+                        id: 'faceD',
+                        mediaUrl: '/media-files/doomed.jpg',
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        qualityScore: 0.9,
+                        embedding: embeddingFor(0.1),
+                        personId: 'personD',
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'personD',
+                        name: 'Person 1',
+                        nameSource: 'default',
+                        mediaUrls: ['/media-files/doomed.jpg'],
+                        centroid: embeddingFor(0.1),
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
 
-    const persons = faceIndexer.getPersons();
-    expect(persons).toHaveLength(1);
-    expect(persons[0].count).toBe(2);
-  });
+        let faceIndexer;
+        mockSidecar(async () => {
+            faceIndexer.deleteMediaFile('/media-files/doomed.jpg');
+            return {
+                ok: true,
+                faces: [
+                    {
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        embedding: embeddingFor(0.2),
+                    },
+                ],
+            };
+        });
+        faceIndexer = require('../lib/faceIndexer');
+
+        await faceIndexer.buildIndex([
+            { url: '/media-files/doomed.jpg', type: 'image' },
+            { url: '/media-files/b.jpg', type: 'image' },
+        ]);
+
+        const coverage = faceIndexer.getFaceCoverage();
+        expect(coverage.indexed).not.toContain('/media-files/doomed.jpg');
+        expect(coverage.detected).not.toContain('/media-files/doomed.jpg');
+        expect(faceIndexer.getPersons().map((p) => p.id)).not.toContain('personD');
+    });
+
+    test('a file deleted after its own detection is not written into the index', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'vanishing.jpg'), 'bytes-v');
+
+        let faceIndexer;
+        mockSidecar(async () => {
+            const faces = [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingFor(0.3) }];
+            faceIndexer.deleteMediaFile('/media-files/vanishing.jpg');
+            return { ok: true, faces };
+        });
+        faceIndexer = require('../lib/faceIndexer');
+
+        await faceIndexer.buildIndex([{ url: '/media-files/vanishing.jpg', type: 'image' }]);
+
+        const coverage = faceIndexer.getFaceCoverage();
+        expect(coverage.indexed).not.toContain('/media-files/vanishing.jpg');
+        expect(coverage.detected).not.toContain('/media-files/vanishing.jpg');
+    });
+});
+
+describe('buildIndex return value distinguishes busy / fatal / skipped-file outcomes', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-ret-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-ret-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    test('a permanently-rejected file is a successful, non-retryable run', async () => {
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: false,
+                error: 'image_decode_failed',
+                status: 400,
+            }),
+            clusterFaces: jest.fn(),
+        }));
+        fs.writeFileSync(path.join(mediaDir, 'corrupt.jpg'), 'bytes');
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const result = await faceIndexer.buildIndex([
+            { url: '/media-files/corrupt.jpg', type: 'image' },
+        ]);
+
+        expect(result.ok).toBe(true);
+        expect(result.retryable).toBe(false);
+        expect(result.skipped).toEqual([
+            {
+                url: '/media-files/corrupt.jpg',
+                reason: 'image_decode_failed',
+                transient: false,
+            },
+        ]);
+    });
+
+    test('a transiently-failed file makes the run retryable', async () => {
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({ ok: false, error: 'timeout' }),
+            clusterFaces: jest.fn(),
+        }));
+        fs.writeFileSync(path.join(mediaDir, 'slow.jpg'), 'bytes');
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const result = await faceIndexer.buildIndex([
+            { url: '/media-files/slow.jpg', type: 'image' },
+        ]);
+
+        expect(result.ok).toBe(true);
+        expect(result.retryable).toBe(true);
+    });
+
+    test('an unreachable sidecar is a fatal, retryable failure', async () => {
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: false, error: 'ECONNREFUSED' }),
+            detectFaces: jest.fn(),
+            clusterFaces: jest.fn(),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const result = await faceIndexer.buildIndex([]);
+
+        expect(result.ok).toBe(false);
+        expect(result.retryable).toBe(true);
+        expect(result.error).toMatch(/Sidecar unreachable/);
+    });
+
+    test('a concurrent call reports busy rather than looking like a failure', async () => {
+        let releaseHealth;
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn(
+                () =>
+                    new Promise((resolve) => {
+                        releaseHealth = () => resolve({ ok: true });
+                    }),
+            ),
+            detectFaces: jest.fn(),
+            clusterFaces: jest.fn(),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const first = faceIndexer.buildIndex([]);
+        await Promise.resolve();
+
+        const second = await faceIndexer.buildIndex([]);
+        expect(second).toEqual({ ok: false, busy: true });
+
+        releaseHealth();
+        await first;
+    });
+});
+
+describe('mergePerson keeps faceCount consistent with the faces actually held', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-merge-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-merge-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    test('a stale faceCount on either side does not inflate the merged total', () => {
+        const embeddingFor = (n) => new Array(512).fill(n);
+        const face = (id, mediaUrl, personId, n) => ({
+            id,
+            mediaUrl,
+            x: 0,
+            y: 0,
+            w: 10,
+            h: 10,
+            score: 0.9,
+            qualityScore: 0.9,
+            embedding: embeddingFor(n),
+            personId,
+        });
+
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [
+                    face('f1', '/media-files/a.jpg', 'target', 0.1),
+                    face('f2', '/media-files/b.jpg', 'source', 0.2),
+                ],
+                persons: [
+                    // faceCount deliberately inflated (as it drifts after
+                    // repeated merges) — the merged person must report the
+                    // two faces it actually holds, not 9 + 4.
+                    {
+                        id: 'target',
+                        name: 'Target',
+                        mediaUrls: ['/media-files/a.jpg'],
+                        centroid: embeddingFor(0.1),
+                        faceCount: 9,
+                    },
+                    {
+                        id: 'source',
+                        name: 'Source',
+                        mediaUrls: ['/media-files/b.jpg'],
+                        centroid: embeddingFor(0.2),
+                        faceCount: 4,
+                    },
+                ],
+            }),
+        );
+
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.mergePerson('source', 'target')).toBe(true);
+
+        const persons = faceIndexer.getPersons();
+        expect(persons).toHaveLength(1);
+        expect(persons[0].count).toBe(2);
+    });
 });
 
 // A scan that detects nothing new never reaches the clustering step, so
@@ -2693,767 +2624,745 @@ describe("mergePerson keeps faceCount consistent with the faces actually held", 
 // mediaUrls. Files removed straight out of ROLLCALL_MEDIA_DIR (not via
 // deleteMediaFile) have to be cleaned up on the way through, or the UI keeps
 // offering broken <img>/<video> tiles forever.
-describe("buildIndex self-heals an index referencing files deleted outside the API", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
-  const crypto = require("crypto");
+describe('buildIndex self-heals an index referencing files deleted outside the API', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const crypto = require('crypto');
 
-  let mediaDir;
-  let dataDir;
-  let origEnv;
+    let mediaDir;
+    let dataDir;
+    let origEnv;
 
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-heal-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-heal-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
-
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
-
-  test("drops the vanished file from coverage and from the persons that referenced it", async () => {
-    const embeddingFor = (n) => new Array(512).fill(n);
-    const hashOf = (rel) => crypto.createHash("sha1").update(rel).digest("hex");
-    const face = (id, rel, personId, n) => ({
-      id,
-      mediaUrl: `/media-files/${rel}`,
-      x: 0,
-      y: 0,
-      w: 10,
-      h: 10,
-      score: 0.9,
-      qualityScore: 0.9,
-      embedding: embeddingFor(n),
-      personId,
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-heal-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-heal-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
     });
 
-    // kept.jpg exists; gone.jpg was deleted straight out of the media dir.
-    fs.writeFileSync(path.join(mediaDir, "kept.jpg"), "bytes-k");
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
 
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [hashOf("kept.jpg"), hashOf("gone.jpg")],
-        indexedUrls: ["/media-files/kept.jpg", "/media-files/gone.jpg"],
-        faces: [
-          face("f1", "kept.jpg", "shared", 0.1),
-          face("f2", "gone.jpg", "shared", 0.1),
-          face("f3", "gone.jpg", "orphaned", 0.9),
-        ],
-        persons: [
-          {
-            id: "shared",
-            name: "Shared",
-            nameSource: "custom",
-            mediaUrls: ["/media-files/kept.jpg", "/media-files/gone.jpg"],
-            centroid: embeddingFor(0.1),
-            faceCount: 2,
-          },
-          {
-            id: "orphaned",
-            name: "Orphaned",
-            nameSource: "custom",
-            mediaUrls: ["/media-files/gone.jpg"],
-            centroid: embeddingFor(0.9),
-            faceCount: 1,
-          },
-        ],
-      }),
-    );
+    test('drops the vanished file from coverage and from the persons that referenced it', async () => {
+        const embeddingFor = (n) => new Array(512).fill(n);
+        const hashOf = (rel) => crypto.createHash('sha1').update(rel).digest('hex');
+        const face = (id, rel, personId, n) => ({
+            id,
+            mediaUrl: `/media-files/${rel}`,
+            x: 0,
+            y: 0,
+            w: 10,
+            h: 10,
+            score: 0.9,
+            qualityScore: 0.9,
+            embedding: embeddingFor(n),
+            personId,
+        });
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      // Nothing new to scan — both files are already in `indexed`, so
-      // detection (and therefore clustering) never runs.
-      detectFaces: jest.fn(),
-      clusterFaces: jest.fn(),
-    }));
+        // kept.jpg exists; gone.jpg was deleted straight out of the media dir.
+        fs.writeFileSync(path.join(mediaDir, 'kept.jpg'), 'bytes-k');
 
-    const faceIndexer = require("../lib/faceIndexer");
-    const faceSidecar = require("../lib/faceSidecarClient");
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [hashOf('kept.jpg'), hashOf('gone.jpg')],
+                indexedUrls: ['/media-files/kept.jpg', '/media-files/gone.jpg'],
+                faces: [
+                    face('f1', 'kept.jpg', 'shared', 0.1),
+                    face('f2', 'gone.jpg', 'shared', 0.1),
+                    face('f3', 'gone.jpg', 'orphaned', 0.9),
+                ],
+                persons: [
+                    {
+                        id: 'shared',
+                        name: 'Shared',
+                        nameSource: 'custom',
+                        mediaUrls: ['/media-files/kept.jpg', '/media-files/gone.jpg'],
+                        centroid: embeddingFor(0.1),
+                        faceCount: 2,
+                    },
+                    {
+                        id: 'orphaned',
+                        name: 'Orphaned',
+                        nameSource: 'custom',
+                        mediaUrls: ['/media-files/gone.jpg'],
+                        centroid: embeddingFor(0.9),
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
 
-    await faceIndexer.buildIndex([
-      { url: "/media-files/kept.jpg", type: "image" },
-    ]);
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            // Nothing new to scan — both files are already in `indexed`, so
+            // detection (and therefore clustering) never runs.
+            detectFaces: jest.fn(),
+            clusterFaces: jest.fn(),
+        }));
 
-    expect(faceSidecar.detectFaces).not.toHaveBeenCalled();
-    expect(faceSidecar.clusterFaces).not.toHaveBeenCalled();
+        const faceIndexer = require('../lib/faceIndexer');
+        const faceSidecar = require('../lib/faceSidecarClient');
 
-    const coverage = faceIndexer.getFaceCoverage();
-    expect(coverage.indexed).toEqual(["/media-files/kept.jpg"]);
-    expect(coverage.detected).toEqual(["/media-files/kept.jpg"]);
+        await faceIndexer.buildIndex([{ url: '/media-files/kept.jpg', type: 'image' }]);
 
-    const persons = faceIndexer.getPersons();
-    expect(persons.map((p) => p.id)).toEqual(["shared"]); // 'orphaned' had nothing left
-    expect(persons[0].mediaUrls).toEqual(["/media-files/kept.jpg"]);
-    expect(persons[0].count).toBe(1);
-  });
+        expect(faceSidecar.detectFaces).not.toHaveBeenCalled();
+        expect(faceSidecar.clusterFaces).not.toHaveBeenCalled();
+
+        const coverage = faceIndexer.getFaceCoverage();
+        expect(coverage.indexed).toEqual(['/media-files/kept.jpg']);
+        expect(coverage.detected).toEqual(['/media-files/kept.jpg']);
+
+        const persons = faceIndexer.getPersons();
+        expect(persons.map((p) => p.id)).toEqual(['shared']); // 'orphaned' had nothing left
+        expect(persons[0].mediaUrls).toEqual(['/media-files/kept.jpg']);
+        expect(persons[0].count).toBe(1);
+    });
 });
 
 // The prune only ever probed files it reached via a face or an indexedUrls
 // entry. A person mediaUrl in neither — a legacy index (no indexedUrls) whose
 // face for that file was dropped by loadIndex for a malformed embedding —
 // went unchecked and was kept regardless of whether the file still existed.
-describe("buildIndex prunes a dead person mediaUrl reachable from nothing else", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
-  const crypto = require("crypto");
+describe('buildIndex prunes a dead person mediaUrl reachable from nothing else', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const crypto = require('crypto');
 
-  let mediaDir;
-  let dataDir;
-  let origEnv;
+    let mediaDir;
+    let dataDir;
+    let origEnv;
 
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-orphan-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-orphan-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
-
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
-
-  test("drops it and persists the change", async () => {
-    const embeddingFor = (n) => new Array(512).fill(n);
-    const hashOf = (rel) => crypto.createHash("sha1").update(rel).digest("hex");
-
-    fs.writeFileSync(path.join(mediaDir, "kept.jpg"), "bytes-k");
-
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [hashOf("kept.jpg")],
-        // No entry for gone.jpg — a legacy index predating indexedUrls,
-        // and the backfill can't add one (the file isn't in the scan).
-        indexedUrls: ["/media-files/kept.jpg"],
-        faces: [
-          {
-            id: "f1",
-            mediaUrl: "/media-files/kept.jpg",
-            x: 0,
-            y: 0,
-            w: 10,
-            h: 10,
-            score: 0.9,
-            qualityScore: 0.9,
-            embedding: embeddingFor(0.1),
-            personId: "p1",
-          },
-          // gone.jpg's only face has a malformed embedding, so
-          // loadIndex drops it before the prune ever sees it.
-          {
-            id: "f2",
-            mediaUrl: "/media-files/gone.jpg",
-            x: 0,
-            y: 0,
-            w: 10,
-            h: 10,
-            score: 0.9,
-            qualityScore: 0.9,
-            embedding: [1, 2, 3],
-            personId: "p1",
-          },
-        ],
-        persons: [
-          {
-            id: "p1",
-            name: "Someone",
-            nameSource: "custom",
-            mediaUrls: ["/media-files/kept.jpg", "/media-files/gone.jpg"],
-            centroid: embeddingFor(0.1),
-            faceCount: 2,
-          },
-        ],
-      }),
-    );
-
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn(),
-      clusterFaces: jest.fn(),
-    }));
-
-    const faceIndexer = require("../lib/faceIndexer");
-    const faceSidecar = require("../lib/faceSidecarClient");
-
-    // Nothing new to scan, so neither detection nor clustering runs —
-    // the prune is the only thing that can clean this up.
-    await faceIndexer.buildIndex([
-      { url: "/media-files/kept.jpg", type: "image" },
-    ]);
-    expect(faceSidecar.detectFaces).not.toHaveBeenCalled();
-    expect(faceSidecar.clusterFaces).not.toHaveBeenCalled();
-
-    const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, "rollcall-index.json"), "utf8"),
-    );
-    expect(persisted.persons).toHaveLength(1);
-    expect(persisted.persons[0].mediaUrls).toEqual(["/media-files/kept.jpg"]);
-    expect(persisted.persons[0].faceCount).toBe(1);
-  });
-});
-
-describe("favorites", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
-
-  let mediaDir;
-  let dataDir;
-  let origEnv;
-
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fav-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fav-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
-
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-  });
-
-  test("getFavorites returns empty array by default", () => {
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.getFavorites()).toEqual([]);
-  });
-
-  test("toggleFavorite adds and removes a URL", () => {
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.toggleFavorite("/media-files/photo.jpg")).toBe(true);
-    expect(faceIndexer.getFavorites()).toContain("/media-files/photo.jpg");
-    expect(faceIndexer.toggleFavorite("/media-files/photo.jpg")).toBe(false);
-    expect(faceIndexer.getFavorites()).not.toContain("/media-files/photo.jpg");
-  });
-
-  test("isFavorite reflects current state", () => {
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.isFavorite("/media-files/photo.jpg")).toBe(false);
-    faceIndexer.toggleFavorite("/media-files/photo.jpg");
-    expect(faceIndexer.isFavorite("/media-files/photo.jpg")).toBe(true);
-  });
-
-  test("toggleFavorite rejects invalid URLs", () => {
-    const faceIndexer = require("../lib/faceIndexer");
-    // null, not false — false means a valid url was just unfavorited, a
-    // different outcome from "this input was rejected outright" (see
-    // lib/faceRoutes.js's POST /favorites, which 400s only on null).
-    expect(faceIndexer.toggleFavorite("not-a-url")).toBeNull();
-  });
-
-  test("toggleFavorite persists to rollcall-index.json", () => {
-    const faceIndexer = require("../lib/faceIndexer");
-    faceIndexer.toggleFavorite("/media-files/photo.jpg");
-    faceIndexer.toggleFavorite("/media-files/photo2.jpg");
-    const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, "rollcall-index.json"), "utf8"),
-    );
-    expect(persisted.favorites).toEqual([
-      "/media-files/photo.jpg",
-      "/media-files/photo2.jpg",
-    ]);
-  });
-
-  test("deleteMediaFile removes favorites for the deleted file", () => {
-    const faceIndexer = require("../lib/faceIndexer");
-    faceIndexer.toggleFavorite("/media-files/photo.jpg");
-    faceIndexer.toggleFavorite("/media-files/photo2.jpg");
-    faceIndexer.deleteMediaFile("/media-files/photo.jpg");
-    expect(faceIndexer.getFavorites()).toEqual(["/media-files/photo2.jpg"]);
-  });
-
-  test("favorites survive a rebuildIndex", async () => {
-    const faceSidecar = require("../lib/faceSidecarClient");
-    faceSidecar.detectFaces = jest.fn().mockResolvedValue({
-      ok: true,
-      faces: [
-        {
-          x: 100,
-          y: 150,
-          w: 120,
-          h: 160,
-          score: 0.9,
-          embedding: new Array(512).fill(0.1),
-        },
-      ],
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-orphan-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-orphan-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
     });
-    faceSidecar.clusterFaces = jest
-      .fn()
-      .mockResolvedValue({ ok: true, clusters: [], noise: [0] });
 
-    const faceIndexer = require("../lib/faceIndexer");
-    faceIndexer.toggleFavorite("/media-files/photo.jpg");
-    // Not awaiting buildIndex() here used to let this assertion run before
-    // its (single-threaded but still async, via the detect/cluster awaits)
-    // commit ever happened — the test passed for the wrong reason, never
-    // actually exercising the working-index reconstruction that dropped
-    // favorites (see buildIndex()'s commit block).
-    await faceIndexer.buildIndex([
-      { url: "/media-files/photo.jpg", type: "image" },
-    ]);
-    expect(faceIndexer.getFavorites()).toContain("/media-files/photo.jpg");
-
-    const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, "rollcall-index.json"), "utf8"),
-    );
-    expect(persisted.favorites).toContain("/media-files/photo.jpg");
-  });
-});
-
-describe("person-level favorites", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
-
-  let mediaDir;
-  let dataDir;
-  let origEnv;
-
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-favp-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-favp-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
-
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-  });
-
-  function seedIndex(persons) {
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons,
-      }),
-    );
-  }
-
-  test("toggleFavoritePerson adds and removes a person id", () => {
-    seedIndex([{ id: "p1", name: "Alice", mediaUrls: [] }]);
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.toggleFavoritePerson("p1")).toBe(true);
-    expect(faceIndexer.getFavoritePersonIds()).toEqual(["p1"]);
-    expect(faceIndexer.toggleFavoritePerson("p1")).toBe(false);
-    expect(faceIndexer.getFavoritePersonIds()).toEqual([]);
-  });
-
-  test("toggleFavoritePerson returns null for an unknown id, without creating an entry", () => {
-    seedIndex([{ id: "p1", name: "Alice", mediaUrls: [] }]);
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.toggleFavoritePerson("nope")).toBeNull();
-    expect(faceIndexer.getFavoritePersonIds()).toEqual([]);
-  });
-
-  test("isFavoritePerson reflects current state", () => {
-    seedIndex([{ id: "p1", name: "Alice", mediaUrls: [] }]);
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.isFavoritePerson("p1")).toBe(false);
-    faceIndexer.toggleFavoritePerson("p1");
-    expect(faceIndexer.isFavoritePerson("p1")).toBe(true);
-  });
-
-  test("getPersons()/getPersonWithFaces() expose favorite:true only for favorited persons", () => {
-    seedIndex([
-      { id: "p1", name: "Alice", mediaUrls: [] },
-      { id: "p2", name: "Bob", mediaUrls: [] },
-    ]);
-    const faceIndexer = require("../lib/faceIndexer");
-    faceIndexer.toggleFavoritePerson("p1");
-
-    const persons = faceIndexer.getPersons();
-    expect(persons.find((p) => p.id === "p1").favorite).toBe(true);
-    expect(persons.find((p) => p.id === "p2").favorite).toBe(false);
-
-    expect(faceIndexer.getPersonWithFaces("p1").favorite).toBe(true);
-    expect(faceIndexer.getPersonWithFaces("p2").favorite).toBe(false);
-  });
-
-  test("deletePerson removes them from favoritePersons", () => {
-    seedIndex([{ id: "p1", name: "Alice", mediaUrls: [] }]);
-    const faceIndexer = require("../lib/faceIndexer");
-    faceIndexer.toggleFavoritePerson("p1");
-    faceIndexer.deletePerson("p1");
-    expect(faceIndexer.getFavoritePersonIds()).toEqual([]);
-  });
-
-  test("mergePerson carries a favorited source's favorite onto the target", () => {
-    seedIndex([
-      { id: "source", name: "Alice", mediaUrls: ["/media-files/a.jpg"] },
-      { id: "target", name: "Bob", mediaUrls: ["/media-files/b.jpg"] },
-    ]);
-    const faceIndexer = require("../lib/faceIndexer");
-    faceIndexer.toggleFavoritePerson("source");
-    faceIndexer.mergePerson("source", "target");
-    expect(faceIndexer.getFavoritePersonIds()).toEqual(["target"]);
-  });
-
-  test("mergePerson doesn't touch favoritePersons when neither side was favorited", () => {
-    seedIndex([
-      { id: "source", name: "Alice", mediaUrls: ["/media-files/a.jpg"] },
-      { id: "target", name: "Bob", mediaUrls: ["/media-files/b.jpg"] },
-    ]);
-    const faceIndexer = require("../lib/faceIndexer");
-    faceIndexer.mergePerson("source", "target");
-    expect(faceIndexer.getFavoritePersonIds()).toEqual([]);
-  });
-
-  test("favoritePersons persists to rollcall-index.json", () => {
-    seedIndex([{ id: "p1", name: "Alice", mediaUrls: [] }]);
-    const faceIndexer = require("../lib/faceIndexer");
-    faceIndexer.toggleFavoritePerson("p1");
-    const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, "rollcall-index.json"), "utf8"),
-    );
-    expect(persisted.favoritePersons).toEqual(["p1"]);
-  });
-
-  test("ignored duplicate pairs survive a normal index reload", () => {
-    seedIndex([{ id: "p1", name: "Alice", mediaUrls: [] }]);
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.dismissDuplicatePersonSuggestion("p1", "p2")).toBe(true);
-
-    jest.resetModules();
-    const reloaded = require("../lib/faceIndexer");
-    expect(reloaded._private.loadIndex().ignoredDuplicatePairs).toEqual(["p1:p2"]);
-  });
-
-  test("a favorited person survives a rebuild that re-matches them, but is pruned if the id doesn't survive it", async () => {
-    seedIndex([
-      {
-        id: "p1",
-        name: "@alice",
-        mediaUrls: ["/media-files/alice.jpg"],
-        identityHandle: "@alice",
-        sourceHandles: ["@alice"],
-        faceCount: 1,
-      },
-    ]);
-    fs.writeFileSync(path.join(mediaDir, "alice.jpg"), "bytes");
-
-    const faceIndexer = require("../lib/faceIndexer");
-    faceIndexer.toggleFavoritePerson("p1");
-
-    const faceSidecar = require("../lib/faceSidecarClient");
-    faceSidecar.health = jest.fn().mockResolvedValue({ ok: true });
-    faceSidecar.detectFaces = jest.fn().mockResolvedValue({
-      ok: true,
-      faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.1) }],
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
     });
-    faceSidecar.clusterFaces = jest.fn().mockResolvedValue({ ok: true, clusters: [], noise: [] });
 
-    await faceIndexer.buildIndex([
-      { url: "/media-files/alice.jpg", type: "image", sourceHandle: "@alice" },
-    ]);
+    test('drops it and persists the change', async () => {
+        const embeddingFor = (n) => new Array(512).fill(n);
+        const hashOf = (rel) => crypto.createHash('sha1').update(rel).digest('hex');
 
-    // p1's own identityHandle re-matches her onto the same id via the
-    // handle-group loop — favorite survives.
-    const persons = faceIndexer.getPersons();
-    expect(persons).toHaveLength(1);
-    expect(persons[0].id).toBe("p1");
-    expect(persons[0].favorite).toBe(true);
-  });
+        fs.writeFileSync(path.join(mediaDir, 'kept.jpg'), 'bytes-k');
+
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [hashOf('kept.jpg')],
+                // No entry for gone.jpg — a legacy index predating indexedUrls,
+                // and the backfill can't add one (the file isn't in the scan).
+                indexedUrls: ['/media-files/kept.jpg'],
+                faces: [
+                    {
+                        id: 'f1',
+                        mediaUrl: '/media-files/kept.jpg',
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        qualityScore: 0.9,
+                        embedding: embeddingFor(0.1),
+                        personId: 'p1',
+                    },
+                    // gone.jpg's only face has a malformed embedding, so
+                    // loadIndex drops it before the prune ever sees it.
+                    {
+                        id: 'f2',
+                        mediaUrl: '/media-files/gone.jpg',
+                        x: 0,
+                        y: 0,
+                        w: 10,
+                        h: 10,
+                        score: 0.9,
+                        qualityScore: 0.9,
+                        embedding: [1, 2, 3],
+                        personId: 'p1',
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'p1',
+                        name: 'Someone',
+                        nameSource: 'custom',
+                        mediaUrls: ['/media-files/kept.jpg', '/media-files/gone.jpg'],
+                        centroid: embeddingFor(0.1),
+                        faceCount: 2,
+                    },
+                ],
+            }),
+        );
+
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn(),
+            clusterFaces: jest.fn(),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const faceSidecar = require('../lib/faceSidecarClient');
+
+        // Nothing new to scan, so neither detection nor clustering runs —
+        // the prune is the only thing that can clean this up.
+        await faceIndexer.buildIndex([{ url: '/media-files/kept.jpg', type: 'image' }]);
+        expect(faceSidecar.detectFaces).not.toHaveBeenCalled();
+        expect(faceSidecar.clusterFaces).not.toHaveBeenCalled();
+
+        const persisted = JSON.parse(
+            fs.readFileSync(path.join(dataDir, 'rollcall-index.json'), 'utf8'),
+        );
+        expect(persisted.persons).toHaveLength(1);
+        expect(persisted.persons[0].mediaUrls).toEqual(['/media-files/kept.jpg']);
+        expect(persisted.persons[0].faceCount).toBe(1);
+    });
 });
 
-describe("writeFaceCrop produces a real cover-fit thumbnail", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
-  const sharp = require("sharp");
+describe('favorites', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
 
-  let mediaDir;
-  let dataDir;
-  let origEnv;
+    let mediaDir;
+    let dataDir;
+    let origEnv;
 
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fav-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fav-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
 
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+    });
 
-  // Regression coverage for the canvas → sharp swap: a detected face must
-  // still come out as a real, correctly-sized JPEG crop on disk, not just
-  // a URL string. A previous implementation could pass every other test
-  // in this file (they all inject cropUrl directly into fixtures) while
-  // silently producing garbage or nothing here.
-  test("a detected face is written to disk as a 320x320 JPEG", async () => {
-    const imgPath = path.join(mediaDir, "photo.jpg");
-    await sharp({
-      create: {
-        width: 400,
-        height: 600,
-        channels: 3,
-        background: { r: 200, g: 150, b: 150 },
-      },
-    })
-      .jpeg()
-      .toFile(imgPath);
+    test('getFavorites returns empty array by default', () => {
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.getFavorites()).toEqual([]);
+    });
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn().mockResolvedValue({
-        ok: true,
-        faces: [
-          {
-            x: 100,
-            y: 150,
-            w: 120,
-            h: 160,
-            score: 0.9,
-            embedding: new Array(512).fill(0.1),
-          },
-        ],
-      }),
-      clusterFaces: jest
-        .fn()
-        .mockResolvedValue({ ok: true, clusters: [], noise: [0] }),
-    }));
+    test('toggleFavorite adds and removes a URL', () => {
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.toggleFavorite('/media-files/photo.jpg')).toBe(true);
+        expect(faceIndexer.getFavorites()).toContain('/media-files/photo.jpg');
+        expect(faceIndexer.toggleFavorite('/media-files/photo.jpg')).toBe(false);
+        expect(faceIndexer.getFavorites()).not.toContain('/media-files/photo.jpg');
+    });
 
-    const faceIndexer = require("../lib/faceIndexer");
-    await faceIndexer.buildIndex([
-      { url: "/media-files/photo.jpg", type: "image" },
-    ]);
+    test('isFavorite reflects current state', () => {
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.isFavorite('/media-files/photo.jpg')).toBe(false);
+        faceIndexer.toggleFavorite('/media-files/photo.jpg');
+        expect(faceIndexer.isFavorite('/media-files/photo.jpg')).toBe(true);
+    });
 
-    const coverage = faceIndexer.getFaceCoverage();
-    expect(coverage.detected).toContain("/media-files/photo.jpg");
+    test('toggleFavorite rejects invalid URLs', () => {
+        const faceIndexer = require('../lib/faceIndexer');
+        // null, not false — false means a valid url was just unfavorited, a
+        // different outcome from "this input was rejected outright" (see
+        // lib/faceRoutes.js's POST /favorites, which 400s only on null).
+        expect(faceIndexer.toggleFavorite('not-a-url')).toBeNull();
+    });
 
-    const cropFiles = fs
-      .readdirSync(path.join(dataDir, ".rollcall"))
-      .filter((f) => f.endsWith(".jpg"));
-    expect(cropFiles.length).toBeGreaterThan(0);
+    test('toggleFavorite persists to rollcall-index.json', () => {
+        const faceIndexer = require('../lib/faceIndexer');
+        faceIndexer.toggleFavorite('/media-files/photo.jpg');
+        faceIndexer.toggleFavorite('/media-files/photo2.jpg');
+        const persisted = JSON.parse(
+            fs.readFileSync(path.join(dataDir, 'rollcall-index.json'), 'utf8'),
+        );
+        expect(persisted.favorites).toEqual(['/media-files/photo.jpg', '/media-files/photo2.jpg']);
+    });
 
-    const cropMeta = await sharp(
-      path.join(dataDir, ".rollcall", cropFiles[0]),
-    ).metadata();
-    expect(cropMeta.width).toBe(320);
-    expect(cropMeta.height).toBe(320);
-    expect(cropMeta.format).toBe("jpeg");
-  });
+    test('deleteMediaFile removes favorites for the deleted file', () => {
+        const faceIndexer = require('../lib/faceIndexer');
+        faceIndexer.toggleFavorite('/media-files/photo.jpg');
+        faceIndexer.toggleFavorite('/media-files/photo2.jpg');
+        faceIndexer.deleteMediaFile('/media-files/photo.jpg');
+        expect(faceIndexer.getFavorites()).toEqual(['/media-files/photo2.jpg']);
+    });
+
+    test('favorites survive a rebuildIndex', async () => {
+        const faceSidecar = require('../lib/faceSidecarClient');
+        faceSidecar.detectFaces = jest.fn().mockResolvedValue({
+            ok: true,
+            faces: [
+                {
+                    x: 100,
+                    y: 150,
+                    w: 120,
+                    h: 160,
+                    score: 0.9,
+                    embedding: new Array(512).fill(0.1),
+                },
+            ],
+        });
+        faceSidecar.clusterFaces = jest
+            .fn()
+            .mockResolvedValue({ ok: true, clusters: [], noise: [0] });
+
+        const faceIndexer = require('../lib/faceIndexer');
+        faceIndexer.toggleFavorite('/media-files/photo.jpg');
+        // Not awaiting buildIndex() here used to let this assertion run before
+        // its (single-threaded but still async, via the detect/cluster awaits)
+        // commit ever happened — the test passed for the wrong reason, never
+        // actually exercising the working-index reconstruction that dropped
+        // favorites (see buildIndex()'s commit block).
+        await faceIndexer.buildIndex([{ url: '/media-files/photo.jpg', type: 'image' }]);
+        expect(faceIndexer.getFavorites()).toContain('/media-files/photo.jpg');
+
+        const persisted = JSON.parse(
+            fs.readFileSync(path.join(dataDir, 'rollcall-index.json'), 'utf8'),
+        );
+        expect(persisted.favorites).toContain('/media-files/photo.jpg');
+    });
 });
 
-describe("deleteMediaFiles batch delete", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
+describe('person-level favorites', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
 
-  let mediaDir;
-  let dataDir;
-  let origEnv;
+    let mediaDir;
+    let dataDir;
+    let origEnv;
 
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-batch-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-batch-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-favp-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-favp-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
 
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+    });
 
-  test("deletes multiple files and returns aggregate result", () => {
-    fs.writeFileSync(path.join(mediaDir, "a.jpg"), "bytes-a");
-    fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes-b");
-    fs.writeFileSync(path.join(mediaDir, "c.jpg"), "bytes-c");
+    function seedIndex(persons) {
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons,
+            }),
+        );
+    }
 
-    const embedding = (fill) => Array(512).fill(fill);
-    fs.mkdirSync(path.join(dataDir, ".rollcall"), { recursive: true });
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: ["hash-a", "hash-b", "hash-c"],
-        indexedUrls: [
-          "/media-files/a.jpg",
-          "/media-files/b.jpg",
-          "/media-files/c.jpg",
-        ],
-        faces: [
-          {
-            id: "f1",
-            mediaUrl: "/media-files/a.jpg",
-            personId: "p1",
-            embedding: embedding(0.1),
-            qualityScore: 0.9,
-            cropUrl: "/api/media/face/f1.jpg",
-          },
-          {
-            id: "f2",
-            mediaUrl: "/media-files/b.jpg",
-            personId: "p1",
-            embedding: embedding(0.2),
-            qualityScore: 0.9,
-            cropUrl: "/api/media/face/f2.jpg",
-          },
-          {
-            id: "f3",
-            mediaUrl: "/media-files/c.jpg",
-            personId: "p2",
-            embedding: embedding(0.3),
-            qualityScore: 0.9,
-            cropUrl: "/api/media/face/f3.jpg",
-          },
-        ],
-        persons: [
-          {
-            id: "p1",
-            name: "Alice",
-            mediaUrls: ["/media-files/a.jpg", "/media-files/b.jpg"],
-            faceCount: 2,
-          },
-          {
-            id: "p2",
-            name: "Bob",
-            mediaUrls: ["/media-files/c.jpg"],
-            faceCount: 1,
-          },
-        ],
-      }),
-    );
+    test('toggleFavoritePerson adds and removes a person id', () => {
+        seedIndex([{ id: 'p1', name: 'Alice', mediaUrls: [] }]);
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.toggleFavoritePerson('p1')).toBe(true);
+        expect(faceIndexer.getFavoritePersonIds()).toEqual(['p1']);
+        expect(faceIndexer.toggleFavoritePerson('p1')).toBe(false);
+        expect(faceIndexer.getFavoritePersonIds()).toEqual([]);
+    });
 
-    const faceIndexer = require("../lib/faceIndexer");
-    const result = faceIndexer.deleteMediaFiles([
-      "/media-files/a.jpg",
-      "/media-files/c.jpg",
-    ]);
+    test('toggleFavoritePerson returns null for an unknown id, without creating an entry', () => {
+        seedIndex([{ id: 'p1', name: 'Alice', mediaUrls: [] }]);
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.toggleFavoritePerson('nope')).toBeNull();
+        expect(faceIndexer.getFavoritePersonIds()).toEqual([]);
+    });
 
-    expect(result.ok).toBe(true);
-    expect(result.deleted).toBe(2);
-    expect(result.total).toBe(2);
-    expect(result.results).toHaveLength(2);
-    expect(result.results.every((r) => r.ok)).toBe(true);
-    expect(result.results.map((r) => r.url)).toEqual([
-      "/media-files/a.jpg",
-      "/media-files/c.jpg",
-    ]);
+    test('isFavoritePerson reflects current state', () => {
+        seedIndex([{ id: 'p1', name: 'Alice', mediaUrls: [] }]);
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.isFavoritePerson('p1')).toBe(false);
+        faceIndexer.toggleFavoritePerson('p1');
+        expect(faceIndexer.isFavoritePerson('p1')).toBe(true);
+    });
 
-    const persons = faceIndexer.getPersons();
-    expect(persons.map((p) => p.id)).toEqual(["p1"]);
-    expect(faceIndexer.getFaceCoverage().indexed).toEqual([
-      "/media-files/b.jpg",
-    ]);
-  });
+    test('getPersons()/getPersonWithFaces() expose favorite:true only for favorited persons', () => {
+        seedIndex([
+            { id: 'p1', name: 'Alice', mediaUrls: [] },
+            { id: 'p2', name: 'Bob', mediaUrls: [] },
+        ]);
+        const faceIndexer = require('../lib/faceIndexer');
+        faceIndexer.toggleFavoritePerson('p1');
 
-  test("returns error when urls is not an array", () => {
-    const faceIndexer = require("../lib/faceIndexer");
-    const result = faceIndexer.deleteMediaFiles("not-an-array");
-    expect(result.ok).toBe(false);
-    expect(result.status).toBe(400);
-  });
+        const persons = faceIndexer.getPersons();
+        expect(persons.find((p) => p.id === 'p1').favorite).toBe(true);
+        expect(persons.find((p) => p.id === 'p2').favorite).toBe(false);
 
-  test("returns error when urls is empty", () => {
-    const faceIndexer = require("../lib/faceIndexer");
-    const result = faceIndexer.deleteMediaFiles([]);
-    expect(result.ok).toBe(false);
-    expect(result.status).toBe(400);
-  });
+        expect(faceIndexer.getPersonWithFaces('p1').favorite).toBe(true);
+        expect(faceIndexer.getPersonWithFaces('p2').favorite).toBe(false);
+    });
 
-  test("handles a mix of valid and invalid URLs gracefully", () => {
-    fs.writeFileSync(path.join(mediaDir, "a.jpg"), "bytes-a");
-    fs.writeFileSync(path.join(mediaDir, "b.jpg"), "bytes-b");
+    test('deletePerson removes them from favoritePersons', () => {
+        seedIndex([{ id: 'p1', name: 'Alice', mediaUrls: [] }]);
+        const faceIndexer = require('../lib/faceIndexer');
+        faceIndexer.toggleFavoritePerson('p1');
+        faceIndexer.deletePerson('p1');
+        expect(faceIndexer.getFavoritePersonIds()).toEqual([]);
+    });
 
-    const embedding = (fill) => Array(512).fill(fill);
-    fs.mkdirSync(path.join(dataDir, ".rollcall"), { recursive: true });
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: ["hash-a", "hash-b"],
-        indexedUrls: ["/media-files/a.jpg", "/media-files/b.jpg"],
-        faces: [
-          {
-            id: "f1",
-            mediaUrl: "/media-files/a.jpg",
-            personId: "p1",
-            embedding: embedding(0.1),
-            qualityScore: 0.9,
-            cropUrl: "/api/media/face/f1.jpg",
-          },
-          {
-            id: "f2",
-            mediaUrl: "/media-files/b.jpg",
-            personId: "p1",
-            embedding: embedding(0.2),
-            qualityScore: 0.9,
-            cropUrl: "/api/media/face/f2.jpg",
-          },
-        ],
-        persons: [
-          {
-            id: "p1",
-            name: "Alice",
-            mediaUrls: ["/media-files/a.jpg", "/media-files/b.jpg"],
-            faceCount: 2,
-          },
-        ],
-      }),
-    );
+    test("mergePerson carries a favorited source's favorite onto the target", () => {
+        seedIndex([
+            { id: 'source', name: 'Alice', mediaUrls: ['/media-files/a.jpg'] },
+            { id: 'target', name: 'Bob', mediaUrls: ['/media-files/b.jpg'] },
+        ]);
+        const faceIndexer = require('../lib/faceIndexer');
+        faceIndexer.toggleFavoritePerson('source');
+        faceIndexer.mergePerson('source', 'target');
+        expect(faceIndexer.getFavoritePersonIds()).toEqual(['target']);
+    });
 
-    const faceIndexer = require("../lib/faceIndexer");
-    const result = faceIndexer.deleteMediaFiles([
-      "/media-files/a.jpg",
-      "/media-files/nonexistent.jpg",
-    ]);
+    test("mergePerson doesn't touch favoritePersons when neither side was favorited", () => {
+        seedIndex([
+            { id: 'source', name: 'Alice', mediaUrls: ['/media-files/a.jpg'] },
+            { id: 'target', name: 'Bob', mediaUrls: ['/media-files/b.jpg'] },
+        ]);
+        const faceIndexer = require('../lib/faceIndexer');
+        faceIndexer.mergePerson('source', 'target');
+        expect(faceIndexer.getFavoritePersonIds()).toEqual([]);
+    });
 
-    expect(result.ok).toBe(true);
-    expect(result.total).toBe(2);
-    expect(result.results[0].ok).toBe(true);
-    expect(result.results[1].ok).toBe(true);
-  });
+    test('favoritePersons persists to rollcall-index.json', () => {
+        seedIndex([{ id: 'p1', name: 'Alice', mediaUrls: [] }]);
+        const faceIndexer = require('../lib/faceIndexer');
+        faceIndexer.toggleFavoritePerson('p1');
+        const persisted = JSON.parse(
+            fs.readFileSync(path.join(dataDir, 'rollcall-index.json'), 'utf8'),
+        );
+        expect(persisted.favoritePersons).toEqual(['p1']);
+    });
+
+    test('ignored duplicate pairs survive a normal index reload', () => {
+        seedIndex([{ id: 'p1', name: 'Alice', mediaUrls: [] }]);
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.dismissDuplicatePersonSuggestion('p1', 'p2')).toBe(true);
+
+        jest.resetModules();
+        const reloaded = require('../lib/faceIndexer');
+        expect(reloaded._private.loadIndex().ignoredDuplicatePairs).toEqual(['p1:p2']);
+    });
+
+    test("a favorited person survives a rebuild that re-matches them, but is pruned if the id doesn't survive it", async () => {
+        seedIndex([
+            {
+                id: 'p1',
+                name: '@alice',
+                mediaUrls: ['/media-files/alice.jpg'],
+                identityHandle: '@alice',
+                sourceHandles: ['@alice'],
+                faceCount: 1,
+            },
+        ]);
+        fs.writeFileSync(path.join(mediaDir, 'alice.jpg'), 'bytes');
+
+        const faceIndexer = require('../lib/faceIndexer');
+        faceIndexer.toggleFavoritePerson('p1');
+
+        const faceSidecar = require('../lib/faceSidecarClient');
+        faceSidecar.health = jest.fn().mockResolvedValue({ ok: true });
+        faceSidecar.detectFaces = jest.fn().mockResolvedValue({
+            ok: true,
+            faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.1) }],
+        });
+        faceSidecar.clusterFaces = jest
+            .fn()
+            .mockResolvedValue({ ok: true, clusters: [], noise: [] });
+
+        await faceIndexer.buildIndex([
+            { url: '/media-files/alice.jpg', type: 'image', sourceHandle: '@alice' },
+        ]);
+
+        // p1's own identityHandle re-matches her onto the same id via the
+        // handle-group loop — favorite survives.
+        const persons = faceIndexer.getPersons();
+        expect(persons).toHaveLength(1);
+        expect(persons[0].id).toBe('p1');
+        expect(persons[0].favorite).toBe(true);
+    });
+});
+
+describe('writeFaceCrop produces a real cover-fit thumbnail', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const sharp = require('sharp');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    // Regression coverage for the canvas → sharp swap: a detected face must
+    // still come out as a real, correctly-sized JPEG crop on disk, not just
+    // a URL string. A previous implementation could pass every other test
+    // in this file (they all inject cropUrl directly into fixtures) while
+    // silently producing garbage or nothing here.
+    test('a detected face is written to disk as a 320x320 JPEG', async () => {
+        const imgPath = path.join(mediaDir, 'photo.jpg');
+        await sharp({
+            create: {
+                width: 400,
+                height: 600,
+                channels: 3,
+                background: { r: 200, g: 150, b: 150 },
+            },
+        })
+            .jpeg()
+            .toFile(imgPath);
+
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: true,
+                faces: [
+                    {
+                        x: 100,
+                        y: 150,
+                        w: 120,
+                        h: 160,
+                        score: 0.9,
+                        embedding: new Array(512).fill(0.1),
+                    },
+                ],
+            }),
+            clusterFaces: jest.fn().mockResolvedValue({ ok: true, clusters: [], noise: [0] }),
+        }));
+
+        const faceIndexer = require('../lib/faceIndexer');
+        await faceIndexer.buildIndex([{ url: '/media-files/photo.jpg', type: 'image' }]);
+
+        const coverage = faceIndexer.getFaceCoverage();
+        expect(coverage.detected).toContain('/media-files/photo.jpg');
+
+        const cropFiles = fs
+            .readdirSync(path.join(dataDir, '.rollcall'))
+            .filter((f) => f.endsWith('.jpg'));
+        expect(cropFiles.length).toBeGreaterThan(0);
+
+        const cropMeta = await sharp(path.join(dataDir, '.rollcall', cropFiles[0])).metadata();
+        expect(cropMeta.width).toBe(320);
+        expect(cropMeta.height).toBe(320);
+        expect(cropMeta.format).toBe('jpeg');
+    });
+});
+
+describe('deleteMediaFiles batch delete', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-batch-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-batch-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
+
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
+
+    test('deletes multiple files and returns aggregate result', () => {
+        fs.writeFileSync(path.join(mediaDir, 'a.jpg'), 'bytes-a');
+        fs.writeFileSync(path.join(mediaDir, 'b.jpg'), 'bytes-b');
+        fs.writeFileSync(path.join(mediaDir, 'c.jpg'), 'bytes-c');
+
+        const embedding = (fill) => Array(512).fill(fill);
+        fs.mkdirSync(path.join(dataDir, '.rollcall'), { recursive: true });
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: ['hash-a', 'hash-b', 'hash-c'],
+                indexedUrls: ['/media-files/a.jpg', '/media-files/b.jpg', '/media-files/c.jpg'],
+                faces: [
+                    {
+                        id: 'f1',
+                        mediaUrl: '/media-files/a.jpg',
+                        personId: 'p1',
+                        embedding: embedding(0.1),
+                        qualityScore: 0.9,
+                        cropUrl: '/api/media/face/f1.jpg',
+                    },
+                    {
+                        id: 'f2',
+                        mediaUrl: '/media-files/b.jpg',
+                        personId: 'p1',
+                        embedding: embedding(0.2),
+                        qualityScore: 0.9,
+                        cropUrl: '/api/media/face/f2.jpg',
+                    },
+                    {
+                        id: 'f3',
+                        mediaUrl: '/media-files/c.jpg',
+                        personId: 'p2',
+                        embedding: embedding(0.3),
+                        qualityScore: 0.9,
+                        cropUrl: '/api/media/face/f3.jpg',
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'p1',
+                        name: 'Alice',
+                        mediaUrls: ['/media-files/a.jpg', '/media-files/b.jpg'],
+                        faceCount: 2,
+                    },
+                    {
+                        id: 'p2',
+                        name: 'Bob',
+                        mediaUrls: ['/media-files/c.jpg'],
+                        faceCount: 1,
+                    },
+                ],
+            }),
+        );
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const result = faceIndexer.deleteMediaFiles(['/media-files/a.jpg', '/media-files/c.jpg']);
+
+        expect(result.ok).toBe(true);
+        expect(result.deleted).toBe(2);
+        expect(result.total).toBe(2);
+        expect(result.results).toHaveLength(2);
+        expect(result.results.every((r) => r.ok)).toBe(true);
+        expect(result.results.map((r) => r.url)).toEqual([
+            '/media-files/a.jpg',
+            '/media-files/c.jpg',
+        ]);
+
+        const persons = faceIndexer.getPersons();
+        expect(persons.map((p) => p.id)).toEqual(['p1']);
+        expect(faceIndexer.getFaceCoverage().indexed).toEqual(['/media-files/b.jpg']);
+    });
+
+    test('returns error when urls is not an array', () => {
+        const faceIndexer = require('../lib/faceIndexer');
+        const result = faceIndexer.deleteMediaFiles('not-an-array');
+        expect(result.ok).toBe(false);
+        expect(result.status).toBe(400);
+    });
+
+    test('returns error when urls is empty', () => {
+        const faceIndexer = require('../lib/faceIndexer');
+        const result = faceIndexer.deleteMediaFiles([]);
+        expect(result.ok).toBe(false);
+        expect(result.status).toBe(400);
+    });
+
+    test('handles a mix of valid and invalid URLs gracefully', () => {
+        fs.writeFileSync(path.join(mediaDir, 'a.jpg'), 'bytes-a');
+        fs.writeFileSync(path.join(mediaDir, 'b.jpg'), 'bytes-b');
+
+        const embedding = (fill) => Array(512).fill(fill);
+        fs.mkdirSync(path.join(dataDir, '.rollcall'), { recursive: true });
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: ['hash-a', 'hash-b'],
+                indexedUrls: ['/media-files/a.jpg', '/media-files/b.jpg'],
+                faces: [
+                    {
+                        id: 'f1',
+                        mediaUrl: '/media-files/a.jpg',
+                        personId: 'p1',
+                        embedding: embedding(0.1),
+                        qualityScore: 0.9,
+                        cropUrl: '/api/media/face/f1.jpg',
+                    },
+                    {
+                        id: 'f2',
+                        mediaUrl: '/media-files/b.jpg',
+                        personId: 'p1',
+                        embedding: embedding(0.2),
+                        qualityScore: 0.9,
+                        cropUrl: '/api/media/face/f2.jpg',
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'p1',
+                        name: 'Alice',
+                        mediaUrls: ['/media-files/a.jpg', '/media-files/b.jpg'],
+                        faceCount: 2,
+                    },
+                ],
+            }),
+        );
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const result = faceIndexer.deleteMediaFiles([
+            '/media-files/a.jpg',
+            '/media-files/nonexistent.jpg',
+        ]);
+
+        expect(result.ok).toBe(true);
+        expect(result.total).toBe(2);
+        expect(result.results[0].ok).toBe(true);
+        expect(result.results[1].ok).toBe(true);
+    });
 });
 
 // mergePerson() moves personId immediately but never touches
@@ -3461,405 +3370,395 @@ describe("deleteMediaFiles batch delete", () => {
 // faces would regroup into a brand new person for that handle on the very
 // next rebuild, silently undoing the merge. See the handle-first-identity
 // memory note this closes.
-describe("mergePerson survives a rebuild for handle-keyed persons", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
+describe('mergePerson survives a rebuild for handle-keyed persons', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
 
-  let mediaDir;
-  let dataDir;
-  let origEnv;
+    let mediaDir;
+    let dataDir;
+    let origEnv;
 
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-merge-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-merge-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-merge-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-merge-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
+    });
 
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
+    });
 
-  const hashOf = (rel) =>
-    require("crypto").createHash("sha1").update(rel).digest("hex");
+    const hashOf = (rel) => require('crypto').createHash('sha1').update(rel).digest('hex');
 
-  test("merging two handle-keyed persons keeps both handles' faces on one person after a rescan", async () => {
-    fs.writeFileSync(path.join(mediaDir, "alice.jpg"), "bytes-alice");
-    fs.writeFileSync(path.join(mediaDir, "bob.jpg"), "bytes-bob");
-    fs.writeFileSync(path.join(mediaDir, "new.jpg"), "bytes-new"); // forces a real rebuild
+    test("merging two handle-keyed persons keeps both handles' faces on one person after a rescan", async () => {
+        fs.writeFileSync(path.join(mediaDir, 'alice.jpg'), 'bytes-alice');
+        fs.writeFileSync(path.join(mediaDir, 'bob.jpg'), 'bytes-bob');
+        fs.writeFileSync(path.join(mediaDir, 'new.jpg'), 'bytes-new'); // forces a real rebuild
 
-    const embeddingA = new Array(512).fill(0.1);
-    const embeddingB = new Array(512).fill(0.9);
-    const embeddingNew = new Array(512).fill(0.5);
+        const embeddingA = new Array(512).fill(0.1);
+        const embeddingB = new Array(512).fill(0.9);
+        const embeddingNew = new Array(512).fill(0.5);
 
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [hashOf("alice.jpg"), hashOf("bob.jpg")],
-        indexedUrls: ["/media-files/alice.jpg", "/media-files/bob.jpg"],
-        faces: [
-          {
-            id: "fA",
-            mediaUrl: "/media-files/alice.jpg",
-            personId: "personAlice",
-            embedding: embeddingA,
-            qualityScore: 0.9,
-            sourceHandle: "@alice",
-          },
-          {
-            id: "fB",
-            mediaUrl: "/media-files/bob.jpg",
-            personId: "personBob",
-            embedding: embeddingB,
-            qualityScore: 0.9,
-            sourceHandle: "@bob",
-          },
-        ],
-        persons: [
-          {
-            id: "personAlice",
-            name: "@alice",
-            nameSource: "default",
-            mediaUrls: ["/media-files/alice.jpg"],
-            centroid: embeddingA,
-            faceCount: 1,
-            identityHandle: "@alice",
-            sourceHandles: ["@alice"],
-          },
-          {
-            id: "personBob",
-            name: "@bob",
-            nameSource: "default",
-            mediaUrls: ["/media-files/bob.jpg"],
-            centroid: embeddingB,
-            faceCount: 1,
-            identityHandle: "@bob",
-            sourceHandles: ["@bob"],
-          },
-        ],
-      }),
-    );
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [hashOf('alice.jpg'), hashOf('bob.jpg')],
+                indexedUrls: ['/media-files/alice.jpg', '/media-files/bob.jpg'],
+                faces: [
+                    {
+                        id: 'fA',
+                        mediaUrl: '/media-files/alice.jpg',
+                        personId: 'personAlice',
+                        embedding: embeddingA,
+                        qualityScore: 0.9,
+                        sourceHandle: '@alice',
+                    },
+                    {
+                        id: 'fB',
+                        mediaUrl: '/media-files/bob.jpg',
+                        personId: 'personBob',
+                        embedding: embeddingB,
+                        qualityScore: 0.9,
+                        sourceHandle: '@bob',
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'personAlice',
+                        name: '@alice',
+                        nameSource: 'default',
+                        mediaUrls: ['/media-files/alice.jpg'],
+                        centroid: embeddingA,
+                        faceCount: 1,
+                        identityHandle: '@alice',
+                        sourceHandles: ['@alice'],
+                    },
+                    {
+                        id: 'personBob',
+                        name: '@bob',
+                        nameSource: 'default',
+                        mediaUrls: ['/media-files/bob.jpg'],
+                        centroid: embeddingB,
+                        faceCount: 1,
+                        identityHandle: '@bob',
+                        sourceHandles: ['@bob'],
+                    },
+                ],
+            }),
+        );
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn().mockResolvedValue({
-        ok: true,
-        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
-      }),
-      // Everyone as noise/singletons — handle-known faces never reach the
-      // clusterer's *identity* decision either way (see handleGroups), this
-      // just needs to satisfy the call.
-      clusterFaces: jest.fn(async (faces) => ({
-        ok: true,
-        clusters: [],
-        noise: faces.map((_, i) => i),
-      })),
-    }));
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: true,
+                faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+            }),
+            // Everyone as noise/singletons — handle-known faces never reach the
+            // clusterer's *identity* decision either way (see handleGroups), this
+            // just needs to satisfy the call.
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: [],
+                noise: faces.map((_, i) => i),
+            })),
+        }));
 
-    const faceIndexer = require("../lib/faceIndexer");
+        const faceIndexer = require('../lib/faceIndexer');
 
-    expect(faceIndexer.mergePerson("personBob", "personAlice")).toBe(true);
-    expect(faceIndexer.getPersons().find((p) => p.id === "personBob")).toBeUndefined();
+        expect(faceIndexer.mergePerson('personBob', 'personAlice')).toBe(true);
+        expect(faceIndexer.getPersons().find((p) => p.id === 'personBob')).toBeUndefined();
 
-    await faceIndexer.buildIndex([
-      { url: "/media-files/alice.jpg", type: "image", sourceHandle: "@alice" },
-      { url: "/media-files/bob.jpg", type: "image", sourceHandle: "@bob" },
-      { url: "/media-files/new.jpg", type: "image" },
-    ]);
+        await faceIndexer.buildIndex([
+            { url: '/media-files/alice.jpg', type: 'image', sourceHandle: '@alice' },
+            { url: '/media-files/bob.jpg', type: 'image', sourceHandle: '@bob' },
+            { url: '/media-files/new.jpg', type: 'image' },
+        ]);
 
-    const persons = faceIndexer.getPersons();
-    // The merge must not have silently undone itself — no fresh "@bob"
-    // person reappeared.
-    expect(persons.find((p) => p.name === "@bob")).toBeUndefined();
-    expect(persons.filter((p) => p.mediaUrls.includes("/media-files/bob.jpg"))).toHaveLength(1);
+        const persons = faceIndexer.getPersons();
+        // The merge must not have silently undone itself — no fresh "@bob"
+        // person reappeared.
+        expect(persons.find((p) => p.name === '@bob')).toBeUndefined();
+        expect(persons.filter((p) => p.mediaUrls.includes('/media-files/bob.jpg'))).toHaveLength(1);
 
-    const alice = persons.find((p) => p.id === "personAlice");
-    expect(alice).toBeDefined();
-    expect(alice.count).toBe(2);
-    expect(alice.mediaUrls.sort()).toEqual([
-      "/media-files/alice.jpg",
-      "/media-files/bob.jpg",
-    ]);
-    expect(alice.sourceHandles.sort()).toEqual(["@alice", "@bob"]);
-    // getPersons() doesn't expose identityHandle — check via getPersonWithFaces.
-    expect(faceIndexer.getPersonWithFaces("personAlice").identityHandle).toBe(
-      "@alice",
-    ); // never overwritten by the alias
+        const alice = persons.find((p) => p.id === 'personAlice');
+        expect(alice).toBeDefined();
+        expect(alice.count).toBe(2);
+        expect(alice.mediaUrls.sort()).toEqual(['/media-files/alice.jpg', '/media-files/bob.jpg']);
+        expect(alice.sourceHandles.sort()).toEqual(['@alice', '@bob']);
+        // getPersons() doesn't expose identityHandle — check via getPersonWithFaces.
+        expect(faceIndexer.getPersonWithFaces('personAlice').identityHandle).toBe('@alice'); // never overwritten by the alias
 
-    // The genuinely new file still gets its own person, unaffected.
-    expect(persons).toHaveLength(2);
-  });
+        // The genuinely new file still gets its own person, unaffected.
+        expect(persons).toHaveLength(2);
+    });
 
-  test("merging a handle-keyed person into a handle-less clustered person keeps them as one person after a rescan (not two under the same id)", async () => {
-    fs.writeFileSync(path.join(mediaDir, "clustered.jpg"), "bytes-clustered");
-    fs.writeFileSync(path.join(mediaDir, "bob.jpg"), "bytes-bob");
-    fs.writeFileSync(path.join(mediaDir, "new.jpg"), "bytes-new");
+    test('merging a handle-keyed person into a handle-less clustered person keeps them as one person after a rescan (not two under the same id)', async () => {
+        fs.writeFileSync(path.join(mediaDir, 'clustered.jpg'), 'bytes-clustered');
+        fs.writeFileSync(path.join(mediaDir, 'bob.jpg'), 'bytes-bob');
+        fs.writeFileSync(path.join(mediaDir, 'new.jpg'), 'bytes-new');
 
-    const embeddingClustered = new Array(512).fill(0.1);
-    const embeddingB = new Array(512).fill(0.9);
-    const embeddingNew = new Array(512).fill(0.5);
+        const embeddingClustered = new Array(512).fill(0.1);
+        const embeddingB = new Array(512).fill(0.9);
+        const embeddingNew = new Array(512).fill(0.5);
 
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [hashOf("clustered.jpg"), hashOf("bob.jpg")],
-        indexedUrls: ["/media-files/clustered.jpg", "/media-files/bob.jpg"],
-        faces: [
-          {
-            id: "fC",
-            mediaUrl: "/media-files/clustered.jpg",
-            personId: "personTarget",
-            embedding: embeddingClustered,
-            qualityScore: 0.9,
-          },
-          {
-            id: "fB",
-            mediaUrl: "/media-files/bob.jpg",
-            personId: "personBob",
-            embedding: embeddingB,
-            qualityScore: 0.9,
-            sourceHandle: "@bob",
-          },
-        ],
-        persons: [
-          {
-            id: "personTarget",
-            name: "Dave",
-            nameSource: "custom",
-            mediaUrls: ["/media-files/clustered.jpg"],
-            centroid: embeddingClustered,
-            faceCount: 1,
-            identityHandle: null,
-            sourceHandles: [],
-          },
-          {
-            id: "personBob",
-            name: "@bob",
-            nameSource: "default",
-            mediaUrls: ["/media-files/bob.jpg"],
-            centroid: embeddingB,
-            faceCount: 1,
-            identityHandle: "@bob",
-            sourceHandles: ["@bob"],
-          },
-        ],
-      }),
-    );
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [hashOf('clustered.jpg'), hashOf('bob.jpg')],
+                indexedUrls: ['/media-files/clustered.jpg', '/media-files/bob.jpg'],
+                faces: [
+                    {
+                        id: 'fC',
+                        mediaUrl: '/media-files/clustered.jpg',
+                        personId: 'personTarget',
+                        embedding: embeddingClustered,
+                        qualityScore: 0.9,
+                    },
+                    {
+                        id: 'fB',
+                        mediaUrl: '/media-files/bob.jpg',
+                        personId: 'personBob',
+                        embedding: embeddingB,
+                        qualityScore: 0.9,
+                        sourceHandle: '@bob',
+                    },
+                ],
+                persons: [
+                    {
+                        id: 'personTarget',
+                        name: 'Dave',
+                        nameSource: 'custom',
+                        mediaUrls: ['/media-files/clustered.jpg'],
+                        centroid: embeddingClustered,
+                        faceCount: 1,
+                        identityHandle: null,
+                        sourceHandles: [],
+                    },
+                    {
+                        id: 'personBob',
+                        name: '@bob',
+                        nameSource: 'default',
+                        mediaUrls: ['/media-files/bob.jpg'],
+                        centroid: embeddingB,
+                        faceCount: 1,
+                        identityHandle: '@bob',
+                        sourceHandles: ['@bob'],
+                    },
+                ],
+            }),
+        );
 
-    jest.doMock("../lib/faceSidecarClient", () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn().mockResolvedValue({
-        ok: true,
-        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
-      }),
-      clusterFaces: jest.fn(async (faces) => ({
-        ok: true,
-        clusters: [],
-        noise: faces.map((_, i) => i),
-      })),
-    }));
+        jest.doMock('../lib/faceSidecarClient', () => ({
+            health: jest.fn().mockResolvedValue({ ok: true }),
+            detectFaces: jest.fn().mockResolvedValue({
+                ok: true,
+                faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+            }),
+            clusterFaces: jest.fn(async (faces) => ({
+                ok: true,
+                clusters: [],
+                noise: faces.map((_, i) => i),
+            })),
+        }));
 
-    const faceIndexer = require("../lib/faceIndexer");
+        const faceIndexer = require('../lib/faceIndexer');
 
-    expect(faceIndexer.mergePerson("personBob", "personTarget")).toBe(true);
+        expect(faceIndexer.mergePerson('personBob', 'personTarget')).toBe(true);
 
-    await faceIndexer.buildIndex([
-      { url: "/media-files/clustered.jpg", type: "image" },
-      { url: "/media-files/bob.jpg", type: "image", sourceHandle: "@bob" },
-      { url: "/media-files/new.jpg", type: "image" },
-    ]);
+        await faceIndexer.buildIndex([
+            { url: '/media-files/clustered.jpg', type: 'image' },
+            { url: '/media-files/bob.jpg', type: 'image', sourceHandle: '@bob' },
+            { url: '/media-files/new.jpg', type: 'image' },
+        ]);
 
-    const persons = faceIndexer.getPersons();
-    // Exactly one entry for personTarget's id — not a duplicate under the
-    // same id from the handle-group loop pushing a second object.
-    expect(persons.filter((p) => p.id === "personTarget")).toHaveLength(1);
+        const persons = faceIndexer.getPersons();
+        // Exactly one entry for personTarget's id — not a duplicate under the
+        // same id from the handle-group loop pushing a second object.
+        expect(persons.filter((p) => p.id === 'personTarget')).toHaveLength(1);
 
-    const dave = persons.find((p) => p.id === "personTarget");
-    expect(dave.name).toBe("Dave"); // custom name preserved, not reset to "@bob"
-    expect(dave.count).toBe(2);
-    expect(dave.mediaUrls.sort()).toEqual([
-      "/media-files/bob.jpg",
-      "/media-files/clustered.jpg",
-    ]);
-    expect(dave.sourceHandles).toEqual(["@bob"]);
-    // Absorbed @bob's identity — future rebuilds must keep resolving @bob
-    // back to this same person even if clustered.jpg's own face somehow
-    // fails to re-match by embedding distance.
-    expect(faceIndexer.getPersonWithFaces("personTarget").identityHandle).toBe(
-      "@bob",
-    );
+        const dave = persons.find((p) => p.id === 'personTarget');
+        expect(dave.name).toBe('Dave'); // custom name preserved, not reset to "@bob"
+        expect(dave.count).toBe(2);
+        expect(dave.mediaUrls.sort()).toEqual([
+            '/media-files/bob.jpg',
+            '/media-files/clustered.jpg',
+        ]);
+        expect(dave.sourceHandles).toEqual(['@bob']);
+        // Absorbed @bob's identity — future rebuilds must keep resolving @bob
+        // back to this same person even if clustered.jpg's own face somehow
+        // fails to re-match by embedding distance.
+        expect(faceIndexer.getPersonWithFaces('personTarget').identityHandle).toBe('@bob');
 
-    expect(persons).toHaveLength(2); // Dave (merged) + the new person from new.jpg
-  });
+        expect(persons).toHaveLength(2); // Dave (merged) + the new person from new.jpg
+    });
 });
 
-describe("getDuplicatePersonSuggestions", () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
+describe('getDuplicatePersonSuggestions', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
 
-  let dataDir;
-  let origEnv;
+    let dataDir;
+    let origEnv;
 
-  beforeEach(() => {
-    origEnv = { ...process.env };
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-fi-dupe-"));
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
-  });
-
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    jest.resetModules();
-  });
-
-  // Real centroids are 512-dim (buffalo_l/ArcFace) — loadIndex() treats any
-  // other `dim` as a legacy/mismatched index and discards persons into
-  // legacyPersons instead of loading them, so tests need the real width
-  // even though only the first component varies here.
-  function vec(x) {
-    return [x, ...new Array(511).fill(0)];
-  }
-
-  function writeIndex(persons) {
-    fs.writeFileSync(
-      path.join(dataDir, "rollcall-index.json"),
-      JSON.stringify({
-        version: 2,
-        model: "buffalo_l",
-        dim: 512,
-        indexed: [],
-        indexedUrls: [],
-        faces: [],
-        persons,
-      }),
-    );
-  }
-
-  test("flags two persons whose centroids sit within the cluster epsilon", () => {
-    writeIndex([
-      { id: "p1", name: "Alice", faceCount: 3, centroid: vec(0) },
-      { id: "p2", name: "@alice_alt", faceCount: 2, centroid: vec(0.1) },
-    ]);
-
-    const faceIndexer = require("../lib/faceIndexer");
-    const { suggestions, capped } = faceIndexer.getDuplicatePersonSuggestions();
-
-    expect(capped).toBe(false);
-    expect(suggestions).toHaveLength(1);
-    expect(suggestions[0]).toMatchObject({
-      personA: { id: "p1", name: "Alice", faceCount: 3 },
-      personB: { id: "p2", name: "@alice_alt", faceCount: 2 },
+    beforeEach(() => {
+        origEnv = { ...process.env };
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-dupe-'));
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
     });
-    expect(suggestions[0].distance).toBeCloseTo(0.1, 5);
-    expect(suggestions[0].confidence).toBeGreaterThan(0.9);
-  });
 
-  test("keeps a dismissed duplicate pair hidden after reload", () => {
-    writeIndex([
-      { id: "p1", name: "Alice", faceCount: 3, centroid: vec(0) },
-      { id: "p2", name: "@alice_alt", faceCount: 2, centroid: vec(0.1) },
-    ]);
-
-    const faceIndexer = require("../lib/faceIndexer");
-    expect(faceIndexer.dismissDuplicatePersonSuggestion("p1", "p2")).toBe(true);
-
-    jest.resetModules();
-    const reloaded = require("../lib/faceIndexer");
-    expect(reloaded.getDuplicatePersonSuggestions().suggestions).toEqual([]);
-  });
-
-  test("does not flag persons whose centroids are far apart", () => {
-    writeIndex([
-      { id: "p1", name: "Alice", faceCount: 3, centroid: vec(0) },
-      { id: "p2", name: "Bob", faceCount: 2, centroid: vec(10) },
-    ]);
-
-    const faceIndexer = require("../lib/faceIndexer");
-    const { suggestions } = faceIndexer.getDuplicatePersonSuggestions();
-    expect(suggestions).toHaveLength(0);
-  });
-
-  test("only suggests matches at or above 72% confidence", () => {
-    process.env.ROLLCALL_CLUSTER_EPSILON = "1.05";
-    writeIndex([
-      // distance 0.588 => exactly 72% confidence at epsilon 1.05
-      { id: "p72a", name: "72 A", faceCount: 2, centroid: vec(0) },
-      { id: "p72b", name: "72 B", faceCount: 2, centroid: vec(0.588) },
-      // Kept far from the first pair; distance 0.609 => 71% confidence.
-      { id: "p71a", name: "71 A", faceCount: 2, centroid: vec(10) },
-      { id: "p71b", name: "71 B", faceCount: 2, centroid: vec(10.609) },
-    ]);
-
-    const faceIndexer = require("../lib/faceIndexer");
-    const { suggestions } = faceIndexer.getDuplicatePersonSuggestions();
-
-    expect(suggestions).toHaveLength(1);
-    expect(suggestions[0]).toMatchObject({
-      personA: { id: "p72a" },
-      personB: { id: "p72b" },
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        jest.resetModules();
     });
-    expect(suggestions[0].confidence).toBeCloseTo(0.72, 6);
-  });
 
-  test("skips persons with no centroid (singleton clusters that never got one)", () => {
-    writeIndex([
-      { id: "p1", name: "Alice", faceCount: 3, centroid: vec(0) },
-      { id: "p2", name: "@alice_alt", faceCount: 1, centroid: null },
-    ]);
-
-    const faceIndexer = require("../lib/faceIndexer");
-    const { suggestions } = faceIndexer.getDuplicatePersonSuggestions();
-    expect(suggestions).toHaveLength(0);
-  });
-
-  test("sorts by closest distance first and caps at 15", () => {
-    // 17 persons, each one epsilon-close to a shared origin so every
-    // consecutive pair qualifies as a suggestion — more than the 15 cap.
-    const persons = Array.from({ length: 17 }, (_, i) => ({
-      id: `p${i}`,
-      name: `Person ${i}`,
-      faceCount: 1,
-      centroid: vec(i * 0.001), // tiny, monotonically increasing spread
-    }));
-    writeIndex(persons);
-
-    const faceIndexer = require("../lib/faceIndexer");
-    const { suggestions } = faceIndexer.getDuplicatePersonSuggestions();
-
-    expect(suggestions.length).toBeLessThanOrEqual(15);
-    for (let i = 1; i < suggestions.length; i++) {
-      expect(suggestions[i].distance).toBeGreaterThanOrEqual(
-        suggestions[i - 1].distance,
-      );
+    // Real centroids are 512-dim (buffalo_l/ArcFace) — loadIndex() treats any
+    // other `dim` as a legacy/mismatched index and discards persons into
+    // legacyPersons instead of loading them, so tests need the real width
+    // even though only the first component varies here.
+    function vec(x) {
+        return [x, ...new Array(511).fill(0)];
     }
-  });
 
-  test("reports capped:true and no suggestions past the person-count safety net", () => {
-    const persons = Array.from({ length: 501 }, (_, i) => ({
-      id: `p${i}`,
-      name: `Person ${i}`,
-      faceCount: 1,
-      centroid: vec(i),
-    }));
-    writeIndex(persons);
+    function writeIndex(persons) {
+        fs.writeFileSync(
+            path.join(dataDir, 'rollcall-index.json'),
+            JSON.stringify({
+                version: 2,
+                model: 'buffalo_l',
+                dim: 512,
+                indexed: [],
+                indexedUrls: [],
+                faces: [],
+                persons,
+            }),
+        );
+    }
 
-    const faceIndexer = require("../lib/faceIndexer");
-    const { suggestions, capped } = faceIndexer.getDuplicatePersonSuggestions();
-    expect(capped).toBe(true);
-    expect(suggestions).toHaveLength(0);
-  });
+    test('flags two persons whose centroids sit within the cluster epsilon', () => {
+        writeIndex([
+            { id: 'p1', name: 'Alice', faceCount: 3, centroid: vec(0) },
+            { id: 'p2', name: '@alice_alt', faceCount: 2, centroid: vec(0.1) },
+        ]);
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const { suggestions, capped } = faceIndexer.getDuplicatePersonSuggestions();
+
+        expect(capped).toBe(false);
+        expect(suggestions).toHaveLength(1);
+        expect(suggestions[0]).toMatchObject({
+            personA: { id: 'p1', name: 'Alice', faceCount: 3 },
+            personB: { id: 'p2', name: '@alice_alt', faceCount: 2 },
+        });
+        expect(suggestions[0].distance).toBeCloseTo(0.1, 5);
+        expect(suggestions[0].confidence).toBeGreaterThan(0.9);
+    });
+
+    test('keeps a dismissed duplicate pair hidden after reload', () => {
+        writeIndex([
+            { id: 'p1', name: 'Alice', faceCount: 3, centroid: vec(0) },
+            { id: 'p2', name: '@alice_alt', faceCount: 2, centroid: vec(0.1) },
+        ]);
+
+        const faceIndexer = require('../lib/faceIndexer');
+        expect(faceIndexer.dismissDuplicatePersonSuggestion('p1', 'p2')).toBe(true);
+
+        jest.resetModules();
+        const reloaded = require('../lib/faceIndexer');
+        expect(reloaded.getDuplicatePersonSuggestions().suggestions).toEqual([]);
+    });
+
+    test('does not flag persons whose centroids are far apart', () => {
+        writeIndex([
+            { id: 'p1', name: 'Alice', faceCount: 3, centroid: vec(0) },
+            { id: 'p2', name: 'Bob', faceCount: 2, centroid: vec(10) },
+        ]);
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const { suggestions } = faceIndexer.getDuplicatePersonSuggestions();
+        expect(suggestions).toHaveLength(0);
+    });
+
+    test('only suggests matches at or above 72% confidence', () => {
+        process.env.ROLLCALL_CLUSTER_EPSILON = '1.05';
+        writeIndex([
+            // distance 0.588 => exactly 72% confidence at epsilon 1.05
+            { id: 'p72a', name: '72 A', faceCount: 2, centroid: vec(0) },
+            { id: 'p72b', name: '72 B', faceCount: 2, centroid: vec(0.588) },
+            // Kept far from the first pair; distance 0.609 => 71% confidence.
+            { id: 'p71a', name: '71 A', faceCount: 2, centroid: vec(10) },
+            { id: 'p71b', name: '71 B', faceCount: 2, centroid: vec(10.609) },
+        ]);
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const { suggestions } = faceIndexer.getDuplicatePersonSuggestions();
+
+        expect(suggestions).toHaveLength(1);
+        expect(suggestions[0]).toMatchObject({
+            personA: { id: 'p72a' },
+            personB: { id: 'p72b' },
+        });
+        expect(suggestions[0].confidence).toBeCloseTo(0.72, 6);
+    });
+
+    test('skips persons with no centroid (singleton clusters that never got one)', () => {
+        writeIndex([
+            { id: 'p1', name: 'Alice', faceCount: 3, centroid: vec(0) },
+            { id: 'p2', name: '@alice_alt', faceCount: 1, centroid: null },
+        ]);
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const { suggestions } = faceIndexer.getDuplicatePersonSuggestions();
+        expect(suggestions).toHaveLength(0);
+    });
+
+    test('sorts by closest distance first and caps at 15', () => {
+        // 17 persons, each one epsilon-close to a shared origin so every
+        // consecutive pair qualifies as a suggestion — more than the 15 cap.
+        const persons = Array.from({ length: 17 }, (_, i) => ({
+            id: `p${i}`,
+            name: `Person ${i}`,
+            faceCount: 1,
+            centroid: vec(i * 0.001), // tiny, monotonically increasing spread
+        }));
+        writeIndex(persons);
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const { suggestions } = faceIndexer.getDuplicatePersonSuggestions();
+
+        expect(suggestions.length).toBeLessThanOrEqual(15);
+        for (let i = 1; i < suggestions.length; i++) {
+            expect(suggestions[i].distance).toBeGreaterThanOrEqual(suggestions[i - 1].distance);
+        }
+    });
+
+    test('reports capped:true and no suggestions past the person-count safety net', () => {
+        const persons = Array.from({ length: 501 }, (_, i) => ({
+            id: `p${i}`,
+            name: `Person ${i}`,
+            faceCount: 1,
+            centroid: vec(i),
+        }));
+        writeIndex(persons);
+
+        const faceIndexer = require('../lib/faceIndexer');
+        const { suggestions, capped } = faceIndexer.getDuplicatePersonSuggestions();
+        expect(capped).toBe(true);
+        expect(suggestions).toHaveLength(0);
+    });
 });

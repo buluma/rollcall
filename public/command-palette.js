@@ -154,16 +154,16 @@
         itemEls = [];
         resultsEl.innerHTML = '';
 
-        const commandMatches = STATIC_COMMANDS.filter((c) =>
-            c.label.toLowerCase().includes(q),
-        ).map((c) => ({
-            label: c.label,
-            action: () => {
-                close();
-                if (typeof window.switchTab === 'function') window.switchTab(c.tab);
-                else window.location.href = `/?tab=${encodeURIComponent(c.tab)}`;
-            },
-        }));
+        const commandMatches = STATIC_COMMANDS.filter((c) => c.label.toLowerCase().includes(q)).map(
+            (c) => ({
+                label: c.label,
+                action: () => {
+                    close();
+                    if (typeof window.switchTab === 'function') window.switchTab(c.tab);
+                    else window.location.href = `/?tab=${encodeURIComponent(c.tab)}`;
+                },
+            }),
+        );
 
         let personMatches = [];
         let tagMatches = [];

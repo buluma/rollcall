@@ -37,7 +37,7 @@ The face-clustering fallback that's left (`matchExistingPerson()`'s mediaUrl-ove
 
 Everything lives under `ROLLCALL_DATA_DIR` (default `./data`): `rollcall-index.json` (persons + faces, the DBSCAN/handle state above), `media-meta.json` (per-file TikTok metadata — author, stats, caption, source URL), `.rollcall/` (face crop JPGs), `.media-thumbs/` (generated grid/cover/avatar thumbnails), `excluded-video-ids.json` (permanent delete tombstones — see below). `ROLLCALL_MEDIA_DIR` (falls back to `ROLLCALL_DATA_DIR`) is where `/media-files/<rel>` URLs actually resolve on disk, and setting it is what enables the standalone server's face API, UI and `/tiktok/download` at all.
 
-Deleting a media file permanently excludes its TikTok video/photo id — without this, `/tiktok/download-profile`/`/tiktok/download-favorites` only dedup against whatever's *currently* stored in `media-meta.json`, so a deleted file's post would just look new again on the next run and get silently re-downloaded.
+Deleting a media file permanently excludes its TikTok video/photo id — without this, `/tiktok/download-profile`/`/tiktok/download-favorites` only dedup against whatever's _currently_ stored in `media-meta.json`, so a deleted file's post would just look new again on the next run and get silently re-downloaded.
 
 ## Frontend: plain scripts, no bundler
 

@@ -210,8 +210,18 @@
         const actions = document.createElement('div');
         actions.className = 'lightbox-actions';
         actions.append(
-            favBtn, infoBtn, downloadBtn, sourceBtn, revealBtn, deleteBtn,
-            zoomOutBtn, fitBtn, zoomInBtn, speedBtn, fullscreenBtn, closeBtn,
+            favBtn,
+            infoBtn,
+            downloadBtn,
+            sourceBtn,
+            revealBtn,
+            deleteBtn,
+            zoomOutBtn,
+            fitBtn,
+            zoomInBtn,
+            speedBtn,
+            fullscreenBtn,
+            closeBtn,
         );
 
         stage = document.createElement('div');
@@ -293,20 +303,21 @@
         // per-button semantics (only Space/Enter do), so they're not
         // guarded by it — openLightbox() focuses closeBtn on open, which
         // would otherwise block both of them right after every open.
-        const onModalButton = document.activeElement === closeBtn
-            || document.activeElement === prevBtn
-            || document.activeElement === nextBtn
-            || document.activeElement === favBtn
-            || document.activeElement === downloadBtn
-            || document.activeElement === sourceBtn
-            || document.activeElement === revealBtn
-            || document.activeElement === deleteBtn
-            || document.activeElement === zoomOutBtn
-            || document.activeElement === zoomInBtn
-            || document.activeElement === speedBtn
-            || document.activeElement === fitBtn
-            || document.activeElement === fullscreenBtn
-            || document.activeElement === infoBtn;
+        const onModalButton =
+            document.activeElement === closeBtn ||
+            document.activeElement === prevBtn ||
+            document.activeElement === nextBtn ||
+            document.activeElement === favBtn ||
+            document.activeElement === downloadBtn ||
+            document.activeElement === sourceBtn ||
+            document.activeElement === revealBtn ||
+            document.activeElement === deleteBtn ||
+            document.activeElement === zoomOutBtn ||
+            document.activeElement === zoomInBtn ||
+            document.activeElement === speedBtn ||
+            document.activeElement === fitBtn ||
+            document.activeElement === fullscreenBtn ||
+            document.activeElement === infoBtn;
         if (e.key === ' ' && onModalButton) return;
         if ((e.key === ' ' || e.key === 'k') && mediaEl && mediaEl.tagName === 'VIDEO') {
             e.preventDefault();
@@ -342,8 +353,19 @@
         const els = [prevBtn];
         if (mediaEl && mediaEl.tagName === 'VIDEO') els.push(mediaEl);
         els.push(
-            nextBtn, favBtn, infoBtn, downloadBtn, sourceBtn, revealBtn,
-            deleteBtn, zoomOutBtn, fitBtn, zoomInBtn, speedBtn, fullscreenBtn, closeBtn,
+            nextBtn,
+            favBtn,
+            infoBtn,
+            downloadBtn,
+            sourceBtn,
+            revealBtn,
+            deleteBtn,
+            zoomOutBtn,
+            fitBtn,
+            zoomInBtn,
+            speedBtn,
+            fullscreenBtn,
+            closeBtn,
         );
         // metaPanel's own links (source link, face chips) come after infoBtn
         // in DOM order (see build()'s root.append) — included only while the

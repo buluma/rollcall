@@ -9,11 +9,7 @@ jest.mock('dns', () => ({ promises: { lookup: jest.fn() } }));
 
 const axios = require('axios');
 const dns = require('dns').promises;
-const {
-    isPrivateIp,
-    assertPublicUrl,
-    downloadToFile,
-} = require('../lib/resilientDownloader');
+const { isPrivateIp, assertPublicUrl, downloadToFile } = require('../lib/resilientDownloader');
 
 describe('isPrivateIp', () => {
     it.each([
@@ -38,9 +34,7 @@ describe('assertPublicUrl', () => {
     beforeEach(() => jest.resetAllMocks());
 
     it('rejects non-http(s) protocols', async () => {
-        await expect(assertPublicUrl('file:///etc/passwd')).rejects.toThrow(
-            'unsupported_protocol',
-        );
+        await expect(assertPublicUrl('file:///etc/passwd')).rejects.toThrow('unsupported_protocol');
     });
 
     it('rejects an invalid URL', async () => {

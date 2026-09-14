@@ -15,7 +15,9 @@ const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
 function contrast(hexA, hexB) {
     const lum = (hex) => {
-        const c = hex.match(/\w\w/g).map((x) => parseInt(x, 16) / 255)
+        const c = hex
+            .match(/\w\w/g)
+            .map((x) => parseInt(x, 16) / 255)
             .map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
         return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     };
@@ -32,22 +34,34 @@ describe('color contrast (WCAG AA)', () => {
         // "@media (prefers-color-scheme: dark)" text, which also appears
         // inside a comment earlier in the file (the :root block's own
         // --favorite comment references it) and would match that instead.
-        const [light, dark] = [...css.matchAll(/^\s*--favorite:\s*(#[0-9a-f]{6});/gim)].map((m) => m[1]);
+        const [light, dark] = [...css.matchAll(/^\s*--favorite:\s*(#[0-9a-f]{6});/gim)].map(
+            (m) => m[1],
+        );
 
         expect(contrast(light, '#ffffff')).toBeGreaterThanOrEqual(4.5); // light --card-bg
         expect(contrast(dark, '#1c1c1f')).toBeGreaterThanOrEqual(4.5); // dark --card-bg
     });
 
     test('controls fixed against a permanent dark surface use --favorite-on-dark, not the theme-aware token', () => {
-        expect(css).toMatch(/\.person-fav-btn\[aria-pressed="true"\]\s*{\s*color:\s*var\(--favorite-on-dark\)/);
-        expect(css).toMatch(/\.lightbox-fav\[aria-pressed="true"\]\s*{\s*color:\s*var\(--favorite-on-dark\)/);
+        expect(css).toMatch(
+            /\.person-fav-btn\[aria-pressed=['"]true['"]\]\s*{\s*color:\s*var\(--favorite-on-dark\)/,
+        );
+        expect(css).toMatch(
+            /\.lightbox-fav\[aria-pressed=['"]true['"]\]\s*{\s*color:\s*var\(--favorite-on-dark\)/,
+        );
     });
 });
 
 describe('reduced motion', () => {
     function loadCommon(prefersReduced) {
         const { sandbox, elements } = buildDomSandbox('index.html', {
-            window: { matchMedia: () => ({ matches: prefersReduced, addEventListener() {}, removeEventListener() {} }) },
+            window: {
+                matchMedia: () => ({
+                    matches: prefersReduced,
+                    addEventListener() {},
+                    removeEventListener() {},
+                }),
+            },
         });
         loadScripts(sandbox, 'common.js');
         void elements;

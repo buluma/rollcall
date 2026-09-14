@@ -57,7 +57,9 @@ describe('P0 UI foundations', () => {
             },
             favorite: {
                 isFavorite: () => favorite,
-                onToggle: async () => { favorite = !favorite; },
+                onToggle: async () => {
+                    favorite = !favorite;
+                },
             },
         });
 
@@ -203,7 +205,9 @@ describe('P0 UI foundations', () => {
         const css = fs.readFileSync(path.join(PUBLIC_DIR, 'app.css'), 'utf8');
         expect(css).toContain('--lightbox-meta-width: 360px');
         expect(css).toContain('right: var(--lightbox-meta-width)');
-        expect(css).toContain('right: calc(var(--lightbox-meta-width) + var(--lightbox-control-offset))');
+        expect(css).toContain(
+            'right: calc(var(--lightbox-meta-width) + var(--lightbox-control-offset))',
+        );
         expect(css).not.toContain('right: 376px');
         expect(css).not.toContain('margin-left: -180px');
     });
