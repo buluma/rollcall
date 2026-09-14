@@ -5,9 +5,10 @@
 /* global loadOverviewIntervalPreference, saveOverviewIntervalPreference */
 /* global loadAlbums */
 /* global shuffleArray */
+/* global favPersonLabel, favSourceLabel, renderFavTypeFilterBar, getVisibleFavMedia */
 /* exported setTagFilterTo */
 /* exported dupBulkDeleteBtn, scanDuplicates, bulkDeleteSelectedDuplicates */
-/* exported favPill */
+/* exported favPill, favTypeFilterEl */
 /* exported albumsGrid, albumsEmptyState */
 /* exported overviewFullscreenBtn, overviewNextBtn, overviewPrevBtn */
 /* exported toggleOverviewFullscreen, toggleOverviewMute, toggleOverviewPlayPause */
@@ -1112,16 +1113,6 @@ async function refreshFavMedia(reset = true) {
 // needs to be grouped, filtered, or sorted "by person": handle first
 // (stable, TikTok-unique), then the free-text author name, then a shared
 // bucket for files with no author metadata at all (manually-added media).
-function favPersonLabel(file) {
-    return file.author?.handle || file.author?.name || 'Unknown';
-}
-
-function favSourceLabel(file) {
-    if (!file.sourceUrl) return 'Local media';
-    const match = String(file.sourceUrl).match(/^https?:\/\/([^/]+)/i);
-    return match ? match[1].replace(/^www\./, '') : 'Other source';
-}
-
 function renderFavPersonFilterOptions() {
     const labels = Array.from(new Set(favoriteMediaFiles.map(favPersonLabel))).sort((a, b) =>
         a.localeCompare(b),
@@ -1162,66 +1153,6 @@ function renderFavSourceFilterOptions() {
     }
     favSourceFilterSelect.value = labels.includes(current) ? current : '';
     favSourceFilter = favSourceFilterSelect.value || null;
-}
-
-function favoriteMatchesDate(file) {
-    if (!favDateFilter) return true;
-    const timestamp = Number(file.createdAt || 0) * 1000;
-    const age = Date.now() - timestamp;
-    const day = 24 * 60 * 60 * 1000;
-    if (favDateFilter === 'today') {
-        const start = new Date();
-        start.setHours(0, 0, 0, 0);
-        return timestamp >= start.getTime();
-    }
-    if (favDateFilter === 'week') return age >= 0 && age <= 7 * day;
-    if (favDateFilter === 'month') return age >= 0 && age <= 30 * day;
-    return age > 30 * day;
-}
-
-const FAV_TYPE_OPTIONS = [
-    { value: null, label: 'All' },
-    { value: 'image', label: 'Photos' },
-    { value: 'video', label: 'Videos' },
-];
-
-function renderFavTypeFilterBar() {
-    favTypeFilterEl.innerHTML = '';
-    for (const { value, label } of FAV_TYPE_OPTIONS) {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        const isActive = value === favTypeFilter;
-        chip.className = 'tag-chip' + (isActive ? ' active' : '');
-        chip.setAttribute('aria-pressed', String(isActive));
-        chip.textContent = label;
-        chip.addEventListener('click', () => {
-            if (favTypeFilter === value) return;
-            favTypeFilter = value;
-            saveBrowseState();
-            renderFavTypeFilterBar();
-            renderFavMedia();
-        });
-        favTypeFilterEl.appendChild(chip);
-    }
-}
-
-function getVisibleFavMedia() {
-    let list = favoriteMediaFiles;
-    if (favTypeFilter) list = list.filter((f) => f.type === favTypeFilter);
-    if (favPersonFilter) {
-        list = list.filter((f) => favPersonLabel(f) === favPersonFilter);
-    }
-    if (favSourceFilter) list = list.filter((f) => favSourceLabel(f) === favSourceFilter);
-    list = list.filter(favoriteMatchesDate);
-    list = list.slice();
-    if (favSort === 'date-asc') {
-        list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-    } else if (favSort === 'person') {
-        list.sort((a, b) => favPersonLabel(a).localeCompare(favPersonLabel(b)));
-    } else {
-        list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); // date-desc, the default
-    }
-    return list;
 }
 
 function renderFavMedia() {
