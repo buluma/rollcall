@@ -1,14 +1,11 @@
 'use strict';
 /* global readBrowseContext, writeBrowseContext, renderGridSkeleton */
-/* global loadOverviewMutePreference, saveOverviewMutePreference */
-/* global loadOverviewShufflePreference, saveOverviewShufflePreference */
-/* global loadOverviewIntervalPreference, saveOverviewIntervalPreference */
 /* global loadAlbums */
-/* global shuffleArray */
 /* global refreshFavMedia */
 /* global loadDuplicateScanStatus */
 /* global loadFollowingIfNeeded */
 /* global refreshMedia, setTagFilter, updateMediaDateIndicator */
+/* global startOverview, stopOverview, overviewIsPlaying */
 /* exported dupScanBtn, dupScanStatusEl, dupBulkDeleteBtn */
 /* exported dupGroupsEl, dupEmptyState, dupBulkBarEl, dupBulkCountEl */
 /* exported mediaEmptyState, mediaTagListEl, mediaTagFilterEl */
@@ -17,6 +14,8 @@
 /* exported lightboxFavoriteOptions, deleteMediaFile */
 /* exported photoSearchTerm, mediaSort, mediaDensity */
 /* exported mediaTagFilter, mediaCoverageFilter */
+/* exported OVERVIEW_DEFAULT_IMAGE_DURATION, OVERVIEW_MAX_VIDEO_DURATION */
+/* exported OVERVIEW_INTERVAL_OPTIONS_MS, OVERVIEW_MEDIA_PAGE_SIZE */
 /* exported followingUsernameInput, followingLoadBtn, followingStatusEl */
 /* exported followingListEl, followingMoreBtn, followingEmptyState */
 /* exported favPill, favMediaGrid, favEmptyState, favPersonFilterSelect */
@@ -24,9 +23,12 @@
 /* exported favoriteMediaFiles, favVisibleFiles, favMediaRequestId */
 /* exported albumsGrid, albumsEmptyState */
 /* exported overviewFullscreenBtn, overviewNextBtn, overviewPrevBtn */
-/* exported toggleOverviewFullscreen, toggleOverviewMute, toggleOverviewPlayPause */
-/* exported toggleOverviewShuffle, updateOverviewFilters, updateOverviewIntervalFromSelect */
-/* exported overviewNext, overviewPrev */
+/* exported overviewVideo, overviewImage, overviewCaption, overviewCounter */
+/* exported overviewEmptyState, overviewMuteBtn, overviewShuffleBtn */
+/* exported overviewPlayBtn, overviewIntervalSelect, overviewPlayerEl */
+/* exported overviewPersonFilterSelect, overviewTypeFilterSelect */
+/* exported overviewFavoritesFilterCheckbox */
+/* exported overviewPersonFilter, overviewTypeFilter, overviewFavoritesOnly */
 /* exported searchTerm, searchDebounce */
 /* exported mediaBulkFavoriteBtn, mediaBulkDeleteBtn */
 /* exported startScan, openAddMediaDialog, closeAddMediaDialog, trapAddMediaDialogFocus */
@@ -153,24 +155,15 @@ let favSourceFilter = null;
 let favDateFilter = null;
 let favVisibleFiles = []; // favoriteMediaFiles after favSort/favTypeFilter/favPersonFilter — what's actually on screen, so the lightbox opened from a card navigates the same set it was clicked from
 let activeTab = 'people';
-let overviewBaseList = [];
-let overviewAllMedia = [];
-let overviewMediaList = [];
-let overviewCurrentIndex = 0;
-let overviewIsPlaying = false;
-let overviewIsPaused = false;
-let overviewIsMuted = true;
-let overviewIsShuffled = false;
-let overviewImageDuration = OVERVIEW_DEFAULT_IMAGE_DURATION;
-let overviewDisplayTimer = null;
+// overviewPersonFilter/overviewTypeFilter/overviewFavoritesOnly stay
+// declared here (not in overview-tab.js, which owns the rest of the
+// Overview tab's state and rendering) for the same reason as
+// photoSearchTerm et al above: restoreBrowseState() writes them
+// synchronously during init()'s pre-first-await section, before
+// overview-tab.js's own script tag has run.
 let overviewPersonFilter = null;
 let overviewTypeFilter = null;
 let overviewFavoritesOnly = false;
-// overviewMediaList is the list actually being played — sequential (server
-// order) normally, or a shuffled permutation of overviewBaseList when
-// overviewIsShuffled is on. Keeping a separate overviewBaseList lets
-// toggling shuffle off restore true chronological order rather than
-// whatever order the last shuffle left things in.
 let personsRequestId = 0;
 let favMediaRequestId = 0;
 let mediaCoverage = { indexed: [], detected: [] };
@@ -1213,319 +1206,6 @@ function switchTab(tab) {
   }
   if (tab !== 'overview' && overviewIsPlaying) stopOverview();
   return Promise.resolve(loader).then(nextTabRenderBoundary);
-}
-
-// ── Overview — rolling media player (public/index.html #tab-overview) ──
-// See plans/overview-media-player.md for the design this follows.
-
-function updateOverviewShuffleBtn() {
-  overviewShuffleBtn.setAttribute('aria-pressed', String(overviewIsShuffled));
-  overviewShuffleBtn.classList.toggle('active', overviewIsShuffled);
-}
-
-function toggleOverviewShuffle() {
-  overviewIsShuffled = !overviewIsShuffled;
-  updateOverviewShuffleBtn();
-  saveOverviewShufflePreference();
-  if (!overviewBaseList.length) return;
-  // Keep showing the file already on screen rather than jumping — just
-  // re-point overviewCurrentIndex at its new position in the reordered
-  // list, don't re-render (the media itself hasn't changed, so restarting
-  // playback here would be pure disruption).
-  const currentFile = overviewMediaList[overviewCurrentIndex];
-  overviewMediaList = overviewIsShuffled
-    ? shuffleArray(overviewBaseList)
-    : overviewBaseList.slice();
-  const newIndex = overviewMediaList.indexOf(currentFile);
-  overviewCurrentIndex = newIndex >= 0 ? newIndex : 0;
-  overviewCounter.textContent = `${overviewCurrentIndex + 1} / ${overviewMediaList.length}`;
-}
-
-// Fetches every page of /media-list against the unfiltered list — Overview
-// plays the whole library, not a search/tag/prefix subset.
-async function loadOverviewMedia() {
-  const files = [];
-  let offset = 0;
-  for (;;) {
-    const data = await fetchJson(
-      `/api/media/media-list?limit=${OVERVIEW_MEDIA_PAGE_SIZE}&offset=${offset}`,
-    );
-    files.push(...(data.files || []));
-    offset += (data.files || []).length;
-    const total = typeof data.total === 'number' ? data.total : files.length;
-    if (!data.files || !data.files.length || offset >= total) break;
-  }
-  overviewAllMedia = files;
-  renderOverviewPersonFilterOptions();
-  applyOverviewFilters(false);
-}
-
-function overviewPersonLabel(file) {
-  return file.author?.handle || file.author?.name || 'Unknown';
-}
-
-function renderOverviewPersonFilterOptions() {
-  const labels = Array.from(new Set(overviewAllMedia.map(overviewPersonLabel))).sort((a, b) =>
-    a.localeCompare(b),
-  );
-  overviewPersonFilterSelect.innerHTML = '';
-  const allOpt = document.createElement('option');
-  allOpt.value = '';
-  allOpt.textContent = 'All people';
-  overviewPersonFilterSelect.appendChild(allOpt);
-  for (const label of labels) {
-    const opt = document.createElement('option');
-    opt.value = label;
-    opt.textContent = label;
-    overviewPersonFilterSelect.appendChild(opt);
-  }
-  overviewPersonFilterSelect.value = labels.includes(overviewPersonFilter)
-    ? overviewPersonFilter
-    : '';
-  overviewPersonFilter = overviewPersonFilterSelect.value || null;
-}
-
-function applyOverviewFilters(renderCurrent = true) {
-  const currentUrl = overviewMediaList[overviewCurrentIndex]?.url;
-  overviewBaseList = overviewAllMedia.filter((file) => {
-    if (overviewPersonFilter && overviewPersonLabel(file) !== overviewPersonFilter) return false;
-    if (overviewTypeFilter && file.type !== overviewTypeFilter) return false;
-    return !overviewFavoritesOnly || favoriteUrls.has(file.url);
-  });
-  overviewMediaList = overviewIsShuffled
-    ? shuffleArray(overviewBaseList)
-    : overviewBaseList.slice();
-  const retained = overviewMediaList.findIndex((file) => file.url === currentUrl);
-  overviewCurrentIndex = retained >= 0 ? retained : 0;
-  overviewEmptyState.hidden = overviewMediaList.length > 0;
-  overviewEmptyState.textContent = overviewAllMedia.length
-    ? 'No media matches the selected Overview filters.'
-    : 'No media to play yet — download something or drop files into ROLLCALL_MEDIA_DIR.';
-  if (!overviewMediaList.length) {
-    clearOverviewTimer();
-    overviewVideo.pause();
-    overviewVideo.hidden = true;
-    overviewImage.hidden = true;
-    overviewCaption.hidden = true;
-    overviewCounter.textContent = '0 / 0';
-  } else if (renderCurrent && activeTab === 'overview' && overviewIsPlaying) {
-    renderOverviewItem();
-  }
-}
-
-function updateOverviewFilters() {
-  overviewPersonFilter = overviewPersonFilterSelect.value || null;
-  overviewTypeFilter = overviewTypeFilterSelect.value || null;
-  overviewFavoritesOnly = overviewFavoritesFilterCheckbox.checked;
-  saveBrowseState();
-  applyOverviewFilters();
-}
-
-function getItemDuration(file) {
-  if (file.type === 'video') {
-    // onended (renderOverviewItem) drives normal advancement for a video —
-    // this timer is only the cap / stall watchdog, so it must never arm
-    // earlier than the cap or it races onended at the end of every short
-    // video.
-    return OVERVIEW_MAX_VIDEO_DURATION;
-  }
-  return overviewImageDuration;
-}
-
-function updateOverviewMuteBtn() {
-  overviewMuteBtn.textContent = overviewIsMuted ? '\u{1F507}' : '\u{1F50A}';
-  overviewMuteBtn.setAttribute('aria-pressed', String(overviewIsMuted));
-  overviewMuteBtn.setAttribute('aria-label', overviewIsMuted ? 'Unmute' : 'Mute');
-  overviewMuteBtn.title = overviewIsMuted ? 'Unmute' : 'Mute';
-  overviewVideo.muted = overviewIsMuted;
-}
-
-function updateOverviewPlayBtn() {
-  const playing = overviewIsPlaying && !overviewIsPaused;
-  overviewPlayBtn.textContent = playing ? '❚❚' : '▶';
-  overviewPlayBtn.setAttribute('aria-pressed', String(playing));
-  overviewPlayBtn.setAttribute('aria-label', playing ? 'Pause slideshow' : 'Play slideshow');
-  overviewPlayBtn.title = playing ? 'Pause slideshow' : 'Play slideshow';
-}
-
-function toggleOverviewMute() {
-  overviewIsMuted = !overviewIsMuted;
-  updateOverviewMuteBtn();
-  saveOverviewMutePreference();
-}
-
-// Fullscreens the whole player (controls included), not just the media
-// container — same choice lightbox.js makes for its own dialog, so the
-// slideshow stays pausable/skippable while fullscreen instead of only
-// showing bare media with no way to react to it. Driven by the browser's
-// own fullscreenchange event (wired below), not just this button's click,
-// so the state can't drift when the user exits via Escape/F11 instead.
-function toggleOverviewFullscreen() {
-  if (document.fullscreenElement === overviewPlayerEl) {
-    document.exitFullscreen().catch(() => {});
-  } else if (overviewPlayerEl.requestFullscreen) {
-    overviewPlayerEl.requestFullscreen().catch(() => {});
-  }
-}
-
-function updateOverviewIntervalFromSelect() {
-  const ms = Number(overviewIntervalSelect.value);
-  if (!OVERVIEW_INTERVAL_OPTIONS_MS.includes(ms)) return;
-  overviewImageDuration = ms;
-  saveOverviewIntervalPreference();
-  // Only the *next* scheduled advance uses the new interval — rescheduling
-  // an already-running timer would restart the current item's countdown
-  // from zero, which reads as a stutter rather than a preference change.
-}
-
-// Clears whatever's scheduling the next advance — always called before
-// arming a new timer or leaving the player, so pause/resume/prev/next can't
-// stack timers against each other.
-function clearOverviewTimer() {
-  if (overviewDisplayTimer) {
-    clearTimeout(overviewDisplayTimer);
-    overviewDisplayTimer = null;
-  }
-}
-
-// Author link (jump to that person's page)/stats/caption/hashtags/date —
-// same renderMediaCardMeta() the Library grid and lightbox already use, no
-// tag-click filtering here (Overview has no tag filter of its own to wire
-// it into). Hidden entirely rather than left as an empty box for files
-// with no captured metadata.
-function renderOverviewCaption(file) {
-  overviewCaption.innerHTML = '';
-  const frag = renderMediaCardMeta(file, null);
-  overviewCaption.hidden = !frag.children.length;
-  overviewCaption.appendChild(frag);
-}
-
-function renderOverviewItem() {
-  clearOverviewTimer(); // every entry path re-arms below; overviewPrev doesn't clear on its own
-  const file = overviewMediaList[overviewCurrentIndex];
-  overviewCounter.textContent = `${overviewCurrentIndex + 1} / ${overviewMediaList.length}`;
-  if (!file) return;
-  renderOverviewCaption(file);
-
-  if (file.type === 'video') {
-    overviewImage.hidden = true;
-    overviewVideo.hidden = false;
-    overviewVideo.src = file.url;
-    overviewVideo.muted = overviewIsMuted;
-    overviewVideo.currentTime = 0;
-    overviewVideo.onended = handleOverviewVideoEnd;
-    overviewVideo.onloadedmetadata = () => scheduleOverviewAdvance();
-    overviewVideo.play().catch(() => {
-      // Autoplay rejected (e.g. browser policy despite muted) — the display
-      // timer below still advances the player past this item.
-    });
-  } else {
-    overviewVideo.hidden = true;
-    overviewVideo.pause();
-    overviewVideo.removeAttribute('src');
-    overviewImage.hidden = false;
-    overviewImage.alt = decodeURIComponent(file.url.split('/').pop() || file.url);
-    overviewImage.src = gridThumbUrl(file.url);
-    scheduleOverviewAdvance();
-  }
-}
-
-function scheduleOverviewAdvance() {
-  clearOverviewTimer();
-  const file = overviewMediaList[overviewCurrentIndex];
-  const duration = getItemDuration(file);
-  overviewDisplayTimer = setTimeout(advanceOverview, duration);
-}
-
-function handleOverviewVideoEnd() {
-  advanceOverview();
-}
-
-function advanceOverview() {
-  clearOverviewTimer();
-  if (!overviewMediaList.length) return;
-  overviewCurrentIndex = (overviewCurrentIndex + 1) % overviewMediaList.length;
-  renderOverviewItem();
-}
-
-function overviewPrev() {
-  if (!overviewMediaList.length) return;
-  overviewCurrentIndex =
-    (overviewCurrentIndex - 1 + overviewMediaList.length) % overviewMediaList.length;
-  renderOverviewItem();
-}
-
-function overviewNext() {
-  advanceOverview();
-}
-
-function toggleOverviewPlayPause() {
-  if (overviewIsPaused) resumeOverview();
-  else pauseOverview();
-}
-
-async function startOverview() {
-  loadOverviewMutePreference();
-  updateOverviewMuteBtn();
-  loadOverviewShufflePreference();
-  updateOverviewShuffleBtn();
-  loadOverviewIntervalPreference();
-  updateOverviewPlayBtn();
-  if (!overviewAllMedia.length) {
-    try {
-      await loadOverviewMedia();
-    } catch (err) {
-      overviewEmptyState.hidden = false;
-      overviewEmptyState.textContent = `Could not load media: ${err.message}`;
-      overviewCounter.textContent = '0 / 0';
-      return;
-    }
-  }
-  overviewEmptyState.hidden = overviewMediaList.length > 0;
-  if (!overviewMediaList.length) {
-    overviewCounter.textContent = '0 / 0';
-    return;
-  }
-  // The user may have switched tabs while the library loaded — switchTab's
-  // stopOverview() only fires once overviewIsPlaying is already true, so it
-  // ran (if at all) before this function ever set it. Check directly.
-  if (activeTab !== 'overview') return;
-  overviewIsPlaying = true;
-  overviewIsPaused = false;
-  updateOverviewPlayBtn();
-  renderOverviewItem();
-}
-
-function stopOverview() {
-  overviewIsPlaying = false;
-  overviewIsPaused = false;
-  updateOverviewPlayBtn();
-  clearOverviewTimer();
-  overviewVideo.pause();
-  overviewVideo.hidden = true;
-  overviewImage.hidden = true;
-  overviewCaption.hidden = true;
-}
-
-// Visibility loss (not a tab switch) pauses in place — video pauses,
-// display timer clears — rather than stopping outright, so resumeOverview()
-// can pick back up at the same item. See plan §4.5/§4.6.
-function pauseOverview() {
-  if (!overviewIsPlaying || overviewIsPaused) return;
-  overviewIsPaused = true;
-  updateOverviewPlayBtn();
-  clearOverviewTimer();
-  if (!overviewVideo.hidden) overviewVideo.pause();
-}
-
-function resumeOverview() {
-  if (!overviewIsPlaying || !overviewIsPaused) return;
-  overviewIsPaused = false;
-  updateOverviewPlayBtn();
-  if (!overviewVideo.hidden) {
-    overviewVideo.play().catch(() => {});
-  }
-  scheduleOverviewAdvance();
 }
 
 // ── Init ──
