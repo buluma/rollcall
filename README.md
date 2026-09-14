@@ -26,9 +26,22 @@ application and Jest suite continue to run on Node.js. `bun install` also
 installs the Lefthook pre-commit hook, which formats staged files with Prettier
 and runs the existing ESLint check on staged JavaScript files.
 
-Bun is the canonical package manager for this repository (`bun@1.4.0`). The
-application and Jest suite continue to run on Node.js; use `bun run` for the
-project scripts.
+## Quick start (standalone server)
+
+The standalone server needs a writable media directory and a reachable
+`tgdl-faces` sidecar. This creates a local data layout, starts Rollcall on
+loopback, and serves the People UI at <http://127.0.0.1:8012>:
+
+```bash
+mkdir -p data/media
+ROLLCALL_DATA_DIR="$PWD/data" \
+ROLLCALL_MEDIA_DIR="$PWD/data/media" \
+bun run start
+```
+
+Set `HOST` to a non-loopback address only together with
+`INDEXER_AUTH_TOKEN`; the server rejects an exposed, unauthenticated bind.
+See [Config](#config-env-vars) for the sidecar and storage settings.
 
 ## Usage
 
@@ -88,8 +101,9 @@ driving its own retry loop doesn't have to infer one from `getStatus()`:
 | `ROLLCALL_SCAN_VIDEO` | `true` | Whether to sample frames from videos |
 | `ROLLCALL_VIDEO_MAX_FRAMES` | `3` | Max frames sampled per video |
 | `ROLLCALL_VIDEO_MIN_SPACING_SEC` | `2` | Min spacing between sampled frames |
-| `TIKWM_API_KEY` | unset | Paid [tikwmapi.com](https://tikwmapi.com) key, metered on a free tier — only powers `POST /tiktok/download-profile`'s video listing (one call per click). Unset means that route's post-listing stays broken (TikTok's own internal API for it is dead) |
+| `TIKWM_API_KEY` | unset | Paid [tikwmapi.com](https://tikwmapi.com) key, metered on a free tier — powers profile-download listings and the Following feed. Unset means those listings cannot be fetched (TikTok's own internal API for them is dead) |
 | `TIKWM_API_BASE_URL` | `https://api.tikwmapi.com` | Override for testing |
+| `TIKWM_FOLLOWING_USERNAME` | `shadowwalker652` | TikTok handle shown by `GET /tiktok/following` when no `username` query parameter is supplied; it also requires `TIKWM_API_KEY` |
 | `LOG_FORMAT` | `text` | `json` makes every log line a single JSON object |
 
 Standalone-server-only (`bun run start`, see below — ignored when a host app embeds the library):
@@ -135,7 +149,11 @@ This always mounts the TikTok routes:
 | `/tiktok/refresh-meta` | POST | `{ limit?: 1-50, default 15 }` | Re-resolves already-downloaded files' `sourceUrl` and merges fresh stats, author and description back into media-meta.json — oldest-refreshed first, one request every 1.5s. Meant for a periodic cron hit, not the UI: this metadata is otherwise captured once at download time and never updated |
 | `/tiktok/download-profile` | POST | `{ username, limit?: 1-300, default 100, quality?: 'hd' }` | Downloads a TikTok profile's recent posts (skips anything already in the library by video id). Needs `TIKWM_API_KEY` for the video listing |
 | `/tiktok/download-favorites` | POST | `{ limit?: 1-300, default 20, quality?: 'hd' }` | Same as `/tiktok/download-profile`, run for every favorited person (People grid's ★) with a known handle — an incremental "anything new since last time" check, not a full backfill, so its default `limit` is much smaller. Meant for a periodic cron hit, not the UI. Shares its in-progress lock with `/tiktok/download-profile` |
+| `/tiktok/download-profile/status` | GET | — | Current profile/favorites download progress, or `{ running: false }` when idle |
+| `/tiktok/download-history` | GET | — | The newest-first, in-memory history of the most recent 20 profile/favorites download runs |
 | `/tiktok/profile/:username` | GET | — | Public profile stats + recent videos |
+| `/tiktok/profile-summary/:username` | GET | — | Public profile summary without the post list |
+| `/tiktok/following` | GET | `?username=<handle>` optional | Profiles followed by `TIKWM_FOLLOWING_USERNAME`, or the supplied handle; requires `TIKWM_API_KEY` |
 
 If `INDEXER_AUTH_TOKEN` is set, `/tiktok/*` and `/api/media/*` require an
 `X-Indexer-Token` header matching it.
@@ -224,4 +242,13 @@ process is up.
 
 ```bash
 bun run test
+bun run lint
+bun run format:check
+```
+
+Run the test suite serially when sharing a constrained machine or diagnosing a
+timeout:
+
+```bash
+bun run test -- --runInBand
 ```
