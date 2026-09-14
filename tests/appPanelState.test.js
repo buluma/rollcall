@@ -30,6 +30,7 @@ function setUpAppPage(controlledUrls, { confirmResult = true } = {}) {
         'common.js',
         'lightbox.js',
         'app.js',
+        'add-media.js',
         'people-tab.js',
         'overview-tab.js',
         'command-palette.js',
