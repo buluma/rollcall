@@ -39,6 +39,14 @@
         ],
         "collectCoverage": true,
         "coverageDirectory": "coverage",
+        "coverageThreshold": {
+            "global": {
+                "branches": 65,
+                "functions": 78,
+                "lines": 82,
+                "statements": 80
+            }
+        },
         "testPathIgnorePatterns": [
             "/node_modules/"
         ]
