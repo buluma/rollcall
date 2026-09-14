@@ -159,7 +159,14 @@ describe('UI/UX plan completion', () => {
                 scrollY: 900,
             }),
         );
-        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
+        loadScripts(
+            sandbox,
+            'common.js',
+            'lightbox.js',
+            'app.js',
+            'favorites-tab.js',
+            'overview-tab.js',
+        );
         for (let i = 0; i < 8; i++) await flush();
 
         expect(resolveFavorites).toEqual(expect.any(Function));

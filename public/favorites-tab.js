@@ -1,12 +1,14 @@
 'use strict';
 
 /* global favPill, favSortSelect, favPersonFilterSelect, favSourceFilterSelect */
-/* global favDateFilterSelect, saveBrowseState, renderFavMedia, switchTab */
-/* global favoriteMediaFiles, favTypeFilterEl, favTypeFilter: writable */
+/* global favDateFilterSelect, saveBrowseState, renderFavMediaCard, switchTab */
+/* global fetchJson, renderGridSkeleton, favoriteMediaFiles: writable */
+/* global favMediaRequestId: writable, favVisibleFiles: writable */
+/* global favMediaGrid, favEmptyState, favTypeFilterEl, favTypeFilter: writable */
 /* global favSort: writable, favPersonFilter: writable */
 /* global favSourceFilter: writable, favDateFilter: writable */
 /* exported favSort, favPersonFilter, favSourceFilter, favDateFilter, favTypeFilter */
-/* exported renderFavTypeFilterBar, getVisibleFavMedia */
+/* exported refreshFavMedia, renderFavTypeFilterBar, getVisibleFavMedia */
 
 function favPersonLabel(file) {
     return file.author?.handle || file.author?.name || 'Unknown';
@@ -69,6 +71,86 @@ function getVisibleFavMedia() {
         list.sort((a, b) => favPersonLabel(a).localeCompare(favPersonLabel(b)));
     else list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     return list;
+}
+
+async function refreshFavMedia(reset = true) {
+    const requestId = ++favMediaRequestId;
+    if (!reset) return;
+    if (favoriteMediaFiles.length === 0) renderGridSkeleton(favMediaGrid, 10);
+    try {
+        const data = await fetchJson('/api/media/favorites/media');
+        if (requestId !== favMediaRequestId) return;
+        favoriteMediaFiles = data.media || [];
+        renderFavTypeFilterBar();
+        renderFavSourceFilterOptions();
+        renderFavMedia();
+    } catch (err) {
+        if (requestId !== favMediaRequestId) return;
+        favMediaGrid.innerHTML = '';
+        favMediaGrid.setAttribute('aria-busy', 'false');
+        favEmptyState.hidden = false;
+        favEmptyState.textContent = `Could not load favorites: ${err.message}`;
+    }
+}
+
+// One person label per file — the same fallback chain wherever a file
+// needs to be grouped, filtered, or sorted "by person": handle first
+// (stable, TikTok-unique), then the free-text author name, then a shared
+// bucket for files with no author metadata at all (manually-added media).
+function renderFavPersonFilterOptions() {
+    const labels = Array.from(new Set(favoriteMediaFiles.map(favPersonLabel))).sort((a, b) =>
+        a.localeCompare(b),
+    );
+    const current = favPersonFilter || favPersonFilterSelect.value;
+    favPersonFilterSelect.innerHTML = '';
+    const allOpt = document.createElement('option');
+    allOpt.value = '';
+    allOpt.textContent = 'All people';
+    favPersonFilterSelect.appendChild(allOpt);
+    for (const label of labels) {
+        const opt = document.createElement('option');
+        opt.value = label;
+        opt.textContent = label;
+        favPersonFilterSelect.appendChild(opt);
+    }
+    // Preserve the selection across a refetch unless it no longer exists in
+    // this favorites set (e.g. that person's last favorite got unfavorited).
+    favPersonFilterSelect.value = labels.includes(current) ? current : '';
+    favPersonFilter = favPersonFilterSelect.value || null;
+}
+
+function renderFavSourceFilterOptions() {
+    const labels = Array.from(new Set(favoriteMediaFiles.map(favSourceLabel))).sort((a, b) =>
+        a.localeCompare(b),
+    );
+    const current = favSourceFilter || favSourceFilterSelect.value;
+    favSourceFilterSelect.innerHTML = '';
+    const allOpt = document.createElement('option');
+    allOpt.value = '';
+    allOpt.textContent = 'All sources';
+    favSourceFilterSelect.appendChild(allOpt);
+    for (const label of labels) {
+        const opt = document.createElement('option');
+        opt.value = label;
+        opt.textContent = label;
+        favSourceFilterSelect.appendChild(opt);
+    }
+    favSourceFilterSelect.value = labels.includes(current) ? current : '';
+    favSourceFilter = favSourceFilterSelect.value || null;
+}
+
+function renderFavMedia() {
+    renderFavPersonFilterOptions();
+    favVisibleFiles = getVisibleFavMedia();
+    favMediaGrid.innerHTML = '';
+    favMediaGrid.setAttribute('aria-busy', 'false');
+    favEmptyState.hidden = favVisibleFiles.length > 0;
+    favEmptyState.textContent = favoriteMediaFiles.length
+        ? 'No favorites match the selected filters.'
+        : 'No favorites yet — click the star on any media card.';
+    for (const file of favVisibleFiles) {
+        favMediaGrid.appendChild(renderFavMediaCard(file));
+    }
 }
 
 // The Photos tab routes its favorites toggle to the dedicated Favorites tab,
