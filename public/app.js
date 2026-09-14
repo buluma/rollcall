@@ -17,6 +17,9 @@
 /* exported photoSearchDebounce */
 /* exported mediaBulkFavoriteBtn, mediaBulkDeleteBtn */
 /* exported bulkFavoriteSelectedMedia, bulkDeleteSelectedMedia */
+/* exported startScan, openAddMediaDialog, closeAddMediaDialog, trapAddMediaDialogFocus */
+/* exported startDownload, startProfileDownload, toggleDownloadHistory */
+/* exported addMediaBtn, addMediaCloseBtn, downloadHistoryToggle */
 // setTagFilterTo has no caller inside this file — it exists only for
 // command-palette.js's window.setTagFilterTo(), unlike switchTab/
 // setTagFilter above it (also consumed externally, but not exclusively —
@@ -2554,27 +2557,7 @@ async function downloadFollowingProfile(username, button, statusEl) {
     }
 }
 
-scanBtn.addEventListener('click', startScan);
-addMediaBtn.addEventListener('click', openAddMediaDialog);
-addMediaCloseBtn.addEventListener('click', closeAddMediaDialog);
-addMediaDialog.addEventListener('click', (e) => {
-    if (e.target === addMediaDialog) closeAddMediaDialog();
-});
-addMediaDialog.addEventListener('keydown', trapAddMediaDialogFocus);
-downloadBtn.addEventListener('click', startDownload);
-downloadUrlInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') startDownload();
-});
-downloadProfileBtn.addEventListener('click', startProfileDownload);
-downloadHistoryToggle.addEventListener('click', toggleDownloadHistory);
 reviewRefreshBtn.addEventListener('click', loadDuplicateSuggestions);
-downloadProfileUsernameInput.addEventListener('keydown', (e) => {
-    // A disabled button ignores clicks natively, but Enter here calls
-    // startProfileDownload() directly — without this check, mashing Enter
-    // mid-request would fire overlapping requests, bypassing the button's
-    // own in-progress guard.
-    if (e.key === 'Enter' && !downloadProfileBtn.disabled) startProfileDownload();
-});
 
 // ── Sidebar toggle ── (shared with person.html — see common.js)
 wireSidebarToggle();
