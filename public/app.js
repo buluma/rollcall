@@ -6,10 +6,9 @@
 /* global loadAlbums */
 /* global shuffleArray */
 /* global refreshFavMedia */
-/* global setDuplicateDefaultSelection, renderDuplicateScanSummary */
-/* global renderDuplicates */
+/* global loadDuplicateScanStatus, renderDuplicates */
 /* exported setTagFilterTo */
-/* exported dupBulkDeleteBtn, scanDuplicates, bulkDeleteSelectedDuplicates */
+/* exported dupScanBtn, dupScanStatusEl, dupBulkDeleteBtn, bulkDeleteSelectedDuplicates */
 /* exported dupGroupsEl, dupEmptyState, dupBulkBarEl, dupBulkCountEl */
 /* exported dupHasScanned, deleteDuplicateFile */
 /* exported favPill, favMediaGrid, favEmptyState, favPersonFilterSelect */
@@ -155,11 +154,6 @@ let activeTab = 'people';
 let mediaSelectMode = false;
 let mediaSelectedUrls = new Set();
 let dupGroups = [];
-let dupScanning = false;
-let dupHasScanned = false;
-let dupLoadedScanAt = null;
-let dupStatusRequestId = 0;
-let dupPollTimer = null;
 // Global across every group, not per-group — one "Delete selected" click is
 // meant to clear out everything picked across the whole scan in one go, not
 // just whichever group happens to be on screen.
@@ -1093,86 +1087,6 @@ function renderMediaCard(file) {
 }
 
 // ── Duplicates ──
-
-function applyDuplicateScanState(data) {
-  clearTimeout(dupPollTimer);
-  dupPollTimer = null;
-
-  if (data.state === 'running') {
-    dupScanning = true;
-    dupScanBtn.disabled = true;
-    const processed = Number(data.processed) || 0;
-    const total = Number(data.total) || 0;
-    dupScanStatusEl.textContent = `Scanning ${processed}/${total}…`;
-    renderDuplicates();
-    dupPollTimer = setTimeout(loadDuplicateScanStatus, 750);
-    return;
-  }
-
-  dupScanning = false;
-  dupScanBtn.disabled = false;
-  if (data.state === 'complete') {
-    dupHasScanned = true;
-    if (dupLoadedScanAt !== data.scannedAt) {
-      dupGroups = data.groups || [];
-      dupLoadedScanAt = data.scannedAt || null;
-      setDuplicateDefaultSelection();
-    }
-    renderDuplicateScanSummary(data);
-  } else if (data.state === 'failed') {
-    dupHasScanned = false;
-    dupScanStatusEl.textContent = `Scan failed: ${data.error || 'Unknown error'}`;
-  } else {
-    dupHasScanned = false;
-    dupGroups = [];
-    dupSelectedUrls.clear();
-    dupLoadedScanAt = null;
-    dupScanStatusEl.textContent = '';
-    dupScanStatusEl.title = '';
-  }
-  renderDuplicates();
-}
-
-async function loadDuplicateScanStatus() {
-  const requestId = ++dupStatusRequestId;
-  try {
-    const data = await fetchJson('/api/media/duplicates/status');
-    if (requestId !== dupStatusRequestId) return;
-    applyDuplicateScanState(data);
-  } catch (err) {
-    if (requestId !== dupStatusRequestId) return;
-    dupScanning = false;
-    dupScanBtn.disabled = false;
-    dupScanStatusEl.textContent = `Could not load duplicate scan: ${err.message}`;
-    renderDuplicates();
-  }
-}
-
-// User-triggered rather than auto-run on tab open: loading a saved result is
-// cheap, while hashing new or changed media remains an explicit action.
-async function scanDuplicates() {
-  if (dupScanning) return;
-  dupScanning = true;
-  dupScanBtn.disabled = true;
-  dupScanStatusEl.textContent = 'Scanning…';
-  dupGroups = [];
-  dupSelectedUrls.clear();
-  dupHasScanned = false;
-  dupLoadedScanAt = null;
-  renderDuplicates();
-  try {
-    const data = await fetchJson('/api/media/duplicates/scan', {
-      method: 'POST',
-    });
-    applyDuplicateScanState(data);
-    await loadDuplicateScanStatus();
-  } catch (err) {
-    dupScanning = false;
-    dupScanBtn.disabled = false;
-    dupScanStatusEl.textContent = `Scan failed: ${err.message}`;
-    renderDuplicates();
-  }
-}
 
 // Same confirm+DELETE flow as deleteMediaFile, but also drops the file out
 // of the in-memory group (and the whole group once only one file is left in

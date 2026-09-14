@@ -1,10 +1,15 @@
 'use strict';
 
-/* global dupScanBtn, dupScanStatusEl, dupBulkDeleteBtn, scanDuplicates */
+/* global dupScanBtn, dupScanStatusEl, dupBulkDeleteBtn */
 /* global bulkDeleteSelectedDuplicates, deleteDuplicateFile, wireHoverPlay */
-/* global dupGroups: writable, dupSelectedUrls: writable, dupScanning, dupHasScanned */
+/* global fetchJson, dupGroups: writable, dupSelectedUrls: writable */
 /* global dupGroupsEl, dupEmptyState, dupBulkBarEl, dupBulkCountEl */
-/* exported setDuplicateDefaultSelection, renderDuplicateScanSummary, renderDuplicates */
+
+let dupScanning = false;
+let dupHasScanned = false;
+let dupLoadedScanAt = null;
+let dupStatusRequestId = 0;
+let dupPollTimer = null;
 
 function setDuplicateDefaultSelection() {
   dupSelectedUrls = new Set();
@@ -159,6 +164,86 @@ function updateDupBulkBar() {
   const n = dupSelectedUrls.size;
   dupBulkBarEl.hidden = n === 0;
   dupBulkCountEl.textContent = `${n} selected`;
+}
+
+function applyDuplicateScanState(data) {
+  clearTimeout(dupPollTimer);
+  dupPollTimer = null;
+
+  if (data.state === 'running') {
+    dupScanning = true;
+    dupScanBtn.disabled = true;
+    const processed = Number(data.processed) || 0;
+    const total = Number(data.total) || 0;
+    dupScanStatusEl.textContent = `Scanning ${processed}/${total}…`;
+    renderDuplicates();
+    dupPollTimer = setTimeout(loadDuplicateScanStatus, 750);
+    return;
+  }
+
+  dupScanning = false;
+  dupScanBtn.disabled = false;
+  if (data.state === 'complete') {
+    dupHasScanned = true;
+    if (dupLoadedScanAt !== data.scannedAt) {
+      dupGroups = data.groups || [];
+      dupLoadedScanAt = data.scannedAt || null;
+      setDuplicateDefaultSelection();
+    }
+    renderDuplicateScanSummary(data);
+  } else if (data.state === 'failed') {
+    dupHasScanned = false;
+    dupScanStatusEl.textContent = `Scan failed: ${data.error || 'Unknown error'}`;
+  } else {
+    dupHasScanned = false;
+    dupGroups = [];
+    dupSelectedUrls.clear();
+    dupLoadedScanAt = null;
+    dupScanStatusEl.textContent = '';
+    dupScanStatusEl.title = '';
+  }
+  renderDuplicates();
+}
+
+async function loadDuplicateScanStatus() {
+  const requestId = ++dupStatusRequestId;
+  try {
+    const data = await fetchJson('/api/media/duplicates/status');
+    if (requestId !== dupStatusRequestId) return;
+    applyDuplicateScanState(data);
+  } catch (err) {
+    if (requestId !== dupStatusRequestId) return;
+    dupScanning = false;
+    dupScanBtn.disabled = false;
+    dupScanStatusEl.textContent = `Could not load duplicate scan: ${err.message}`;
+    renderDuplicates();
+  }
+}
+
+// User-triggered rather than auto-run on tab open: loading a saved result is
+// cheap, while hashing new or changed media remains an explicit action.
+async function scanDuplicates() {
+  if (dupScanning) return;
+  dupScanning = true;
+  dupScanBtn.disabled = true;
+  dupScanStatusEl.textContent = 'Scanning…';
+  dupGroups = [];
+  dupSelectedUrls.clear();
+  dupHasScanned = false;
+  dupLoadedScanAt = null;
+  renderDuplicates();
+  try {
+    const data = await fetchJson('/api/media/duplicates/scan', {
+      method: 'POST',
+    });
+    applyDuplicateScanState(data);
+    await loadDuplicateScanStatus();
+  } catch (err) {
+    dupScanning = false;
+    dupScanBtn.disabled = false;
+    dupScanStatusEl.textContent = `Scan failed: ${err.message}`;
+    renderDuplicates();
+  }
 }
 
 dupScanBtn.addEventListener('click', scanDuplicates);
