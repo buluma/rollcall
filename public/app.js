@@ -7,9 +7,12 @@
 /* global shuffleArray */
 /* global refreshFavMedia */
 /* global loadDuplicateScanStatus */
+/* global loadFollowingIfNeeded */
 /* exported setTagFilterTo */
 /* exported dupScanBtn, dupScanStatusEl, dupBulkDeleteBtn */
 /* exported dupGroupsEl, dupEmptyState, dupBulkBarEl, dupBulkCountEl */
+/* exported followingUsernameInput, followingLoadBtn, followingStatusEl */
+/* exported followingListEl, followingMoreBtn, followingEmptyState */
 /* exported favPill, favMediaGrid, favEmptyState, favPersonFilterSelect */
 /* exported favSourceFilterSelect, favTypeFilterEl */
 /* exported favoriteMediaFiles, favVisibleFiles, favMediaRequestId */
@@ -122,7 +125,6 @@ const OVERVIEW_DEFAULT_IMAGE_DURATION = 5000;
 const OVERVIEW_MAX_VIDEO_DURATION = 15000;
 const OVERVIEW_INTERVAL_OPTIONS_MS = [3000, 5000, 8000, 12000];
 const OVERVIEW_MEDIA_PAGE_SIZE = 200;
-const FOLLOWING_HANDLE_STORAGE_KEY = 'following-last-handle';
 
 let persons = [];
 let personsOffset = 0;
@@ -152,12 +154,6 @@ let mediaTagsExpanded = false; // collapsed to MEDIA_TAG_COLLAPSE_LIMIT until to
 let activeTab = 'people';
 let mediaSelectMode = false;
 let mediaSelectedUrls = new Set();
-let followingUsers = [];
-let followingUsername = '';
-let followingCount = 30; // grows by FOLLOWING_PAGE_SIZE per "Load more" — see loadFollowing()
-let followingHasMore = false;
-let followingLoading = false;
-let followingLoaded = false; // distinguishes "never loaded" from "loaded, zero results" for the empty state
 let overviewBaseList = [];
 let overviewAllMedia = [];
 let overviewMediaList = [];
@@ -1881,186 +1877,6 @@ async function startProfileDownload() {
 // `reset` clears back down to FOLLOWING_PAGE_SIZE (a fresh "Load
 // following" click, or the first tab-open); otherwise this grows the
 // requested count by one more page's worth.
-const FOLLOWING_PAGE_SIZE = 30;
-function loadFollowingHandlePreference() {
-  try {
-    return localStorage.getItem(FOLLOWING_HANDLE_STORAGE_KEY) || '';
-  } catch {
-    return '';
-  }
-}
-
-function saveFollowingHandlePreference(handle) {
-  try {
-    if (handle) localStorage.setItem(FOLLOWING_HANDLE_STORAGE_KEY, handle);
-  } catch {
-    // ignore — preference just won't persist across reloads
-  }
-}
-
-async function loadFollowing(reset) {
-  if (followingLoading) return;
-  followingLoading = true;
-  followingLoadBtn.disabled = true;
-  followingMoreBtn.disabled = true;
-  let requestedCount = followingCount;
-  if (reset) {
-    // An empty box on first visit falls back to the last handle a load
-    // actually succeeded for (see the save below), rather than always
-    // hitting the server's own hardcoded default — a returning user
-    // shouldn't have to retype the handle they were just looking at.
-    if (!followingUsernameInput.value.trim()) {
-      followingUsernameInput.value = loadFollowingHandlePreference();
-    }
-    followingUsername = followingUsernameInput.value.trim();
-    requestedCount = FOLLOWING_PAGE_SIZE;
-    // Clear the old handle's cards before the request, not just on
-    // success — a failed reset (typo'd username, API error) must not
-    // leave the previous handle's list on screen looking current under
-    // a "Load failed" status.
-    followingUsers = [];
-    followingHasMore = false;
-    renderFollowing();
-  } else {
-    requestedCount += FOLLOWING_PAGE_SIZE;
-  }
-  followingStatusEl.textContent = 'Loading…';
-  try {
-    const params = new URLSearchParams({ count: String(requestedCount) });
-    if (followingUsername) params.set('username', followingUsername);
-    const data = await fetchJson(`/tiktok/following?${params.toString()}`);
-    // Only commit the grown count once the request it was for actually
-    // succeeded — a failed "Load more" must not leave followingCount
-    // bumped past what's actually on screen, or the next click would
-    // skip straight past a size that's never been successfully loaded.
-    followingCount = requestedCount;
-    followingUsername = data.username;
-    if (!followingUsernameInput.value.trim()) {
-      followingUsernameInput.value = followingUsername;
-    }
-    saveFollowingHandlePreference(followingUsername);
-    followingUsers = data.users || [];
-    followingHasMore = Boolean(data.hasMore);
-    followingLoaded = true;
-    const inLibraryCount = followingUsers.filter((u) => u.inLibrary).length;
-    // "Showing N of M" rather than a bare "N/M" — same phrasing pattern as
-    // paginated lists elsewhere, clearer than a fraction that reads
-    // ambiguously (percentage? ratio?) out of context.
-    const ofTotal = typeof data.total === 'number' ? ` of ${data.total}` : '';
-    followingStatusEl.textContent = `@${followingUsername}: showing ${followingUsers.length}${ofTotal} followed account${followingUsers.length === 1 ? '' : 's'}, ${inLibraryCount} already in library.`;
-    renderFollowing();
-  } catch (err) {
-    followingStatusEl.textContent = `Load failed: ${err.message}`;
-  } finally {
-    followingLoading = false;
-    followingLoadBtn.disabled = false;
-    followingMoreBtn.disabled = false;
-  }
-}
-
-function renderFollowing() {
-  followingListEl.innerHTML = '';
-  followingEmptyState.hidden = !followingLoaded || followingUsers.length > 0;
-  for (const user of followingUsers) {
-    followingListEl.appendChild(renderFollowingCard(user));
-  }
-  followingMoreBtn.hidden = !followingHasMore;
-}
-
-function renderFollowingCard(user) {
-  const card = document.createElement('div');
-  card.className = 'following-card';
-  card.classList.toggle('in-library', Boolean(user.inLibrary));
-
-  const badge = document.createElement('span');
-  badge.className = 'following-badge';
-  badge.textContent = user.inLibrary ? 'In library' : 'New';
-  card.appendChild(badge);
-
-  const avatar = document.createElement('img');
-  avatar.className = 'following-avatar';
-  avatar.src = user.avatar || '';
-  avatar.alt = user.nickname || user.uniqueId || '';
-  avatar.loading = 'lazy';
-  card.appendChild(avatar);
-
-  const name = document.createElement('div');
-  name.className = 'following-nickname';
-  name.textContent = user.nickname || user.uniqueId || 'Unknown';
-  card.appendChild(name);
-
-  const handle = document.createElement('a');
-  handle.className = 'following-handle';
-  handle.textContent = `@${user.uniqueId}`;
-  handle.href = `https://www.tiktok.com/@${user.uniqueId}`;
-  handle.target = '_blank';
-  handle.rel = 'noopener noreferrer';
-  card.appendChild(handle);
-
-  if (user.personId) {
-    const personLink = document.createElement('a');
-    personLink.className = 'following-person-link';
-    personLink.textContent = user.personName || 'View person';
-    personLink.href = `/person.html?id=${encodeURIComponent(user.personId)}`;
-    card.appendChild(personLink);
-  } else if (!user.inLibrary) {
-    // Not in the library at all yet — one-click "pull them in" via the
-    // same free /tiktok/download-profile flow the People tab's "Download
-    // Profile" button and person.html both use, with no `limit` in the
-    // request body so the route's own default set (currently 15 posts)
-    // applies rather than adding a second place that number is chosen.
-    const downloadBtn = document.createElement('button');
-    downloadBtn.className = 'following-download-btn';
-    downloadBtn.type = 'button';
-    downloadBtn.textContent = 'Download profile';
-    const status = document.createElement('span');
-    status.className = 'following-download-status';
-    downloadBtn.addEventListener('click', () =>
-      downloadFollowingProfile(user.uniqueId, downloadBtn, status),
-    );
-    card.appendChild(downloadBtn);
-    card.appendChild(status);
-  }
-
-  return card;
-}
-
-async function downloadFollowingProfile(username, button, statusEl) {
-  button.disabled = true;
-  statusEl.classList.remove('error', 'success');
-  statusEl.textContent = 'Downloading…';
-  let pollActive = true;
-  const progressTimer = setInterval(
-    () => pollDownloadProfileProgress(statusEl, null, () => pollActive),
-    1000,
-  );
-  try {
-    const result = await fetchJson('/tiktok/download-profile', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username }),
-    });
-    pollActive = false; // before writing the result below — see pollDownloadProfileProgress's own comment
-    statusEl.classList.add('success');
-    statusEl.textContent = `Downloaded ${result.downloaded}, skipped ${result.skipped}${result.failed.length ? `, ${result.failed.length} failed` : ''}.`;
-    if (result.downloaded > 0) {
-      pendingIndexingStatusEl = statusEl;
-      await refreshMedia();
-      pollWhileIndexing();
-    }
-  } catch (err) {
-    pollActive = false;
-    statusEl.classList.add('error');
-    statusEl.textContent = `Download failed: ${err.message}`;
-  } finally {
-    // Re-enable regardless of outcome — same as startProfileDownload's own
-    // finally — indexing (if any got queued above) runs on its own after
-    // this, tracked only by statusEl's text via pendingIndexingStatusEl.
-    clearInterval(progressTimer);
-    button.disabled = false;
-  }
-}
-
 // ── Sidebar toggle ── (shared with person.html — see common.js)
 wireSidebarToggle();
 
@@ -2111,7 +1927,7 @@ function switchTab(tab) {
   } else if (tab === 'duplicates') {
     loader = loadDuplicateScanStatus();
   } else if (tab === 'following') {
-    if (!followingLoaded) loader = loadFollowing(true);
+    loader = loadFollowingIfNeeded();
   } else if (tab === 'overview') {
     loader = startOverview();
   }
