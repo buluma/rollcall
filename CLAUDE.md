@@ -41,7 +41,7 @@ Deleting a media file permanently excludes its TikTok video/photo id — without
 
 ## Frontend: plain scripts, no bundler
 
-`public/` is plain HTML/CSS/JS loaded as `<script>` tags in a fixed order — no bundler, no modules. `common.js` and `lightbox.js` define functions that `app.js` (People/Library/Albums/Favorites/Duplicates/Following/Overview tabs — one big SPA-ish page) and `person.js` (the per-person page) consume as implicit globals.
+`public/` is plain HTML/CSS/JS loaded as `<script>` tags in a fixed order — no bundler, no modules. `common.js` and `lightbox.js` define functions that `app.js`, `person.js` (the per-person page), and every `<tab>-tab.js` consume as implicit globals. `app.js` is index.html's SPA-ish shell — `init()`/`switchTab()`, the DOM-element consts every tab needs, and state genuinely shared across tabs (`favoriteUrls`, `deleteMediaFile`, the persisted browse-state fields) — while each tab's own state and render logic lives in its own `public/<tab>-tab.js` (`people-tab.js`, `photos-tab.js`, `favorites-tab.js`, `duplicates-tab.js`, `following-tab.js`, `albums-tab.js`, `overview-tab.js`, `review-tab.js`), consuming those app.js-owned pieces as globals the same way `person.js` does.
 
 **Gotcha that will break CI silently until you look at the right file**: those shared globals are enumerated explicitly in `eslint.config.js`'s `sharedBrowserGlobals` list, and `common.js` itself has a matching `/* exported ... */` comment at its top. Add a function to `common.js` meant for `app.js`/`person.js` to call, and forget either of those two places, and `bun run lint` fails with `no-undef` (in the consumer) or `no-unused-vars` (in `common.js`) — a real trap, easy to hit, easy to fix once you know both spots exist.
 
