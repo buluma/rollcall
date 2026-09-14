@@ -19,25 +19,25 @@ const DUPLICATE_PERSONS_URL = '/api/media/duplicate-persons';
 const DOWNLOAD_HISTORY_URL = '/tiktok/download-history';
 
 function setUpAppPage(controlledUrls, { confirmResult = true } = {}) {
-    const { fetchStub, resolveFetch, rejectFetch, resolveFetchAt } =
-        createFetchController(controlledUrls);
-    const { sandbox, elements } = buildDomSandbox('index.html', {
-        fetch: fetchStub,
-        confirm: () => confirmResult,
-    });
-    loadScripts(
-        sandbox,
-        'common.js',
-        'lightbox.js',
-        'app.js',
-        'add-media.js',
-        'people-tab.js',
-        'review-tab.js',
-        'overview-tab.js',
-        'command-palette.js',
-        'shortcuts-cheatsheet.js',
-    );
-    return { sandbox, elements, resolveFetch, rejectFetch, resolveFetchAt };
+  const { fetchStub, resolveFetch, rejectFetch, resolveFetchAt } =
+    createFetchController(controlledUrls);
+  const { sandbox, elements } = buildDomSandbox('index.html', {
+    fetch: fetchStub,
+    confirm: () => confirmResult,
+  });
+  loadScripts(
+    sandbox,
+    'common.js',
+    'lightbox.js',
+    'app.js',
+    'add-media.js',
+    'people-tab.js',
+    'review-tab.js',
+    'overview-tab.js',
+    'command-palette.js',
+    'shortcuts-cheatsheet.js',
+  );
+  return { sandbox, elements, resolveFetch, rejectFetch, resolveFetchAt };
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -45,171 +45,171 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 const person = (id, name, faceCount) => ({ id, name, faceUrl: null, faceCount });
 
 describe('duplicate-suggestions review queue', () => {
-    it('renders a review item and exposes its count in navigation', async () => {
-        const { elements, resolveFetch } = setUpAppPage([DUPLICATE_PERSONS_URL]);
-        await flush();
+  it('renders a review item and exposes its count in navigation', async () => {
+    const { elements, resolveFetch } = setUpAppPage([DUPLICATE_PERSONS_URL]);
+    await flush();
 
-        resolveFetch(DUPLICATE_PERSONS_URL, {
-            suggestions: [
-                {
-                    personA: person('p1', 'Alice', 3),
-                    personB: person('p2', '@alice_alt', 2),
-                    confidence: 0.9,
-                },
-            ],
-        });
-        await flush();
-        await flush();
-
-        expect(elements['duplicate-suggestions'].hidden).toBe(false);
-        expect(elements['duplicate-suggestions-list'].hidden).toBe(false);
-        expect(elements['duplicate-suggestions-list'].children).toHaveLength(1);
-        expect(elements['review-count'].hidden).toBe(false);
-        expect(elements['review-count'].textContent).toBe('1');
+    resolveFetch(DUPLICATE_PERSONS_URL, {
+      suggestions: [
+        {
+          personA: person('p1', 'Alice', 3),
+          personB: person('p2', '@alice_alt', 2),
+          confidence: 0.9,
+        },
+      ],
     });
+    await flush();
+    await flush();
 
-    it('removes a kept-separate pair from the queue and persists the decision', async () => {
-        const { elements, resolveFetch } = setUpAppPage([
-            DUPLICATE_PERSONS_URL,
-            '/api/media/duplicate-persons/dismiss',
-        ]);
-        await flush();
-        resolveFetch(DUPLICATE_PERSONS_URL, {
-            suggestions: [
-                {
-                    personA: person('p1', 'Alice', 3),
-                    personB: person('p2', '@alice_alt', 2),
-                    confidence: 0.9,
-                },
-                {
-                    personA: person('p3', 'Bob', 5),
-                    personB: person('p4', '@bob_alt', 4),
-                    confidence: 0.8,
-                },
-            ],
-        });
-        await flush();
-        await flush();
+    expect(elements['duplicate-suggestions'].hidden).toBe(false);
+    expect(elements['duplicate-suggestions-list'].hidden).toBe(false);
+    expect(elements['duplicate-suggestions-list'].children).toHaveLength(1);
+    expect(elements['review-count'].hidden).toBe(false);
+    expect(elements['review-count'].textContent).toBe('1');
+  });
 
-        const rows = elements['duplicate-suggestions-list'].children;
-        expect(rows).toHaveLength(2);
-        const dismissBtn = rows[0].children.find((c) => c.textContent === 'Keep separate');
-        expect(dismissBtn).toBeDefined();
-        dismissBtn.fireEvent('click');
-        await flush();
-        resolveFetch('/api/media/duplicate-persons/dismiss', { ok: true });
-        await flush();
-
-        expect(elements['duplicate-suggestions-list'].hidden).toBe(false);
-        // The server owns persistence; a fresh GET after saving determines
-        // the remaining queue rather than client-side localStorage.
+  it('removes a kept-separate pair from the queue and persists the decision', async () => {
+    const { elements, resolveFetch } = setUpAppPage([
+      DUPLICATE_PERSONS_URL,
+      '/api/media/duplicate-persons/dismiss',
+    ]);
+    await flush();
+    resolveFetch(DUPLICATE_PERSONS_URL, {
+      suggestions: [
+        {
+          personA: person('p1', 'Alice', 3),
+          personB: person('p2', '@alice_alt', 2),
+          confidence: 0.9,
+        },
+        {
+          personA: person('p3', 'Bob', 5),
+          personB: person('p4', '@bob_alt', 4),
+          confidence: 0.8,
+        },
+      ],
     });
+    await flush();
+    await flush();
 
-    it('refreshes the review queue after a Merge click', async () => {
-        const { elements, resolveFetch, resolveFetchAt } = setUpAppPage([
-            DUPLICATE_PERSONS_URL,
-            '/api/media/persons/p2',
-        ]);
-        await flush();
-        resolveFetch(DUPLICATE_PERSONS_URL, {
-            suggestions: [
-                {
-                    personA: person('p1', 'Alice', 3),
-                    personB: person('p2', '@alice_alt', 2),
-                    confidence: 0.9,
-                },
-            ],
-        });
-        await flush();
-        await flush();
+    const rows = elements['duplicate-suggestions-list'].children;
+    expect(rows).toHaveLength(2);
+    const dismissBtn = rows[0].children.find((c) => c.textContent === 'Keep separate');
+    expect(dismissBtn).toBeDefined();
+    dismissBtn.fireEvent('click');
+    await flush();
+    resolveFetch('/api/media/duplicate-persons/dismiss', { ok: true });
+    await flush();
 
-        const mergeBtn = elements['duplicate-suggestions-list'].children[0].children.find(
-            (c) => c.textContent === 'Keep Alice',
-        );
-        expect(mergeBtn).toBeDefined();
-        mergeBtn.fireEvent('click');
-        await flush();
+    expect(elements['duplicate-suggestions-list'].hidden).toBe(false);
+    // The server owns persistence; a fresh GET after saving determines
+    // the remaining queue rather than client-side localStorage.
+  });
 
-        // Merge PATCHes the smaller person (p2, 2 faces) into the larger
-        // (p1, 3 faces) — respond to that, then the reload it triggers.
-        resolveFetchAt('/api/media/persons/p2', 0, { ok: true });
-        await flush();
-        resolveFetchAt(DUPLICATE_PERSONS_URL, 0, { suggestions: [] });
-        await flush();
-        await flush();
-
-        expect(elements['duplicate-suggestions'].hidden).toBe(true);
-        expect(elements['review-empty-state'].hidden).toBe(false);
-        expect(elements['review-count'].hidden).toBe(true);
+  it('refreshes the review queue after a Merge click', async () => {
+    const { elements, resolveFetch, resolveFetchAt } = setUpAppPage([
+      DUPLICATE_PERSONS_URL,
+      '/api/media/persons/p2',
+    ]);
+    await flush();
+    resolveFetch(DUPLICATE_PERSONS_URL, {
+      suggestions: [
+        {
+          personA: person('p1', 'Alice', 3),
+          personB: person('p2', '@alice_alt', 2),
+          confidence: 0.9,
+        },
+      ],
     });
+    await flush();
+    await flush();
+
+    const mergeBtn = elements['duplicate-suggestions-list'].children[0].children.find(
+      (c) => c.textContent === 'Keep Alice',
+    );
+    expect(mergeBtn).toBeDefined();
+    mergeBtn.fireEvent('click');
+    await flush();
+
+    // Merge PATCHes the smaller person (p2, 2 faces) into the larger
+    // (p1, 3 faces) — respond to that, then the reload it triggers.
+    resolveFetchAt('/api/media/persons/p2', 0, { ok: true });
+    await flush();
+    resolveFetchAt(DUPLICATE_PERSONS_URL, 0, { suggestions: [] });
+    await flush();
+    await flush();
+
+    expect(elements['duplicate-suggestions'].hidden).toBe(true);
+    expect(elements['review-empty-state'].hidden).toBe(false);
+    expect(elements['review-count'].hidden).toBe(true);
+  });
 });
 
 describe('download-history toggle', () => {
-    it('fetches only on the opening transition, not on close', async () => {
-        const { sandbox, elements, resolveFetch } = setUpAppPage([DOWNLOAD_HISTORY_URL]);
-        await flush();
+  it('fetches only on the opening transition, not on close', async () => {
+    const { sandbox, elements, resolveFetch } = setUpAppPage([DOWNLOAD_HISTORY_URL]);
+    await flush();
 
-        expect(elements['download-history-list'].hidden).toBe(true);
+    expect(elements['download-history-list'].hidden).toBe(true);
 
-        const openPromise = sandbox.toggleDownloadHistory();
-        resolveFetch(DOWNLOAD_HISTORY_URL, { runs: [] });
-        await openPromise;
+    const openPromise = sandbox.toggleDownloadHistory();
+    resolveFetch(DOWNLOAD_HISTORY_URL, { runs: [] });
+    await openPromise;
 
-        expect(elements['download-history-list'].hidden).toBe(false);
+    expect(elements['download-history-list'].hidden).toBe(false);
 
-        // Closing must not fire a second fetch — nothing left pending to
-        // resolve means a second resolveFetch() call here would throw if
-        // toggleDownloadHistory() incorrectly fetched again.
-        await sandbox.toggleDownloadHistory();
-        expect(elements['download-history-list'].hidden).toBe(true);
+    // Closing must not fire a second fetch — nothing left pending to
+    // resolve means a second resolveFetch() call here would throw if
+    // toggleDownloadHistory() incorrectly fetched again.
+    await sandbox.toggleDownloadHistory();
+    expect(elements['download-history-list'].hidden).toBe(true);
+  });
+
+  it('refetches fresh data on every reopen rather than caching the first load', async () => {
+    const { sandbox, elements, resolveFetch } = setUpAppPage([DOWNLOAD_HISTORY_URL]);
+    await flush();
+
+    let openPromise = sandbox.toggleDownloadHistory();
+    resolveFetch(DOWNLOAD_HISTORY_URL, {
+      runs: [
+        {
+          trigger: 'manual',
+          username: 'alice',
+          startedAt: new Date().toISOString(),
+          ok: true,
+          downloaded: 1,
+          skipped: 0,
+          failed: 0,
+        },
+      ],
     });
+    await openPromise;
+    expect(elements['download-history-list'].children).toHaveLength(1);
 
-    it('refetches fresh data on every reopen rather than caching the first load', async () => {
-        const { sandbox, elements, resolveFetch } = setUpAppPage([DOWNLOAD_HISTORY_URL]);
-        await flush();
+    await sandbox.toggleDownloadHistory(); // close
 
-        let openPromise = sandbox.toggleDownloadHistory();
-        resolveFetch(DOWNLOAD_HISTORY_URL, {
-            runs: [
-                {
-                    trigger: 'manual',
-                    username: 'alice',
-                    startedAt: new Date().toISOString(),
-                    ok: true,
-                    downloaded: 1,
-                    skipped: 0,
-                    failed: 0,
-                },
-            ],
-        });
-        await openPromise;
-        expect(elements['download-history-list'].children).toHaveLength(1);
+    openPromise = sandbox.toggleDownloadHistory(); // reopen
+    resolveFetch(DOWNLOAD_HISTORY_URL, { runs: [] }); // a run since disappeared/cap rolled it off
+    await openPromise;
 
-        await sandbox.toggleDownloadHistory(); // close
-
-        openPromise = sandbox.toggleDownloadHistory(); // reopen
-        resolveFetch(DOWNLOAD_HISTORY_URL, { runs: [] }); // a run since disappeared/cap rolled it off
-        await openPromise;
-
-        expect(elements['download-history-list'].children[0].textContent).toBe('No runs yet.');
-    });
+    expect(elements['download-history-list'].children[0].textContent).toBe('No runs yet.');
+  });
 });
 
 describe('Add media dialog', () => {
-    it('makes the page background inert until the dialog closes', async () => {
-        const { elements } = setUpAppPage([]);
-        await flush();
+  it('makes the page background inert until the dialog closes', async () => {
+    const { elements } = setUpAppPage([]);
+    await flush();
 
-        elements['add-media-btn'].fireEvent('click');
-        expect(elements['add-media-dialog'].hidden).toBe(false);
-        expect(elements.sidebar.inert).toBe(true);
-        expect(elements['main-content'].inert).toBe(true);
-        expect(elements.sidebar.getAttribute('aria-hidden')).toBe('true');
+    elements['add-media-btn'].fireEvent('click');
+    expect(elements['add-media-dialog'].hidden).toBe(false);
+    expect(elements.sidebar.inert).toBe(true);
+    expect(elements['main-content'].inert).toBe(true);
+    expect(elements.sidebar.getAttribute('aria-hidden')).toBe('true');
 
-        elements['add-media-close-btn'].fireEvent('click');
-        expect(elements['add-media-dialog'].hidden).toBe(true);
-        expect(elements.sidebar.inert).toBe(false);
-        expect(elements['main-content'].inert).toBe(false);
-        expect(elements.sidebar.getAttribute('aria-hidden')).toBeNull();
-    });
+    elements['add-media-close-btn'].fireEvent('click');
+    expect(elements['add-media-dialog'].hidden).toBe(true);
+    expect(elements.sidebar.inert).toBe(false);
+    expect(elements['main-content'].inert).toBe(false);
+    expect(elements.sidebar.getAttribute('aria-hidden')).toBeNull();
+  });
 });

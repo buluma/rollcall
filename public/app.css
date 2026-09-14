@@ -1,38 +1,38 @@
 :root {
-    color-scheme: light dark;
-    --bg: #f5f5f7;
-    --card-bg: #ffffff;
-    --text: #1c1c1e;
-    --muted: #6b6b70;
-    --border: #dedee2;
-    --accent: #2563eb;
-    /* #f59e0b was only 2.15:1 against --card-bg (white) — fails WCAG AA
+  color-scheme: light dark;
+  --bg: #f5f5f7;
+  --card-bg: #ffffff;
+  --text: #1c1c1e;
+  --muted: #6b6b70;
+  --border: #dedee2;
+  --accent: #2563eb;
+  /* #f59e0b was only 2.15:1 against --card-bg (white) — fails WCAG AA
        for text (4.5:1) and even the 3:1 non-text minimum. #b45309 is
        5.02:1. See @media (prefers-color-scheme: dark) below for the
        lighter value that same AA math needs on a dark surface. */
-    --favorite: #b45309;
-    /* For controls that sit on a fixed near-black surface regardless of
+  --favorite: #b45309;
+  /* For controls that sit on a fixed near-black surface regardless of
        page theme (the People grid's corner badge, the lightbox's action
        bar) — --favorite above is tuned for --card-bg, which flips per
        theme, so it's the wrong token there; this one stays put. */
-    --favorite-on-dark: #f59e0b;
-    --danger: #dc2626;
-    --focus-ring: #2563eb;
-    --control-size: 40px;
-    --card-radius: 10px;
-    --media-radius: 8px;
-    --lightbox-meta-width: 360px;
-    --lightbox-control-offset: 16px;
+  --favorite-on-dark: #f59e0b;
+  --danger: #dc2626;
+  --focus-ring: #2563eb;
+  --control-size: 40px;
+  --card-radius: 10px;
+  --media-radius: 8px;
+  --lightbox-meta-width: 360px;
+  --lightbox-control-offset: 16px;
 }
 
 @media (prefers-color-scheme: dark) {
-    :root {
-        --bg: #121214;
-        --card-bg: #1c1c1f;
-        --text: #f0f0f2;
-        --muted: #9a9aa0;
-        --border: #303034;
-        /* --favorite's light-mode value is tuned for text/icons against
+  :root {
+    --bg: #121214;
+    --card-bg: #1c1c1f;
+    --text: #f0f0f2;
+    --muted: #9a9aa0;
+    --border: #303034;
+    /* --favorite's light-mode value is tuned for text/icons against
            --card-bg (which flips per theme) — needs its own dark-mode
            value to keep passing AA there. --accent/--danger aren't
            touched here: both also render as *background* color with
@@ -40,44 +40,44 @@
            value that helps text-on-card-bg contrast would break that
            white-on-background direction instead — splitting those two
            uses into separate tokens is a bigger change than this fix. */
-        --favorite: #fbbf24;
-    }
+    --favorite: #fbbf24;
+  }
 }
 
 * {
-    box-sizing: border-box;
+  box-sizing: border-box;
 }
 
 /* Visually hidden but still reachable by screen readers — used where a
    status is conveyed by color/icon alone (e.g. the sidebar's system-status
    dot) and needs a text equivalent that doesn't clutter the visible UI. */
 .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 :where(button, a, input, select, [role='button']):focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 body {
-    margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background: var(--bg);
-    color: var(--text);
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
 }
 
 header {
-    padding: 16px 24px;
-    border-bottom: 1px solid var(--border);
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--border);
 }
 
 /* Sticky header — plain on its own (index.html) or as the top of a
@@ -88,46 +88,46 @@ header {
    two selectors sharing one declaration block instead. */
 header,
 .sticky-top {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    background: var(--bg);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg);
 }
 
 /* Inside a .sticky-top group, the border moves from header (which would
    otherwise draw a line between it and the tag list) to the group's own
    bottom edge. */
 .sticky-top header {
-    border-bottom: none;
+  border-bottom: none;
 }
 
 .sticky-top .tag-list-bar {
-    margin: 0;
-    padding: 10px 24px 12px;
-    border-bottom: 1px solid var(--border);
+  margin: 0;
+  padding: 10px 24px 12px;
+  border-bottom: 1px solid var(--border);
 }
 
 h1 {
-    margin: 0 0 8px;
-    font-size: 18px;
+  margin: 0 0 8px;
+  font-size: 18px;
 }
 
 /* person.html's name + face/confidence/media-count line, side by side
    with a separator instead of stacked on their own lines. */
 .title-row {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 8px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .title-row h1 {
-    margin: 0;
+  margin: 0;
 }
 
 .title-sep {
-    color: var(--muted);
+  color: var(--muted);
 }
 
 /* Far right of the title row (same line as the face/confidence/media-count
@@ -138,11 +138,11 @@ h1 {
    them together at the edge. One auto margin on the container handles the
    push; its own `gap` handles the spacing between the buttons inside it. */
 .person-header-actions {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-left: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
 }
 
 /* #person-autoname-btn (one-click rename to whichever TikTok @handle this
@@ -153,8 +153,8 @@ h1 {
    pushed right by .person-header-actions above instead of any margin of their
    own. */
 .favorite-btn[aria-pressed='true'] {
-    border-color: var(--favorite);
-    color: var(--favorite);
+  border-color: var(--favorite);
+  color: var(--favorite);
 }
 
 /* person.html's rename-in-place — pencil button toggles #person-title's
@@ -163,26 +163,26 @@ h1 {
    row here instead of inline, since this h1 also doubles as the TikTok
    profile link when the person has a known handle. */
 .rename-btn {
-    background: none;
-    border: none;
-    color: var(--muted);
-    cursor: pointer;
-    font-size: 15px;
-    border-radius: 4px;
-    min-width: var(--control-size);
-    min-height: var(--control-size);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 15px;
+  border-radius: 4px;
+  min-width: var(--control-size);
+  min-height: var(--control-size);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .rename-btn:hover {
-    color: var(--text);
-    background: var(--card-bg);
+  color: var(--text);
+  background: var(--card-bg);
 }
 
 #person-rename-row {
-    align-items: center;
+  align-items: center;
 }
 
 /* Same reasoning as .lightbox[hidden]/.bulk-bar[hidden]/.command-palette[hidden]
@@ -190,95 +190,95 @@ h1 {
    same-specificity as the browser's default [hidden] rule, so without this
    the row stays visible (as flex) even while [hidden] is set. */
 #person-rename-row[hidden] {
-    display: none;
+  display: none;
 }
 
 #person-rename-row input[type='text'] {
-    padding: 6px 8px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg);
-    color: var(--text);
-    font-size: 16px;
-    min-width: 200px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16px;
+  min-width: 200px;
 }
 
 h1 a {
-    color: inherit;
-    text-decoration: none;
+  color: inherit;
+  text-decoration: none;
 }
 
 h1 a:hover {
-    text-decoration: underline;
+  text-decoration: underline;
 }
 
 /* Wraps .back-link and the prev/next buttons on one line, so moving
    between persons doesn't require a trip back down to the grid. */
 .back-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
 }
 
 .back-link {
-    display: inline-block;
-    font-size: 13px;
-    color: var(--accent);
-    text-decoration: none;
+  display: inline-block;
+  font-size: 13px;
+  color: var(--accent);
+  text-decoration: none;
 }
 
 .back-link:hover {
-    text-decoration: underline;
+  text-decoration: underline;
 }
 
 .person-nav-btns {
-    display: flex;
-    gap: 4px;
+  display: flex;
+  gap: 4px;
 }
 
 .person-nav-btns button {
-    background: none;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    color: var(--muted);
-    cursor: pointer;
-    font-size: 16px;
-    line-height: 1;
-    min-width: var(--control-size);
-    min-height: var(--control-size);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  min-width: var(--control-size);
+  min-height: var(--control-size);
 }
 
 .person-nav-btns button:hover:not(:disabled) {
-    color: var(--text);
-    background: var(--card-bg);
+  color: var(--text);
+  background: var(--card-bg);
 }
 
 .person-nav-btns button:disabled {
-    opacity: 0.4;
-    cursor: default;
+  opacity: 0.4;
+  cursor: default;
 }
 
 /* #person-merge-input — same idea as the People grid's own per-card
    "Merge into…" (app.js's mergeInput), styled to sit in the header
    actions row alongside the Favorite/Select buttons instead of a card. */
 .header-merge-input {
-    padding: 6px 10px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--card-bg);
-    color: var(--text);
-    font-size: 13px;
-    width: 140px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--text);
+  font-size: 13px;
+  width: 140px;
 }
 
 .status-bar {
-    font-size: 13px;
-    color: var(--muted);
+  font-size: 13px;
+  color: var(--muted);
 }
 
 .status-bar.error {
-    color: var(--danger);
+  color: var(--danger);
 }
 
 /* person.html's TikTok profile card — avatar, bio, follower/heart/video
@@ -286,48 +286,48 @@ h1 a:hover {
    between the title row and the tag list, matching .tag-list-bar's own
    card-on-sticky-header look rather than inventing a new one. */
 .tiktok-profile-card {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-    padding: 10px 0 14px;
-    margin-left: 20px;
-    border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 0 14px;
+  margin-left: 20px;
+  border-bottom: 1px solid var(--border);
 }
 
 .tiktok-profile-card .tiktok-profile-avatar {
-    width: 48px;
-    height: 48px;
-    border-radius: 50%;
-    object-fit: cover;
-    flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
 }
 
 .tiktok-profile-card .tiktok-profile-body {
-    min-width: 0;
+  min-width: 0;
 }
 
 .tiktok-profile-card .tiktok-profile-bio {
-    font-size: 13px;
-    color: var(--muted);
-    margin: 2px 0 6px;
-    white-space: pre-wrap;
+  font-size: 13px;
+  color: var(--muted);
+  margin: 2px 0 6px;
+  white-space: pre-wrap;
 }
 
 .tiktok-profile-card .tiktok-profile-stats {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 14px;
-    font-size: 13px;
-    color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 13px;
+  color: var(--muted);
 }
 
 .tiktok-profile-card .tiktok-profile-stats strong {
-    color: inherit;
-    font-weight: 600;
+  color: inherit;
+  font-weight: 600;
 }
 
 .tiktok-profile-card .tiktok-profile-verified {
-    color: var(--accent);
+  color: var(--accent);
 }
 
 /* Collapses the profile card once .sticky-top is actually pinned to the
@@ -338,106 +338,106 @@ h1 a:hover {
    normal flow immediately above .sticky-top; `position: sticky` alone gives
    no "am I currently stuck" signal to hook a rule off of. */
 .sticky-top.is-stuck .tiktok-profile-card {
-    display: none;
+  display: none;
 }
 
 main {
-    padding: 16px 24px 40px;
+  padding: 16px 24px 40px;
 }
 
 .toolbar {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
 }
 
 #search {
-    flex: 1;
-    max-width: 320px;
-    padding: 8px 10px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--card-bg);
-    color: var(--text);
+  flex: 1;
+  max-width: 320px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--text);
 }
 
 .checkbox-label {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 0.9em;
-    color: var(--text);
-    white-space: nowrap;
-    cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9em;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 button {
-    padding: 8px 14px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--card-bg);
-    color: var(--text);
-    cursor: pointer;
-    font-size: 13px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 13px;
 }
 
 button:hover {
-    border-color: var(--accent);
+  border-color: var(--accent);
 }
 button.danger:hover {
-    border-color: var(--danger);
-    color: var(--danger);
+  border-color: var(--danger);
+  color: var(--danger);
 }
 button:disabled {
-    opacity: 0.5;
-    cursor: default;
+  opacity: 0.5;
+  cursor: default;
 }
 
 .coverage {
-    font-size: 12px;
-    color: var(--muted);
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .primary-action {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
 }
 
 .primary-action:hover {
-    filter: brightness(1.08);
+  filter: brightness(1.08);
 }
 
 .download-bar {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 16px;
-    padding: 10px 12px;
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: 8px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }
 
 .download-status-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 #download-url,
 #download-profile-username {
-    flex: 1;
-    min-width: 0;
-    padding: 8px 10px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg);
-    color: var(--text);
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
 }
 
 #download-quality,
@@ -453,27 +453,27 @@ button:disabled {
 #person-media-sort,
 #person-type-filter,
 #person-media-density {
-    padding: 8px 10px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg);
-    color: var(--text);
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
 }
 
 .download-status {
-    font-size: 12px;
-    color: var(--muted);
-    max-width: 240px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .download-status.error {
-    color: var(--danger);
+  color: var(--danger);
 }
 .download-status.success {
-    color: var(--accent);
+  color: var(--accent);
 }
 
 /* Determinate progress for "Download profile" — polled from GET
@@ -482,55 +482,55 @@ button:disabled {
    in app.js). Native <progress> styling is fine as-is; just needs to sit
    on the download bar's line and hide cleanly when idle. */
 .download-progress {
-    width: 100px;
-    accent-color: var(--accent);
+  width: 100px;
+  accent-color: var(--accent);
 }
 
 .download-progress[hidden] {
-    display: none;
+  display: none;
 }
 
 /* "Recent runs" toggle for GET /tiktok/download-history (see
    toggleDownloadHistory() in app.js) — a plain text-styled button so it
    doesn't compete visually with the actual download-profile button. */
 .link-btn {
-    background: none;
-    border: none;
-    padding: 0;
-    color: var(--accent);
-    font-size: 12px;
-    text-decoration: underline;
-    cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .download-history-list {
-    list-style: none;
-    margin: 0 0 16px;
-    padding: 8px 12px;
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    font-size: 12px;
-    color: var(--muted);
-    max-height: 200px;
-    overflow-y: auto;
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  max-height: 200px;
+  overflow-y: auto;
 }
 
 .download-history-list[hidden] {
-    display: none;
+  display: none;
 }
 
 .download-history-list li {
-    padding: 4px 0;
-    border-bottom: 1px solid var(--border);
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
 }
 
 .download-history-list li:last-child {
-    border-bottom: none;
+  border-bottom: none;
 }
 
 .download-history-list li.failed {
-    color: var(--danger);
+  color: var(--danger);
 }
 
 /* "Possible duplicates" nudge, backed by GET /api/media/duplicate-persons
@@ -538,135 +538,135 @@ button:disabled {
    Dismissal is client-side only (localStorage), so this stays a plain
    list rather than something the grid re-renders around. */
 .duplicate-suggestions {
-    margin-bottom: 16px;
-    padding: 4px 12px;
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: 8px;
+  margin-bottom: 16px;
+  padding: 4px 12px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }
 
 .review-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 16px;
-    margin-bottom: 18px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
 }
 
 .review-header h2 {
-    margin: 0 0 4px;
-    font-size: 20px;
+  margin: 0 0 4px;
+  font-size: 20px;
 }
 
 .review-header p {
-    margin: 0;
-    color: var(--muted);
-    font-size: 13px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 /* Add-media is intentionally a small task-focused dialog, so Library keeps
    its browsing/searching hierarchy rather than permanently carrying three
    import workflows. */
 .app-dialog {
-    position: fixed;
-    inset: 0;
-    z-index: 120;
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    overflow-y: auto;
-    padding: min(10vh, 72px) 16px 32px;
-    background: rgba(0, 0, 0, 0.5);
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow-y: auto;
+  padding: min(10vh, 72px) 16px 32px;
+  background: rgba(0, 0, 0, 0.5);
 }
 
 .app-dialog[hidden] {
-    display: none;
+  display: none;
 }
 
 .app-dialog-box {
-    width: min(640px, 100%);
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
-    padding: 20px;
+  width: min(640px, 100%);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+  padding: 20px;
 }
 
 .app-dialog-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 16px;
-    margin-bottom: 18px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
 }
 
 .app-dialog-header h2,
 .add-media-section h3 {
-    margin: 0;
+  margin: 0;
 }
 
 .app-dialog-header p,
 .add-media-section p {
-    margin: 4px 0 0;
-    color: var(--muted);
-    font-size: 13px;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .dialog-close {
-    border: none;
-    background: none;
-    color: var(--muted);
-    font-size: 24px;
-    line-height: 1;
-    padding: 2px 7px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 24px;
+  line-height: 1;
+  padding: 2px 7px;
 }
 
 .dialog-close:hover {
-    color: var(--text);
+  color: var(--text);
 }
 
 .add-media-section {
-    border-top: 1px solid var(--border);
-    padding: 16px 0;
+  border-top: 1px solid var(--border);
+  padding: 16px 0;
 }
 
 .add-media-section:last-child {
-    padding-bottom: 0;
+  padding-bottom: 0;
 }
 
 .add-media-section .download-bar {
-    margin: 10px 0 8px;
-    padding: 0;
-    background: transparent;
-    border: 0;
+  margin: 10px 0 8px;
+  padding: 0;
+  background: transparent;
+  border: 0;
 }
 
 .add-media-scan {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
 }
 
 .duplicate-suggestions[hidden] {
-    display: none;
+  display: none;
 }
 
 /* Collapsed by default (see toggleDuplicateSuggestions() in app.js) — the
    panel is a nudge to go review something, not something that needs to
    stay open and push the persons grid down every time the tab loads. */
 .duplicate-suggestions-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    padding: 6px 0;
-    background: none;
-    border: none;
-    font-size: 13px;
-    color: var(--muted);
-    cursor: pointer;
-    text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 0;
+  background: none;
+  border: none;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+  text-align: left;
 }
 
 /* Called out in --danger rather than --muted (unlike the header's own
@@ -674,75 +674,75 @@ button:disabled {
    catch the eye ("you have something to review"), not blend into the
    panel chrome around it. */
 #duplicate-suggestions-summary {
-    color: var(--danger);
-    font-weight: 600;
+  color: var(--danger);
+  font-weight: 600;
 }
 
 .duplicate-suggestions-chevron {
-    transition: transform 0.15s ease;
+  transition: transform 0.15s ease;
 }
 
 .duplicate-suggestions-header[aria-expanded='true'] .duplicate-suggestions-chevron {
-    transform: rotate(90deg);
+  transform: rotate(90deg);
 }
 
 #duplicate-suggestions-list[hidden] {
-    display: none;
+  display: none;
 }
 
 #duplicate-suggestions-list {
-    padding-bottom: 6px;
+  padding-bottom: 6px;
 }
 
 .duplicate-suggestion-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 0;
-    border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
 }
 
 .duplicate-suggestion-row:last-child {
-    border-bottom: none;
+  border-bottom: none;
 }
 
 .duplicate-suggestion-row img {
-    width: 36px;
-    height: 36px;
-    border-radius: 999px;
-    object-fit: cover;
-    background: var(--bg);
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  object-fit: cover;
+  background: var(--bg);
 }
 
 .duplicate-suggestion-names {
-    flex: 1;
-    min-width: 0;
-    font-size: 13px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .duplicate-suggestion-confidence {
-    font-size: 12px;
-    color: var(--muted);
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .persons-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
 }
 
 .person-card {
-    position: relative;
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+  position: relative;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 /* Corner badge on the thumbnail — visible at a glance in the normal grid,
@@ -750,58 +750,58 @@ button:disabled {
    .person-card (not the image) so it sits fixed in the corner regardless
    of the image's own aspect-ratio box. */
 .person-fav-btn {
-    position: absolute;
-    top: 12px;
-    right: 12px;
-    background: rgba(0, 0, 0, 0.55);
-    border: none;
-    border-radius: 999px;
-    width: var(--control-size);
-    height: var(--control-size);
-    font-size: 15px;
-    line-height: 1;
-    cursor: pointer;
-    color: #fff;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: rgba(0, 0, 0, 0.55);
+  border: none;
+  border-radius: 999px;
+  width: var(--control-size);
+  height: var(--control-size);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .person-fav-btn:hover {
-    color: var(--favorite-on-dark);
+  color: var(--favorite-on-dark);
 }
 
 .person-fav-btn[aria-pressed='true'] {
-    color: var(--favorite-on-dark);
+  color: var(--favorite-on-dark);
 }
 
 .person-card img {
-    width: 100%;
-    aspect-ratio: 1;
-    object-fit: cover;
-    border-radius: 8px;
-    background: var(--bg);
-    cursor: pointer;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--bg);
+  cursor: pointer;
 }
 
 .person-card img:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .person-card .name-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .person-card .name-row .rename-btn {
-    width: var(--control-size);
-    height: var(--control-size);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 auto;
+  width: var(--control-size);
+  height: var(--control-size);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
 }
 
 /* Same reasoning as #person-rename-row[hidden] above — .name-row's own
@@ -809,157 +809,157 @@ button:disabled {
    rule, so toggling between the static name and the rename input needs
    this to actually hide the losing side. */
 .person-card .name-row[hidden] {
-    display: none;
+  display: none;
 }
 
 .person-card-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 600;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
 }
 
 .person-card input[type='text'] {
-    flex: 1;
-    min-width: 0;
-    padding: 6px 8px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg);
-    color: var(--text);
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
 }
 
 /* Structured footer: face count/confidence on the left, the "⋯" overflow
    menu trigger on the right, one row instead of two stacked elements. */
 .person-card-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .person-meta {
-    font-size: 12px;
-    color: var(--muted);
-    display: flex;
-    gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  gap: 10px;
 }
 
 /* "⋯" popover trigger for the merge/delete menu — same corner-badge idea
    as .person-fav-btn but plain text, no fixed positioning: it sits with
    normal flow at the end of the card instead of pinned over the image. */
 .person-more-btn {
-    flex: 0 0 auto;
-    background: none;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    color: var(--muted);
-    cursor: pointer;
-    font-size: 15px;
-    line-height: 1;
-    min-width: var(--control-size);
-    min-height: var(--control-size);
+  flex: 0 0 auto;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  min-width: var(--control-size);
+  min-height: var(--control-size);
 }
 
 .person-more-btn:hover,
 .person-more-btn[aria-expanded='true'] {
-    color: var(--text);
-    background: var(--card-bg);
+  color: var(--text);
+  background: var(--card-bg);
 }
 
 .person-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 /* Same [hidden]-vs-flex specificity fix as .name-row above — the merge/
    delete popover is hidden until .person-more-btn opens it. */
 .person-actions[hidden] {
-    display: none;
+  display: none;
 }
 
 .empty-state {
-    color: var(--muted);
-    text-align: center;
-    margin-top: 40px;
+  color: var(--muted);
+  text-align: center;
+  margin-top: 40px;
 }
 
 .section-heading {
-    font-size: 14px;
-    font-weight: 600;
-    margin: 32px 0 12px;
-    color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  margin: 32px 0 12px;
+  color: var(--muted);
 }
 
 .load-more {
-    display: block;
-    margin: 16px auto 0;
+  display: block;
+  margin: 16px auto 0;
 }
 
 .load-more[hidden] {
-    display: none;
+  display: none;
 }
 
 .media-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 14px;
 }
 
 .media-grid[data-density='compact'] {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
 }
 
 .media-grid[data-density='comfortable'] {
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 18px;
 }
 
 .person-gallery-controls,
 .overview-filters {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin: 0 0 16px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 16px;
 }
 
 .skeleton-card {
-    pointer-events: none;
+  pointer-events: none;
 }
 
 .skeleton-block {
-    border-radius: var(--media-radius);
-    background: linear-gradient(
-        90deg,
-        var(--border) 25%,
-        color-mix(in srgb, var(--border) 55%, var(--card-bg)) 50%,
-        var(--border) 75%
-    );
-    background-size: 200% 100%;
-    animation: skeleton-shimmer 1.2s ease-in-out infinite;
+  border-radius: var(--media-radius);
+  background: linear-gradient(
+    90deg,
+    var(--border) 25%,
+    color-mix(in srgb, var(--border) 55%, var(--card-bg)) 50%,
+    var(--border) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.2s ease-in-out infinite;
 }
 
 .skeleton-thumb {
-    width: 100%;
-    aspect-ratio: 4 / 5;
+  width: 100%;
+  aspect-ratio: 4 / 5;
 }
 .skeleton-line {
-    width: 65%;
-    height: 12px;
+  width: 65%;
+  height: 12px;
 }
 
 @keyframes skeleton-shimmer {
-    from {
-        background-position: 200% 0;
-    }
-    to {
-        background-position: -200% 0;
-    }
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
 }
 
 /* Stand in for whichever rows the virtualized media grid isn't currently
@@ -967,21 +967,21 @@ button:disabled {
    just needs to span the full row so it doesn't get treated as a card
    column. */
 .media-grid-spacer {
-    grid-column: 1 / -1;
-    pointer-events: none;
+  grid-column: 1 / -1;
+  pointer-events: none;
 }
 
 .media-date-header {
-    grid-column: 1 / -1;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--text);
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--border);
+  grid-column: 1 / -1;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
 }
 
 .media-date-header:not(:first-child) {
-    margin-top: 6px;
+  margin-top: 6px;
 }
 
 /* Sticky "Month Year" label — shows what's currently scrolled into view,
@@ -993,128 +993,128 @@ button:disabled {
    past this offset anyway, the header wins the overlap instead of this
    silently covering it. */
 .date-sticky-indicator {
-    position: fixed;
-    top: 12px;
-    right: 20px;
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 5px 14px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--muted);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-    z-index: 15;
-    pointer-events: none;
+  position: fixed;
+  top: 12px;
+  right: 20px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  z-index: 15;
+  pointer-events: none;
 }
 
 .media-card {
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: var(--card-radius);
-    padding: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .media-card img,
 .media-card video {
-    width: 100%;
-    aspect-ratio: 9 / 16;
-    object-fit: cover;
-    border-radius: var(--media-radius);
-    background: var(--bg);
-    cursor: pointer;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  object-fit: cover;
+  border-radius: var(--media-radius);
+  background: var(--bg);
+  cursor: pointer;
 }
 
 .media-thumb-wrap {
-    position: relative;
+  position: relative;
 }
 
 .media-card .media-thumb {
-    position: relative;
-    cursor: pointer;
+  position: relative;
+  cursor: pointer;
 }
 
 .media-card .media-thumb:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .media-card .media-thumb::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: 8px;
-    pointer-events: none;
-    transition: background 0.15s ease;
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  pointer-events: none;
+  transition: background 0.15s ease;
 }
 
 .media-card .media-thumb:hover::after {
-    background: color-mix(in srgb, black 8%, transparent);
+  background: color-mix(in srgb, black 8%, transparent);
 }
 
 /* Play-icon overlay on video thumbnails — the inline <video> has no
    `controls` (full playback happens in the lightbox), so without this it'd
    look like a static, unclickable image. */
 .media-card .media-thumb.is-video::before {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 44px;
-    height: 44px;
-    margin: -22px 0 0 -22px;
-    border-radius: 50%;
-    background: color-mix(in srgb, black 55%, transparent);
-    pointer-events: none;
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border-radius: 50%;
+  background: color-mix(in srgb, black 55%, transparent);
+  pointer-events: none;
 }
 
 .media-card .media-thumb.is-video::after {
-    content: '';
-    position: absolute;
-    /* Reset the base .media-thumb::after rule's `inset: 0` (right/bottom:
+  content: '';
+  position: absolute;
+  /* Reset the base .media-thumb::after rule's `inset: 0` (right/bottom:
        0) — this rule only overrides top/left below, so without resetting
        right/bottom too, the box stretches to fill right:0/bottom:0 instead
        of sizing to the 0×0 the border-triangle trick needs, rendering as a
        stretched white bar instead of a triangle. */
-    inset: auto;
-    top: 50%;
-    left: 50%;
-    width: 0;
-    height: 0;
-    margin: -8px 0 0 -6px;
-    border-style: solid;
-    border-width: 8px 0 8px 13px;
-    border-color: transparent transparent transparent white;
-    pointer-events: none;
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  margin: -8px 0 0 -6px;
+  border-style: solid;
+  border-width: 8px 0 8px 13px;
+  border-color: transparent transparent transparent white;
+  pointer-events: none;
 }
 
 .media-author {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text);
-    overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
 }
 
 .media-author span,
 .media-author a {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .media-author a {
-    color: inherit;
-    text-decoration: none;
+  color: inherit;
+  text-decoration: none;
 }
 
 .media-author a:hover {
-    text-decoration: underline;
+  text-decoration: underline;
 }
 
 /* .media-card img has higher specificity (class + type vs. this rule's
@@ -1122,37 +1122,37 @@ button:disabled {
    border-radius, stretching this into a rectangle instead of an 18px
    circle — qualified with .media-card to outrank it. */
 .media-card .media-author-avatar {
-    width: 18px;
-    height: 18px;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    object-fit: cover;
-    flex-shrink: 0;
-    background: var(--bg);
+  width: 18px;
+  height: 18px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: var(--bg);
 }
 
 .media-stats {
-    font-size: 11px;
-    color: var(--muted);
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .media-description {
-    font-size: 11px;
-    color: var(--text);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  font-size: 11px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .media-date {
-    font-size: 10px;
-    color: var(--muted);
+  font-size: 10px;
+  color: var(--muted);
 }
 
 .media-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 /* Collapses author/stats/caption/tags/date to a sliver by default, revealed
@@ -1166,174 +1166,174 @@ button:disabled {
    transitioned (browsers just jump to it), so only opacity animates; the
    height change is an instant snap, not a smooth expand. */
 .media-card-meta {
-    max-height: 0;
-    overflow: hidden;
-    opacity: 0;
-    transition: opacity 0.1s ease;
+  max-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.1s ease;
 }
 
 .media-card:hover .media-card-meta,
 .media-card:focus-within .media-card-meta {
-    max-height: none;
-    opacity: 1;
+  max-height: none;
+  opacity: 1;
 }
 
 .tag-chip {
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    color: var(--accent);
-    border: none;
-    font: inherit;
-    font-size: 10px;
-    /* TikTok captions can carry absurd keyword-stuffed hashtags (a single
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  border: none;
+  font: inherit;
+  font-size: 10px;
+  /* TikTok captions can carry absurd keyword-stuffed hashtags (a single
        "word" hundreds of characters long, e.g. #fyppppp...) — with no wrap
        opportunity inside one flex item, that blows out the whole row/card
        instead of staying inside it. Cap and ellipsize; chip.title (set at
        every call site) carries the full text on hover. */
-    display: inline-block;
-    max-width: 200px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    vertical-align: top;
+  display: inline-block;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
 }
 
 button.tag-chip {
-    cursor: pointer;
+  cursor: pointer;
 }
 
 button.tag-chip:hover {
-    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .tag-list-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
 }
 
 .tag-list-bar .tag-chip.active {
-    background: var(--accent);
-    color: var(--accent-contrast, #fff);
+  background: var(--accent);
+  color: var(--accent-contrast, #fff);
 }
 
 .tag-list-toggle {
-    background: none;
-    border: none;
-    color: var(--accent);
-    font: inherit;
-    font-size: 10px;
-    text-decoration: underline;
-    cursor: pointer;
-    padding: 1px 2px;
+  background: none;
+  border: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 10px;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 1px 2px;
 }
 
 #person-faces-toggle {
-    display: block;
-    margin-bottom: 10px;
+  display: block;
+  margin-bottom: 10px;
 }
 /* Same reasoning as .lightbox[hidden]/.bulk-bar[hidden] elsewhere in this
    file — this ID rule's `display: block` is higher-specificity than the
    browser's default [hidden] rule, so without this it'd win the cascade
    and the button would stay visible when JS sets .hidden = true. */
 #person-faces-toggle[hidden] {
-    display: none;
+  display: none;
 }
 
 .face-review-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-    gap: 10px;
-    margin-bottom: 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
 }
 .face-review-grid[hidden] {
-    display: none;
+  display: none;
 }
 
 .face-review-card {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .face-review-card img {
-    width: 100%;
-    aspect-ratio: 1;
-    object-fit: cover;
-    border-radius: 8px;
-    background: var(--bg);
-    border: 1px solid var(--border);
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
 }
 
 .face-reject-btn {
-    position: absolute;
-    top: -6px;
-    right: -6px;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    border: none;
-    background: var(--danger);
-    color: #fff;
-    font-size: 13px;
-    line-height: 1;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: var(--danger);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .face-reject-btn:hover {
-    opacity: 0.85;
+  opacity: 0.85;
 }
 
 .face-move-input {
-    width: 100%;
-    font-size: 11px;
-    padding: 2px 4px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--card-bg);
-    color: var(--text);
+  width: 100%;
+  font-size: 11px;
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--text);
 }
 
 .face-unpin-btn {
-    width: 100%;
-    font-size: 11px;
-    padding: 2px 4px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: none;
-    color: var(--accent);
-    cursor: pointer;
+  width: 100%;
+  font-size: 11px;
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
 }
 .face-unpin-btn:hover {
-    border-color: var(--accent);
+  border-color: var(--accent);
 }
 
 .face-cover-btn {
-    width: 100%;
-    font-size: 11px;
-    padding: 2px 4px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: none;
-    color: var(--accent);
-    cursor: pointer;
+  width: 100%;
+  font-size: 11px;
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
 }
 .face-cover-btn:hover {
-    border-color: var(--accent);
+  border-color: var(--accent);
 }
 .face-review-card.is-cover .face-cover-btn {
-    border-color: var(--accent);
-    background: var(--accent);
-    color: #fff;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
 }
 .face-review-card.is-cover img {
-    border-color: var(--accent);
+  border-color: var(--accent);
 }
 
 /* Keyboard review mode (j/k move focus, x marks/unmarks for removal, m
@@ -1342,14 +1342,14 @@ button.tag-chip:hover {
    confirm in #person-faces-pending-bar instead of rejectFaceDetection()'s
    own per-click confirm(). */
 .face-review-card.is-focused img {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .face-review-card.is-pending-reject img {
-    outline: 2px solid var(--danger);
-    outline-offset: 2px;
-    opacity: 0.5;
+  outline: 2px solid var(--danger);
+  outline-offset: 2px;
+  opacity: 0.5;
 }
 
 /* A card can be both at once (focus j/k'd onto one already queued with x)
@@ -1357,106 +1357,106 @@ button.tag-chip:hover {
    that it's still the focused one. An inset box-shadow layers on top of
    the outline instead of fighting it for the same property. */
 .face-review-card.is-pending-reject.is-focused img {
-    box-shadow: inset 0 0 0 2px var(--accent);
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 .bulk-bar-hint {
-    color: var(--muted);
-    font-size: 12px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .tag-filter-bar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 12px;
-    font-size: 13px;
-    color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--muted);
 }
 
 .tag-filter-bar button {
-    padding: 2px 10px;
-    font-size: 12px;
+  padding: 2px 10px;
+  font-size: 12px;
 }
 
 .media-row,
 .media-card-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-    min-height: var(--control-size);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: var(--control-size);
 }
 
 .fav-btn {
-    background: none;
-    border: none;
-    font-size: 18px;
-    cursor: pointer;
-    padding: 0;
-    width: var(--control-size);
-    height: var(--control-size);
-    color: var(--muted);
-    transition: color 0.15s ease;
-    line-height: 1;
-    align-self: flex-end;
+  background: none;
+  border: none;
+  font-size: 18px;
+  cursor: pointer;
+  padding: 0;
+  width: var(--control-size);
+  height: var(--control-size);
+  color: var(--muted);
+  transition: color 0.15s ease;
+  line-height: 1;
+  align-self: flex-end;
 }
 
 .fav-btn:hover {
-    color: var(--favorite);
+  color: var(--favorite);
 }
 
 .fav-btn[aria-pressed='true'] {
-    color: var(--favorite);
+  color: var(--favorite);
 }
 
 .filter-btn {
-    padding: 4px 12px;
-    font-size: 13px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--card-bg);
-    color: var(--text);
-    cursor: pointer;
+  padding: 4px 12px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--text);
+  cursor: pointer;
 }
 
 .filter-btn:hover {
-    border-color: var(--accent);
+  border-color: var(--accent);
 }
 
 .filter-btn.active {
-    background: color-mix(in srgb, var(--accent) 15%, transparent);
-    border-color: var(--accent);
-    color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .media-delete-btn {
-    padding: 2px 8px;
-    font-size: 11px;
-    flex-shrink: 0;
-    align-self: flex-end;
+  padding: 2px 8px;
+  font-size: 11px;
+  flex-shrink: 0;
+  align-self: flex-end;
 }
 
 /* Shared full-media surface used by the modal lightbox and Overview. */
 .media-viewer-stage,
 .lightbox-stage {
-    background: #000;
-    overflow: hidden;
+  background: #000;
+  overflow: hidden;
 }
 .media-viewer-meta,
 .lightbox-meta {
-    color: #f0f0f2;
+  color: #f0f0f2;
 }
 
 /* Media lightbox — public/lightbox.js. Built once, reused on every open(). */
 .lightbox {
-    position: fixed;
-    inset: 0;
-    z-index: 100;
-    background: #050506;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: #050506;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* Explicit rather than relying on the browser's default [hidden]
@@ -1464,24 +1464,24 @@ button.tag-chip:hover {
    same-specificity author-vs-UA-origin cascade behavior isn't worth
    depending on when one line makes it unambiguous. */
 .lightbox[hidden] {
-    display: none;
+  display: none;
 }
 
 .lightbox-stage {
-    position: absolute;
-    inset: 0;
-    padding: 64px 80px 54px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: right 0.18s ease;
+  position: absolute;
+  inset: 0;
+  padding: 64px 80px 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: right 0.18s ease;
 }
 
 .lightbox-media {
-    max-width: 100%;
-    max-height: 100%;
-    object-fit: contain;
-    border-radius: 4px;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 4px;
 }
 
 /* Actual-size toggle (images only — see lightbox.js's toggleActualSize):
@@ -1489,62 +1489,62 @@ button.tag-chip:hover {
    scaling the image to fit, so a larger-than-viewport photo can be viewed
    at its real pixel size. */
 .lightbox-stage.is-actual-size {
-    align-items: flex-start;
-    justify-content: flex-start;
-    overflow: auto;
+  align-items: flex-start;
+  justify-content: flex-start;
+  overflow: auto;
 }
 
 .lightbox-stage.is-actual-size .lightbox-media {
-    max-width: none;
-    max-height: none;
-    width: auto;
-    height: auto;
+  max-width: none;
+  max-height: none;
+  width: auto;
+  height: auto;
 }
 
 .lightbox-stage.is-zoomed {
-    align-items: flex-start;
-    overflow: auto;
+  align-items: flex-start;
+  overflow: auto;
 }
 
 .lightbox-stage.is-zoomed .lightbox-media {
-    max-width: none;
-    max-height: none;
-    height: auto;
+  max-width: none;
+  max-height: none;
+  height: auto;
 }
 
 .lightbox-nav {
-    position: absolute;
-    z-index: 2;
-    background: rgba(0, 0, 0, 0.5);
-    color: #fff;
-    border: none;
-    border-radius: 999px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    line-height: 1;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 48px;
-    height: 48px;
-    font-size: 28px;
+  position: absolute;
+  z-index: 2;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 48px;
+  height: 48px;
+  font-size: 28px;
 }
 
 .lightbox-nav:hover:not(:disabled) {
-    background: rgba(0, 0, 0, 0.75);
+  background: rgba(0, 0, 0, 0.75);
 }
 
 .lightbox-nav:disabled {
-    opacity: 0.3;
-    cursor: default;
+  opacity: 0.3;
+  cursor: default;
 }
 
 .lightbox-prev {
-    left: 16px;
+  left: 16px;
 }
 .lightbox-next {
-    right: 16px;
+  right: 16px;
 }
 
 /* One consistent action area (favorite/download/fit/fullscreen/details/
@@ -1554,101 +1554,101 @@ button.tag-chip:hover {
    over this bar, which its top-right corner overlaps, leaving the
    controls present but unclickable and invisible while open. */
 .lightbox-actions {
-    position: absolute;
-    top: 16px;
-    right: 16px;
-    left: 72px;
-    z-index: 2;
-    display: flex;
-    gap: 8px;
-    justify-content: flex-end;
-    flex-wrap: wrap;
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  left: 72px;
+  z-index: 2;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
 }
 
 .lightbox-action-btn.is-danger:hover {
-    background: var(--danger);
+  background: var(--danger);
 }
 
 .lightbox-action-btn.lightbox-speed {
-    width: auto;
-    min-width: 48px;
-    padding-inline: 10px;
-    font-size: 12px;
+  width: auto;
+  min-width: 48px;
+  padding-inline: 10px;
+  font-size: 12px;
 }
 
 .lightbox-action-btn {
-    background: rgba(0, 0, 0, 0.5);
-    color: #fff;
-    border: none;
-    border-radius: 999px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    line-height: 1;
-    width: 40px;
-    height: 40px;
-    font-size: 20px;
-    text-decoration: none;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  width: 40px;
+  height: 40px;
+  font-size: 20px;
+  text-decoration: none;
 }
 
 .lightbox-action-btn:hover {
-    background: rgba(0, 0, 0, 0.75);
+  background: rgba(0, 0, 0, 0.75);
 }
 
 .lightbox-action-btn:disabled {
-    opacity: 0.35;
-    cursor: default;
+  opacity: 0.35;
+  cursor: default;
 }
 
 /* Same reasoning as .lightbox[hidden] elsewhere in this stylesheet — this
    rule's own `display: flex` above is same-specificity as the browser's
    default [hidden] rule. */
 .lightbox-action-btn[hidden] {
-    display: none;
+  display: none;
 }
 
 .lightbox-close {
-    font-size: 26px;
+  font-size: 26px;
 }
 
 .lightbox-fav {
-    font-size: 22px;
+  font-size: 22px;
 }
 
 .lightbox-fav[aria-pressed='true'] {
-    color: var(--favorite-on-dark);
+  color: var(--favorite-on-dark);
 }
 
 .lightbox-fit[aria-pressed='true'],
 .lightbox-fullscreen[aria-pressed='true'] {
-    background: rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.25);
 }
 
 .lightbox-counter {
-    position: absolute;
-    bottom: 16px;
-    left: 50%;
-    transform: translateX(-50%);
-    background: rgba(0, 0, 0, 0.5);
-    color: #fff;
-    font-size: 12px;
-    padding: 4px 10px;
-    border-radius: 999px;
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
 }
 
 .lightbox.has-meta .lightbox-stage {
-    right: var(--lightbox-meta-width);
+  right: var(--lightbox-meta-width);
 }
 .lightbox.has-meta .lightbox-next {
-    right: calc(var(--lightbox-meta-width) + var(--lightbox-control-offset));
+  right: calc(var(--lightbox-meta-width) + var(--lightbox-control-offset));
 }
 .lightbox.has-meta .lightbox-counter {
-    left: 0;
-    right: var(--lightbox-meta-width);
-    width: max-content;
-    margin-inline: auto;
-    transform: none;
+  left: 0;
+  right: var(--lightbox-meta-width);
+  width: max-content;
+  margin-inline: auto;
+  transform: none;
 }
 
 /* The metadata panel — fixed dark surface regardless of the page's own
@@ -1659,52 +1659,52 @@ button.tag-chip:hover {
    .media-description/.media-tags/.media-date) via the overrides below
    rather than duplicating that markup. */
 .lightbox-meta {
-    position: absolute;
-    z-index: 1;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: var(--lightbox-meta-width);
-    max-width: 90vw;
-    overflow-y: auto;
-    background: rgba(20, 20, 22, 0.96);
-    color: #f0f0f2;
-    padding: 64px 20px 20px;
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--lightbox-meta-width);
+  max-width: 90vw;
+  overflow-y: auto;
+  background: rgba(20, 20, 22, 0.96);
+  color: #f0f0f2;
+  padding: 64px 20px 20px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 @media (max-width: 760px) {
-    .lightbox-stage {
-        padding: 64px 16px 72px;
-    }
-    .lightbox.has-meta .lightbox-stage {
-        right: 0;
-    }
-    .lightbox.has-meta .lightbox-next {
-        right: 16px;
-    }
-    .lightbox.has-meta .lightbox-counter {
-        left: 50%;
-        right: auto;
-        width: auto;
-        margin-inline: 0;
-        transform: translateX(-50%);
-    }
-    .lightbox-meta {
-        top: auto;
-        width: 100%;
-        max-width: none;
-        max-height: 42vh;
-        padding-top: 20px;
-        border-top: 1px solid #303034;
-    }
+  .lightbox-stage {
+    padding: 64px 16px 72px;
+  }
+  .lightbox.has-meta .lightbox-stage {
+    right: 0;
+  }
+  .lightbox.has-meta .lightbox-next {
+    right: 16px;
+  }
+  .lightbox.has-meta .lightbox-counter {
+    left: 50%;
+    right: auto;
+    width: auto;
+    margin-inline: 0;
+    transform: translateX(-50%);
+  }
+  .lightbox-meta {
+    top: auto;
+    width: 100%;
+    max-width: none;
+    max-height: 42vh;
+    padding-top: 20px;
+    border-top: 1px solid #303034;
+  }
 }
 
 .lightbox-meta[hidden] {
-    display: none;
+  display: none;
 }
 
 /* Unstyled otherwise (unlike .media-card's own scoped rule) — same latent
@@ -1712,326 +1712,326 @@ button.tag-chip:hover {
    in this panel forces it to fill the frame; it'd still render at native
    TikTok-avatar resolution and overflow the panel without this. */
 .lightbox-meta .media-author-avatar {
-    width: 18px;
-    height: 18px;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    object-fit: cover;
-    flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
 }
 
 .lightbox-meta .media-author,
 .lightbox-meta .media-description {
-    color: #f0f0f2;
+  color: #f0f0f2;
 }
 
 .lightbox-meta .media-stats,
 .lightbox-meta .media-date {
-    color: #b8b8bd;
+  color: #b8b8bd;
 }
 
 .lightbox-meta .media-description,
 .lightbox-meta .media-author span,
 .lightbox-meta .media-author a {
-    white-space: normal;
-    overflow: visible;
-    text-overflow: unset;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
 }
 
 .lightbox-meta-source {
-    color: var(--accent, #2563eb);
-    font-size: 12px;
-    text-decoration: none;
+  color: var(--accent, #2563eb);
+  font-size: 12px;
+  text-decoration: none;
 }
 
 .lightbox-meta-source:hover {
-    text-decoration: underline;
+  text-decoration: underline;
 }
 
 .lightbox-meta-heading {
-    font-size: 11px;
-    font-weight: 600;
-    color: #b8b8bd;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
+  font-size: 11px;
+  font-weight: 600;
+  color: #b8b8bd;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 
 .lightbox-meta-face-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
 }
 
 .lightbox-meta-face-chips .tag-chip {
-    color: inherit;
-    text-decoration: none;
+  color: inherit;
+  text-decoration: none;
 }
 
 /* ── Command palette (Cmd/Ctrl+K, see command-palette.js) ── */
 .command-palette {
-    position: fixed;
-    inset: 0;
-    z-index: 110;
-    background: rgba(0, 0, 0, 0.5);
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding-top: 12vh;
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
 }
 
 /* Same reasoning as .lightbox[hidden]/.bulk-bar[hidden] above — this
    element's own `display: flex` is same-specificity as the browser's
    default [hidden] rule, so without this it'd stay visible. */
 .command-palette[hidden] {
-    display: none;
+  display: none;
 }
 
 .command-palette-box {
-    width: min(560px, 90vw);
-    max-height: 70vh;
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
+  width: min(560px, 90vw);
+  max-height: 70vh;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .command-palette-input {
-    border: none;
-    border-bottom: 1px solid var(--border);
-    padding: 14px 16px;
-    font-size: 15px;
-    background: transparent;
-    color: var(--text);
+  border: none;
+  border-bottom: 1px solid var(--border);
+  padding: 14px 16px;
+  font-size: 15px;
+  background: transparent;
+  color: var(--text);
 }
 
 .command-palette-input:focus {
-    outline: none;
+  outline: none;
 }
 
 .command-palette-results {
-    overflow-y: auto;
-    padding: 6px;
+  overflow-y: auto;
+  padding: 6px;
 }
 
 .command-palette-section {
-    padding: 6px 10px 2px;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
+  padding: 6px 10px 2px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
 }
 
 .command-palette-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    width: 100%;
-    padding: 8px 10px;
-    border: none;
-    border-radius: 6px;
-    background: none;
-    color: var(--text);
-    font: inherit;
-    font-size: 14px;
-    text-align: left;
-    cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
 }
 
 .command-palette-item.active {
-    background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .command-palette-sublabel {
-    color: var(--muted);
-    font-size: 12px;
-    white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .command-palette-empty {
-    padding: 16px;
-    text-align: center;
-    color: var(--muted);
-    font-size: 13px;
+  padding: 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 /* ── Keyboard shortcuts cheatsheet ("?", see shortcuts-cheatsheet.js) ── */
 .shortcuts-cheatsheet {
-    position: fixed;
-    inset: 0;
-    z-index: 110;
-    background: rgba(0, 0, 0, 0.5);
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* Same reasoning as .lightbox[hidden]/.command-palette[hidden] elsewhere in
    this file — this element's own `display: flex` is same-specificity as
    the browser's default [hidden] rule. */
 .shortcuts-cheatsheet[hidden] {
-    display: none;
+  display: none;
 }
 
 .shortcuts-cheatsheet-box {
-    position: relative;
-    width: min(480px, 90vw);
-    max-height: 80vh;
-    overflow-y: auto;
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
-    padding: 20px 24px;
+  position: relative;
+  width: min(480px, 90vw);
+  max-height: 80vh;
+  overflow-y: auto;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+  padding: 20px 24px;
 }
 
 .shortcuts-cheatsheet-title {
-    margin: 0 0 16px;
-    font-size: 17px;
+  margin: 0 0 16px;
+  font-size: 17px;
 }
 
 .shortcuts-cheatsheet-close {
-    position: absolute;
-    top: 12px;
-    right: 12px;
-    background: none;
-    border: none;
-    color: var(--muted);
-    font-size: 20px;
-    line-height: 1;
-    cursor: pointer;
-    padding: 4px;
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 4px;
 }
 
 .shortcuts-cheatsheet-close:hover {
-    color: var(--text);
+  color: var(--text);
 }
 
 .shortcuts-section {
-    margin-bottom: 16px;
+  margin-bottom: 16px;
 }
 
 .shortcuts-section:last-child {
-    margin-bottom: 0;
+  margin-bottom: 0;
 }
 
 .shortcuts-section-title {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
-    margin-bottom: 8px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-bottom: 8px;
 }
 
 .shortcuts-row {
-    display: flex;
-    align-items: baseline;
-    gap: 12px;
-    padding: 4px 0;
-    font-size: 13px;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 0;
+  font-size: 13px;
 }
 
 .shortcuts-key {
-    flex-shrink: 0;
-    min-width: 90px;
-    font: inherit;
-    font-size: 12px;
-    padding: 2px 6px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--bg);
-    text-align: center;
+  flex-shrink: 0;
+  min-width: 90px;
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  text-align: center;
 }
 
 /* ── Sidebar ── */
 .sidebar {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 200px;
-    height: 100vh;
-    background: var(--card-bg);
-    border-right: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    z-index: 50;
-    transition: width 0.2s ease;
-    overflow: hidden;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 200px;
+  height: 100vh;
+  background: var(--card-bg);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  z-index: 50;
+  transition: width 0.2s ease;
+  overflow: hidden;
 }
 .sidebar.collapsed {
-    width: 60px;
+  width: 60px;
 }
 .sidebar-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 14px 12px;
-    border-bottom: 1px solid var(--border);
-    min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--border);
+  min-height: 56px;
 }
 .sidebar-header h1 {
-    font-size: 15px;
-    margin: 0;
-    white-space: nowrap;
-    overflow: hidden;
+  font-size: 15px;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
 }
 .sidebar.collapsed .sidebar-header h1 {
-    display: none;
+  display: none;
 }
 .sidebar-toggle {
-    background: none;
-    border: none;
-    cursor: pointer;
-    font-size: 18px;
-    color: var(--muted);
-    border-radius: 4px;
-    flex-shrink: 0;
-    min-width: var(--control-size);
-    min-height: var(--control-size);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 18px;
+  color: var(--muted);
+  border-radius: 4px;
+  flex-shrink: 0;
+  min-width: var(--control-size);
+  min-height: var(--control-size);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .sidebar-toggle:hover {
-    color: var(--text);
-    background: var(--bg);
+  color: var(--text);
+  background: var(--bg);
 }
 .sidebar-search-trigger {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin: 8px 8px 0;
-    padding: 6px 10px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg);
-    color: var(--muted);
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
-    white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 8px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
 }
 .sidebar-search-trigger:hover {
-    color: var(--text);
-    border-color: var(--accent);
+  color: var(--text);
+  border-color: var(--accent);
 }
 .sidebar-search-trigger kbd {
-    margin-left: auto;
-    font: inherit;
-    font-size: 10px;
-    padding: 1px 5px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
+  margin-left: auto;
+  font: inherit;
+  font-size: 10px;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
 }
 /* Collapsed sidebar is icon-only (see .sidebar.collapsed .sidebar-label
    below) — this button has no icon-only form, so just hide it; Cmd/Ctrl+K
    still opens the palette without it. */
 .sidebar.collapsed .sidebar-search-trigger {
-    display: none;
+  display: none;
 }
 
 /* Indexing progress, visible regardless of which tab/page is active — see
@@ -2040,117 +2040,117 @@ button.tag-chip:hover {
    same "no icon-only form, just hide it" treatment as the search trigger
    above when the sidebar is collapsed. */
 .sidebar-jobs {
-    margin: 8px 8px 0;
-    padding: 6px 10px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    color: var(--accent);
-    font-size: 12px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  margin: 8px 8px 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sidebar.collapsed .sidebar-jobs {
-    display: none;
+  display: none;
 }
 
 .system-status {
-    margin: 0 8px 6px;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    color: var(--muted);
-    font-size: 12px;
+  margin: 0 8px 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12px;
 }
 .system-status[open] {
-    border-color: var(--border);
-    background: var(--bg);
+  border-color: var(--border);
+  background: var(--bg);
 }
 .system-status summary {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    min-height: var(--control-size);
-    padding: 7px 12px;
-    cursor: pointer;
-    list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: var(--control-size);
+  padding: 7px 12px;
+  cursor: pointer;
+  list-style: none;
 }
 .system-status summary::-webkit-details-marker {
-    display: none;
+  display: none;
 }
 .system-status-dot {
-    width: 9px;
-    height: 9px;
-    flex: 0 0 auto;
-    border-radius: 50%;
-    background: var(--muted);
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--muted);
 }
 .system-status[data-state='healthy'] .system-status-dot {
-    background: #22c55e;
+  background: #22c55e;
 }
 .system-status[data-state='warning'] .system-status-dot {
-    background: var(--favorite);
+  background: var(--favorite);
 }
 .system-status[data-state='error'] .system-status-dot {
-    background: var(--danger);
+  background: var(--danger);
 }
 .system-status .status-bar {
-    padding: 0 12px 10px 30px;
-    white-space: normal;
-    line-height: 1.45;
+  padding: 0 12px 10px 30px;
+  white-space: normal;
+  line-height: 1.45;
 }
 .sidebar.collapsed .system-status summary {
-    justify-content: center;
-    padding-inline: 0;
+  justify-content: center;
+  padding-inline: 0;
 }
 .sidebar.collapsed .system-status[open] .status-bar {
-    display: none;
+  display: none;
 }
 
 .sidebar-nav {
-    display: flex;
-    flex-direction: column;
-    padding: 8px;
-    gap: 2px;
-    flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  gap: 2px;
+  flex: 1;
 }
 .sidebar-item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    cursor: pointer;
-    font-size: 14px;
-    color: var(--muted);
-    transition:
-        background 0.15s ease,
-        color 0.15s ease;
-    white-space: nowrap;
-    border: none;
-    background: none;
-    width: 100%;
-    text-align: left;
-    /* person.html renders these as <a> (index.html uses <button>) — an <a>
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--muted);
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+  white-space: nowrap;
+  border: none;
+  background: none;
+  width: 100%;
+  text-align: left;
+  /* person.html renders these as <a> (index.html uses <button>) — an <a>
        gets the browser's default underline unless reset here. */
-    text-decoration: none;
+  text-decoration: none;
 }
 .sidebar-item:hover {
-    background: var(--bg);
-    color: var(--text);
+  background: var(--bg);
+  color: var(--text);
 }
 .sidebar-item.active {
-    background: color-mix(in srgb, var(--accent) 15%, transparent);
-    color: var(--accent);
-    font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+  font-weight: 600;
 }
 .sidebar-item:focus-visible {
-    outline-offset: -2px;
+  outline-offset: -2px;
 }
 .sidebar-item .sidebar-icon {
-    font-size: 18px;
-    width: 24px;
-    text-align: center;
-    flex-shrink: 0;
+  font-size: 18px;
+  width: 24px;
+  text-align: center;
+  flex-shrink: 0;
 }
 /* Monochrome inline SVGs (index.html/person.html) instead of emoji — emoji
    render inconsistently across OS/browser (color, style, sometimes
@@ -2159,278 +2159,278 @@ button.tag-chip:hover {
    themselves, so the surrounding .sidebar-icon/.sidebar-search-trigger
    rules didn't need to change. */
 .sidebar-icon svg {
-    width: 1em;
-    height: 1em;
-    vertical-align: middle;
-    stroke: currentColor;
+  width: 1em;
+  height: 1em;
+  vertical-align: middle;
+  stroke: currentColor;
 }
 .sidebar-search-trigger .sidebar-icon {
-    font-size: 14px;
-    flex-shrink: 0;
+  font-size: 14px;
+  flex-shrink: 0;
 }
 .sidebar-item .sidebar-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sidebar-count {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 16px;
-    height: 16px;
-    margin-left: 4px;
-    padding: 0 4px;
-    border-radius: 999px;
-    background: var(--accent);
-    color: #fff;
-    font-size: 10px;
-    line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  line-height: 1;
 }
 .sidebar.collapsed .sidebar-label {
-    display: none;
+  display: none;
 }
 .sidebar-footer {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 12px;
-    border-top: 1px solid var(--border);
-    font-size: 12px;
-    color: var(--muted);
-    white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
 }
 .sidebar-footer .sidebar-icon {
-    font-size: 16px;
-    width: 24px;
-    text-align: center;
-    flex-shrink: 0;
+  font-size: 16px;
+  width: 24px;
+  text-align: center;
+  flex-shrink: 0;
 }
 .sidebar-footer .sidebar-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sidebar.collapsed .sidebar-footer .sidebar-label {
-    display: none;
+  display: none;
 }
 
 /* ── Main content ── */
 .main-content {
-    margin-left: 200px;
-    transition: margin-left 0.2s ease;
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
+  margin-left: 200px;
+  transition: margin-left 0.2s ease;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
 }
 .sidebar.collapsed ~ .main-content,
 .main-content.expanded {
-    margin-left: 60px;
+  margin-left: 60px;
 }
 
 /* Floating page-level navigation, shared by the library and person pages. */
 .back-to-top {
-    position: fixed;
-    right: max(24px, env(safe-area-inset-right));
-    bottom: max(24px, env(safe-area-inset-bottom));
-    z-index: 40;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border: 1px solid color-mix(in srgb, var(--accent) 75%, #000);
-    border-radius: 50%;
-    background: var(--accent);
-    color: #fff;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
-    transition:
-        transform 0.15s ease,
-        box-shadow 0.15s ease;
+  position: fixed;
+  right: max(24px, env(safe-area-inset-right));
+  bottom: max(24px, env(safe-area-inset-bottom));
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 75%, #000);
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .back-to-top[hidden] {
-    display: none;
+  display: none;
 }
 
 .back-to-top:hover {
-    border-color: color-mix(in srgb, var(--accent) 75%, #000);
-    transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  border-color: color-mix(in srgb, var(--accent) 75%, #000);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
 }
 
 .back-to-top svg {
-    width: 22px;
-    height: 22px;
+  width: 22px;
+  height: 22px;
 }
 
 /* ── Tab bar ── */
 .tab-bar {
-    display: flex;
-    align-items: center;
-    gap: 0;
-    padding: 0 24px;
-    border-bottom: 1px solid var(--border);
-    background: var(--card-bg);
-    position: sticky;
-    top: 0;
-    z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card-bg);
+  position: sticky;
+  top: 0;
+  z-index: 10;
 }
 .tab-btn {
-    padding: 12px 20px;
-    border: none;
-    background: none;
-    cursor: pointer;
-    font-size: 14px;
-    color: var(--muted);
-    border-bottom: 2px solid transparent;
-    transition:
-        color 0.15s ease,
-        border-color 0.15s ease;
-    white-space: nowrap;
+  padding: 12px 20px;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
+  white-space: nowrap;
 }
 .tab-btn:hover {
-    color: var(--text);
+  color: var(--text);
 }
 .tab-btn.active {
-    color: var(--accent);
-    border-bottom-color: var(--accent);
-    font-weight: 600;
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
 }
 /* No padding here — every .tab-content is a direct child of main, which
    already carries the same 16px/24px/40px padding. Having it on both
    doubled the effective inset (main's + this one's) on every tab. */
 .tab-content {
-    display: none;
-    flex: 1;
+  display: none;
+  flex: 1;
 }
 .tab-content.active {
-    display: block;
+  display: block;
 }
 
 /* ── Duplicates tab ── */
 .dup-scan-status {
-    color: var(--muted);
-    font-size: 13px;
+  color: var(--muted);
+  font-size: 13px;
 }
 .dup-group {
-    margin-bottom: 28px;
+  margin-bottom: 28px;
 }
 .dup-group-heading {
-    margin: 0 0 10px;
-    font-size: 15px;
+  margin: 0 0 10px;
+  font-size: 15px;
 }
 .dup-group-grid {
-    margin: 0;
+  margin: 0;
 }
 .dup-similarity {
-    font-size: 11px;
-    color: var(--muted);
-    padding: 2px 12px 0;
+  font-size: 11px;
+  color: var(--muted);
+  padding: 2px 12px 0;
 }
 
 /* ── Following tab ── */
 .following-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 16px;
 }
 .following-card {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    padding: 12px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--card-bg);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card-bg);
 }
 .following-card.in-library {
-    border-color: var(--accent);
+  border-color: var(--accent);
 }
 .following-badge {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    font-size: 10px;
-    padding: 2px 6px;
-    border-radius: 10px;
-    background: var(--border);
-    color: var(--muted);
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: var(--border);
+  color: var(--muted);
 }
 .following-card.in-library .following-badge {
-    background: var(--accent);
-    color: #fff;
+  background: var(--accent);
+  color: #fff;
 }
 .following-avatar {
-    width: 64px;
-    height: 64px;
-    border-radius: 50%;
-    object-fit: cover;
-    background: var(--border);
-    margin-bottom: 8px;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--border);
+  margin-bottom: 8px;
 }
 .following-nickname {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    max-width: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
 }
 .following-handle {
-    font-size: 12px;
-    color: var(--muted);
-    text-decoration: none;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    max-width: 100%;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
 }
 .following-handle:hover {
-    text-decoration: underline;
+  text-decoration: underline;
 }
 .following-person-link {
-    margin-top: 4px;
-    font-size: 12px;
-    color: var(--accent);
-    text-decoration: none;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--accent);
+  text-decoration: none;
 }
 .following-person-link:hover {
-    text-decoration: underline;
+  text-decoration: underline;
 }
 .following-download-btn {
-    margin-top: 8px;
-    font-size: 12px;
-    padding: 4px 10px;
+  margin-top: 8px;
+  font-size: 12px;
+  padding: 4px 10px;
 }
 .following-download-status {
-    display: block;
-    margin-top: 4px;
-    font-size: 11px;
-    color: var(--muted);
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted);
 }
 .following-download-status.success {
-    color: var(--accent);
+  color: var(--accent);
 }
 .following-download-status.error {
-    color: var(--danger);
+  color: var(--danger);
 }
 #following-more-btn {
-    display: block;
-    margin: 20px auto 0;
+  display: block;
+  margin: 20px auto 0;
 }
 
 /* ── Toolbar (tab toolbar) ── */
 .tab-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 16px;
-    flex-wrap: wrap;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
 }
 
 /* Left: search + filters. Right: select mode + the primary "Add media"
@@ -2439,121 +2439,121 @@ button.tag-chip:hover {
    the filter controls on the left. */
 .tab-toolbar-left,
 .tab-toolbar-right {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 .tab-toolbar .search-input {
-    flex: 1;
-    max-width: 360px;
-    padding: 8px 12px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--card-bg);
-    color: var(--text);
-    font-size: 14px;
+  flex: 1;
+  max-width: 360px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--text);
+  font-size: 14px;
 }
 .favorite-pill {
-    padding: 6px 16px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: var(--card-bg);
-    color: var(--muted);
-    cursor: pointer;
-    font-size: 13px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    transition: all 0.15s ease;
-    white-space: nowrap;
+  padding: 6px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s ease;
+  white-space: nowrap;
 }
 .favorite-pill:hover {
-    border-color: var(--accent);
+  border-color: var(--accent);
 }
 .favorite-pill.active {
-    background: color-mix(in srgb, var(--accent) 15%, transparent);
-    border-color: var(--accent);
-    color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .select-toggle {
-    padding: 6px 16px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: var(--card-bg);
-    color: var(--muted);
-    cursor: pointer;
-    font-size: 13px;
-    white-space: nowrap;
+  padding: 6px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  white-space: nowrap;
 }
 .select-toggle:hover {
-    border-color: var(--accent);
+  border-color: var(--accent);
 }
 .select-toggle.active {
-    background: color-mix(in srgb, var(--accent) 15%, transparent);
-    border-color: var(--accent);
-    color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .bulk-bar {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 12px;
-    padding: 8px 12px;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
-    font-size: 13px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  font-size: 13px;
 }
 .bulk-bar button {
-    padding: 4px 12px;
-    font-size: 12px;
-    border-radius: 6px;
+  padding: 4px 12px;
+  font-size: 12px;
+  border-radius: 6px;
 }
 
 /* Same reasoning as .lightbox[hidden] above — .bulk-bar's own `display:
    flex` is same-specificity as the browser's default [hidden] rule, so
    without this it'd win the cascade and the bar would stay visible. */
 .bulk-bar[hidden] {
-    display: none;
+  display: none;
 }
 
 .media-select-checkbox {
-    position: absolute;
-    top: 8px;
-    left: 8px;
-    z-index: 1;
-    width: 18px;
-    height: 18px;
-    cursor: pointer;
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
 }
 
 .media-card.selected {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
 .media-card.selected .media-select-checkbox {
-    accent-color: var(--accent);
+  accent-color: var(--accent);
 }
 
 .select-toggle[aria-pressed='true'],
 .overview-controls button[aria-pressed='true'] {
-    background: color-mix(in srgb, var(--accent) 18%, var(--card-bg));
-    border-color: var(--accent);
-    color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--card-bg));
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .media-card-meta.is-empty {
-    color: var(--muted);
-    font-size: 11px;
+  color: var(--muted);
+  font-size: 11px;
 }
 
 /* ── Person grid (in sidebar nav context) ── */
 .people-section {
-    /* existing styles preserved, now just a tab panel */
+  /* existing styles preserved, now just a tab panel */
 }
 
 /* ── Responsive ── */
@@ -2568,97 +2568,97 @@ button.tag-chip:hover {
    fit a full labeled nav on a screen too narrow to just push content
    aside like the desktop expanded state does. */
 @media (max-width: 768px) {
-    .sidebar {
-        width: 60px;
-    }
-    .main-content {
-        margin-left: 60px;
-    }
-    .sidebar:not(.mobile-open) .sidebar-header h1,
-    .sidebar:not(.mobile-open) .sidebar-label,
-    .sidebar:not(.mobile-open) .sidebar-search-trigger,
-    .sidebar:not(.mobile-open) .sidebar-jobs {
-        display: none;
-    }
-    .sidebar.mobile-open {
-        position: fixed;
-        inset: 0 auto 0 0;
-        width: 240px;
-        z-index: 200;
-        box-shadow: 4px 0 24px rgba(0, 0, 0, 0.35);
-    }
+  .sidebar {
+    width: 60px;
+  }
+  .main-content {
+    margin-left: 60px;
+  }
+  .sidebar:not(.mobile-open) .sidebar-header h1,
+  .sidebar:not(.mobile-open) .sidebar-label,
+  .sidebar:not(.mobile-open) .sidebar-search-trigger,
+  .sidebar:not(.mobile-open) .sidebar-jobs {
+    display: none;
+  }
+  .sidebar.mobile-open {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 240px;
+    z-index: 200;
+    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.35);
+  }
 }
 
 .sidebar-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 190;
-    background: rgba(0, 0, 0, 0.4);
+  position: fixed;
+  inset: 0;
+  z-index: 190;
+  background: rgba(0, 0, 0, 0.4);
 }
 .sidebar-backdrop[hidden] {
-    display: none;
+  display: none;
 }
 
 /* ── Cover view for albums ── */
 .albums-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
 }
 .album-card {
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 16px;
-    cursor: pointer;
-    overflow: hidden;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  cursor: pointer;
+  overflow: hidden;
 }
 /* Same reasoning as .tag-chip above — an album is titled by the hashtag
    itself, so an absurdly long one needs the same truncation. */
 .album-card h3 {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .album-card:hover {
-    border-color: var(--accent);
+  border-color: var(--accent);
 }
 
 /* ── Overview tab — rolling media player (public/app.js overview*) ── */
 .overview-intro {
-    color: var(--muted);
-    font-size: 13px;
-    margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0 0 12px;
 }
 
 .overview-player {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
 }
 .overview-media-container {
-    position: relative;
-    width: 100%;
-    max-width: 900px;
-    /* No max-height cap (dropped a flat 640px ceiling) — that left real
+  position: relative;
+  width: 100%;
+  max-width: 900px;
+  /* No max-height cap (dropped a flat 640px ceiling) — that left real
        unused space below the player on anything taller than ~915px
        viewport, since it stopped growing past 640px regardless of how
        much vertical room the page actually had. */
-    height: 82vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: #000;
-    border-radius: 8px;
-    overflow: hidden;
+  height: 82vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  border-radius: 8px;
+  overflow: hidden;
 }
 .overview-media-container img,
 .overview-media-container video {
-    max-width: 100%;
-    max-height: 100%;
-    object-fit: contain;
-    transition: opacity 500ms ease;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  transition: opacity 500ms ease;
 }
 
 /* Overview auto-advances on its own timer (see plans/overview-media-
@@ -2666,26 +2666,26 @@ button.tag-chip:hover {
    is exactly the kind of motion prefers-reduced-motion exists to opt out
    of. Only the animation goes; the item swap itself still happens. */
 @media (prefers-reduced-motion: reduce) {
-    .skeleton-block {
-        animation: none;
-    }
-    .back-to-top {
-        transition: none;
-    }
-    .back-to-top:hover {
-        transform: none;
-    }
-    .overview-media-container img,
-    .overview-media-container video {
-        transition: none;
-    }
+  .skeleton-block {
+    animation: none;
+  }
+  .back-to-top {
+    transition: none;
+  }
+  .back-to-top:hover {
+    transform: none;
+  }
+  .overview-media-container img,
+  .overview-media-container video {
+    transition: none;
+  }
 
-    /* Same reasoning — the lightbox's media sliding over to make room for
+  /* Same reasoning — the lightbox's media sliding over to make room for
        the metadata panel (see .lightbox-stage/.lightbox.has-meta) is
        motion nobody asked to see just for opening a details panel. */
-    .lightbox-stage {
-        transition: none;
-    }
+  .lightbox-stage {
+    transition: none;
+  }
 }
 
 /* Author (jump-to-person link)/stats/caption/hashtags/date, reusing
@@ -2695,29 +2695,29 @@ button.tag-chip:hover {
    it needs its own hardcoded colors rather than the --text/--muted tokens
    those child elements normally use. */
 .overview-caption {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    /* A long caption's hashtags are unbounded (same reasoning as
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  /* A long caption's hashtags are unbounded (same reasoning as
        .media-card-meta elsewhere in this file) — capped rather than
        left free to grow over most of the media, especially on the
        narrower/shorter viewports .overview-media-container itself
        already shrinks to. Scrolls internally past the cap instead of
        clipping. */
-    max-height: 45%;
-    overflow-y: auto;
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0));
-    color: #f0f0f2;
-    padding: 32px 16px 12px;
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+  max-height: 45%;
+  overflow-y: auto;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0));
+  color: #f0f0f2;
+  padding: 32px 16px 12px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .overview-caption[hidden] {
-    display: none;
+  display: none;
 }
 
 /* Prev/next live on the stage itself now (see index.html) instead of a
@@ -2725,33 +2725,33 @@ button.tag-chip:hover {
    .lightbox-nav, for the same reason: navigation belongs next to what
    it's navigating. */
 .overview-nav {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-    z-index: 2;
-    width: 48px;
-    height: 48px;
-    background: rgba(0, 0, 0, 0.5);
-    color: #fff;
-    border: none;
-    border-radius: 999px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 28px;
-    line-height: 1;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  width: 48px;
+  height: 48px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  line-height: 1;
 }
 
 .overview-nav:hover {
-    background: rgba(0, 0, 0, 0.75);
+  background: rgba(0, 0, 0, 0.75);
 }
 
 .overview-prev-btn {
-    left: 16px;
+  left: 16px;
 }
 .overview-next-btn {
-    right: 16px;
+  right: 16px;
 }
 
 /* .overview-media-container img above (meant for the slideshow image
@@ -2761,132 +2761,132 @@ button.tag-chip:hover {
    frame instead of an 18px circle (same fix as .media-card's own, which
    is scoped narrowly enough not to need this). */
 .overview-caption .media-author-avatar {
-    width: 18px;
-    height: 18px;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    object-fit: cover;
-    flex-shrink: 0;
-    max-width: none;
-    max-height: none;
+  width: 18px;
+  height: 18px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  max-width: none;
+  max-height: none;
 }
 
 .overview-caption .media-author,
 .overview-caption .media-description {
-    color: #f0f0f2;
+  color: #f0f0f2;
 }
 
 .overview-caption .media-stats,
 .overview-caption .media-date {
-    color: #d0d0d5;
+  color: #d0d0d5;
 }
 
 .overview-caption .media-description,
 .overview-caption .media-author span,
 .overview-caption .media-author a {
-    white-space: normal;
-    overflow: visible;
-    text-overflow: unset;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
 }
 
 .overview-controls {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 .overview-filters {
-    justify-content: center;
+  justify-content: center;
 }
 .overview-controls button {
-    background: var(--card-bg);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    width: 40px;
-    height: 40px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 16px;
+  background: var(--card-bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  width: 40px;
+  height: 40px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
 }
 .overview-controls button:hover {
-    border-color: var(--accent);
+  border-color: var(--accent);
 }
 .overview-controls button.active {
-    background: var(--accent);
-    color: #fff;
-    border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
 }
 #overview-counter {
-    color: var(--muted);
-    font-size: 13px;
-    min-width: 60px;
-    text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  min-width: 60px;
+  text-align: center;
 }
 
 .overview-interval-label {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 13px;
-    color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
 }
 
 .overview-interval-label select {
-    padding: 6px 8px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg);
-    color: var(--text);
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
 }
 
 /* ── Toasts (common.js's showToast) — non-blocking replacement for alert() ── */
 .toast-container {
-    position: fixed;
-    bottom: 20px;
-    right: 20px;
-    z-index: 120;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    max-width: min(360px, calc(100vw - 40px));
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(360px, calc(100vw - 40px));
 }
 .toast {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    background: var(--card-bg);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
-    padding: 10px 12px;
-    font-size: 13px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  background: var(--card-bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  padding: 10px 12px;
+  font-size: 13px;
 }
 .toast span {
-    flex: 1;
-    overflow-wrap: break-word;
+  flex: 1;
+  overflow-wrap: break-word;
 }
 .toast-error {
-    border-color: var(--danger);
+  border-color: var(--danger);
 }
 .toast-error span {
-    color: var(--danger);
+  color: var(--danger);
 }
 .toast-dismiss {
-    background: none;
-    border: none;
-    color: var(--muted);
-    cursor: pointer;
-    font-size: 16px;
-    line-height: 1;
-    padding: 0;
-    flex-shrink: 0;
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0;
+  flex-shrink: 0;
 }
 .toast-dismiss:hover {
-    color: var(--text);
+  color: var(--text);
 }

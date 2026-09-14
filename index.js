@@ -12,16 +12,16 @@ const tiktokScraper = require('./lib/tiktokProfileScraper');
 const { createTiktokRoutes } = require('./lib/tiktokRoutes');
 
 module.exports = {
-    faceIndexer,
-    faceSidecar,
-    mediaMeta,
-    createFaceRoutes,
-    tiktokClient,
-    tiktokScraper,
-    createTiktokRoutes,
-    getFavorites: faceIndexer.getFavorites,
-    toggleFavorite: faceIndexer.toggleFavorite,
-    isFavorite: faceIndexer.isFavorite,
-    getFavoriteMedia: faceIndexer.getFavoriteMedia,
-    deleteMediaFiles: faceIndexer.deleteMediaFiles,
+  faceIndexer,
+  faceSidecar,
+  mediaMeta,
+  createFaceRoutes,
+  tiktokClient,
+  tiktokScraper,
+  createTiktokRoutes,
+  getFavorites: faceIndexer.getFavorites,
+  toggleFavorite: faceIndexer.toggleFavorite,
+  isFavorite: faceIndexer.isFavorite,
+  getFavoriteMedia: faceIndexer.getFavoriteMedia,
+  deleteMediaFiles: faceIndexer.deleteMediaFiles,
 };
