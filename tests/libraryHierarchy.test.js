@@ -33,7 +33,8 @@ function fetchFor({ coverage, libraryTotal, failTotal } = {}) {
         else if (url === '/api/media/duplicate-persons') body = { suggestions: [] };
         else if (url === '/api/media/tags') body = { tags: [] };
         else if (url.startsWith('/api/media/media-list')) body = { files: [], total: 0 };
-        else if (url === '/api/media/index-status') body = { sidecar: 'ok', model: 'test', running: false };
+        else if (url === '/api/media/index-status')
+            body = { sidecar: 'ok', model: 'test', running: false };
         return Promise.resolve({ ok: true, status: 200, json: async () => body });
     };
 }

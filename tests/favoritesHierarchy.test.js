@@ -11,8 +11,20 @@ const { buildDomSandbox, loadScripts } = require('./helpers/browserStub');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 const FILES = [
-    { url: '/media-files/a.jpg', type: 'image', createdAt: Math.floor(Date.now() / 1000), sourceUrl: 'https://www.tiktok.com/v/1', author: { handle: '@bob' } },
-    { url: '/media-files/b.mp4', type: 'video', createdAt: 100, sourceUrl: 'https://www.tiktok.com/v/2', author: { handle: '@alice' } },
+    {
+        url: '/media-files/a.jpg',
+        type: 'image',
+        createdAt: Math.floor(Date.now() / 1000),
+        sourceUrl: 'https://www.tiktok.com/v/1',
+        author: { handle: '@bob' },
+    },
+    {
+        url: '/media-files/b.mp4',
+        type: 'video',
+        createdAt: 100,
+        sourceUrl: 'https://www.tiktok.com/v/2',
+        author: { handle: '@alice' },
+    },
     { url: '/media-files/c.jpg', type: 'image', createdAt: 200, author: { name: 'Carol' } },
 ];
 
@@ -21,7 +33,8 @@ function fetchFor() {
         let body = {};
         if (url === '/api/media/favorites/media') body = { media: FILES };
         else if (url === '/api/media/favorites') body = { favorites: FILES.map((f) => f.url) };
-        else if (url === '/api/media/index-status') body = { sidecar: 'ok', model: 'test', running: false };
+        else if (url === '/api/media/index-status')
+            body = { sidecar: 'ok', model: 'test', running: false };
         return Promise.resolve({ ok: true, status: 200, json: async () => body });
     };
 }
@@ -32,7 +45,14 @@ function cardUrls(elements) {
 
 async function setUp() {
     const { sandbox, elements } = buildDomSandbox('index.html', { fetch: fetchFor() });
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'favorites-tab.js', 'overview-tab.js');
+    loadScripts(
+        sandbox,
+        'common.js',
+        'lightbox.js',
+        'app.js',
+        'favorites-tab.js',
+        'overview-tab.js',
+    );
     await sandbox.refreshFavMedia(true);
     await flush();
     return { sandbox, elements };
@@ -41,7 +61,11 @@ async function setUp() {
 describe('Favorites hierarchy (P1)', () => {
     test('defaults to newest-first', async () => {
         const { elements } = await setUp();
-        expect(cardUrls(elements)).toEqual(['/media-files/a.jpg', '/media-files/c.jpg', '/media-files/b.mp4']);
+        expect(cardUrls(elements)).toEqual([
+            '/media-files/a.jpg',
+            '/media-files/c.jpg',
+            '/media-files/b.mp4',
+        ]);
     });
 
     test('sorting by oldest-first reverses the order', async () => {
@@ -49,7 +73,11 @@ describe('Favorites hierarchy (P1)', () => {
         elements['fav-sort'].value = 'date-asc';
         elements['fav-sort'].fireEvent('change');
 
-        expect(cardUrls(elements)).toEqual(['/media-files/b.mp4', '/media-files/c.jpg', '/media-files/a.jpg']);
+        expect(cardUrls(elements)).toEqual([
+            '/media-files/b.mp4',
+            '/media-files/c.jpg',
+            '/media-files/a.jpg',
+        ]);
     });
 
     test('sorting by person orders by handle/name, falling back to name when no handle exists', async () => {
@@ -58,7 +86,11 @@ describe('Favorites hierarchy (P1)', () => {
         elements['fav-sort'].fireEvent('change');
 
         // @alice < @bob < Carol
-        expect(cardUrls(elements)).toEqual(['/media-files/b.mp4', '/media-files/a.jpg', '/media-files/c.jpg']);
+        expect(cardUrls(elements)).toEqual([
+            '/media-files/b.mp4',
+            '/media-files/a.jpg',
+            '/media-files/c.jpg',
+        ]);
     });
 
     test('the person filter populates from the current favorites and narrows the grid', async () => {
@@ -74,9 +106,8 @@ describe('Favorites hierarchy (P1)', () => {
 
     test('the type filter narrows to photos or videos', async () => {
         const { elements } = await setUp();
-        const findVideoChip = () => elements['fav-type-filter'].children.find(
-            (c) => c.textContent === 'Videos',
-        );
+        const findVideoChip = () =>
+            elements['fav-type-filter'].children.find((c) => c.textContent === 'Videos');
         findVideoChip().fireEvent('click');
 
         expect(cardUrls(elements)).toEqual(['/media-files/b.mp4']);
@@ -114,6 +145,8 @@ describe('Favorites hierarchy (P1)', () => {
         videoChip.fireEvent('click'); // @alice has no photos — grid goes empty without any favorites being unfavorited
 
         expect(elements['fav-empty-state'].hidden).toBe(false);
-        expect(elements['fav-empty-state'].textContent).toBe('No favorites match the selected filters.');
+        expect(elements['fav-empty-state'].textContent).toBe(
+            'No favorites match the selected filters.',
+        );
     });
 });

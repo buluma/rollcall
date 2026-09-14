@@ -93,7 +93,9 @@ describe('tiktokDownload.downloadMedia', () => {
             isPhotoPost: true,
             images: ['https://cdn.example/1.jpg', 'https://cdn.example/2.jpg'],
         });
-        downloadToFile.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ ok: true });
+        downloadToFile
+            .mockRejectedValueOnce(new Error('network'))
+            .mockResolvedValueOnce({ ok: true });
 
         const result = await downloadMedia('https://www.tiktok.com/@u/photo/1', mediaDir);
 
@@ -132,7 +134,7 @@ describe('tiktokDownload.downloadMedia', () => {
         expect(result.files.every((f) => f.sourceHandle === '@nze.kookie')).toBe(true);
     });
 
-    it('leaves sourceHandle null (not throwing) when the handle can\'t be resolved', async () => {
+    it("leaves sourceHandle null (not throwing) when the handle can't be resolved", async () => {
         tiktokClient.resolveVideo.mockResolvedValue({
             ok: true,
             videoUrl: 'https://cdn.example/clean.mp4',

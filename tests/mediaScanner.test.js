@@ -151,7 +151,14 @@ describe('mediaScanner.scanMediaDir merges in mediaMeta.js metadata', () => {
         });
         expect(withMeta.coverUrl).toBe('/api/media/media-thumbs/a-cover.jpg');
         expect(withMeta.description).toBe('a caption');
-        expect(withMeta.stats).toEqual({ likes: 5, plays: 10, shares: 1, comments: 2, downloads: 0, collects: 0 });
+        expect(withMeta.stats).toEqual({
+            likes: 5,
+            plays: 10,
+            shares: 1,
+            comments: 2,
+            downloads: 0,
+            collects: 0,
+        });
 
         const noMeta = results.find((r) => r.url === '/media-files/fresh-nometa.jpg');
         expect(noMeta).toEqual({ url: '/media-files/fresh-nometa.jpg', type: 'image' });

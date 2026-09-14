@@ -289,7 +289,9 @@ describe('tiktokProfileScraper.fetchAllPostsViaTikwmApi', () => {
 
     it('returns the failure when the very first page fails', async () => {
         const { fetchAllPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
-        axios.get.mockResolvedValueOnce({ data: { code: 10401, msg: 'Invalid API key in request' } });
+        axios.get.mockResolvedValueOnce({
+            data: { code: 10401, msg: 'Invalid API key in request' },
+        });
 
         const result = await fetchAllPostsViaTikwmApi('someuser');
 

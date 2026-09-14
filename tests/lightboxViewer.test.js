@@ -30,14 +30,18 @@ const makeFiles = () => [
 
 function deferred() {
     let resolve;
-    const promise = new Promise((done) => { resolve = done; });
+    const promise = new Promise((done) => {
+        resolve = done;
+    });
     return { promise, resolve };
 }
 
 describe('lightbox.js unified viewer', () => {
     it('groups favorite/download/fit/fullscreen/details/close into one action area', () => {
         const sandbox = setUp();
-        sandbox.window.openLightbox(makeFiles(), 0, { favorite: { isFavorite: () => false, onToggleFavorite: () => {} } });
+        sandbox.window.openLightbox(makeFiles(), 0, {
+            favorite: { isFavorite: () => false, onToggleFavorite: () => {} },
+        });
         const root = findByClassName(sandbox.document.body, 'lightbox');
         const actions = findByClassName(root, 'lightbox-actions');
 
@@ -106,9 +110,7 @@ describe('lightbox.js unified viewer', () => {
         expect(speed.textContent).toBe('1.5×');
         expect(speed.getAttribute('aria-label')).toBe('Playback speed 1.5 times');
 
-        sandbox.window.openLightbox([
-            { url: '/media-files/c.mp4', type: 'video' },
-        ], 0);
+        sandbox.window.openLightbox([{ url: '/media-files/c.mp4', type: 'video' }], 0);
         expect(speed.textContent).toBe('1×');
         expect(speed.getAttribute('aria-label')).toBe('Playback speed 1 times');
     });

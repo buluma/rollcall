@@ -17,9 +17,19 @@ const { buildDomSandbox, loadScripts, createFetchController } = require('./helpe
 const DUPLICATE_PERSONS_URL = '/api/media/duplicate-persons';
 
 function setUpAppPage() {
-    const { fetchStub, resolveFetchAt, rejectFetchAt } = createFetchController([DUPLICATE_PERSONS_URL]);
+    const { fetchStub, resolveFetchAt, rejectFetchAt } = createFetchController([
+        DUPLICATE_PERSONS_URL,
+    ]);
     const { sandbox, elements } = buildDomSandbox('index.html', { fetch: fetchStub });
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js', 'command-palette.js', 'shortcuts-cheatsheet.js');
+    loadScripts(
+        sandbox,
+        'common.js',
+        'lightbox.js',
+        'app.js',
+        'overview-tab.js',
+        'command-palette.js',
+        'shortcuts-cheatsheet.js',
+    );
     return { sandbox, elements, resolveFetchAt, rejectFetchAt };
 }
 
@@ -39,7 +49,13 @@ describe('app.js loadDuplicateSuggestions stale-request guard', () => {
 
         // #2 (the fresh one) resolves first, with real data.
         resolveFetchAt(DUPLICATE_PERSONS_URL, 1, {
-            suggestions: [{ personA: person('p1', 'Alice', 3), personB: person('p2', '@alice_alt', 2), confidence: 0.9 }],
+            suggestions: [
+                {
+                    personA: person('p1', 'Alice', 3),
+                    personB: person('p2', '@alice_alt', 2),
+                    confidence: 0.9,
+                },
+            ],
         });
         await flush();
         await flush();
@@ -51,8 +67,16 @@ describe('app.js loadDuplicateSuggestions stale-request guard', () => {
         // different data. It must not overwrite what #2 already rendered.
         resolveFetchAt(DUPLICATE_PERSONS_URL, 0, {
             suggestions: [
-                { personA: person('p3', 'Bob', 5), personB: person('p4', '@bob_alt', 4), confidence: 0.8 },
-                { personA: person('p5', 'Carol', 1), personB: person('p6', '@carol_alt', 1), confidence: 0.7 },
+                {
+                    personA: person('p3', 'Bob', 5),
+                    personB: person('p4', '@bob_alt', 4),
+                    confidence: 0.8,
+                },
+                {
+                    personA: person('p5', 'Carol', 1),
+                    personB: person('p6', '@carol_alt', 1),
+                    confidence: 0.7,
+                },
             ],
         });
         await flush();
@@ -70,7 +94,13 @@ describe('app.js loadDuplicateSuggestions stale-request guard', () => {
 
         // #2 (fresh) resolves successfully first.
         resolveFetchAt(DUPLICATE_PERSONS_URL, 1, {
-            suggestions: [{ personA: person('p1', 'Alice', 3), personB: person('p2', '@alice_alt', 2), confidence: 0.9 }],
+            suggestions: [
+                {
+                    personA: person('p1', 'Alice', 3),
+                    personB: person('p2', '@alice_alt', 2),
+                    confidence: 0.9,
+                },
+            ],
         });
         await flush();
         await flush();

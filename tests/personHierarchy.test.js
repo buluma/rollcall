@@ -34,8 +34,14 @@ function setUpPersonPage(person, personNames) {
 describe('person detail hierarchy (P1)', () => {
     test('faces toggle reads "detected faces"', async () => {
         const person = {
-            id: 'p1', name: 'Alex', count: 2, total: 1, confidence: 0.7,
-            tags: [], faces: [{ id: 'f1' }, { id: 'f2' }], files: [],
+            id: 'p1',
+            name: 'Alex',
+            count: 2,
+            total: 1,
+            confidence: 0.7,
+            tags: [],
+            faces: [{ id: 'f1' }, { id: 'f2' }],
+            files: [],
         };
         const { elements } = setUpPersonPage(person, [{ id: 'p1', name: 'Alex' }]);
         await flush();
@@ -47,8 +53,14 @@ describe('person detail hierarchy (P1)', () => {
     test('tag list collapses past 10 tags with a "Show all" toggle', async () => {
         const tags = Array.from({ length: 15 }, (_, i) => ({ tag: `#t${i}`, count: 15 - i }));
         const person = {
-            id: 'p1', name: 'Alex', count: 1, total: 1, confidence: 0.7,
-            tags, faces: [], files: [],
+            id: 'p1',
+            name: 'Alex',
+            count: 1,
+            total: 1,
+            confidence: 0.7,
+            tags,
+            faces: [],
+            files: [],
         };
         const { elements } = setUpPersonPage(person, [{ id: 'p1', name: 'Alex' }]);
         await flush();
@@ -66,8 +78,14 @@ describe('person detail hierarchy (P1)', () => {
 
     test('merge input stays visible but disabled with a reason when no one else exists', async () => {
         const person = {
-            id: 'p1', name: 'Alex', count: 1, total: 1, confidence: 0.7,
-            tags: [], faces: [], files: [],
+            id: 'p1',
+            name: 'Alex',
+            count: 1,
+            total: 1,
+            confidence: 0.7,
+            tags: [],
+            faces: [],
+            files: [],
         };
         const { elements } = setUpPersonPage(person, [{ id: 'p1', name: 'Alex' }]);
         await flush();
@@ -81,8 +99,14 @@ describe('person detail hierarchy (P1)', () => {
 
     test('merge input enables once another person exists', async () => {
         const person = {
-            id: 'p1', name: 'Alex', count: 1, total: 1, confidence: 0.7,
-            tags: [], faces: [], files: [],
+            id: 'p1',
+            name: 'Alex',
+            count: 1,
+            total: 1,
+            confidence: 0.7,
+            tags: [],
+            faces: [],
+            files: [],
         };
         const { elements } = setUpPersonPage(person, [
             { id: 'p1', name: 'Alex' },
@@ -103,8 +127,14 @@ describe('person detail hierarchy (P1)', () => {
 
     test('type filtering removes selected files that become hidden', async () => {
         const person = {
-            id: 'p1', name: 'Alex', count: 2, total: 2, confidence: 0.7,
-            tags: [], faces: [], files: [
+            id: 'p1',
+            name: 'Alex',
+            count: 2,
+            total: 2,
+            confidence: 0.7,
+            tags: [],
+            faces: [],
+            files: [
                 { url: '/media-files/a.jpg', type: 'image' },
                 { url: '/media-files/b.mp4', type: 'video' },
             ],

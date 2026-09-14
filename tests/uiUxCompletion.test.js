@@ -27,7 +27,10 @@ describe('UI/UX plan completion', () => {
         const { sandbox, elements } = buildDomSandbox('index.html');
         loadScripts(sandbox, 'common.js');
         sandbox.writeBrowseContext({ activeTab: 'photos', mediaDensity: 'compact' });
-        expect(sandbox.readBrowseContext()).toEqual({ activeTab: 'photos', mediaDensity: 'compact' });
+        expect(sandbox.readBrowseContext()).toEqual({
+            activeTab: 'photos',
+            mediaDensity: 'compact',
+        });
 
         sandbox.renderGridSkeleton(elements['media-grid'], 3);
         expect(elements['media-grid'].getAttribute('aria-busy')).toBe('true');
@@ -49,16 +52,19 @@ describe('UI/UX plan completion', () => {
 
     test('restores searches, filters, sorting, and density before loading grids', async () => {
         const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
-        sandbox.sessionStorage.setItem('rollcall-browse-context-v1', JSON.stringify({
-            activeTab: 'photos',
-            searchTerm: 'alice',
-            hideSingles: false,
-            personsSort: '',
-            photoSearchTerm: 'beach',
-            mediaCoverageFilter: 'faces',
-            mediaSort: 'name',
-            mediaDensity: 'compact',
-        }));
+        sandbox.sessionStorage.setItem(
+            'rollcall-browse-context-v1',
+            JSON.stringify({
+                activeTab: 'photos',
+                searchTerm: 'alice',
+                hideSingles: false,
+                personsSort: '',
+                photoSearchTerm: 'beach',
+                mediaCoverageFilter: 'faces',
+                mediaSort: 'name',
+                mediaDensity: 'compact',
+            }),
+        );
         loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
         for (let i = 0; i < 8; i++) await flush();
 
@@ -67,14 +73,17 @@ describe('UI/UX plan completion', () => {
         expect(elements['photo-search'].value).toBe('beach');
         expect(elements['media-sort'].value).toBe('name');
         expect(elements['media-grid'].dataset.density).toBe('compact');
-        expect(elements['review-count'].getAttribute('aria-label')).toBe('0 possible duplicates to review');
+        expect(elements['review-count'].getAttribute('aria-label')).toBe(
+            '0 possible duplicates to review',
+        );
     });
 
     test('name sorting omits chronological rows and the date indicator', () => {
         const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
         loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
 
-        const rowTypes = vm.runInContext(`
+        const rowTypes = vm.runInContext(
+            `
             mediaFiles = [
                 { url: '/media-files/alice.jpg', type: 'image', createdAt: 1789056000 },
                 { url: '/media-files/bob.jpg', type: 'image', createdAt: 1788969600 }
@@ -84,27 +93,35 @@ describe('UI/UX plan completion', () => {
             buildMediaRows();
             updateMediaDateIndicator();
             mediaRows.map((row) => row.type);
-        `, sandbox);
+        `,
+            sandbox,
+        );
 
         expect([...rowTypes]).toEqual(['cards', 'cards']);
         expect(elements['media-date-indicator'].hidden).toBe(true);
 
-        const chronologicalTypes = vm.runInContext(`
+        const chronologicalTypes = vm.runInContext(
+            `
             mediaSort = 'date-desc';
             buildMediaRows();
             mediaRows.map((row) => row.type);
-        `, sandbox);
+        `,
+            sandbox,
+        );
         expect([...chronologicalTypes]).toEqual(['header', 'cards', 'header', 'cards']);
     });
 
     test('density changes invalidate cached virtual-row measurements', () => {
         const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
         loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
-        vm.runInContext(`
+        vm.runInContext(
+            `
             mediaRowHeights = [420];
             mediaRowKeys = ['c:/media-files/old.jpg'];
             renderMedia = () => {};
-        `, sandbox);
+        `,
+            sandbox,
+        );
 
         elements['media-density'].value = 'compact';
         elements['media-density'].fireEvent('change');
@@ -118,7 +135,9 @@ describe('UI/UX plan completion', () => {
         const scrollTo = jest.fn();
         const fetch = (url) => {
             if (url === '/api/media/favorites/media') {
-                return new Promise((resolve) => { resolveFavorites = resolve; });
+                return new Promise((resolve) => {
+                    resolveFavorites = resolve;
+                });
             }
             return successfulFetch(url);
         };
@@ -126,10 +145,13 @@ describe('UI/UX plan completion', () => {
             fetch,
             window: { scrollTo },
         });
-        sandbox.sessionStorage.setItem('rollcall-browse-context-v1', JSON.stringify({
-            activeTab: 'favorites',
-            scrollY: 900,
-        }));
+        sandbox.sessionStorage.setItem(
+            'rollcall-browse-context-v1',
+            JSON.stringify({
+                activeTab: 'favorites',
+                scrollY: 900,
+            }),
+        );
         loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
         for (let i = 0; i < 8; i++) await flush();
 
@@ -146,8 +168,15 @@ describe('UI/UX plan completion', () => {
         const person = fs.readFileSync(path.join(PUBLIC_DIR, 'person.html'), 'utf8');
         const css = fs.readFileSync(path.join(PUBLIC_DIR, 'app.css'), 'utf8');
 
-        for (const id of ['media-sort', 'media-density', 'fav-source-filter', 'fav-date-filter',
-            'overview-person-filter', 'overview-type-filter', 'overview-favorites-filter']) {
+        for (const id of [
+            'media-sort',
+            'media-density',
+            'fav-source-filter',
+            'fav-date-filter',
+            'overview-person-filter',
+            'overview-type-filter',
+            'overview-favorites-filter',
+        ]) {
             expect(index).toContain(`id="${id}"`);
         }
         for (const id of ['person-media-sort', 'person-type-filter', 'person-media-density']) {
@@ -155,7 +184,7 @@ describe('UI/UX plan completion', () => {
         }
         expect(index).toMatch(/data-tab="review"[^>]+title=/);
         expect(index).toMatch(/id="review-count"[^>]+aria-live="polite"/);
-        expect(css).toContain('.media-grid[data-density="compact"]');
+        expect(css).toMatch(/\.media-grid\[data-density=['"]compact['"]\]/);
         expect(css).toContain('.skeleton-card');
     });
 });

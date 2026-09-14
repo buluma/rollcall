@@ -26,7 +26,10 @@ function successfulFetch(url) {
 }
 
 async function setUp(overrides = {}) {
-    const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch, ...overrides });
+    const { sandbox, elements } = buildDomSandbox('index.html', {
+        fetch: successfulFetch,
+        ...overrides,
+    });
     elements['overview-video'].pause = jest.fn();
     elements['overview-video'].play = jest.fn().mockResolvedValue(undefined);
     loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
@@ -43,7 +46,7 @@ describe('Overview unified viewer (P1)', () => {
             'utf8',
         );
         const stageMatch = html.match(
-            /<div class="overview-media-container media-viewer-stage" id="overview-media-container">([\s\S]*?)<\/div>\s*<div class="overview-controls">/,
+            /<div\s+class="overview-media-container media-viewer-stage"\s+id="overview-media-container"\s*>([\s\S]*?)<\/div>\s*<div class="overview-controls">/,
         );
         expect(stageMatch).not.toBeNull();
         expect(stageMatch[1]).toContain('id="overview-prev"');
@@ -107,8 +110,10 @@ describe('Overview unified viewer (P1)', () => {
         const fetch = (url) => {
             let body = {};
             if (url === '/api/media/favorites') body = { favorites: ['/media-files/b.mp4'] };
-            else if (url.startsWith('/api/media/media-list')) body = { files: media, total: media.length };
-            else if (url === '/api/media/index-status') body = { sidecar: 'ok', model: 'test', running: false };
+            else if (url.startsWith('/api/media/media-list'))
+                body = { files: media, total: media.length };
+            else if (url === '/api/media/index-status')
+                body = { sidecar: 'ok', model: 'test', running: false };
             else if (url === '/api/media/face-coverage') body = { detected: [], indexed: [] };
             else if (url === '/api/media/storage-stats') body = { mediaBytes: 0 };
             else if (url === '/api/media/persons-names') body = { persons: [] };

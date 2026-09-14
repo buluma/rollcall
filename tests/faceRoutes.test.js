@@ -1,277 +1,271 @@
-"use strict";
+'use strict';
 
-jest.mock("../lib/logger", () => ({
-  custom: jest.fn(),
-  error: jest.fn(),
-  warn: jest.fn(),
-  info: jest.fn(),
+jest.mock('../lib/logger', () => ({
+    custom: jest.fn(),
+    error: jest.fn(),
+    warn: jest.fn(),
+    info: jest.fn(),
 }));
 
-const express = require("express");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const request = require("supertest");
-const { createFaceRoutes } = require("../lib/faceRoutes");
+const express = require('express');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const request = require('supertest');
+const { createFaceRoutes } = require('../lib/faceRoutes');
 
 function buildApp(facesBuildIndex, overrides = {}) {
-  const app = express();
-  app.use(express.json());
-  app.use(
-    "/api/media",
-    createFaceRoutes({
-      mediaDataDir: "/media",
-      scanMediaDir: (dir, base, out) => {
-        out.push({ url: "/media-files/a.jpg", type: "image" });
-      },
-      mediaExts: new Map([[".jpg", "image"]]),
-      facesBuildIndex,
-      facesStatus: () => ({
-        running: false,
-        done: 0,
-        total: 0,
-        phase: "idle",
-        error: null,
-      }),
-      getPersons: () => [],
-      getFaceCoverage: () => ({ indexed: [], detected: [] }),
-      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
-      renamePerson: () => true,
-      mergePerson: () => true,
-      deletePerson: () => true,
-      getPersonWithFaces: () => null,
-      rejectFace: () => true,
-      reassignFace: () => true,
-      unpinFace: () => true,
-        setFaceCover: () => ({ ok: true, cover: true }),
-      deleteMediaFile: () => ({ ok: true }),
-      linkPersonJid: () => true,
-      getFavorites: () => [],
-      toggleFavorite: () => true,
-      getMediaForPerson: () => null,
-      ...overrides,
-    }),
-  );
-  return app;
+    const app = express();
+    app.use(express.json());
+    app.use(
+        '/api/media',
+        createFaceRoutes({
+            mediaDataDir: '/media',
+            scanMediaDir: (dir, base, out) => {
+                out.push({ url: '/media-files/a.jpg', type: 'image' });
+            },
+            mediaExts: new Map([['.jpg', 'image']]),
+            facesBuildIndex,
+            facesStatus: () => ({
+                running: false,
+                done: 0,
+                total: 0,
+                phase: 'idle',
+                error: null,
+            }),
+            getPersons: () => [],
+            getFaceCoverage: () => ({ indexed: [], detected: [] }),
+            getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
+            renamePerson: () => true,
+            mergePerson: () => true,
+            deletePerson: () => true,
+            getPersonWithFaces: () => null,
+            rejectFace: () => true,
+            reassignFace: () => true,
+            unpinFace: () => true,
+            setFaceCover: () => ({ ok: true, cover: true }),
+            deleteMediaFile: () => ({ ok: true }),
+            linkPersonJid: () => true,
+            getFavorites: () => [],
+            toggleFavorite: () => true,
+            getMediaForPerson: () => null,
+            ...overrides,
+        }),
+    );
+    return app;
 }
 
 // POST /index-faces used to call buildIndex() directly and .catch(() => {})
 // the outcome — a { busy: true } result (another run already in progress)
 // meant the scanned files were silently dropped with nobody ever retrying
 // them, while the response still claimed { started: true }.
-describe("POST /index-faces does not drop a batch when buildIndex reports busy", () => {
-  test("a busy outcome is retried until buildIndex actually runs", async () => {
-    const facesBuildIndex = jest
-      .fn()
-      .mockResolvedValueOnce({ ok: false, busy: true })
-      .mockResolvedValueOnce({
-        ok: true,
-        indexed: 1,
-        skipped: [],
-        retryable: false,
-      });
+describe('POST /index-faces does not drop a batch when buildIndex reports busy', () => {
+    test('a busy outcome is retried until buildIndex actually runs', async () => {
+        const facesBuildIndex = jest
+            .fn()
+            .mockResolvedValueOnce({ ok: false, busy: true })
+            .mockResolvedValueOnce({
+                ok: true,
+                indexed: 1,
+                skipped: [],
+                retryable: false,
+            });
 
-    const app = buildApp(facesBuildIndex);
+        const app = buildApp(facesBuildIndex);
 
-    const res = await request(app).post("/api/media/index-faces");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ started: true, total: 1 });
+        const res = await request(app).post('/api/media/index-faces');
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ started: true, total: 1 });
 
-    // The queue drains asynchronously after the response is sent.
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+        // The queue drains asynchronously after the response is sent.
+        await new Promise((resolve) => setTimeout(resolve, 1100));
 
-    expect(facesBuildIndex).toHaveBeenCalledTimes(2);
-    expect(facesBuildIndex).toHaveBeenNthCalledWith(1, [
-      { url: "/media-files/a.jpg", type: "image" },
-    ]);
-    expect(facesBuildIndex).toHaveBeenNthCalledWith(2, [
-      { url: "/media-files/a.jpg", type: "image" },
-    ]);
-  });
+        expect(facesBuildIndex).toHaveBeenCalledTimes(2);
+        expect(facesBuildIndex).toHaveBeenNthCalledWith(1, [
+            { url: '/media-files/a.jpg', type: 'image' },
+        ]);
+        expect(facesBuildIndex).toHaveBeenNthCalledWith(2, [
+            { url: '/media-files/a.jpg', type: 'image' },
+        ]);
+    });
 });
 
 // Favorites routes
-describe("GET /favorites returns favorite media URLs", () => {
-  test("returns empty favorites by default", async () => {
-    const getFavorites = jest.fn(() => []);
-    const app = express();
-    app.use(express.json());
-    app.use(
-      "/api/media",
-      createFaceRoutes({
-        mediaDataDir: "/media",
-        scanMediaDir: () => {},
-        mediaExts: new Map([[".jpg", "image"]]),
-        facesBuildIndex: jest.fn(),
-        facesStatus: () => ({}),
-        getPersons: () => [],
-        getFaceCoverage: () => ({ indexed: [], detected: [] }),
-      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
-        renamePerson: () => true,
-        mergePerson: () => true,
-        deletePerson: () => true,
-        getPersonWithFaces: () => null,
-        rejectFace: () => true,
-        reassignFace: () => true,
-        unpinFace: () => true,
-        setFaceCover: () => ({ ok: true, cover: true }),
-        deleteMediaFile: () => ({ ok: true }),
-        linkPersonJid: () => true,
-        getFavorites,
-        toggleFavorite: () => true,
-        isFavorite: () => false,
-        getFavoriteMedia: () => [],
-      }),
-    );
-    const res = await request(app).get("/api/media/favorites");
-    expect(res.status).toBe(200);
-    expect(res.body.favorites).toEqual([]);
-  });
+describe('GET /favorites returns favorite media URLs', () => {
+    test('returns empty favorites by default', async () => {
+        const getFavorites = jest.fn(() => []);
+        const app = express();
+        app.use(express.json());
+        app.use(
+            '/api/media',
+            createFaceRoutes({
+                mediaDataDir: '/media',
+                scanMediaDir: () => {},
+                mediaExts: new Map([['.jpg', 'image']]),
+                facesBuildIndex: jest.fn(),
+                facesStatus: () => ({}),
+                getPersons: () => [],
+                getFaceCoverage: () => ({ indexed: [], detected: [] }),
+                getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
+                renamePerson: () => true,
+                mergePerson: () => true,
+                deletePerson: () => true,
+                getPersonWithFaces: () => null,
+                rejectFace: () => true,
+                reassignFace: () => true,
+                unpinFace: () => true,
+                setFaceCover: () => ({ ok: true, cover: true }),
+                deleteMediaFile: () => ({ ok: true }),
+                linkPersonJid: () => true,
+                getFavorites,
+                toggleFavorite: () => true,
+                isFavorite: () => false,
+                getFavoriteMedia: () => [],
+            }),
+        );
+        const res = await request(app).get('/api/media/favorites');
+        expect(res.status).toBe(200);
+        expect(res.body.favorites).toEqual([]);
+    });
 
-  test("returns favorites from getFavorites", async () => {
-    const getFavorites = jest.fn(() => [
-      "/media-files/photo.jpg",
-      "/media-files/video.mp4",
-    ]);
-    const app = express();
-    app.use(express.json());
-    app.use(
-      "/api/media",
-      createFaceRoutes({
-        mediaDataDir: "/media",
-        scanMediaDir: () => {},
-        mediaExts: new Map([[".jpg", "image"]]),
-        facesBuildIndex: jest.fn(),
-        facesStatus: () => ({}),
-        getPersons: () => [],
-        getFaceCoverage: () => ({ indexed: [], detected: [] }),
-      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
-        renamePerson: () => true,
-        mergePerson: () => true,
-        deletePerson: () => true,
-        getPersonWithFaces: () => null,
-        rejectFace: () => true,
-        reassignFace: () => true,
-        unpinFace: () => true,
-        setFaceCover: () => ({ ok: true, cover: true }),
-        deleteMediaFile: () => ({ ok: true }),
-        linkPersonJid: () => true,
-        getFavorites,
-        toggleFavorite: () => true,
-        isFavorite: () => false,
-        getFavoriteMedia: () => [],
-      }),
-    );
-    const res = await request(app).get("/api/media/favorites");
-    expect(res.status).toBe(200);
-    expect(res.body.favorites).toEqual([
-      "/media-files/photo.jpg",
-      "/media-files/video.mp4",
-    ]);
-  });
+    test('returns favorites from getFavorites', async () => {
+        const getFavorites = jest.fn(() => ['/media-files/photo.jpg', '/media-files/video.mp4']);
+        const app = express();
+        app.use(express.json());
+        app.use(
+            '/api/media',
+            createFaceRoutes({
+                mediaDataDir: '/media',
+                scanMediaDir: () => {},
+                mediaExts: new Map([['.jpg', 'image']]),
+                facesBuildIndex: jest.fn(),
+                facesStatus: () => ({}),
+                getPersons: () => [],
+                getFaceCoverage: () => ({ indexed: [], detected: [] }),
+                getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
+                renamePerson: () => true,
+                mergePerson: () => true,
+                deletePerson: () => true,
+                getPersonWithFaces: () => null,
+                rejectFace: () => true,
+                reassignFace: () => true,
+                unpinFace: () => true,
+                setFaceCover: () => ({ ok: true, cover: true }),
+                deleteMediaFile: () => ({ ok: true }),
+                linkPersonJid: () => true,
+                getFavorites,
+                toggleFavorite: () => true,
+                isFavorite: () => false,
+                getFavoriteMedia: () => [],
+            }),
+        );
+        const res = await request(app).get('/api/media/favorites');
+        expect(res.status).toBe(200);
+        expect(res.body.favorites).toEqual(['/media-files/photo.jpg', '/media-files/video.mp4']);
+    });
 });
 
-describe("POST /favorites toggles favorite status", () => {
-  test("toggles a URL to favorited", async () => {
-    const toggleFavorite = jest.fn(() => true);
-    const getFavorites = jest.fn(() => []);
-    const app = express();
-    app.use(express.json());
-    app.use(
-      "/api/media",
-      createFaceRoutes({
-        mediaDataDir: "/media",
-        scanMediaDir: () => {},
-        mediaExts: new Map([[".jpg", "image"]]),
-        facesBuildIndex: jest.fn(),
-        facesStatus: () => ({}),
-        getPersons: () => [],
-        getFaceCoverage: () => ({ indexed: [], detected: [] }),
-      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
-        renamePerson: () => true,
-        mergePerson: () => true,
-        deletePerson: () => true,
-        getPersonWithFaces: () => null,
-        rejectFace: () => true,
-        reassignFace: () => true,
-        unpinFace: () => true,
-        setFaceCover: () => ({ ok: true, cover: true }),
-        deleteMediaFile: () => ({ ok: true }),
-        linkPersonJid: () => true,
-        getFavorites,
-        toggleFavorite,
-      }),
-    );
-    const res = await request(app)
-      .post("/api/media/favorites")
-      .send({ url: "/media-files/photo.jpg" });
-    expect(res.status).toBe(200);
-    expect(res.body.favorited).toBe(true);
-    expect(toggleFavorite).toHaveBeenCalledWith("/media-files/photo.jpg");
-  });
+describe('POST /favorites toggles favorite status', () => {
+    test('toggles a URL to favorited', async () => {
+        const toggleFavorite = jest.fn(() => true);
+        const getFavorites = jest.fn(() => []);
+        const app = express();
+        app.use(express.json());
+        app.use(
+            '/api/media',
+            createFaceRoutes({
+                mediaDataDir: '/media',
+                scanMediaDir: () => {},
+                mediaExts: new Map([['.jpg', 'image']]),
+                facesBuildIndex: jest.fn(),
+                facesStatus: () => ({}),
+                getPersons: () => [],
+                getFaceCoverage: () => ({ indexed: [], detected: [] }),
+                getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
+                renamePerson: () => true,
+                mergePerson: () => true,
+                deletePerson: () => true,
+                getPersonWithFaces: () => null,
+                rejectFace: () => true,
+                reassignFace: () => true,
+                unpinFace: () => true,
+                setFaceCover: () => ({ ok: true, cover: true }),
+                deleteMediaFile: () => ({ ok: true }),
+                linkPersonJid: () => true,
+                getFavorites,
+                toggleFavorite,
+            }),
+        );
+        const res = await request(app)
+            .post('/api/media/favorites')
+            .send({ url: '/media-files/photo.jpg' });
+        expect(res.status).toBe(200);
+        expect(res.body.favorited).toBe(true);
+        expect(toggleFavorite).toHaveBeenCalledWith('/media-files/photo.jpg');
+    });
 
-  test("returns 400 when url is missing", async () => {
-    const toggleFavorite = jest.fn();
-    const app = buildApp(jest.fn(), { toggleFavorite });
-    const res = await request(app).post("/api/media/favorites").send({});
-    expect(res.status).toBe(400);
-    expect(toggleFavorite).not.toHaveBeenCalled();
-  });
+    test('returns 400 when url is missing', async () => {
+        const toggleFavorite = jest.fn();
+        const app = buildApp(jest.fn(), { toggleFavorite });
+        const res = await request(app).post('/api/media/favorites').send({});
+        expect(res.status).toBe(400);
+        expect(toggleFavorite).not.toHaveBeenCalled();
+    });
 
-  // toggleFavorite() returns null (not false) for a url normalizeMediaUrl
-  // rejects — false means a valid url was just unfavorited, a genuinely
-  // different outcome from "this input was garbage". Conflating the two
-  // used to report bad input as a successful removal.
-  test("returns 400 when toggleFavorite rejects the url as invalid", async () => {
-    const toggleFavorite = jest.fn(() => null);
-    const app = buildApp(jest.fn(), { toggleFavorite });
-    const res = await request(app)
-      .post("/api/media/favorites")
-      .send({ url: "not-a-media-url" });
-    expect(res.status).toBe(400);
-    expect(toggleFavorite).toHaveBeenCalledWith("not-a-media-url");
-  });
+    // toggleFavorite() returns null (not false) for a url normalizeMediaUrl
+    // rejects — false means a valid url was just unfavorited, a genuinely
+    // different outcome from "this input was garbage". Conflating the two
+    // used to report bad input as a successful removal.
+    test('returns 400 when toggleFavorite rejects the url as invalid', async () => {
+        const toggleFavorite = jest.fn(() => null);
+        const app = buildApp(jest.fn(), { toggleFavorite });
+        const res = await request(app)
+            .post('/api/media/favorites')
+            .send({ url: 'not-a-media-url' });
+        expect(res.status).toBe(400);
+        expect(toggleFavorite).toHaveBeenCalledWith('not-a-media-url');
+    });
 });
 
-describe("GET /favorites/media returns favorite media", () => {
-  test("returns empty when no favorites", async () => {
-    const getFavorites = jest.fn(() => []);
-    const app = buildApp(jest.fn(), { getFavorites });
-    const res = await request(app).get("/api/media/favorites/media");
-    expect(res.status).toBe(200);
-    expect(res.body.media).toEqual([]);
-    expect(getFavorites).toHaveBeenCalled();
-  });
+describe('GET /favorites/media returns favorite media', () => {
+    test('returns empty when no favorites', async () => {
+        const getFavorites = jest.fn(() => []);
+        const app = buildApp(jest.fn(), { getFavorites });
+        const res = await request(app).get('/api/media/favorites/media');
+        expect(res.status).toBe(200);
+        expect(res.body.media).toEqual([]);
+        expect(getFavorites).toHaveBeenCalled();
+    });
 });
 
 // Each POST /index-faces enqueues a full scanMediaDir() snapshot. Two clicks
 // landing while buildIndex is still busy used to pile up duplicate entries
 // for the same file — buildIndex() doesn't dedupe its input, so the same
 // file would get detected twice in one run.
-describe("POST /index-faces coalesces repeated scans of the same file", () => {
-  test("two scans queued back to back only index the file once", async () => {
-    const facesBuildIndex = jest
-      .fn()
-      .mockResolvedValueOnce({ ok: false, busy: true })
-      .mockResolvedValueOnce({
-        ok: true,
-        indexed: 1,
-        skipped: [],
-        retryable: false,
-      });
+describe('POST /index-faces coalesces repeated scans of the same file', () => {
+    test('two scans queued back to back only index the file once', async () => {
+        const facesBuildIndex = jest
+            .fn()
+            .mockResolvedValueOnce({ ok: false, busy: true })
+            .mockResolvedValueOnce({
+                ok: true,
+                indexed: 1,
+                skipped: [],
+                retryable: false,
+            });
 
-    const app = buildApp(facesBuildIndex);
+        const app = buildApp(facesBuildIndex);
 
-    await request(app).post("/api/media/index-faces");
-    await request(app).post("/api/media/index-faces");
+        await request(app).post('/api/media/index-faces');
+        await request(app).post('/api/media/index-faces');
 
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+        await new Promise((resolve) => setTimeout(resolve, 1100));
 
-    expect(facesBuildIndex).toHaveBeenCalledTimes(2);
-    for (const call of facesBuildIndex.mock.calls) {
-      expect(call[0]).toEqual([{ url: "/media-files/a.jpg", type: "image" }]);
-    }
-  });
+        expect(facesBuildIndex).toHaveBeenCalledTimes(2);
+        for (const call of facesBuildIndex.mock.calls) {
+            expect(call[0]).toEqual([{ url: '/media-files/a.jpg', type: 'image' }]);
+        }
+    });
 });
 
 // Favorites callbacks are optional — a host app that doesn't wire favorite
@@ -279,567 +273,540 @@ describe("POST /index-faces coalesces repeated scans of the same file", () => {
 // this router, and the routes that need one must not exist at all rather
 // than 500ing on a missing callback.
 describe("favorites routes are omitted when their callbacks aren't supplied", () => {
-  test("GET/POST /favorites and GET /favorites/media all 404", async () => {
-    const app = buildApp(jest.fn(), {
-      getFavorites: undefined,
-      toggleFavorite: undefined,
-    });
-
-    expect((await request(app).get("/api/media/favorites")).status).toBe(404);
-    expect(
-      (
-        await request(app)
-          .post("/api/media/favorites")
-          .send({ url: "/media-files/a.jpg" })
-      ).status,
-    ).toBe(404);
-    expect((await request(app).get("/api/media/favorites/media")).status).toBe(
-      404,
-    );
-  });
-});
-
-describe("GET /api/media/duplicate-persons", () => {
-  test("returns suggestions from getDuplicatePersonSuggestions", async () => {
-    const getDuplicatePersonSuggestions = jest.fn(() => ({
-      suggestions: [
-        {
-          personA: { id: "p1", name: "Alice", faceUrl: null, faceCount: 3 },
-          personB: { id: "p2", name: "@alice_alt", faceUrl: null, faceCount: 2 },
-          distance: 0.1,
-          confidence: 0.95,
-        },
-      ],
-      capped: false,
-    }));
-    const app = buildApp(jest.fn(), { getDuplicatePersonSuggestions });
-
-    const res = await request(app).get("/api/media/duplicate-persons");
-
-    expect(res.status).toBe(200);
-    expect(res.body.capped).toBe(false);
-    expect(res.body.suggestions).toHaveLength(1);
-    expect(res.body.suggestions[0]).toMatchObject({
-      personA: { id: "p1", name: "Alice" },
-      personB: { id: "p2", name: "@alice_alt" },
-    });
-    expect(getDuplicatePersonSuggestions).toHaveBeenCalledTimes(1);
-  });
-
-  test("500s if getDuplicatePersonSuggestions throws", async () => {
-    const app = buildApp(jest.fn(), {
-      getDuplicatePersonSuggestions: () => {
-        throw new Error("index unreadable");
-      },
-    });
-
-    const res = await request(app).get("/api/media/duplicate-persons");
-    expect(res.status).toBe(500);
-  });
-});
-
-describe("GET /api/media/media-list ?person= filter", () => {
-  test("returns 200 (not 500) for a malformed percent-encoded URL in the index", async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-person-filter-"));
-    const getMediaForPerson = jest.fn(() => ({
-      id: "p1",
-      name: "Alice",
-      mediaUrls: ["/media-files/a%ZZphoto.jpg"],
-    }));
-
-    const { createFaceRoutes } = require("../lib/faceRoutes");
-    const app = express();
-    app.use(express.json());
-    app.use(
-      "/api/media",
-      createFaceRoutes({
-        mediaDataDir: tmpDir,
-        scanMediaDir: (dir, base, out) => {
-          out.push({ url: "/media-files/a.jpg", type: "image" });
-        },
-        mediaExts: new Map([[".jpg", "image"]]),
-        facesBuildIndex: jest.fn(),
-        facesStatus: () => ({}),
-        getPersons: () => [],
-        getFaceCoverage: () => ({ indexed: [], detected: [] }),
-      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
-        renamePerson: () => true,
-        mergePerson: () => true,
-        deletePerson: () => true,
-        getPersonWithFaces: () => null,
-        rejectFace: () => true,
-        reassignFace: () => true,
-        unpinFace: () => true,
-        setFaceCover: () => ({ ok: true, cover: true }),
-        deleteMediaFile: () => ({ ok: true }),
-        linkPersonJid: () => true,
-        getFavorites: () => [],
-        toggleFavorite: () => true,
-        getMediaForPerson,
-      }),
-    );
-
-    const res = await request(app).get("/api/media/media-list?person=p1");
-    expect(res.status).toBe(200);
-
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  });
-});
-
-describe("media sorting", () => {
-  let tmpDir;
-  beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-sort-"));
-  });
-  afterEach(() => {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  });
-
-  function sortedApp() {
-    return buildApp(jest.fn(), {
-      mediaDataDir: tmpDir,
-      scanMediaDir: (dir, base, out) => {
-        out.push({ url: "/media-files/b.jpg", type: "image", createdAt: 200 });
-        out.push({ url: "/media-files/a.jpg", type: "image", createdAt: 100 });
-      },
-      getPersonWithFaces: () => ({
-        id: "p1",
-        name: "Alice",
-        mediaUrls: ["/media-files/b.jpg", "/media-files/a.jpg"],
-        faces: [],
-      }),
-    });
-  }
-
-  test("sorts the paginated Library result before slicing", async () => {
-    const res = await request(sortedApp()).get("/api/media/media-list?sort=name&limit=1");
-    expect(res.status).toBe(200);
-    expect(res.body.files.map((file) => file.url)).toEqual(["/media-files/a.jpg"]);
-    expect(res.body.total).toBe(2);
-  });
-
-  test("reverses the scanner's newest-first order for oldest-first", async () => {
-    const res = await request(sortedApp()).get("/api/media/media-list?sort=date-asc&limit=1");
-    expect(res.status).toBe(200);
-    expect(res.body.files.map((file) => file.url)).toEqual(["/media-files/a.jpg"]);
-  });
-
-  test("sorts person media by filename", async () => {
-    const res = await request(sortedApp()).get("/api/media/persons/p1?sort=name");
-    expect(res.status).toBe(200);
-    expect(res.body.files.map((file) => file.url)).toEqual([
-      "/media-files/a.jpg",
-      "/media-files/b.jpg",
-    ]);
-  });
-
-  test("rejects unsupported sort values", async () => {
-    const res = await request(sortedApp()).get("/api/media/media-list?sort=popular");
-    expect(res.status).toBe(400);
-  });
-});
-
-describe("GET /api/media/media-list ?search= matches metadata, not just filename", () => {
-  let tmpDir;
-  beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-search-"));
-  });
-  afterEach(() => {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  });
-
-  test("matches author name, handle, and caption when the filename doesn't", async () => {
-    const app = buildApp(jest.fn(), {
-      mediaDataDir: tmpDir,
-      scanMediaDir: (dir, base, out) => {
-        out.push({
-          url: "/media-files/7123.jpg",
-          author: { name: "Pacifica Mora", handle: "@pacifica_mora" },
+    test('GET/POST /favorites and GET /favorites/media all 404', async () => {
+        const app = buildApp(jest.fn(), {
+            getFavorites: undefined,
+            toggleFavorite: undefined,
         });
-        out.push({
-          url: "/media-files/7124.jpg",
-          description: "throwback with mora and the crew",
+
+        expect((await request(app).get('/api/media/favorites')).status).toBe(404);
+        expect(
+            (await request(app).post('/api/media/favorites').send({ url: '/media-files/a.jpg' }))
+                .status,
+        ).toBe(404);
+        expect((await request(app).get('/api/media/favorites/media')).status).toBe(404);
+    });
+});
+
+describe('GET /api/media/duplicate-persons', () => {
+    test('returns suggestions from getDuplicatePersonSuggestions', async () => {
+        const getDuplicatePersonSuggestions = jest.fn(() => ({
+            suggestions: [
+                {
+                    personA: { id: 'p1', name: 'Alice', faceUrl: null, faceCount: 3 },
+                    personB: { id: 'p2', name: '@alice_alt', faceUrl: null, faceCount: 2 },
+                    distance: 0.1,
+                    confidence: 0.95,
+                },
+            ],
+            capped: false,
+        }));
+        const app = buildApp(jest.fn(), { getDuplicatePersonSuggestions });
+
+        const res = await request(app).get('/api/media/duplicate-persons');
+
+        expect(res.status).toBe(200);
+        expect(res.body.capped).toBe(false);
+        expect(res.body.suggestions).toHaveLength(1);
+        expect(res.body.suggestions[0]).toMatchObject({
+            personA: { id: 'p1', name: 'Alice' },
+            personB: { id: 'p2', name: '@alice_alt' },
         });
-        out.push({ url: "/media-files/7125.jpg" });
-      },
+        expect(getDuplicatePersonSuggestions).toHaveBeenCalledTimes(1);
     });
 
-    const res = await request(app).get("/api/media/media-list?search=mora");
-    expect(res.status).toBe(200);
-    expect(res.body.files.map((f) => f.url).sort()).toEqual([
-      "/media-files/7123.jpg",
-      "/media-files/7124.jpg",
-    ]);
-  });
+    test('500s if getDuplicatePersonSuggestions throws', async () => {
+        const app = buildApp(jest.fn(), {
+            getDuplicatePersonSuggestions: () => {
+                throw new Error('index unreadable');
+            },
+        });
+
+        const res = await request(app).get('/api/media/duplicate-persons');
+        expect(res.status).toBe(500);
+    });
 });
 
-describe("GET /api/media/tags", () => {
-  let tmpDir;
-  beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-tags-"));
-  });
-  afterEach(() => {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  });
+describe('GET /api/media/media-list ?person= filter', () => {
+    test('returns 200 (not 500) for a malformed percent-encoded URL in the index', async () => {
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-person-filter-'));
+        const getMediaForPerson = jest.fn(() => ({
+            id: 'p1',
+            name: 'Alice',
+            mediaUrls: ['/media-files/a%ZZphoto.jpg'],
+        }));
 
-  test("aggregates hashtags across all scanned media with per-tag counts", async () => {
-    const app = buildApp(jest.fn(), {
-      mediaDataDir: tmpDir,
-      scanMediaDir: (dir, base, out) => {
-        out.push({ url: "/media-files/a.jpg", description: "fun day #beach #sun" });
-        out.push({ url: "/media-files/b.jpg", description: "#beach vibes" });
-        out.push({ url: "/media-files/c.jpg", description: "no tags here" });
-      },
+        const { createFaceRoutes } = require('../lib/faceRoutes');
+        const app = express();
+        app.use(express.json());
+        app.use(
+            '/api/media',
+            createFaceRoutes({
+                mediaDataDir: tmpDir,
+                scanMediaDir: (dir, base, out) => {
+                    out.push({ url: '/media-files/a.jpg', type: 'image' });
+                },
+                mediaExts: new Map([['.jpg', 'image']]),
+                facesBuildIndex: jest.fn(),
+                facesStatus: () => ({}),
+                getPersons: () => [],
+                getFaceCoverage: () => ({ indexed: [], detected: [] }),
+                getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
+                renamePerson: () => true,
+                mergePerson: () => true,
+                deletePerson: () => true,
+                getPersonWithFaces: () => null,
+                rejectFace: () => true,
+                reassignFace: () => true,
+                unpinFace: () => true,
+                setFaceCover: () => ({ ok: true, cover: true }),
+                deleteMediaFile: () => ({ ok: true }),
+                linkPersonJid: () => true,
+                getFavorites: () => [],
+                toggleFavorite: () => true,
+                getMediaForPerson,
+            }),
+        );
+
+        const res = await request(app).get('/api/media/media-list?person=p1');
+        expect(res.status).toBe(200);
+
+        fs.rmSync(tmpDir, { recursive: true, force: true });
     });
-
-    const res = await request(app).get("/api/media/tags");
-    expect(res.status).toBe(200);
-    expect(res.body.tags).toEqual([
-      { tag: "#beach", count: 2 },
-      { tag: "#sun", count: 1 },
-    ]);
-  });
 });
 
-describe("GET /api/media/media-list ?tag= filter", () => {
-  let tmpDir;
-  beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-media-tag-"));
-  });
-  afterEach(() => {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  });
-
-  test("filters to files whose caption contains the given hashtag", async () => {
-    const app = buildApp(jest.fn(), {
-      mediaDataDir: tmpDir,
-      scanMediaDir: (dir, base, out) => {
-        out.push({ url: "/media-files/a.jpg", description: "#beach day" });
-        out.push({ url: "/media-files/b.jpg", description: "no hashtags" });
-      },
+describe('media sorting', () => {
+    let tmpDir;
+    beforeEach(() => {
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-sort-'));
+    });
+    afterEach(() => {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
     });
 
-    const res = await request(app).get(
-      "/api/media/media-list?tag=" + encodeURIComponent("#beach"),
-    );
-    expect(res.status).toBe(200);
-    expect(res.body.total).toBe(1);
-    expect(res.body.files.map((f) => f.url)).toEqual(["/media-files/a.jpg"]);
-  });
-
-  test("400s when tag is repeated as an array", async () => {
-    const app = buildApp(jest.fn(), { mediaDataDir: tmpDir });
-    const res = await request(app).get(
-      "/api/media/media-list?tag=%23a&tag=%23b",
-    );
-    expect(res.status).toBe(400);
-  });
-});
-
-describe("GET /api/media/media-list ?coverage= filter", () => {
-  let tmpDir;
-  beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-media-coverage-"));
-  });
-  afterEach(() => {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  });
-
-  function buildCoverageApp() {
-    return buildApp(jest.fn(), {
-      mediaDataDir: tmpDir,
-      scanMediaDir: (dir, base, out) => {
-        out.push({ url: "/media-files/has-face.jpg" });
-        out.push({ url: "/media-files/no-face.jpg" });
-        out.push({ url: "/media-files/unscanned.jpg" });
-      },
-      getFaceCoverage: () => ({
-        indexed: ["/media-files/has-face.jpg", "/media-files/no-face.jpg"],
-        detected: ["/media-files/has-face.jpg"],
-      }),
-    });
-  }
-
-  test.each([
-    ["faces", ["/media-files/has-face.jpg"]],
-    ["no-faces", ["/media-files/no-face.jpg"]],
-    ["unscanned", ["/media-files/unscanned.jpg"]],
-  ])("coverage=%s matches exactly the expected bucket", async (coverage, expected) => {
-    const res = await request(buildCoverageApp()).get(
-      `/api/media/media-list?coverage=${coverage}`,
-    );
-    expect(res.status).toBe(200);
-    expect(res.body.files.map((f) => f.url)).toEqual(expected);
-  });
-
-  test("400s on an unrecognized coverage value", async () => {
-    const res = await request(buildCoverageApp()).get(
-      "/api/media/media-list?coverage=bogus",
-    );
-    expect(res.status).toBe(400);
-  });
-
-  test("400s when coverage is repeated as an array", async () => {
-    const res = await request(buildCoverageApp()).get(
-      "/api/media/media-list?coverage=faces&coverage=no-faces",
-    );
-    expect(res.status).toBe(400);
-  });
-});
-
-describe("GET /api/media/media-faces", () => {
-  function buildFacesApp() {
-    return buildApp(jest.fn(), {
-      getPersons: () => [
-        {
-          id: "p1",
-          name: "@alice",
-          faceUrl: "/faces/p1.jpg",
-          mediaUrls: ["/media-files/shared.jpg", "/media-files/alice-only.jpg"],
-        },
-        {
-          id: "p2",
-          name: "@bob",
-          faceUrl: "/faces/p2.jpg",
-          mediaUrls: ["/media-files/shared.jpg"],
-        },
-        {
-          id: "p3",
-          name: "@carol",
-          faceUrl: "/faces/p3.jpg",
-          mediaUrls: ["/media-files/carol-only.jpg"],
-        },
-      ],
-    });
-  }
-
-  test("returns every person whose mediaUrls include the given url", async () => {
-    const res = await request(buildFacesApp()).get(
-      "/api/media/media-faces?url=" + encodeURIComponent("/media-files/shared.jpg"),
-    );
-    expect(res.status).toBe(200);
-    expect(res.body.persons).toEqual([
-      { id: "p1", name: "@alice", faceUrl: "/faces/p1.jpg" },
-      { id: "p2", name: "@bob", faceUrl: "/faces/p2.jpg" },
-    ]);
-  });
-
-  test("returns an empty list for a url no person's faces are in", async () => {
-    const res = await request(buildFacesApp()).get(
-      "/api/media/media-faces?url=" + encodeURIComponent("/media-files/nobody.jpg"),
-    );
-    expect(res.status).toBe(200);
-    expect(res.body.persons).toEqual([]);
-  });
-
-  test("400s when url is missing", async () => {
-    const res = await request(buildFacesApp()).get("/api/media/media-faces");
-    expect(res.status).toBe(400);
-  });
-});
-
-describe("GET /api/media/storage-stats", () => {
-  let tmpDir;
-  beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-storage-"));
-  });
-  afterEach(() => {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  });
-
-  test("sums file sizes recursively across subdirectories", async () => {
-    fs.writeFileSync(path.join(tmpDir, "a.jpg"), Buffer.alloc(10));
-    fs.mkdirSync(path.join(tmpDir, "sub"));
-    fs.writeFileSync(path.join(tmpDir, "sub", "b.mp4"), Buffer.alloc(25));
-
-    const app = buildApp(jest.fn(), { mediaDataDir: tmpDir });
-    const res = await request(app).get("/api/media/storage-stats");
-    expect(res.status).toBe(200);
-    expect(res.body.mediaBytes).toBe(35);
-  });
-
-  test("500s when mediaDataDir is unreadable", async () => {
-    const app = buildApp(jest.fn(), {
-      mediaDataDir: path.join(tmpDir, "does-not-exist"),
-    });
-    const res = await request(app).get("/api/media/storage-stats");
-    expect(res.status).toBe(500);
-  });
-
-  // A permissions failure on a nested subdirectory used to be swallowed by
-  // the same catch that (correctly) skips a dir removed mid-walk (ENOENT),
-  // so the response came back 200 with a total silently short by whatever
-  // was under the unreadable subtree instead of the documented 500.
-  test("500s (rather than under-counting) when a nested subdirectory is unreadable", async () => {
-    fs.writeFileSync(path.join(tmpDir, "a.jpg"), Buffer.alloc(10));
-    const lockedDir = path.join(tmpDir, "locked");
-    fs.mkdirSync(lockedDir);
-    fs.writeFileSync(path.join(lockedDir, "b.mp4"), Buffer.alloc(25));
-
-    // Inject a deterministic EACCES on the nested dir's own readdir call
-    // rather than chmod(0o000) — chmod is a no-op against root's own
-    // readdir, which would let this test pass under a root-run CI without
-    // ever exercising the code path it's meant to cover.
-    const realReaddirSync = fs.readdirSync;
-    const spy = jest
-      .spyOn(fs, "readdirSync")
-      .mockImplementation((dir, ...rest) => {
-        if (dir === lockedDir) {
-          const err = new Error("EACCES: permission denied, scandir");
-          err.code = "EACCES";
-          throw err;
-        }
-        return realReaddirSync(dir, ...rest);
-      });
-    try {
-      const app = buildApp(jest.fn(), { mediaDataDir: tmpDir });
-      const res = await request(app).get("/api/media/storage-stats");
-      expect(res.status).toBe(500);
-    } finally {
-      spy.mockRestore();
+    function sortedApp() {
+        return buildApp(jest.fn(), {
+            mediaDataDir: tmpDir,
+            scanMediaDir: (dir, base, out) => {
+                out.push({ url: '/media-files/b.jpg', type: 'image', createdAt: 200 });
+                out.push({ url: '/media-files/a.jpg', type: 'image', createdAt: 100 });
+            },
+            getPersonWithFaces: () => ({
+                id: 'p1',
+                name: 'Alice',
+                mediaUrls: ['/media-files/b.jpg', '/media-files/a.jpg'],
+                faces: [],
+            }),
+        });
     }
-  });
-});
 
-describe("GET /api/media/persons/:id ?tag= filter and aggregate tags", () => {
-  function personApp(mediaUrls) {
-    return buildApp(jest.fn(), {
-      getPersonWithFaces: (id) =>
-        id === "p1"
-          ? { id: "p1", name: "Alice", count: 2, mediaUrls, faces: [] }
-          : null,
+    test('sorts the paginated Library result before slicing', async () => {
+        const res = await request(sortedApp()).get('/api/media/media-list?sort=name&limit=1');
+        expect(res.status).toBe(200);
+        expect(res.body.files.map((file) => file.url)).toEqual(['/media-files/a.jpg']);
+        expect(res.body.total).toBe(2);
     });
-  }
 
-  test("tags field aggregates hashtags across all of the person's files, not just the loaded page", async () => {
-    const app = personApp([
-      "/media-files/a.jpg",
-      "/media-files/b.jpg",
-      "/media-files/c.jpg",
-    ]);
-    // scanMediaDir isn't consulted for /persons/:id — descriptions come
-    // from mediaMeta, which buildApp doesn't stub. Confirm instead that
-    // ?tag= narrows `files`/`total` and that unmatched tags 404-free empty
-    // out the set, since there's no description source to assert counts
-    // against without also stubbing lib/mediaMeta.
-    const res = await request(app).get("/api/media/persons/p1?tag=%23nope");
-    expect(res.status).toBe(200);
-    expect(res.body.total).toBe(0);
-    expect(res.body.files).toEqual([]);
-    expect(res.body.tags).toEqual([]);
-  });
-
-  test("400s when tag is repeated as an array", async () => {
-    const app = personApp(["/media-files/a.jpg"]);
-    const res = await request(app).get(
-      "/api/media/persons/p1?tag=%23a&tag=%23b",
-    );
-    expect(res.status).toBe(400);
-  });
-
-  test("includes the person's individual face crops via getPersonWithFaces", async () => {
-    const app = buildApp(jest.fn(), {
-      getPersonWithFaces: (id) => ({
-        id,
-        name: "Alice",
-        count: 1,
-        mediaUrls: [],
-        faces: [{ id: "face1", cropUrl: "/api/media/face/face1.jpg" }],
-      }),
+    test("reverses the scanner's newest-first order for oldest-first", async () => {
+        const res = await request(sortedApp()).get('/api/media/media-list?sort=date-asc&limit=1');
+        expect(res.status).toBe(200);
+        expect(res.body.files.map((file) => file.url)).toEqual(['/media-files/a.jpg']);
     });
-    const res = await request(app).get("/api/media/persons/p1");
-    expect(res.status).toBe(200);
-    expect(res.body.faces).toEqual([
-      { id: "face1", cropUrl: "/api/media/face/face1.jpg" },
-    ]);
-  });
+
+    test('sorts person media by filename', async () => {
+        const res = await request(sortedApp()).get('/api/media/persons/p1?sort=name');
+        expect(res.status).toBe(200);
+        expect(res.body.files.map((file) => file.url)).toEqual([
+            '/media-files/a.jpg',
+            '/media-files/b.jpg',
+        ]);
+    });
+
+    test('rejects unsupported sort values', async () => {
+        const res = await request(sortedApp()).get('/api/media/media-list?sort=popular');
+        expect(res.status).toBe(400);
+    });
 });
 
-describe("DELETE /api/media/faces/:id", () => {
-  test("removes the face and returns success", async () => {
-    const rejectFace = jest.fn(() => true);
-    const app = buildApp(jest.fn(), { rejectFace });
-    const res = await request(app).delete("/api/media/faces/face1");
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true });
-    expect(rejectFace).toHaveBeenCalledWith("face1");
-  });
+describe('GET /api/media/media-list ?search= matches metadata, not just filename', () => {
+    let tmpDir;
+    beforeEach(() => {
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-search-'));
+    });
+    afterEach(() => {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
 
-  test("404s for an unknown face id", async () => {
-    const app = buildApp(jest.fn(), { rejectFace: () => false });
-    const res = await request(app).delete("/api/media/faces/nope");
-    expect(res.status).toBe(404);
-  });
+    test("matches author name, handle, and caption when the filename doesn't", async () => {
+        const app = buildApp(jest.fn(), {
+            mediaDataDir: tmpDir,
+            scanMediaDir: (dir, base, out) => {
+                out.push({
+                    url: '/media-files/7123.jpg',
+                    author: { name: 'Pacifica Mora', handle: '@pacifica_mora' },
+                });
+                out.push({
+                    url: '/media-files/7124.jpg',
+                    description: 'throwback with mora and the crew',
+                });
+                out.push({ url: '/media-files/7125.jpg' });
+            },
+        });
+
+        const res = await request(app).get('/api/media/media-list?search=mora');
+        expect(res.status).toBe(200);
+        expect(res.body.files.map((f) => f.url).sort()).toEqual([
+            '/media-files/7123.jpg',
+            '/media-files/7124.jpg',
+        ]);
+    });
 });
 
-describe("PATCH /api/media/faces/:id", () => {
-  test("reassigns the face to the given person", async () => {
-    const reassignFace = jest.fn(() => true);
-    const app = buildApp(jest.fn(), { reassignFace });
-    const res = await request(app)
-      .patch("/api/media/faces/face1")
-      .send({ personId: "personB" });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true });
-    expect(reassignFace).toHaveBeenCalledWith("face1", "personB");
-  });
+describe('GET /api/media/tags', () => {
+    let tmpDir;
+    beforeEach(() => {
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-tags-'));
+    });
+    afterEach(() => {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
 
-  test("400s without a personId (and isn't treated as an unpin)", async () => {
-    const reassignFace = jest.fn();
-    const app = buildApp(jest.fn(), { reassignFace });
-    const res = await request(app).patch("/api/media/faces/face1").send({});
-    expect(res.status).toBe(400);
-    expect(reassignFace).not.toHaveBeenCalled();
-  });
+    test('aggregates hashtags across all scanned media with per-tag counts', async () => {
+        const app = buildApp(jest.fn(), {
+            mediaDataDir: tmpDir,
+            scanMediaDir: (dir, base, out) => {
+                out.push({ url: '/media-files/a.jpg', description: 'fun day #beach #sun' });
+                out.push({ url: '/media-files/b.jpg', description: '#beach vibes' });
+                out.push({ url: '/media-files/c.jpg', description: 'no tags here' });
+            },
+        });
 
-  test("404s when the face or target person doesn't exist", async () => {
-    const app = buildApp(jest.fn(), { reassignFace: () => false });
-    const res = await request(app)
-      .patch("/api/media/faces/face1")
-      .send({ personId: "nope" });
-    expect(res.status).toBe(404);
-  });
+        const res = await request(app).get('/api/media/tags');
+        expect(res.status).toBe(200);
+        expect(res.body.tags).toEqual([
+            { tag: '#beach', count: 2 },
+            { tag: '#sun', count: 1 },
+        ]);
+    });
+});
 
-  test("unpin: true calls unpinFace instead of reassignFace, even if personId is also present", async () => {
-    const unpinFace = jest.fn(() => true);
-    const reassignFace = jest.fn();
-    const app = buildApp(jest.fn(), { unpinFace, reassignFace });
-    const res = await request(app)
-      .patch("/api/media/faces/face1")
-      .send({ unpin: true, personId: "personB" });
-    expect(res.status).toBe(200);
-    expect(unpinFace).toHaveBeenCalledWith("face1");
-    expect(reassignFace).not.toHaveBeenCalled();
-  });
+describe('GET /api/media/media-list ?tag= filter', () => {
+    let tmpDir;
+    beforeEach(() => {
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-media-tag-'));
+    });
+    afterEach(() => {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
 
-  test("404s for unpin: true on a face that was never pinned (or doesn't exist)", async () => {
-    const app = buildApp(jest.fn(), { unpinFace: () => false });
-    const res = await request(app)
-      .patch("/api/media/faces/face1")
-      .send({ unpin: true });
-    expect(res.status).toBe(404);
-  });
+    test('filters to files whose caption contains the given hashtag', async () => {
+        const app = buildApp(jest.fn(), {
+            mediaDataDir: tmpDir,
+            scanMediaDir: (dir, base, out) => {
+                out.push({ url: '/media-files/a.jpg', description: '#beach day' });
+                out.push({ url: '/media-files/b.jpg', description: 'no hashtags' });
+            },
+        });
 
-  test("setCover: true calls setFaceCover, not reassignFace, and returns its cover state", async () => {
-    const setFaceCover = jest.fn(() => ({ ok: true, cover: true }));
-    const reassignFace = jest.fn();
-    const app = buildApp(jest.fn(), { setFaceCover, reassignFace });
-    const res = await request(app)
-      .patch("/api/media/faces/face1")
-      .send({ setCover: true, personId: "personB" });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true, cover: true });
-    expect(setFaceCover).toHaveBeenCalledWith("face1");
-    expect(reassignFace).not.toHaveBeenCalled();
-  });
+        const res = await request(app).get(
+            '/api/media/media-list?tag=' + encodeURIComponent('#beach'),
+        );
+        expect(res.status).toBe(200);
+        expect(res.body.total).toBe(1);
+        expect(res.body.files.map((f) => f.url)).toEqual(['/media-files/a.jpg']);
+    });
 
-  test("404s for setCover: true on an unknown face", async () => {
-    const app = buildApp(jest.fn(), { setFaceCover: () => ({ ok: false }) });
-    const res = await request(app)
-      .patch("/api/media/faces/face1")
-      .send({ setCover: true });
-    expect(res.status).toBe(404);
-  });
+    test('400s when tag is repeated as an array', async () => {
+        const app = buildApp(jest.fn(), { mediaDataDir: tmpDir });
+        const res = await request(app).get('/api/media/media-list?tag=%23a&tag=%23b');
+        expect(res.status).toBe(400);
+    });
+});
+
+describe('GET /api/media/media-list ?coverage= filter', () => {
+    let tmpDir;
+    beforeEach(() => {
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-media-coverage-'));
+    });
+    afterEach(() => {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    function buildCoverageApp() {
+        return buildApp(jest.fn(), {
+            mediaDataDir: tmpDir,
+            scanMediaDir: (dir, base, out) => {
+                out.push({ url: '/media-files/has-face.jpg' });
+                out.push({ url: '/media-files/no-face.jpg' });
+                out.push({ url: '/media-files/unscanned.jpg' });
+            },
+            getFaceCoverage: () => ({
+                indexed: ['/media-files/has-face.jpg', '/media-files/no-face.jpg'],
+                detected: ['/media-files/has-face.jpg'],
+            }),
+        });
+    }
+
+    test.each([
+        ['faces', ['/media-files/has-face.jpg']],
+        ['no-faces', ['/media-files/no-face.jpg']],
+        ['unscanned', ['/media-files/unscanned.jpg']],
+    ])('coverage=%s matches exactly the expected bucket', async (coverage, expected) => {
+        const res = await request(buildCoverageApp()).get(
+            `/api/media/media-list?coverage=${coverage}`,
+        );
+        expect(res.status).toBe(200);
+        expect(res.body.files.map((f) => f.url)).toEqual(expected);
+    });
+
+    test('400s on an unrecognized coverage value', async () => {
+        const res = await request(buildCoverageApp()).get('/api/media/media-list?coverage=bogus');
+        expect(res.status).toBe(400);
+    });
+
+    test('400s when coverage is repeated as an array', async () => {
+        const res = await request(buildCoverageApp()).get(
+            '/api/media/media-list?coverage=faces&coverage=no-faces',
+        );
+        expect(res.status).toBe(400);
+    });
+});
+
+describe('GET /api/media/media-faces', () => {
+    function buildFacesApp() {
+        return buildApp(jest.fn(), {
+            getPersons: () => [
+                {
+                    id: 'p1',
+                    name: '@alice',
+                    faceUrl: '/faces/p1.jpg',
+                    mediaUrls: ['/media-files/shared.jpg', '/media-files/alice-only.jpg'],
+                },
+                {
+                    id: 'p2',
+                    name: '@bob',
+                    faceUrl: '/faces/p2.jpg',
+                    mediaUrls: ['/media-files/shared.jpg'],
+                },
+                {
+                    id: 'p3',
+                    name: '@carol',
+                    faceUrl: '/faces/p3.jpg',
+                    mediaUrls: ['/media-files/carol-only.jpg'],
+                },
+            ],
+        });
+    }
+
+    test('returns every person whose mediaUrls include the given url', async () => {
+        const res = await request(buildFacesApp()).get(
+            '/api/media/media-faces?url=' + encodeURIComponent('/media-files/shared.jpg'),
+        );
+        expect(res.status).toBe(200);
+        expect(res.body.persons).toEqual([
+            { id: 'p1', name: '@alice', faceUrl: '/faces/p1.jpg' },
+            { id: 'p2', name: '@bob', faceUrl: '/faces/p2.jpg' },
+        ]);
+    });
+
+    test("returns an empty list for a url no person's faces are in", async () => {
+        const res = await request(buildFacesApp()).get(
+            '/api/media/media-faces?url=' + encodeURIComponent('/media-files/nobody.jpg'),
+        );
+        expect(res.status).toBe(200);
+        expect(res.body.persons).toEqual([]);
+    });
+
+    test('400s when url is missing', async () => {
+        const res = await request(buildFacesApp()).get('/api/media/media-faces');
+        expect(res.status).toBe(400);
+    });
+});
+
+describe('GET /api/media/storage-stats', () => {
+    let tmpDir;
+    beforeEach(() => {
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-storage-'));
+    });
+    afterEach(() => {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    test('sums file sizes recursively across subdirectories', async () => {
+        fs.writeFileSync(path.join(tmpDir, 'a.jpg'), Buffer.alloc(10));
+        fs.mkdirSync(path.join(tmpDir, 'sub'));
+        fs.writeFileSync(path.join(tmpDir, 'sub', 'b.mp4'), Buffer.alloc(25));
+
+        const app = buildApp(jest.fn(), { mediaDataDir: tmpDir });
+        const res = await request(app).get('/api/media/storage-stats');
+        expect(res.status).toBe(200);
+        expect(res.body.mediaBytes).toBe(35);
+    });
+
+    test('500s when mediaDataDir is unreadable', async () => {
+        const app = buildApp(jest.fn(), {
+            mediaDataDir: path.join(tmpDir, 'does-not-exist'),
+        });
+        const res = await request(app).get('/api/media/storage-stats');
+        expect(res.status).toBe(500);
+    });
+
+    // A permissions failure on a nested subdirectory used to be swallowed by
+    // the same catch that (correctly) skips a dir removed mid-walk (ENOENT),
+    // so the response came back 200 with a total silently short by whatever
+    // was under the unreadable subtree instead of the documented 500.
+    test('500s (rather than under-counting) when a nested subdirectory is unreadable', async () => {
+        fs.writeFileSync(path.join(tmpDir, 'a.jpg'), Buffer.alloc(10));
+        const lockedDir = path.join(tmpDir, 'locked');
+        fs.mkdirSync(lockedDir);
+        fs.writeFileSync(path.join(lockedDir, 'b.mp4'), Buffer.alloc(25));
+
+        // Inject a deterministic EACCES on the nested dir's own readdir call
+        // rather than chmod(0o000) — chmod is a no-op against root's own
+        // readdir, which would let this test pass under a root-run CI without
+        // ever exercising the code path it's meant to cover.
+        const realReaddirSync = fs.readdirSync;
+        const spy = jest.spyOn(fs, 'readdirSync').mockImplementation((dir, ...rest) => {
+            if (dir === lockedDir) {
+                const err = new Error('EACCES: permission denied, scandir');
+                err.code = 'EACCES';
+                throw err;
+            }
+            return realReaddirSync(dir, ...rest);
+        });
+        try {
+            const app = buildApp(jest.fn(), { mediaDataDir: tmpDir });
+            const res = await request(app).get('/api/media/storage-stats');
+            expect(res.status).toBe(500);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+});
+
+describe('GET /api/media/persons/:id ?tag= filter and aggregate tags', () => {
+    function personApp(mediaUrls) {
+        return buildApp(jest.fn(), {
+            getPersonWithFaces: (id) =>
+                id === 'p1' ? { id: 'p1', name: 'Alice', count: 2, mediaUrls, faces: [] } : null,
+        });
+    }
+
+    test("tags field aggregates hashtags across all of the person's files, not just the loaded page", async () => {
+        const app = personApp(['/media-files/a.jpg', '/media-files/b.jpg', '/media-files/c.jpg']);
+        // scanMediaDir isn't consulted for /persons/:id — descriptions come
+        // from mediaMeta, which buildApp doesn't stub. Confirm instead that
+        // ?tag= narrows `files`/`total` and that unmatched tags 404-free empty
+        // out the set, since there's no description source to assert counts
+        // against without also stubbing lib/mediaMeta.
+        const res = await request(app).get('/api/media/persons/p1?tag=%23nope');
+        expect(res.status).toBe(200);
+        expect(res.body.total).toBe(0);
+        expect(res.body.files).toEqual([]);
+        expect(res.body.tags).toEqual([]);
+    });
+
+    test('400s when tag is repeated as an array', async () => {
+        const app = personApp(['/media-files/a.jpg']);
+        const res = await request(app).get('/api/media/persons/p1?tag=%23a&tag=%23b');
+        expect(res.status).toBe(400);
+    });
+
+    test("includes the person's individual face crops via getPersonWithFaces", async () => {
+        const app = buildApp(jest.fn(), {
+            getPersonWithFaces: (id) => ({
+                id,
+                name: 'Alice',
+                count: 1,
+                mediaUrls: [],
+                faces: [{ id: 'face1', cropUrl: '/api/media/face/face1.jpg' }],
+            }),
+        });
+        const res = await request(app).get('/api/media/persons/p1');
+        expect(res.status).toBe(200);
+        expect(res.body.faces).toEqual([{ id: 'face1', cropUrl: '/api/media/face/face1.jpg' }]);
+    });
+});
+
+describe('DELETE /api/media/faces/:id', () => {
+    test('removes the face and returns success', async () => {
+        const rejectFace = jest.fn(() => true);
+        const app = buildApp(jest.fn(), { rejectFace });
+        const res = await request(app).delete('/api/media/faces/face1');
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ success: true });
+        expect(rejectFace).toHaveBeenCalledWith('face1');
+    });
+
+    test('404s for an unknown face id', async () => {
+        const app = buildApp(jest.fn(), { rejectFace: () => false });
+        const res = await request(app).delete('/api/media/faces/nope');
+        expect(res.status).toBe(404);
+    });
+});
+
+describe('PATCH /api/media/faces/:id', () => {
+    test('reassigns the face to the given person', async () => {
+        const reassignFace = jest.fn(() => true);
+        const app = buildApp(jest.fn(), { reassignFace });
+        const res = await request(app)
+            .patch('/api/media/faces/face1')
+            .send({ personId: 'personB' });
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ success: true });
+        expect(reassignFace).toHaveBeenCalledWith('face1', 'personB');
+    });
+
+    test("400s without a personId (and isn't treated as an unpin)", async () => {
+        const reassignFace = jest.fn();
+        const app = buildApp(jest.fn(), { reassignFace });
+        const res = await request(app).patch('/api/media/faces/face1').send({});
+        expect(res.status).toBe(400);
+        expect(reassignFace).not.toHaveBeenCalled();
+    });
+
+    test("404s when the face or target person doesn't exist", async () => {
+        const app = buildApp(jest.fn(), { reassignFace: () => false });
+        const res = await request(app).patch('/api/media/faces/face1').send({ personId: 'nope' });
+        expect(res.status).toBe(404);
+    });
+
+    test('unpin: true calls unpinFace instead of reassignFace, even if personId is also present', async () => {
+        const unpinFace = jest.fn(() => true);
+        const reassignFace = jest.fn();
+        const app = buildApp(jest.fn(), { unpinFace, reassignFace });
+        const res = await request(app)
+            .patch('/api/media/faces/face1')
+            .send({ unpin: true, personId: 'personB' });
+        expect(res.status).toBe(200);
+        expect(unpinFace).toHaveBeenCalledWith('face1');
+        expect(reassignFace).not.toHaveBeenCalled();
+    });
+
+    test("404s for unpin: true on a face that was never pinned (or doesn't exist)", async () => {
+        const app = buildApp(jest.fn(), { unpinFace: () => false });
+        const res = await request(app).patch('/api/media/faces/face1').send({ unpin: true });
+        expect(res.status).toBe(404);
+    });
+
+    test('setCover: true calls setFaceCover, not reassignFace, and returns its cover state', async () => {
+        const setFaceCover = jest.fn(() => ({ ok: true, cover: true }));
+        const reassignFace = jest.fn();
+        const app = buildApp(jest.fn(), { setFaceCover, reassignFace });
+        const res = await request(app)
+            .patch('/api/media/faces/face1')
+            .send({ setCover: true, personId: 'personB' });
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ success: true, cover: true });
+        expect(setFaceCover).toHaveBeenCalledWith('face1');
+        expect(reassignFace).not.toHaveBeenCalled();
+    });
+
+    test('404s for setCover: true on an unknown face', async () => {
+        const app = buildApp(jest.fn(), { setFaceCover: () => ({ ok: false }) });
+        const res = await request(app).patch('/api/media/faces/face1').send({ setCover: true });
+        expect(res.status).toBe(404);
+    });
 });
 
 // dedupScanner isn't an injectable dependency of createFaceRoutes (unlike
@@ -848,210 +815,215 @@ describe("PATCH /api/media/faces/:id", () => {
 // ROLLCALL_DATA_DIR must point at a temp dir (via jest.resetModules() + a fresh
 // require) or dedupScanner's hash cache would otherwise land in this repo's
 // own ./data directory.
-describe("POST /api/media/duplicates/scan", () => {
-  const sharp = require("sharp");
-  let mediaDir;
-  let dataDir;
-  let origEnv;
+describe('POST /api/media/duplicates/scan', () => {
+    const sharp = require('sharp');
+    let mediaDir;
+    let dataDir;
+    let origEnv;
 
-  beforeEach(async () => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-dup-route-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-dup-route-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
+    beforeEach(async () => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-dup-route-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-dup-route-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
 
-    await sharp({
-      create: { width: 32, height: 32, channels: 3, background: { r: 200, g: 0, b: 0 } },
-    })
-      .jpeg()
-      .toFile(path.join(mediaDir, "a.jpg"));
-    await sharp({
-      create: { width: 32, height: 32, channels: 3, background: { r: 200, g: 0, b: 0 } },
-    })
-      .jpeg()
-      .toFile(path.join(mediaDir, "b.jpg"));
-  });
-
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-  });
-
-  async function waitForDuplicateScan(app) {
-    for (let attempt = 0; attempt < 50; attempt++) {
-      await new Promise((resolve) => setImmediate(resolve));
-      const status = await request(app).get("/api/media/duplicates/status");
-      if (status.body.state !== "running") return status;
-    }
-    throw new Error("duplicate scan did not finish");
-  }
-
-  test("returns groups of visually-duplicate files found in mediaDataDir", async () => {
-    const { createFaceRoutes } = require("../lib/faceRoutes");
-    const app = express();
-    app.use(express.json());
-    app.use(
-      "/api/media",
-      createFaceRoutes({
-        mediaDataDir: mediaDir,
-        scanMediaDir: (dir, base, out) => {
-          out.push({ url: "/media-files/a.jpg", type: "image" });
-          out.push({ url: "/media-files/b.jpg", type: "image" });
-        },
-        mediaExts: new Map([[".jpg", "image"]]),
-        facesBuildIndex: jest.fn(),
-        facesStatus: () => ({}),
-        getPersons: () => [],
-        getFaceCoverage: () => ({ indexed: [], detected: [] }),
-      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
-        renamePerson: () => true,
-        mergePerson: () => true,
-        deletePerson: () => true,
-        getPersonWithFaces: () => null,
-        rejectFace: () => true,
-        reassignFace: () => true,
-        unpinFace: () => true,
-        setFaceCover: () => ({ ok: true, cover: true }),
-        deleteMediaFile: () => ({ ok: true }),
-        linkPersonJid: () => true,
-        getFavorites: () => [],
-        toggleFavorite: () => true,
-      }),
-    );
-
-    const started = await request(app).post("/api/media/duplicates/scan");
-    expect(started.status).toBe(202);
-    expect(started.body).toMatchObject({ state: "running", total: 2 });
-
-    const res = await waitForDuplicateScan(app);
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ state: "complete", total: 2, hashed: 2, skipped: 0 });
-    expect(res.body.groups).toHaveLength(1);
-    expect(res.body.groups[0].files.map((f) => f.url).sort()).toEqual([
-      "/media-files/a.jpg",
-      "/media-files/b.jpg",
-    ]);
-  });
-
-  test("500s when mediaDataDir is unreadable", async () => {
-    const { createFaceRoutes } = require("../lib/faceRoutes");
-    const app = express();
-    app.use(express.json());
-    app.use(
-      "/api/media",
-      createFaceRoutes({
-        mediaDataDir: path.join(mediaDir, "does-not-exist"),
-        scanMediaDir: () => {},
-        mediaExts: new Map([[".jpg", "image"]]),
-        facesBuildIndex: jest.fn(),
-        facesStatus: () => ({}),
-        getPersons: () => [],
-        getFaceCoverage: () => ({ indexed: [], detected: [] }),
-      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
-        renamePerson: () => true,
-        mergePerson: () => true,
-        deletePerson: () => true,
-        getPersonWithFaces: () => null,
-        rejectFace: () => true,
-        reassignFace: () => true,
-        unpinFace: () => true,
-        setFaceCover: () => ({ ok: true, cover: true }),
-        deleteMediaFile: () => ({ ok: true }),
-        linkPersonJid: () => true,
-        getFavorites: () => [],
-        toggleFavorite: () => true,
-      }),
-    );
-
-    const res = await request(app).post("/api/media/duplicates/scan");
-    expect(res.status).toBe(500);
-  });
-
-  // scanWithReport() does a full load-cache/hash/save-cache cycle — two
-  // concurrent runs would each start from the same cache snapshot, and
-  // whichever finishes last clobbers the other's freshly computed hashes.
-  // Calls the route handler directly (no HTTP round trip) so the two
-  // "concurrent" calls have deterministic ordering: a handler runs
-  // synchronously up to its first await, so by the time the call
-  // expression below returns, dupeScanRunning is already set for the
-  // second call to see — no network timing to race.
-  test("409s a second scan started while one is already running", async () => {
-    // The top-level `require("../lib/faceRoutes")` used by earlier tests in
-    // this file already cached the real dedupScanner — reset the registry
-    // so mocking it below actually takes effect for this test's require.
-    jest.resetModules();
-    let releaseScan;
-    const scanGate = new Promise((resolve) => {
-      releaseScan = resolve;
-    });
-    jest.doMock("../lib/dedupScanner", () => ({
-      scanWithReport: jest.fn(() => scanGate),
-      clearScanReport: jest.fn(),
-      saveScanReport: jest.fn(),
-      loadScanReport: jest.fn(() => null),
-    }));
-
-    const { createFaceRoutes } = require("../lib/faceRoutes");
-    const router = createFaceRoutes({
-      mediaDataDir: mediaDir,
-      scanMediaDir: () => {},
-      mediaExts: new Map([[".jpg", "image"]]),
-      facesBuildIndex: jest.fn(),
-      facesStatus: () => ({}),
-      getPersons: () => [],
-      getFaceCoverage: () => ({ indexed: [], detected: [] }),
-      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
-      renamePerson: () => true,
-      mergePerson: () => true,
-      deletePerson: () => true,
-      getPersonWithFaces: () => null,
-      rejectFace: () => true,
-      reassignFace: () => true,
-      unpinFace: () => true,
-        setFaceCover: () => ({ ok: true, cover: true }),
-      deleteMediaFile: () => ({ ok: true }),
-      linkPersonJid: () => true,
-      getFavorites: () => [],
-      toggleFavorite: () => true,
+        await sharp({
+            create: { width: 32, height: 32, channels: 3, background: { r: 200, g: 0, b: 0 } },
+        })
+            .jpeg()
+            .toFile(path.join(mediaDir, 'a.jpg'));
+        await sharp({
+            create: { width: 32, height: 32, channels: 3, background: { r: 200, g: 0, b: 0 } },
+        })
+            .jpeg()
+            .toFile(path.join(mediaDir, 'b.jpg'));
     });
 
-    const layer = router.stack.find(
-      (l) => l.route?.path === "/duplicates/scan" && l.route.methods.post,
-    );
-    const handle = layer.route.stack[0].handle;
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+    });
 
-    function fakeRes() {
-      const res = { statusCode: 200 };
-      res.status = (code) => {
-        res.statusCode = code;
-        return res;
-      };
-      res.json = (body) => {
-        res.body = body;
-        return res;
-      };
-      return res;
+    async function waitForDuplicateScan(app) {
+        for (let attempt = 0; attempt < 50; attempt++) {
+            await new Promise((resolve) => setImmediate(resolve));
+            const status = await request(app).get('/api/media/duplicates/status');
+            if (status.body.state !== 'running') return status;
+        }
+        throw new Error('duplicate scan did not finish');
     }
 
-    const res1 = fakeRes();
-    handle({}, res1);
-    await Promise.resolve();
-    const res2 = fakeRes();
-    handle({}, res2);
+    test('returns groups of visually-duplicate files found in mediaDataDir', async () => {
+        const { createFaceRoutes } = require('../lib/faceRoutes');
+        const app = express();
+        app.use(express.json());
+        app.use(
+            '/api/media',
+            createFaceRoutes({
+                mediaDataDir: mediaDir,
+                scanMediaDir: (dir, base, out) => {
+                    out.push({ url: '/media-files/a.jpg', type: 'image' });
+                    out.push({ url: '/media-files/b.jpg', type: 'image' });
+                },
+                mediaExts: new Map([['.jpg', 'image']]),
+                facesBuildIndex: jest.fn(),
+                facesStatus: () => ({}),
+                getPersons: () => [],
+                getFaceCoverage: () => ({ indexed: [], detected: [] }),
+                getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
+                renamePerson: () => true,
+                mergePerson: () => true,
+                deletePerson: () => true,
+                getPersonWithFaces: () => null,
+                rejectFace: () => true,
+                reassignFace: () => true,
+                unpinFace: () => true,
+                setFaceCover: () => ({ ok: true, cover: true }),
+                deleteMediaFile: () => ({ ok: true }),
+                linkPersonJid: () => true,
+                getFavorites: () => [],
+                toggleFavorite: () => true,
+            }),
+        );
 
-    expect(res2.statusCode).toBe(409);
-    expect(res2.body.error).toMatch(/already running/);
-    expect(res1.statusCode).toBe(202);
+        const started = await request(app).post('/api/media/duplicates/scan');
+        expect(started.status).toBe(202);
+        expect(started.body).toMatchObject({ state: 'running', total: 2 });
 
-    releaseScan({
-      groups: [], total: 0, hashed: 0, skipped: 0,
-      failedUrls: [], scannedAt: new Date().toISOString(), fileStates: {},
+        const res = await waitForDuplicateScan(app);
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ state: 'complete', total: 2, hashed: 2, skipped: 0 });
+        expect(res.body.groups).toHaveLength(1);
+        expect(res.body.groups[0].files.map((f) => f.url).sort()).toEqual([
+            '/media-files/a.jpg',
+            '/media-files/b.jpg',
+        ]);
     });
-    await new Promise((resolve) => setImmediate(resolve));
-  });
+
+    test('500s when mediaDataDir is unreadable', async () => {
+        const { createFaceRoutes } = require('../lib/faceRoutes');
+        const app = express();
+        app.use(express.json());
+        app.use(
+            '/api/media',
+            createFaceRoutes({
+                mediaDataDir: path.join(mediaDir, 'does-not-exist'),
+                scanMediaDir: () => {},
+                mediaExts: new Map([['.jpg', 'image']]),
+                facesBuildIndex: jest.fn(),
+                facesStatus: () => ({}),
+                getPersons: () => [],
+                getFaceCoverage: () => ({ indexed: [], detected: [] }),
+                getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
+                renamePerson: () => true,
+                mergePerson: () => true,
+                deletePerson: () => true,
+                getPersonWithFaces: () => null,
+                rejectFace: () => true,
+                reassignFace: () => true,
+                unpinFace: () => true,
+                setFaceCover: () => ({ ok: true, cover: true }),
+                deleteMediaFile: () => ({ ok: true }),
+                linkPersonJid: () => true,
+                getFavorites: () => [],
+                toggleFavorite: () => true,
+            }),
+        );
+
+        const res = await request(app).post('/api/media/duplicates/scan');
+        expect(res.status).toBe(500);
+    });
+
+    // scanWithReport() does a full load-cache/hash/save-cache cycle — two
+    // concurrent runs would each start from the same cache snapshot, and
+    // whichever finishes last clobbers the other's freshly computed hashes.
+    // Calls the route handler directly (no HTTP round trip) so the two
+    // "concurrent" calls have deterministic ordering: a handler runs
+    // synchronously up to its first await, so by the time the call
+    // expression below returns, dupeScanRunning is already set for the
+    // second call to see — no network timing to race.
+    test('409s a second scan started while one is already running', async () => {
+        // The top-level `require("../lib/faceRoutes")` used by earlier tests in
+        // this file already cached the real dedupScanner — reset the registry
+        // so mocking it below actually takes effect for this test's require.
+        jest.resetModules();
+        let releaseScan;
+        const scanGate = new Promise((resolve) => {
+            releaseScan = resolve;
+        });
+        jest.doMock('../lib/dedupScanner', () => ({
+            scanWithReport: jest.fn(() => scanGate),
+            clearScanReport: jest.fn(),
+            saveScanReport: jest.fn(),
+            loadScanReport: jest.fn(() => null),
+        }));
+
+        const { createFaceRoutes } = require('../lib/faceRoutes');
+        const router = createFaceRoutes({
+            mediaDataDir: mediaDir,
+            scanMediaDir: () => {},
+            mediaExts: new Map([['.jpg', 'image']]),
+            facesBuildIndex: jest.fn(),
+            facesStatus: () => ({}),
+            getPersons: () => [],
+            getFaceCoverage: () => ({ indexed: [], detected: [] }),
+            getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
+            renamePerson: () => true,
+            mergePerson: () => true,
+            deletePerson: () => true,
+            getPersonWithFaces: () => null,
+            rejectFace: () => true,
+            reassignFace: () => true,
+            unpinFace: () => true,
+            setFaceCover: () => ({ ok: true, cover: true }),
+            deleteMediaFile: () => ({ ok: true }),
+            linkPersonJid: () => true,
+            getFavorites: () => [],
+            toggleFavorite: () => true,
+        });
+
+        const layer = router.stack.find(
+            (l) => l.route?.path === '/duplicates/scan' && l.route.methods.post,
+        );
+        const handle = layer.route.stack[0].handle;
+
+        function fakeRes() {
+            const res = { statusCode: 200 };
+            res.status = (code) => {
+                res.statusCode = code;
+                return res;
+            };
+            res.json = (body) => {
+                res.body = body;
+                return res;
+            };
+            return res;
+        }
+
+        const res1 = fakeRes();
+        handle({}, res1);
+        await Promise.resolve();
+        const res2 = fakeRes();
+        handle({}, res2);
+
+        expect(res2.statusCode).toBe(409);
+        expect(res2.body.error).toMatch(/already running/);
+        expect(res1.statusCode).toBe(202);
+
+        releaseScan({
+            groups: [],
+            total: 0,
+            hashed: 0,
+            skipped: 0,
+            failedUrls: [],
+            scannedAt: new Date().toISOString(),
+            fileStates: {},
+        });
+        await new Promise((resolve) => setImmediate(resolve));
+    });
 });
 
 // thumbnailer isn't an injectable dependency of createFaceRoutes (unlike
@@ -1059,117 +1031,115 @@ describe("POST /api/media/duplicates/scan", () => {
 // mediaMeta.js/dedupScanner.js — so this exercises the real module against
 // real files. ROLLCALL_DATA_DIR must point at a temp dir (via jest.resetModules()
 // + a fresh require), same reasoning as the duplicates/scan describe above.
-describe("GET /api/media/thumb/*", () => {
-  const sharp = require("sharp");
-  let mediaDir;
-  let dataDir;
-  let origEnv;
-  let app;
+describe('GET /api/media/thumb/*', () => {
+    const sharp = require('sharp');
+    let mediaDir;
+    let dataDir;
+    let origEnv;
+    let app;
 
-  beforeEach(async () => {
-    origEnv = { ...process.env };
-    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-thumb-route-media-"));
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-thumb-route-data-"));
-    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
-    process.env.ROLLCALL_DATA_DIR = dataDir;
-    jest.resetModules();
+    beforeEach(async () => {
+        origEnv = { ...process.env };
+        mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-thumb-route-media-'));
+        dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-thumb-route-data-'));
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        jest.resetModules();
 
-    fs.mkdirSync(path.join(mediaDir, "sub"));
-    await sharp({
-      create: { width: 200, height: 200, channels: 3, background: { r: 10, g: 200, b: 40 } },
-    })
-      .jpeg()
-      .toFile(path.join(mediaDir, "sub", "a.jpg"));
-    fs.writeFileSync(path.join(mediaDir, "notes.txt"), "not media");
+        fs.mkdirSync(path.join(mediaDir, 'sub'));
+        await sharp({
+            create: { width: 200, height: 200, channels: 3, background: { r: 10, g: 200, b: 40 } },
+        })
+            .jpeg()
+            .toFile(path.join(mediaDir, 'sub', 'a.jpg'));
+        fs.writeFileSync(path.join(mediaDir, 'notes.txt'), 'not media');
 
-    const { createFaceRoutes } = require("../lib/faceRoutes");
-    const mediaMeta = require("../lib/mediaMeta");
-    app = express();
-    app.use(
-      "/api/media",
-      createFaceRoutes({
-        mediaDataDir: mediaDir,
-        scanMediaDir: () => {},
-        mediaExts: new Map([[".jpg", "image"]]),
-        mediaThumbsDir: mediaMeta.THUMBS_DIR,
-        facesBuildIndex: jest.fn(),
-        facesStatus: () => ({}),
-        getPersons: () => [],
-        getFaceCoverage: () => ({ indexed: [], detected: [] }),
-      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
-        renamePerson: () => true,
-        mergePerson: () => true,
-        deletePerson: () => true,
-        getPersonWithFaces: () => null,
-        rejectFace: () => true,
-        reassignFace: () => true,
-        unpinFace: () => true,
-        setFaceCover: () => ({ ok: true, cover: true }),
-        deleteMediaFile: () => ({ ok: true }),
-        linkPersonJid: () => true,
-        getFavorites: () => [],
-        toggleFavorite: () => true,
-      }),
-    );
-  });
+        const { createFaceRoutes } = require('../lib/faceRoutes');
+        const mediaMeta = require('../lib/mediaMeta');
+        app = express();
+        app.use(
+            '/api/media',
+            createFaceRoutes({
+                mediaDataDir: mediaDir,
+                scanMediaDir: () => {},
+                mediaExts: new Map([['.jpg', 'image']]),
+                mediaThumbsDir: mediaMeta.THUMBS_DIR,
+                facesBuildIndex: jest.fn(),
+                facesStatus: () => ({}),
+                getPersons: () => [],
+                getFaceCoverage: () => ({ indexed: [], detected: [] }),
+                getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
+                renamePerson: () => true,
+                mergePerson: () => true,
+                deletePerson: () => true,
+                getPersonWithFaces: () => null,
+                rejectFace: () => true,
+                reassignFace: () => true,
+                unpinFace: () => true,
+                setFaceCover: () => ({ ok: true, cover: true }),
+                deleteMediaFile: () => ({ ok: true }),
+                linkPersonJid: () => true,
+                getFavorites: () => [],
+                toggleFavorite: () => true,
+            }),
+        );
+    });
 
-  afterEach(() => {
-    process.env = origEnv;
-    fs.rmSync(mediaDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
-  });
+    afterEach(() => {
+        process.env = origEnv;
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+        fs.rmSync(dataDir, { recursive: true, force: true });
+    });
 
-  test("redirects to a generated grid thumbnail for a nested file", async () => {
-    const res = await request(app).get("/api/media/thumb/sub%2Fa.jpg");
-    expect(res.status).toBe(302);
-    expect(res.headers.location).toMatch(/^\/api\/media\/media-thumbs\/grid-[0-9a-f]{40}\.jpg$/);
+    test('redirects to a generated grid thumbnail for a nested file', async () => {
+        const res = await request(app).get('/api/media/thumb/sub%2Fa.jpg');
+        expect(res.status).toBe(302);
+        expect(res.headers.location).toMatch(
+            /^\/api\/media\/media-thumbs\/grid-[0-9a-f]{40}\.jpg$/,
+        );
 
-    const thumbPath = path.join(
-      dataDir,
-      ".media-thumbs",
-      path.basename(res.headers.location),
-    );
-    expect(fs.existsSync(thumbPath)).toBe(true);
-  });
+        const thumbPath = path.join(dataDir, '.media-thumbs', path.basename(res.headers.location));
+        expect(fs.existsSync(thumbPath)).toBe(true);
+    });
 
-  test("falls back to the original file when it doesn't exist", async () => {
-    const res = await request(app).get("/api/media/thumb/missing.jpg");
-    expect(res.status).toBe(302);
-    expect(res.headers.location).toBe("/media-files/missing.jpg");
-  });
+    test("falls back to the original file when it doesn't exist", async () => {
+        const res = await request(app).get('/api/media/thumb/missing.jpg');
+        expect(res.status).toBe(302);
+        expect(res.headers.location).toBe('/media-files/missing.jpg');
+    });
 
-  test("falls back to the original file for an unsupported extension", async () => {
-    const res = await request(app).get("/api/media/thumb/notes.txt");
-    expect(res.status).toBe(302);
-    expect(res.headers.location).toBe("/media-files/notes.txt");
-  });
+    test('falls back to the original file for an unsupported extension', async () => {
+        const res = await request(app).get('/api/media/thumb/notes.txt');
+        expect(res.status).toBe(302);
+        expect(res.headers.location).toBe('/media-files/notes.txt');
+    });
 
-  test("400s a path-traversal attempt instead of reading outside mediaDataDir", async () => {
-    const res = await request(app).get("/api/media/thumb/..%2F..%2Fetc%2Fpasswd");
-    expect(res.status).toBe(400);
-  });
+    test('400s a path-traversal attempt instead of reading outside mediaDataDir', async () => {
+        const res = await request(app).get('/api/media/thumb/..%2F..%2Fetc%2Fpasswd');
+        expect(res.status).toBe(400);
+    });
 
-  // The literal-path check above (path.resolve(absPath).startsWith(root))
-  // passes for a symlink living inside mediaDataDir even when the symlink
-  // itself points outside it — the symlink's own path is "in bounds", only
-  // what it resolves to isn't. Confirms the realpathSync re-check actually
-  // catches that instead of letting sharp/ffmpeg read (and publicly serve a
-  // thumbnail of) whatever the symlink points at.
-  test("400s a symlink inside mediaDataDir that escapes to a file outside it", async () => {
-    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "fpi-thumb-outside-"));
-    const outsideFile = path.join(outsideDir, "secret.jpg");
-    await sharp({
-      create: { width: 32, height: 32, channels: 3, background: { r: 1, g: 2, b: 3 } },
-    })
-      .jpeg()
-      .toFile(outsideFile);
-    fs.symlinkSync(outsideFile, path.join(mediaDir, "escape.jpg"));
+    // The literal-path check above (path.resolve(absPath).startsWith(root))
+    // passes for a symlink living inside mediaDataDir even when the symlink
+    // itself points outside it — the symlink's own path is "in bounds", only
+    // what it resolves to isn't. Confirms the realpathSync re-check actually
+    // catches that instead of letting sharp/ffmpeg read (and publicly serve a
+    // thumbnail of) whatever the symlink points at.
+    test('400s a symlink inside mediaDataDir that escapes to a file outside it', async () => {
+        const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-thumb-outside-'));
+        const outsideFile = path.join(outsideDir, 'secret.jpg');
+        await sharp({
+            create: { width: 32, height: 32, channels: 3, background: { r: 1, g: 2, b: 3 } },
+        })
+            .jpeg()
+            .toFile(outsideFile);
+        fs.symlinkSync(outsideFile, path.join(mediaDir, 'escape.jpg'));
 
-    try {
-      const res = await request(app).get("/api/media/thumb/escape.jpg");
-      expect(res.status).toBe(400);
-    } finally {
-      fs.rmSync(outsideDir, { recursive: true, force: true });
-    }
-  });
+        try {
+            const res = await request(app).get('/api/media/thumb/escape.jpg');
+            expect(res.status).toBe(400);
+        } finally {
+            fs.rmSync(outsideDir, { recursive: true, force: true });
+        }
+    });
 });

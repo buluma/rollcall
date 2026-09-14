@@ -1,6 +1,6 @@
 pre-commit:
-  piped: true
-  commands:
+    piped: true
+    commands:
         prettier:
             glob: '**/*.{js,cjs,mjs,json,yml,yaml,md,css,html}'
             run: bunx prettier --write {staged_files}

@@ -80,7 +80,13 @@ module.exports = [
         // isTypingTarget — not common.js itself, which is where they're
         // declared (declaring them as globals there too would conflict
         // with its own declarations).
-        files: ['public/app.js', 'public/person.js', 'public/command-palette.js', 'public/lightbox.js', 'public/shortcuts-cheatsheet.js'],
+        files: [
+            'public/app.js',
+            'public/person.js',
+            'public/command-palette.js',
+            'public/lightbox.js',
+            'public/shortcuts-cheatsheet.js',
+        ],
         languageOptions: {
             globals: sharedBrowserGlobals,
         },

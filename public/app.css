@@ -44,7 +44,9 @@
     }
 }
 
-* { box-sizing: border-box; }
+* {
+    box-sizing: border-box;
+}
 
 /* Visually hidden but still reachable by screen readers — used where a
    status is conveyed by color/icon alone (e.g. the sidebar's system-status
@@ -61,14 +63,14 @@
     border: 0;
 }
 
-:where(button, a, input, select, [role="button"]):focus-visible {
+:where(button, a, input, select, [role='button']):focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
 }
 
 body {
     margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background: var(--bg);
     color: var(--text);
 }
@@ -150,7 +152,7 @@ h1 {
    hook (generic `button` above already covers its look) — grouped and
    pushed right by .person-header-actions above instead of any margin of their
    own. */
-.favorite-btn[aria-pressed="true"] {
+.favorite-btn[aria-pressed='true'] {
     border-color: var(--favorite);
     color: var(--favorite);
 }
@@ -191,7 +193,7 @@ h1 {
     display: none;
 }
 
-#person-rename-row input[type="text"] {
+#person-rename-row input[type='text'] {
     padding: 6px 8px;
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -226,7 +228,9 @@ h1 a:hover {
     text-decoration: none;
 }
 
-.back-link:hover { text-decoration: underline; }
+.back-link:hover {
+    text-decoration: underline;
+}
 
 .person-nav-btns {
     display: flex;
@@ -273,7 +277,9 @@ h1 a:hover {
     color: var(--muted);
 }
 
-.status-bar.error { color: var(--danger); }
+.status-bar.error {
+    color: var(--danger);
+}
 
 /* person.html's TikTok profile card — avatar, bio, follower/heart/video
    counts fetched live from GET /tiktok/profile-summary/:username. Sits
@@ -377,9 +383,17 @@ button {
     font-size: 13px;
 }
 
-button:hover { border-color: var(--accent); }
-button.danger:hover { border-color: var(--danger); color: var(--danger); }
-button:disabled { opacity: 0.5; cursor: default; }
+button:hover {
+    border-color: var(--accent);
+}
+button.danger:hover {
+    border-color: var(--danger);
+    color: var(--danger);
+}
+button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
 
 .coverage {
     font-size: 12px;
@@ -415,7 +429,8 @@ button:disabled { opacity: 0.5; cursor: default; }
     gap: 8px;
 }
 
-#download-url, #download-profile-username {
+#download-url,
+#download-profile-username {
     flex: 1;
     min-width: 0;
     padding: 8px 10px;
@@ -425,9 +440,19 @@ button:disabled { opacity: 0.5; cursor: default; }
     color: var(--text);
 }
 
-#download-quality, #persons-sort, #fav-sort, #fav-source-filter, #fav-date-filter, #fav-person-filter,
-#media-sort, #media-density, #overview-person-filter, #overview-type-filter, #person-media-sort,
-#person-type-filter, #person-media-density {
+#download-quality,
+#persons-sort,
+#fav-sort,
+#fav-source-filter,
+#fav-date-filter,
+#fav-person-filter,
+#media-sort,
+#media-density,
+#overview-person-filter,
+#overview-type-filter,
+#person-media-sort,
+#person-type-filter,
+#person-media-density {
     padding: 8px 10px;
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -444,8 +469,12 @@ button:disabled { opacity: 0.5; cursor: default; }
     white-space: nowrap;
 }
 
-.download-status.error { color: var(--danger); }
-.download-status.success { color: var(--accent); }
+.download-status.error {
+    color: var(--danger);
+}
+.download-status.success {
+    color: var(--accent);
+}
 
 /* Determinate progress for "Download profile" — polled from GET
    /tiktok/download-profile/status while the request that triggered it is
@@ -653,7 +682,7 @@ button:disabled { opacity: 0.5; cursor: default; }
     transition: transform 0.15s ease;
 }
 
-.duplicate-suggestions-header[aria-expanded="true"] .duplicate-suggestions-chevron {
+.duplicate-suggestions-header[aria-expanded='true'] .duplicate-suggestions-chevron {
     transform: rotate(90deg);
 }
 
@@ -742,7 +771,7 @@ button:disabled { opacity: 0.5; cursor: default; }
     color: var(--favorite-on-dark);
 }
 
-.person-fav-btn[aria-pressed="true"] {
+.person-fav-btn[aria-pressed='true'] {
     color: var(--favorite-on-dark);
 }
 
@@ -792,7 +821,7 @@ button:disabled { opacity: 0.5; cursor: default; }
     font-weight: 600;
 }
 
-.person-card input[type="text"] {
+.person-card input[type='text'] {
     flex: 1;
     min-width: 0;
     padding: 6px 8px;
@@ -835,7 +864,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 
 .person-more-btn:hover,
-.person-more-btn[aria-expanded="true"] {
+.person-more-btn[aria-expanded='true'] {
     color: var(--text);
     background: var(--card-bg);
 }
@@ -870,7 +899,9 @@ button:disabled { opacity: 0.5; cursor: default; }
     margin: 16px auto 0;
 }
 
-.load-more[hidden] { display: none; }
+.load-more[hidden] {
+    display: none;
+}
 
 .media-grid {
     display: grid;
@@ -878,12 +909,12 @@ button:disabled { opacity: 0.5; cursor: default; }
     gap: 14px;
 }
 
-.media-grid[data-density="compact"] {
+.media-grid[data-density='compact'] {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     gap: 10px;
 }
 
-.media-grid[data-density="comfortable"] {
+.media-grid[data-density='comfortable'] {
     grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
     gap: 18px;
 }
@@ -897,21 +928,38 @@ button:disabled { opacity: 0.5; cursor: default; }
     margin: 0 0 16px;
 }
 
-.skeleton-card { pointer-events: none; }
+.skeleton-card {
+    pointer-events: none;
+}
 
 .skeleton-block {
     border-radius: var(--media-radius);
-    background: linear-gradient(90deg, var(--border) 25%, color-mix(in srgb, var(--border) 55%, var(--card-bg)) 50%, var(--border) 75%);
+    background: linear-gradient(
+        90deg,
+        var(--border) 25%,
+        color-mix(in srgb, var(--border) 55%, var(--card-bg)) 50%,
+        var(--border) 75%
+    );
     background-size: 200% 100%;
     animation: skeleton-shimmer 1.2s ease-in-out infinite;
 }
 
-.skeleton-thumb { width: 100%; aspect-ratio: 4 / 5; }
-.skeleton-line { width: 65%; height: 12px; }
+.skeleton-thumb {
+    width: 100%;
+    aspect-ratio: 4 / 5;
+}
+.skeleton-line {
+    width: 65%;
+    height: 12px;
+}
 
 @keyframes skeleton-shimmer {
-    from { background-position: 200% 0; }
-    to { background-position: -200% 0; }
+    from {
+        background-position: 200% 0;
+    }
+    to {
+        background-position: -200% 0;
+    }
 }
 
 /* Stand in for whichever rows the virtualized media grid isn't currently
@@ -1358,7 +1406,7 @@ button.tag-chip:hover {
     color: var(--favorite);
 }
 
-.fav-btn[aria-pressed="true"] {
+.fav-btn[aria-pressed='true'] {
     color: var(--favorite);
 }
 
@@ -1396,7 +1444,9 @@ button.tag-chip:hover {
     overflow: hidden;
 }
 .media-viewer-meta,
-.lightbox-meta { color: #f0f0f2; }
+.lightbox-meta {
+    color: #f0f0f2;
+}
 
 /* Media lightbox — public/lightbox.js. Built once, reused on every open(). */
 .lightbox {
@@ -1490,8 +1540,12 @@ button.tag-chip:hover {
     cursor: default;
 }
 
-.lightbox-prev { left: 16px; }
-.lightbox-next { right: 16px; }
+.lightbox-prev {
+    left: 16px;
+}
+.lightbox-next {
+    right: 16px;
+}
 
 /* One consistent action area (favorite/download/fit/fullscreen/details/
    close) instead of each control pinned to its own separately-numbered
@@ -1511,7 +1565,9 @@ button.tag-chip:hover {
     flex-wrap: wrap;
 }
 
-.lightbox-action-btn.is-danger:hover { background: var(--danger); }
+.lightbox-action-btn.is-danger:hover {
+    background: var(--danger);
+}
 
 .lightbox-action-btn.lightbox-speed {
     width: auto;
@@ -1560,12 +1616,12 @@ button.tag-chip:hover {
     font-size: 22px;
 }
 
-.lightbox-fav[aria-pressed="true"] {
+.lightbox-fav[aria-pressed='true'] {
     color: var(--favorite-on-dark);
 }
 
-.lightbox-fit[aria-pressed="true"],
-.lightbox-fullscreen[aria-pressed="true"] {
+.lightbox-fit[aria-pressed='true'],
+.lightbox-fullscreen[aria-pressed='true'] {
     background: rgba(255, 255, 255, 0.25);
 }
 
@@ -1621,9 +1677,15 @@ button.tag-chip:hover {
 }
 
 @media (max-width: 760px) {
-    .lightbox-stage { padding: 64px 16px 72px; }
-    .lightbox.has-meta .lightbox-stage { right: 0; }
-    .lightbox.has-meta .lightbox-next { right: 16px; }
+    .lightbox-stage {
+        padding: 64px 16px 72px;
+    }
+    .lightbox.has-meta .lightbox-stage {
+        right: 0;
+    }
+    .lightbox.has-meta .lightbox-next {
+        right: 16px;
+    }
     .lightbox.has-meta .lightbox-counter {
         left: 50%;
         right: auto;
@@ -2012,7 +2074,9 @@ button.tag-chip:hover {
     cursor: pointer;
     list-style: none;
 }
-.system-status summary::-webkit-details-marker { display: none; }
+.system-status summary::-webkit-details-marker {
+    display: none;
+}
 .system-status-dot {
     width: 9px;
     height: 9px;
@@ -2020,9 +2084,15 @@ button.tag-chip:hover {
     border-radius: 50%;
     background: var(--muted);
 }
-.system-status[data-state="healthy"] .system-status-dot { background: #22c55e; }
-.system-status[data-state="warning"] .system-status-dot { background: var(--favorite); }
-.system-status[data-state="error"] .system-status-dot { background: var(--danger); }
+.system-status[data-state='healthy'] .system-status-dot {
+    background: #22c55e;
+}
+.system-status[data-state='warning'] .system-status-dot {
+    background: var(--favorite);
+}
+.system-status[data-state='error'] .system-status-dot {
+    background: var(--danger);
+}
 .system-status .status-bar {
     padding: 0 12px 10px 30px;
     white-space: normal;
@@ -2032,7 +2102,9 @@ button.tag-chip:hover {
     justify-content: center;
     padding-inline: 0;
 }
-.sidebar.collapsed .system-status[open] .status-bar { display: none; }
+.sidebar.collapsed .system-status[open] .status-bar {
+    display: none;
+}
 
 .sidebar-nav {
     display: flex;
@@ -2050,7 +2122,9 @@ button.tag-chip:hover {
     cursor: pointer;
     font-size: 14px;
     color: var(--muted);
-    transition: background 0.15s ease, color 0.15s ease;
+    transition:
+        background 0.15s ease,
+        color 0.15s ease;
     white-space: nowrap;
     border: none;
     background: none;
@@ -2069,7 +2143,9 @@ button.tag-chip:hover {
     color: var(--accent);
     font-weight: 600;
 }
-.sidebar-item:focus-visible { outline-offset: -2px; }
+.sidebar-item:focus-visible {
+    outline-offset: -2px;
+}
 .sidebar-item .sidebar-icon {
     font-size: 18px;
     width: 24px;
@@ -2168,7 +2244,9 @@ button.tag-chip:hover {
     background: var(--accent);
     color: #fff;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    transition:
+        transform 0.15s ease,
+        box-shadow 0.15s ease;
 }
 
 .back-to-top[hidden] {
@@ -2206,7 +2284,9 @@ button.tag-chip:hover {
     font-size: 14px;
     color: var(--muted);
     border-bottom: 2px solid transparent;
-    transition: color 0.15s ease, border-color 0.15s ease;
+    transition:
+        color 0.15s ease,
+        border-color 0.15s ease;
     white-space: nowrap;
 }
 .tab-btn:hover {
@@ -2459,8 +2539,8 @@ button.tag-chip:hover {
     accent-color: var(--accent);
 }
 
-.select-toggle[aria-pressed="true"],
-.overview-controls button[aria-pressed="true"] {
+.select-toggle[aria-pressed='true'],
+.overview-controls button[aria-pressed='true'] {
     background: color-mix(in srgb, var(--accent) 18%, var(--card-bg));
     border-color: var(--accent);
     color: var(--accent);
@@ -2586,9 +2666,15 @@ button.tag-chip:hover {
    is exactly the kind of motion prefers-reduced-motion exists to opt out
    of. Only the animation goes; the item swap itself still happens. */
 @media (prefers-reduced-motion: reduce) {
-    .skeleton-block { animation: none; }
-    .back-to-top { transition: none; }
-    .back-to-top:hover { transform: none; }
+    .skeleton-block {
+        animation: none;
+    }
+    .back-to-top {
+        transition: none;
+    }
+    .back-to-top:hover {
+        transform: none;
+    }
     .overview-media-container img,
     .overview-media-container video {
         transition: none;
@@ -2661,8 +2747,12 @@ button.tag-chip:hover {
     background: rgba(0, 0, 0, 0.75);
 }
 
-.overview-prev-btn { left: 16px; }
-.overview-next-btn { right: 16px; }
+.overview-prev-btn {
+    left: 16px;
+}
+.overview-next-btn {
+    right: 16px;
+}
 
 /* .overview-media-container img above (meant for the slideshow image
    itself) also matches this avatar — it's nested inside .overview-caption,
@@ -2707,7 +2797,9 @@ button.tag-chip:hover {
     gap: 12px;
 }
 
-.overview-filters { justify-content: center; }
+.overview-filters {
+    justify-content: center;
+}
 .overview-controls button {
     background: var(--card-bg);
     color: var(--text);

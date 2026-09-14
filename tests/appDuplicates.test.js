@@ -14,9 +14,10 @@ function buildApp(responses = {}) {
     const fetch = async (url, options) => {
         calls.push({ url, options });
         if (url in responses) {
-            const body = typeof responses[url] === 'function'
-                ? responses[url](url, options)
-                : responses[url];
+            const body =
+                typeof responses[url] === 'function'
+                    ? responses[url](url, options)
+                    : responses[url];
             return { ok: true, status: 200, json: async () => body };
         }
         throw new Error(`fetch not stubbed for ${url}`);
@@ -25,7 +26,14 @@ function buildApp(responses = {}) {
         fetch,
         confirm: () => true,
     });
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'duplicates-tab.js', 'overview-tab.js');
+    loadScripts(
+        sandbox,
+        'common.js',
+        'lightbox.js',
+        'app.js',
+        'duplicates-tab.js',
+        'overview-tab.js',
+    );
     return { sandbox, elements, calls };
 }
 
@@ -38,8 +46,13 @@ describe('Duplicates tab state and deletion handling', () => {
         expect(elements['dup-empty-state'].textContent).toMatch(/run a scan/i);
 
         sandbox.applyDuplicateScanState({
-            state: 'complete', groups: [], total: 4, hashed: 4, skipped: 0,
-            failedUrls: [], scannedAt: '2026-09-12T00:00:00.000Z',
+            state: 'complete',
+            groups: [],
+            total: 4,
+            hashed: 4,
+            skipped: 0,
+            failedUrls: [],
+            scannedAt: '2026-09-12T00:00:00.000Z',
         });
         expect(elements['dup-empty-state'].hidden).toBe(false);
         expect(elements['dup-empty-state'].textContent).toBe('No duplicates found.');
@@ -67,19 +80,26 @@ describe('Duplicates tab state and deletion handling', () => {
         const { sandbox, elements } = buildApp();
         sandbox.applyDuplicateScanState({
             state: 'complete',
-            groups: [{
-                id: 'visual-only',
-                files: [
-                    { url: '/media-files/a.jpg', type: 'image', similarity: 100 },
-                    { url: '/media-files/b.jpg', type: 'image', similarity: 91 },
-                ],
-            }],
-            total: 2, hashed: 2, skipped: 0, failedUrls: [],
+            groups: [
+                {
+                    id: 'visual-only',
+                    files: [
+                        { url: '/media-files/a.jpg', type: 'image', similarity: 100 },
+                        { url: '/media-files/b.jpg', type: 'image', similarity: 91 },
+                    ],
+                },
+            ],
+            total: 2,
+            hashed: 2,
+            skipped: 0,
+            failedUrls: [],
             scannedAt: '2026-09-12T00:00:00.000Z',
         });
 
         expect(elements['dup-bulk-bar'].hidden).toBe(true);
-        expect(elements['dup-groups'].children[0].children[0].textContent).toBe('Possible duplicates (2)');
+        expect(elements['dup-groups'].children[0].children[0].textContent).toBe(
+            'Possible duplicates (2)',
+        );
     });
 
     test('keeps partial batch-delete failures visible and selected', async () => {
@@ -100,17 +120,23 @@ describe('Duplicates tab state and deletion handling', () => {
         sandbox.applyDuplicateScanState({
             state: 'complete',
             groups: [{ id: 'stable', files: [a, b, c] }],
-            total: 3, hashed: 3, skipped: 0, failedUrls: [],
+            total: 3,
+            hashed: 3,
+            skipped: 0,
+            failedUrls: [],
             scannedAt: '2026-09-12T00:00:00.000Z',
         });
 
         await sandbox.bulkDeleteSelectedDuplicates();
         await flush();
 
-        const state = vm.runInContext(`({
+        const state = vm.runInContext(
+            `({
             files: dupGroups[0].files.map((file) => file.url),
             selected: Array.from(dupSelectedUrls),
-        })`, sandbox);
+        })`,
+            sandbox,
+        );
         expect([...state.files]).toEqual([a.url, c.url]);
         expect([...state.selected]).toEqual([c.url]);
     });
