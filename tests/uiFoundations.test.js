@@ -101,7 +101,14 @@ describe('P0 UI foundations', () => {
 
     test('Favorites cards do not expose a permanent delete button', () => {
         const { sandbox } = buildDomSandbox('index.html', { fetch: successfulFetch });
-        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
+        loadScripts(
+            sandbox,
+            'common.js',
+            'lightbox.js',
+            'app.js',
+            'favorites-tab.js',
+            'overview-tab.js',
+        );
 
         const card = sandbox.renderFavMediaCard({
             url: '/media-files/favorite.jpg',

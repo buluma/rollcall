@@ -1,12 +1,14 @@
 'use strict';
 
 /* global favPill, favSortSelect, favPersonFilterSelect, favSourceFilterSelect */
-/* global favDateFilterSelect, saveBrowseState, renderFavMediaCard, switchTab */
+/* global favDateFilterSelect, saveBrowseState, switchTab */
 /* global fetchJson, renderGridSkeleton, favoriteMediaFiles: writable */
 /* global favMediaRequestId: writable, favVisibleFiles: writable */
 /* global favMediaGrid, favEmptyState, favTypeFilterEl, favTypeFilter: writable */
 /* global favSort: writable, favPersonFilter: writable */
 /* global favSourceFilter: writable, favDateFilter: writable */
+/* global buildMediaCard, openLightbox, lightboxFavoriteOptions, deleteMediaFile */
+/* global favoriteUrls, toggleFav, photoSearchInput, mediaTagFilter: writable */
 /* exported favSort, favPersonFilter, favSourceFilter, favDateFilter, favTypeFilter */
 /* exported refreshFavMedia, renderFavTypeFilterBar, getVisibleFavMedia */
 
@@ -151,6 +153,35 @@ function renderFavMedia() {
     for (const file of favVisibleFiles) {
         favMediaGrid.appendChild(renderFavMediaCard(file));
     }
+}
+
+function renderFavMediaCard(file) {
+    const openThisFile = () => {
+        const clickedIndex = favVisibleFiles.indexOf(file);
+        openLightbox(favVisibleFiles, clickedIndex >= 0 ? clickedIndex : 0, {
+            favorite: lightboxFavoriteOptions,
+            delete: { onDelete: deleteMediaFile },
+        });
+    };
+
+    // setTagFilter alone would set mediaTagFilter and refresh the Photos
+    // tab's (hidden) grid with no visible effect — switch to it too, same
+    // as clicking a tag on the Photos tab itself but from a tab where that
+    // grid isn't the one on screen. Sets the filter directly (rather than
+    // calling setTagFilter, which also refreshes) so switchTab's own
+    // refreshMedia(true) is the only fetch, not two back to back.
+    return buildMediaCard(file, {
+        onOpen: openThisFile,
+        favorite: {
+            isFavorite: () => favoriteUrls.has(file.url),
+            onToggle: () => toggleFav(file.url),
+        },
+        onTagClick: (tag) => {
+            photoSearchInput.value = '';
+            if (mediaTagFilter !== tag) mediaTagFilter = tag;
+            switchTab('photos');
+        },
+    });
 }
 
 // The Photos tab routes its favorites toggle to the dedicated Favorites tab,
