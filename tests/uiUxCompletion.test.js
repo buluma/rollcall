@@ -113,7 +113,14 @@ describe('UI/UX plan completion', () => {
 
     test('density changes invalidate cached virtual-row measurements', () => {
         const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
-        loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'overview-tab.js');
+        loadScripts(
+            sandbox,
+            'common.js',
+            'lightbox.js',
+            'app.js',
+            'photos-tab.js',
+            'overview-tab.js',
+        );
         vm.runInContext(
             `
             mediaRowHeights = [420];
