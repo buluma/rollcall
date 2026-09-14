@@ -21,6 +21,7 @@
 /* exported startDownload, startProfileDownload, toggleDownloadHistory */
 /* exported addMediaBtn, addMediaCloseBtn, downloadHistoryToggle */
 /* exported reviewRefreshBtn */
+/* exported albumSearchInput */
 // setTagFilterTo has no caller inside this file — it exists only for
 // command-palette.js's window.setTagFilterTo(), unlike switchTab/
 // setTagFilter above it (also consumed externally, but not exclusively —
@@ -2615,44 +2616,6 @@ function switchTab(tab) {
     if (tab !== 'overview' && overviewIsPlaying) stopOverview();
     return Promise.resolve(loader).then(nextTabRenderBoundary);
 }
-
-sidebarItems.forEach((item) => {
-    item.addEventListener('click', () => {
-        switchTab(item.dataset.tab);
-        // On mobile the sidebar is a drawer, not an in-flow column — without
-        // this, picking a tab from it would leave the drawer covering the
-        // newly-selected tab's content instead of showing it. A no-op on
-        // desktop/when the drawer isn't open.
-        closeMobileSidebarDrawer();
-    });
-});
-
-// ── Keyboard shortcuts ──
-// "/" focuses the *current* tab's own search box — same GitHub/Slack-style
-// convention, guarded (isTypingTarget, common.js) against hijacking a
-// literal "/" typed into a real text field. Previously always jumped to
-// the People tab's search regardless of which tab was open, ignoring the
-// other two search boxes entirely. Favorites/Duplicates/Following/
-// Overview have no search box of their own — "/" is a no-op there rather
-// than jumping somewhere the user didn't ask for.
-const TAB_SEARCH_INPUTS = {
-    people: searchInput,
-    photos: photoSearchInput,
-    albums: albumSearchInput,
-};
-
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !addMediaDialog.hidden) {
-        e.preventDefault();
-        closeAddMediaDialog();
-        return;
-    }
-    if (e.key !== '/' || isTypingTarget(document.activeElement)) return;
-    const input = TAB_SEARCH_INPUTS[activeTab];
-    if (!input) return;
-    e.preventDefault();
-    input.focus();
-});
 
 // ── Overview — rolling media player (public/index.html #tab-overview) ──
 // See plans/overview-media-player.md for the design this follows.
