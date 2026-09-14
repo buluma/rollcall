@@ -1,10 +1,20 @@
 'use strict';
 
-/* global dupScanBtn, dupScanStatusEl, dupBulkDeleteBtn, scanDuplicates */
-/* global bulkDeleteSelectedDuplicates, deleteDuplicateFile, wireHoverPlay */
-/* global dupGroups: writable, dupSelectedUrls: writable, dupScanning, dupHasScanned */
+/* global dupScanBtn, dupScanStatusEl, dupBulkDeleteBtn */
+/* global wireHoverPlay, fetchJson, partitionBatchDeleteResult, showToast */
+/* global refreshCoverage, refreshMedia, refreshFavMedia, refreshPersons, activeTab */
 /* global dupGroupsEl, dupEmptyState, dupBulkBarEl, dupBulkCountEl */
-/* exported setDuplicateDefaultSelection, renderDuplicateScanSummary, renderDuplicates */
+
+let dupScanning = false;
+let dupHasScanned = false;
+let dupLoadedScanAt = null;
+let dupStatusRequestId = 0;
+let dupPollTimer = null;
+let dupGroups = [];
+// Global across every group, not per-group — one "Delete selected" click is
+// meant to clear out everything picked across the whole scan in one go, not
+// just whichever group happens to be on screen.
+let dupSelectedUrls = new Set();
 
 function setDuplicateDefaultSelection() {
   dupSelectedUrls = new Set();
@@ -159,6 +169,155 @@ function updateDupBulkBar() {
   const n = dupSelectedUrls.size;
   dupBulkBarEl.hidden = n === 0;
   dupBulkCountEl.textContent = `${n} selected`;
+}
+
+function applyDuplicateScanState(data) {
+  clearTimeout(dupPollTimer);
+  dupPollTimer = null;
+
+  if (data.state === 'running') {
+    dupScanning = true;
+    dupScanBtn.disabled = true;
+    const processed = Number(data.processed) || 0;
+    const total = Number(data.total) || 0;
+    dupScanStatusEl.textContent = `Scanning ${processed}/${total}…`;
+    renderDuplicates();
+    dupPollTimer = setTimeout(loadDuplicateScanStatus, 750);
+    return;
+  }
+
+  dupScanning = false;
+  dupScanBtn.disabled = false;
+  if (data.state === 'complete') {
+    dupHasScanned = true;
+    if (dupLoadedScanAt !== data.scannedAt) {
+      dupGroups = data.groups || [];
+      dupLoadedScanAt = data.scannedAt || null;
+      setDuplicateDefaultSelection();
+    }
+    renderDuplicateScanSummary(data);
+  } else if (data.state === 'failed') {
+    dupHasScanned = false;
+    dupScanStatusEl.textContent = `Scan failed: ${data.error || 'Unknown error'}`;
+  } else {
+    dupHasScanned = false;
+    dupGroups = [];
+    dupSelectedUrls.clear();
+    dupLoadedScanAt = null;
+    dupScanStatusEl.textContent = '';
+    dupScanStatusEl.title = '';
+  }
+  renderDuplicates();
+}
+
+async function loadDuplicateScanStatus() {
+  const requestId = ++dupStatusRequestId;
+  try {
+    const data = await fetchJson('/api/media/duplicates/status');
+    if (requestId !== dupStatusRequestId) return;
+    applyDuplicateScanState(data);
+  } catch (err) {
+    if (requestId !== dupStatusRequestId) return;
+    dupScanning = false;
+    dupScanBtn.disabled = false;
+    dupScanStatusEl.textContent = `Could not load duplicate scan: ${err.message}`;
+    renderDuplicates();
+  }
+}
+
+// User-triggered rather than auto-run on tab open: loading a saved result is
+// cheap, while hashing new or changed media remains an explicit action.
+async function scanDuplicates() {
+  if (dupScanning) return;
+  dupScanning = true;
+  dupScanBtn.disabled = true;
+  dupScanStatusEl.textContent = 'Scanning…';
+  dupGroups = [];
+  dupSelectedUrls.clear();
+  dupHasScanned = false;
+  dupLoadedScanAt = null;
+  renderDuplicates();
+  try {
+    const data = await fetchJson('/api/media/duplicates/scan', {
+      method: 'POST',
+    });
+    applyDuplicateScanState(data);
+    await loadDuplicateScanStatus();
+  } catch (err) {
+    dupScanning = false;
+    dupScanBtn.disabled = false;
+    dupScanStatusEl.textContent = `Scan failed: ${err.message}`;
+    renderDuplicates();
+  }
+}
+
+// Same confirm+DELETE flow as deleteMediaFile, but also drops the file out
+// of the in-memory group (and the whole group once only one file is left in
+// it — a "duplicate" of nothing) so the Duplicates tab doesn't need a full
+// rescan just to reflect a delete it already knows about.
+async function deleteDuplicateFile(url, group) {
+  const label = decodeURIComponent(url.split('/').pop() || url);
+  if (!window.confirm(`Delete "${label}"? This removes the file from disk and cannot be undone.`))
+    return;
+  try {
+    await fetchJson('/api/media/media', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+    group.files = group.files.filter((f) => f.url !== url);
+    dupSelectedUrls.delete(url);
+    if (group.files.length < 2) {
+      dupGroups = dupGroups.filter((g) => g.id !== group.id);
+    }
+    renderDuplicates();
+    await refreshCoverage();
+    await refreshMedia();
+    if (activeTab === 'favorites') await refreshFavMedia(true);
+    await refreshPersons();
+  } catch (err) {
+    showToast(`Delete failed: ${err.message}`, 'error');
+  }
+}
+
+// Bulk counterpart to deleteDuplicateFile above — same batch-delete endpoint
+// the Photos tab's bulk delete already uses (DELETE /api/media/batch).
+async function bulkDeleteSelectedDuplicates() {
+  const urls = Array.from(dupSelectedUrls);
+  if (!urls.length) return;
+  if (
+    !window.confirm(
+      `Delete ${urls.length} file${urls.length === 1 ? '' : 's'}? This removes them from disk and cannot be undone.`,
+    )
+  )
+    return;
+  try {
+    const result = await fetchJson('/api/media/batch', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ urls }),
+    });
+    const { deletedUrls, failedUrls } = partitionBatchDeleteResult(result, urls);
+    const deleted = new Set(deletedUrls);
+    for (const group of dupGroups) {
+      group.files = group.files.filter((f) => !deleted.has(f.url));
+    }
+    dupGroups = dupGroups.filter((g) => g.files.length > 1);
+    dupSelectedUrls = new Set(failedUrls);
+    renderDuplicates();
+    await refreshCoverage();
+    await refreshMedia();
+    if (activeTab === 'favorites') await refreshFavMedia(true);
+    await refreshPersons();
+    if (failedUrls.length) {
+      showToast(
+        `${failedUrls.length} file${failedUrls.length === 1 ? '' : 's'} could not be deleted and remain selected.`,
+        'error',
+      );
+    }
+  } catch (err) {
+    showToast(`Bulk delete failed: ${err.message}`, 'error');
+  }
 }
 
 dupScanBtn.addEventListener('click', scanDuplicates);
