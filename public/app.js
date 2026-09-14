@@ -13,6 +13,7 @@
 /* exported toggleOverviewFullscreen, toggleOverviewMute, toggleOverviewPlayPause */
 /* exported toggleOverviewShuffle, updateOverviewFilters, updateOverviewIntervalFromSelect */
 /* exported overviewNext, overviewPrev */
+/* exported searchTerm, searchDebounce */
 // setTagFilterTo has no caller inside this file — it exists only for
 // command-palette.js's window.setTagFilterTo(), unlike switchTab/
 // setTagFilter above it (also consumed externally, but not exclusively —
@@ -2550,41 +2551,6 @@ async function downloadFollowingProfile(username, button, statusEl) {
     }
 }
 
-searchInput.addEventListener('input', (e) => {
-    searchTerm = e.target.value;
-    saveBrowseState();
-    clearTimeout(searchDebounce);
-    searchDebounce = setTimeout(() => refreshPersons(true), 300);
-});
-hideSinglesCheckbox.addEventListener('change', () => {
-    saveBrowseState();
-    refreshPersons(true);
-});
-favoritesOnlyCheckbox.addEventListener('change', () => {
-    saveBrowseState();
-    refreshPersons(true);
-});
-personsSortSelect.addEventListener('change', () => {
-    saveBrowseState();
-    refreshPersons(true);
-});
-personsLoadMoreBtn.addEventListener('click', () => refreshPersons(false));
-
-// Infinite scroll for the persons grid — same approach as the media
-// grid's mediaLoadMoreObserver below (button doubles as sentinel).
-const personsLoadMoreObserver = new IntersectionObserver(
-    (entries) => {
-        if (
-            entries[0].isIntersecting &&
-            !personsLoadMoreBtn.hidden &&
-            !personsLoadMoreBtn.disabled
-        ) {
-            refreshPersons(false);
-        }
-    },
-    { rootMargin: '400px' },
-);
-personsLoadMoreObserver.observe(personsLoadMoreBtn);
 mediaLoadMoreBtn.addEventListener('click', () => refreshMedia(false));
 
 // Infinite scroll for the media grid: the "Load more" button doubles as
