@@ -280,6 +280,9 @@
             <h3 id="review-unknown-heading">Unknown people</h3>
             <p>Give a cluster a name or merge it into someone you already know.</p>
             <div id="review-unknown-grid" class="persons-grid"></div>
+            <button id="review-unknown-load-more" class="load-more" hidden>
+              Load more unknown people
+            </button>
           </section>
           <section id="duplicate-suggestions" class="duplicate-suggestions" aria-live="polite">
             <h3>Possible duplicate people</h3>
@@ -304,7 +307,9 @@
             <h3>Suggested external schedule</h3>
             <p>
               Run favorites every 6 hours and refresh metadata daily. Rollcall does not schedule
-              these jobs internally, avoiding duplicate work when multiple instances run.
+              these jobs internally, avoiding duplicate work when multiple instances run. When
+              <code>INDEXER_AUTH_TOKEN</code> is set, include an <code>X-Indexer-Token</code> header
+              on each call.
             </p>
             <code>POST /tiktok/download-favorites</code><br />
             <code>POST /tiktok/refresh-meta</code>
