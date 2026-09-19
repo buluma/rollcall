@@ -153,4 +153,29 @@ describe('person detail hierarchy (P1)', () => {
     expect(elements['person-media-grid'].children).toHaveLength(1);
     expect(elements['person-bulk-count'].textContent).toBe('1 selected');
   });
+
+  test('groups dated profile media into a chronological timeline by default', async () => {
+    const person = {
+      id: 'p1',
+      name: 'Alex',
+      count: 2,
+      total: 2,
+      confidence: 0.7,
+      tags: [],
+      faces: [],
+      files: [
+        { url: '/media-files/a.jpg', type: 'image', createdAt: 1735689600 },
+        { url: '/media-files/b.jpg', type: 'image', createdAt: 1733011200 },
+      ],
+    };
+    const { elements } = setUpPersonPage(person, [{ id: 'p1', name: 'Alex' }]);
+    await flush();
+    await flush();
+    await flush();
+
+    const children = elements['person-media-grid'].children;
+    expect(children).toHaveLength(4);
+    expect(children[0].className).toBe('media-date-header');
+    expect(children[2].className).toBe('media-date-header');
+  });
 });

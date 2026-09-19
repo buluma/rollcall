@@ -8,6 +8,7 @@
 /* global startOverview, stopOverview, overviewIsPlaying */
 /* exported dupScanBtn, dupScanStatusEl, dupBulkDeleteBtn */
 /* exported dupGroupsEl, dupEmptyState, dupBulkBarEl, dupBulkCountEl */
+/* exported savedCollectionSelect, saveCollectionBtn, deleteCollectionBtn */
 /* exported mediaEmptyState, mediaTagListEl, mediaTagFilterEl */
 /* exported mediaCoverageFilterEl, mediaDateIndicatorEl, mediaLoadMoreBtn */
 /* exported mediaSelectToggle, mediaBulkBarEl, mediaBulkCountEl */
@@ -81,6 +82,9 @@ const mediaLoadMoreBtn = document.getElementById('media-load-more');
 const photoSearchInput = document.getElementById('photo-search');
 const mediaSortSelect = document.getElementById('media-sort');
 const mediaDensitySelect = document.getElementById('media-density');
+const savedCollectionSelect = document.getElementById('saved-collection');
+const saveCollectionBtn = document.getElementById('save-collection-btn');
+const deleteCollectionBtn = document.getElementById('delete-collection-btn');
 const favPill = document.getElementById('fav-pill');
 const favMediaGrid = document.getElementById('fav-media-grid');
 const favEmptyState = document.getElementById('fav-empty-state');

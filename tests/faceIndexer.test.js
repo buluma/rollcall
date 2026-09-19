@@ -55,6 +55,43 @@ describe('computeFaceQualityScore', () => {
   });
 });
 
+describe('saved collections', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  let dataDir;
+  let originalDataDir;
+
+  beforeEach(() => {
+    originalDataDir = process.env.ROLLCALL_DATA_DIR;
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-collections-'));
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    jest.resetModules();
+  });
+
+  afterEach(() => {
+    if (originalDataDir === undefined) delete process.env.ROLLCALL_DATA_DIR;
+    else process.env.ROLLCALL_DATA_DIR = originalDataDir;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    jest.resetModules();
+  });
+
+  test('persists query criteria and removes a collection by id', () => {
+    const indexer = require('../lib/faceIndexer');
+    const collection = indexer.saveCollection('Trip faces', {
+      search: 'coast',
+      tag: '#travel',
+      coverage: 'faces',
+      sort: 'date-desc',
+    });
+
+    expect(collection).toMatchObject({ name: 'Trip faces', filters: { tag: '#travel' } });
+    expect(indexer.getSavedCollections()).toEqual([collection]);
+    expect(indexer.deleteSavedCollection(collection.id)).toBe(true);
+    expect(indexer.getSavedCollections()).toEqual([]);
+  });
+});
+
 describe('startup migration from face-people-indexer-branded data files', () => {
   const fs = require('fs');
   const os = require('os');

@@ -247,6 +247,9 @@ function createApp() {
         isFavorite: faceIndexer.isFavorite,
         getFavoriteMedia: faceIndexer.getFavoriteMedia,
         toggleFavoritePerson: faceIndexer.toggleFavoritePerson,
+        getSavedCollections: faceIndexer.getSavedCollections,
+        saveCollection: faceIndexer.saveCollection,
+        deleteSavedCollection: faceIndexer.deleteSavedCollection,
       }),
     );
     app.use('/media-files', requireAuth, express.static(ROLLCALL_MEDIA_DIR));

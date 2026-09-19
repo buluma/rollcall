@@ -3,6 +3,7 @@
 /* global refreshUnknownPersons */
 
 /* global mediaLoadMoreBtn, photoSearchInput, mediaSortSelect, mediaDensitySelect */
+/* global savedCollectionSelect, saveCollectionBtn, deleteCollectionBtn */
 /* global mediaGrid, mediaEmptyState, mediaTagListEl, mediaTagFilterEl */
 /* global mediaCoverageFilterEl, mediaDateIndicatorEl */
 /* global mediaSelectToggle, mediaBulkBarEl, mediaBulkCountEl */
@@ -32,6 +33,92 @@ let mediaTagsExpanded = false; // collapsed to MEDIA_TAG_COLLAPSE_LIMIT until to
 let mediaSelectMode = false;
 let mediaSelectedUrls = new Set();
 let mediaRequestId = 0;
+let savedCollections = [];
+
+function collectionFilters() {
+  return {
+    search: photoSearchTerm.trim(),
+    tag: mediaTagFilter,
+    coverage: mediaCoverageFilter,
+    sort: mediaSort,
+  };
+}
+
+function renderSavedCollections() {
+  const selected = savedCollectionSelect.value;
+  savedCollectionSelect.innerHTML = '';
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = 'Saved collections';
+  savedCollectionSelect.appendChild(placeholder);
+  for (const collection of savedCollections) {
+    const option = document.createElement('option');
+    option.value = collection.id;
+    option.textContent = collection.name;
+    savedCollectionSelect.appendChild(option);
+  }
+  savedCollectionSelect.value = savedCollections.some((collection) => collection.id === selected)
+    ? selected
+    : '';
+  deleteCollectionBtn.hidden = !savedCollectionSelect.value;
+}
+
+async function loadSavedCollections() {
+  try {
+    const data = await fetchJson('/api/media/collections');
+    savedCollections = data.collections || [];
+    renderSavedCollections();
+  } catch {
+    // Optional for embedded hosts that have not wired persistence yet.
+    savedCollections = [];
+    renderSavedCollections();
+  }
+}
+
+async function saveCurrentCollection() {
+  const name = window.prompt('Name this collection');
+  if (name === null) return;
+  try {
+    const data = await fetchJson('/api/media/collections', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, filters: collectionFilters() }),
+    });
+    savedCollections.push(data.collection);
+    renderSavedCollections();
+    savedCollectionSelect.value = data.collection.id;
+    deleteCollectionBtn.hidden = false;
+  } catch (err) {
+    showToast(`Could not save collection: ${err.message}`, 'error');
+  }
+}
+
+async function deleteCurrentCollection() {
+  const id = savedCollectionSelect.value;
+  if (!id || !window.confirm('Delete this saved collection?')) return;
+  try {
+    await fetchJson(`/api/media/collections/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    savedCollections = savedCollections.filter((collection) => collection.id !== id);
+    renderSavedCollections();
+  } catch (err) {
+    showToast(`Could not delete collection: ${err.message}`, 'error');
+  }
+}
+
+function applySavedCollection() {
+  const collection = savedCollections.find((item) => item.id === savedCollectionSelect.value);
+  deleteCollectionBtn.hidden = !collection;
+  if (!collection) return;
+  const filters = collection.filters || {};
+  photoSearchTerm = filters.search || '';
+  photoSearchInput.value = photoSearchTerm;
+  mediaTagFilter = filters.tag || null;
+  mediaCoverageFilter = filters.coverage || null;
+  mediaSort = ['date-desc', 'date-asc', 'name'].includes(filters.sort) ? filters.sort : 'date-desc';
+  mediaSortSelect.value = mediaSort;
+  saveBrowseState();
+  refreshMedia(true);
+}
 
 async function refreshMedia(reset = true) {
   const requestId = ++mediaRequestId;
@@ -787,6 +874,11 @@ mediaDensitySelect.addEventListener('change', () => {
   saveBrowseState();
   renderMedia();
 });
+savedCollectionSelect.addEventListener('change', applySavedCollection);
+saveCollectionBtn.addEventListener('click', saveCurrentCollection);
+deleteCollectionBtn.addEventListener('click', deleteCurrentCollection);
 mediaSelectToggle.addEventListener('click', () => setMediaSelectMode(!mediaSelectMode));
 mediaBulkFavoriteBtn.addEventListener('click', bulkFavoriteSelectedMedia);
 mediaBulkDeleteBtn.addEventListener('click', bulkDeleteSelectedMedia);
+
+loadSavedCollections();
