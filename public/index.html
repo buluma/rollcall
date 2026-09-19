@@ -260,16 +260,26 @@
         <div class="tab-content" id="tab-review">
           <section class="review-header">
             <div>
-              <h2>Review people</h2>
-              <p>Check likely duplicate people before they become harder to untangle.</p>
+              <h2>Quality review</h2>
+              <p>
+                Resolve unnamed clusters and likely duplicate people before they become harder to
+                untangle.
+              </p>
             </div>
             <button id="review-refresh-btn" type="button">Refresh suggestions</button>
           </section>
+          <section id="review-unknown-section" class="review-unknown-section" hidden>
+            <h3 id="review-unknown-heading">Unknown people</h3>
+            <p>Give a cluster a name or merge it into someone you already know.</p>
+            <div id="review-unknown-grid" class="persons-grid"></div>
+          </section>
           <section id="duplicate-suggestions" class="duplicate-suggestions" aria-live="polite">
+            <h3>Possible duplicate people</h3>
             <div id="duplicate-suggestions-list"></div>
           </section>
           <p id="review-empty-state" class="empty-state" hidden>
-            Nothing needs review right now. New likely matches will appear here after indexing.
+            Nothing needs review right now. New unnamed clusters and likely matches will appear here
+            after indexing.
           </p>
         </div>
 

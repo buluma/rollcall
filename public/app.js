@@ -71,6 +71,9 @@ const duplicateSuggestionsList = document.getElementById('duplicate-suggestions-
 const reviewEmptyState = document.getElementById('review-empty-state');
 const reviewRefreshBtn = document.getElementById('review-refresh-btn');
 const reviewCount = document.getElementById('review-count');
+const reviewUnknownSection = document.getElementById('review-unknown-section');
+const reviewUnknownHeading = document.getElementById('review-unknown-heading');
+const reviewUnknownGrid = document.getElementById('review-unknown-grid');
 const mediaGrid = document.getElementById('media-grid');
 const mediaEmptyState = document.getElementById('media-empty-state');
 const mediaTagListEl = document.getElementById('media-tag-list');
@@ -142,6 +145,7 @@ let personsTotal = 0;
 let unknownPersons = [];
 let unknownPersonsOffset = 0;
 let unknownPersonsTotal = 0;
+let duplicateSuggestions = [];
 let allPersonNames = [];
 let searchTerm = '';
 let searchDebounce = null;
@@ -431,6 +435,15 @@ function renderUnknownPersons() {
     'aria-label',
     `${unknownPersonsTotal} unknown ${unknownPersonsTotal === 1 ? 'person' : 'people'}`,
   );
+  renderReviewUnknownPeople();
+}
+
+function renderReviewUnknownPeople() {
+  reviewUnknownGrid.innerHTML = '';
+  reviewUnknownSection.hidden = unknownPersons.length === 0;
+  reviewUnknownHeading.textContent = `Unknown people (${unknownPersonsTotal})`;
+  unknownPersons.forEach((person) => reviewUnknownGrid.appendChild(renderPersonCard(person)));
+  renderReviewQueueState();
 }
 
 unknownLoadMoreBtn.addEventListener('click', () => refreshUnknownPersons(false));
@@ -514,16 +527,11 @@ async function loadDuplicateSuggestions() {
 }
 
 function renderDuplicateSuggestions(suggestions) {
+  duplicateSuggestions = suggestions;
   const visible = suggestions;
   duplicateSuggestionsList.innerHTML = '';
   duplicateSuggestionsSection.hidden = visible.length === 0;
-  reviewEmptyState.hidden = visible.length !== 0;
-  reviewCount.hidden = visible.length === 0;
-  reviewCount.textContent = String(visible.length);
-  reviewCount.setAttribute(
-    'aria-label',
-    `${visible.length} possible duplicate${visible.length === 1 ? '' : 's'} to review`,
-  );
+  renderReviewQueueState();
 
   for (const s of visible) {
     const row = document.createElement('div');
@@ -580,6 +588,17 @@ function renderDuplicateSuggestions(suggestions) {
     row.append(imgA, imgB, names, confidence, mergeA, mergeB, dismissBtn);
     duplicateSuggestionsList.appendChild(row);
   }
+}
+
+function renderReviewQueueState() {
+  const total = unknownPersonsTotal + duplicateSuggestions.length;
+  reviewEmptyState.hidden = total !== 0;
+  reviewCount.hidden = total === 0;
+  reviewCount.textContent = String(total);
+  reviewCount.setAttribute(
+    'aria-label',
+    `${total} quality-review ${total === 1 ? 'item' : 'items'}`,
+  );
 }
 
 function renderPersons() {
@@ -1250,7 +1269,7 @@ function switchTab(tab) {
   } else if (tab === 'unknown') {
     loader = refreshUnknownPersons(true);
   } else if (tab === 'review') {
-    loader = loadDuplicateSuggestions();
+    loader = Promise.all([loadDuplicateSuggestions(), refreshUnknownPersons(true)]);
   } else if (tab === 'photos') {
     loader = refreshMedia(true);
   } else if (tab === 'favorites') {

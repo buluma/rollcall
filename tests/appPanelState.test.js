@@ -192,6 +192,8 @@ describe('unknown people inbox', () => {
     expect(elements['unknown-count'].hidden).toBe(false);
     expect(elements['unknown-count'].textContent).toBe('1');
     expect(elements['unknown-empty-state'].hidden).toBe(true);
+    expect(elements['review-unknown-section'].hidden).toBe(false);
+    expect(elements['review-unknown-grid'].children).toHaveLength(1);
   });
 });
 
