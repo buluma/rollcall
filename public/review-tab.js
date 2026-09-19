@@ -1,5 +1,8 @@
 'use strict';
 
-/* global reviewRefreshBtn, loadDuplicateSuggestions */
+/* global reviewRefreshBtn, loadDuplicateSuggestions, refreshUnknownPersons */
 
-reviewRefreshBtn.addEventListener('click', loadDuplicateSuggestions);
+reviewRefreshBtn.addEventListener('click', () => {
+  loadDuplicateSuggestions();
+  refreshUnknownPersons(true);
+});

@@ -116,6 +116,39 @@ describe('GET /persons unknown-people filter', () => {
   });
 });
 
+describe('saved collections routes', () => {
+  test('lists, saves, and deletes query-based collections', async () => {
+    let collections = [];
+    const app = buildApp(jest.fn(), {
+      getSavedCollections: () => collections,
+      saveCollection: (name, filters) => {
+        const collection = { id: 'collection_1', name, filters };
+        collections = [...collections, collection];
+        return collection;
+      },
+      deleteSavedCollection: (id) => {
+        const before = collections.length;
+        collections = collections.filter((collection) => collection.id !== id);
+        return collections.length !== before;
+      },
+    });
+
+    expect((await request(app).get('/api/media/collections')).body.collections).toEqual([]);
+    const created = await request(app)
+      .post('/api/media/collections')
+      .send({
+        name: 'Recent trips',
+        filters: { search: 'coast', tag: '#travel', coverage: 'faces', sort: 'date-desc' },
+      });
+    expect(created.status).toBe(201);
+    expect(created.body.collection.name).toBe('Recent trips');
+    expect((await request(app).get('/api/media/collections')).body.collections).toHaveLength(1);
+    expect((await request(app).delete('/api/media/collections/collection_1')).body).toEqual({
+      ok: true,
+    });
+  });
+});
+
 // Favorites routes
 describe('GET /favorites returns favorite media URLs', () => {
   test('returns empty favorites by default', async () => {

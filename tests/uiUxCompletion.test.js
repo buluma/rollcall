@@ -73,9 +73,7 @@ describe('UI/UX plan completion', () => {
     expect(elements['photo-search'].value).toBe('beach');
     expect(elements['media-sort'].value).toBe('name');
     expect(elements['media-grid'].dataset.density).toBe('compact');
-    expect(elements['review-count'].getAttribute('aria-label')).toBe(
-      '0 possible duplicates to review',
-    );
+    expect(elements['review-count'].getAttribute('aria-label')).toBe('0 quality-review items');
   });
 
   test('name sorting omits chronological rows and the date indicator', () => {
