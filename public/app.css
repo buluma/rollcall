@@ -450,6 +450,7 @@ button:disabled {
 #media-density,
 #overview-person-filter,
 #overview-type-filter,
+#person-media-view,
 #person-media-sort,
 #person-type-filter,
 #person-media-density {
@@ -534,6 +535,12 @@ button:disabled {
 
 .download-history-list li.failed {
   color: var(--danger);
+}
+
+/* Separates the unknown-people grid (and its load-more button) from the
+   duplicate suggestions card that follows it in the Review tab. */
+#review-unknown-section {
+  margin-bottom: 32px;
 }
 
 /* "Possible duplicates" nudge, backed by GET /api/media/duplicate-persons
