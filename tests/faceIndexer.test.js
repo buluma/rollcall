@@ -145,6 +145,57 @@ describe('saved collections during an index run', () => {
   });
 });
 
+describe('getPersons isUnidentified', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  let dataDir;
+  let originalDataDir;
+
+  beforeEach(() => {
+    originalDataDir = process.env.ROLLCALL_DATA_DIR;
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-unidentified-'));
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    jest.resetModules();
+  });
+
+  afterEach(() => {
+    if (originalDataDir === undefined) delete process.env.ROLLCALL_DATA_DIR;
+    else process.env.ROLLCALL_DATA_DIR = originalDataDir;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    jest.resetModules();
+  });
+
+  // A handle-keyed person is created with nameSource 'default' (its name is
+  // just the handle), but a known TikTok handle is a person's identity, so
+  // only clusters with no handle at all belong in the unknown inbox.
+  test('flags only handle-less, auto-named people as unidentified', () => {
+    const persons = [
+      { id: 'handle', name: '@alice', nameSource: 'default', identityHandle: 'alice' },
+      { id: 'merged', name: '@bob', nameSource: 'default', sourceHandles: ['bob'] },
+      { id: 'cluster', name: 'Person 3', nameSource: 'default', sourceHandles: [] },
+      { id: 'renamed', name: 'Person 5', nameSource: 'custom' },
+      { id: 'legacy', name: 'Person 7' },
+      { id: 'legacy-named', name: 'Carol' },
+    ];
+    fs.writeFileSync(
+      path.join(dataDir, 'rollcall-index.json'),
+      JSON.stringify({ version: 2, model: 'buffalo_l', dim: 512, persons, faces: [] }),
+    );
+    const indexer = require('../lib/faceIndexer');
+
+    const flags = Object.fromEntries(indexer.getPersons().map((p) => [p.id, p.isUnidentified]));
+    expect(flags).toEqual({
+      handle: false,
+      merged: false,
+      cluster: true,
+      renamed: false,
+      legacy: true,
+      'legacy-named': false,
+    });
+  });
+});
+
 describe('startup migration from face-people-indexer-branded data files', () => {
   const fs = require('fs');
   const os = require('os');
