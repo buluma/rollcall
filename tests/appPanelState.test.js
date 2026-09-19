@@ -145,6 +145,56 @@ describe('duplicate-suggestions review queue', () => {
   });
 });
 
+describe('unknown people inbox', () => {
+  it('renders generated-name people in its own queue and exposes the count in navigation', async () => {
+    const { sandbox, elements } = buildDomSandbox('index.html', {
+      fetch: (url) => {
+        if (String(url).startsWith('/api/media/persons?')) {
+          const isInbox = String(url).includes('unidentified=true');
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () =>
+              isInbox
+                ? {
+                    persons: [
+                      {
+                        id: 'p1',
+                        name: 'Person 1',
+                        faceUrl: null,
+                        count: 3,
+                        confidence: 0.8,
+                      },
+                    ],
+                    total: 1,
+                  }
+                : { persons: [], total: 0 },
+          });
+        }
+        return Promise.reject(new Error(`fetch not stubbed for ${url}`));
+      },
+    });
+    loadScripts(
+      sandbox,
+      'common.js',
+      'lightbox.js',
+      'app.js',
+      'photos-tab.js',
+      'add-media.js',
+      'people-tab.js',
+      'review-tab.js',
+    );
+    await flush();
+    await flush();
+    await flush();
+
+    expect(elements['unknown-persons-grid'].children).toHaveLength(1);
+    expect(elements['unknown-count'].hidden).toBe(false);
+    expect(elements['unknown-count'].textContent).toBe('1');
+    expect(elements['unknown-empty-state'].hidden).toBe(true);
+  });
+});
+
 describe('download-history toggle', () => {
   it('fetches only on the opening transition, not on close', async () => {
     const { sandbox, elements, resolveFetch } = setUpAppPage([DOWNLOAD_HISTORY_URL]);

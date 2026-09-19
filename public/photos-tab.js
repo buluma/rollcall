@@ -1,5 +1,7 @@
 'use strict';
 
+/* global refreshUnknownPersons */
+
 /* global mediaLoadMoreBtn, photoSearchInput, mediaSortSelect, mediaDensitySelect */
 /* global mediaGrid, mediaEmptyState, mediaTagListEl, mediaTagFilterEl */
 /* global mediaCoverageFilterEl, mediaDateIndicatorEl */
@@ -631,6 +633,7 @@ async function bulkDeleteSelectedMedia() {
     await refreshMedia();
     if (activeTab === 'favorites') await refreshFavMedia(true);
     await refreshPersons();
+    await refreshUnknownPersons();
     if (failedUrls.length) {
       showToast(
         `${failedUrls.length} file${failedUrls.length === 1 ? '' : 's'} could not be deleted and remain selected.`,

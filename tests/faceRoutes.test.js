@@ -90,6 +90,32 @@ describe('POST /index-faces does not drop a batch when buildIndex reports busy',
   });
 });
 
+describe('GET /persons unknown-people filter', () => {
+  test('returns only people whose generated-name provenance is unidentified', async () => {
+    const app = buildApp(jest.fn(), {
+      getPersons: () => [
+        { id: 'p1', name: 'Person 1', count: 4, isUnidentified: true },
+        // A custom literal "Person 5" must remain out of the inbox.
+        { id: 'p2', name: 'Person 5', count: 3, isUnidentified: false },
+        { id: 'p3', name: 'Alice', count: 2, isUnidentified: false },
+      ],
+    });
+
+    const res = await request(app).get('/api/media/persons?unidentified=true&sort=count');
+
+    expect(res.status).toBe(200);
+    expect(res.body.persons.map((person) => person.id)).toEqual(['p1']);
+    expect(res.body.total).toBe(1);
+  });
+
+  test('rejects an invalid unknown-people filter value', async () => {
+    const res = await request(buildApp(jest.fn())).get('/api/media/persons?unidentified=yes');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/unidentified/);
+  });
+});
+
 // Favorites routes
 describe('GET /favorites returns favorite media URLs', () => {
   test('returns empty favorites by default', async () => {

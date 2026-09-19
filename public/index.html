@@ -51,6 +51,24 @@
           ></span>
           <span class="sidebar-label">People</span>
         </button>
+        <button class="sidebar-item" data-tab="unknown" title="Name or merge auto-labelled people">
+          <span class="sidebar-icon" aria-hidden="true"
+            ><svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 20c0-4 4-6 8-6s8 2 8 6" />
+              <path d="M19 4v4M17 6h4" /></svg
+          ></span>
+          <span class="sidebar-label"
+            >Unknown <span id="unknown-count" class="sidebar-count" aria-live="polite" hidden></span
+          ></span>
+        </button>
         <button class="sidebar-item" data-tab="review" title="Review possible duplicate people">
           <span class="sidebar-icon" aria-hidden="true"
             ><svg
@@ -223,6 +241,20 @@
             No persons indexed yet. Add media from the Library tab.
           </p>
           <button id="persons-load-more" class="load-more" hidden>Load more persons</button>
+        </div>
+
+        <div class="tab-content" id="tab-unknown">
+          <section class="review-header">
+            <div>
+              <h2>Unknown people</h2>
+              <p>Name each person or merge them into someone you already know.</p>
+            </div>
+          </section>
+          <section id="unknown-persons-grid" class="persons-grid" aria-live="polite"></section>
+          <p id="unknown-empty-state" class="empty-state" hidden>
+            Everyone is named. Newly detected, auto-labelled people will appear here.
+          </p>
+          <button id="unknown-load-more" class="load-more" hidden>Load more unknown people</button>
         </div>
 
         <div class="tab-content" id="tab-review">
