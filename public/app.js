@@ -6,6 +6,7 @@
 /* global loadFollowingIfNeeded */
 /* global refreshMedia, setTagFilter, updateMediaDateIndicator */
 /* global startOverview, stopOverview, overviewIsPlaying */
+/* global loadMaintenanceStatus */
 /* exported dupScanBtn, dupScanStatusEl, dupBulkDeleteBtn */
 /* exported dupGroupsEl, dupEmptyState, dupBulkBarEl, dupBulkCountEl */
 /* exported savedCollectionSelect, saveCollectionBtn, deleteCollectionBtn */
@@ -1278,6 +1279,8 @@ function switchTab(tab) {
     loader = loadAlbums();
   } else if (tab === 'duplicates') {
     loader = loadDuplicateScanStatus();
+  } else if (tab === 'maintenance') {
+    loader = loadMaintenanceStatus();
   } else if (tab === 'following') {
     loader = loadFollowingIfNeeded();
   } else if (tab === 'overview') {
@@ -1320,6 +1323,7 @@ function switchTab(tab) {
       'albums',
       'favorites',
       'duplicates',
+      'maintenance',
       'following',
       'overview',
     ].includes(requestedTab)
