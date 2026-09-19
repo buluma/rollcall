@@ -90,6 +90,65 @@ describe('POST /index-faces does not drop a batch when buildIndex reports busy',
   });
 });
 
+describe('GET /persons unknown-people filter', () => {
+  test('returns only people whose generated-name provenance is unidentified', async () => {
+    const app = buildApp(jest.fn(), {
+      getPersons: () => [
+        { id: 'p1', name: 'Person 1', count: 4, isUnidentified: true },
+        // A custom literal "Person 5" must remain out of the inbox.
+        { id: 'p2', name: 'Person 5', count: 3, isUnidentified: false },
+        { id: 'p3', name: 'Alice', count: 2, isUnidentified: false },
+      ],
+    });
+
+    const res = await request(app).get('/api/media/persons?unidentified=true&sort=count');
+
+    expect(res.status).toBe(200);
+    expect(res.body.persons.map((person) => person.id)).toEqual(['p1']);
+    expect(res.body.total).toBe(1);
+  });
+
+  test('rejects an invalid unknown-people filter value', async () => {
+    const res = await request(buildApp(jest.fn())).get('/api/media/persons?unidentified=yes');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/unidentified/);
+  });
+});
+
+describe('saved collections routes', () => {
+  test('lists, saves, and deletes query-based collections', async () => {
+    let collections = [];
+    const app = buildApp(jest.fn(), {
+      getSavedCollections: () => collections,
+      saveCollection: (name, filters) => {
+        const collection = { id: 'collection_1', name, filters };
+        collections = [...collections, collection];
+        return collection;
+      },
+      deleteSavedCollection: (id) => {
+        const before = collections.length;
+        collections = collections.filter((collection) => collection.id !== id);
+        return collections.length !== before;
+      },
+    });
+
+    expect((await request(app).get('/api/media/collections')).body.collections).toEqual([]);
+    const created = await request(app)
+      .post('/api/media/collections')
+      .send({
+        name: 'Recent trips',
+        filters: { search: 'coast', tag: '#travel', coverage: 'faces', sort: 'date-desc' },
+      });
+    expect(created.status).toBe(201);
+    expect(created.body.collection.name).toBe('Recent trips');
+    expect((await request(app).get('/api/media/collections')).body.collections).toHaveLength(1);
+    expect((await request(app).delete('/api/media/collections/collection_1')).body).toEqual({
+      ok: true,
+    });
+  });
+});
+
 // Favorites routes
 describe('GET /favorites returns favorite media URLs', () => {
   test('returns empty favorites by default', async () => {

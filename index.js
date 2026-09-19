@@ -23,5 +23,8 @@ module.exports = {
   toggleFavorite: faceIndexer.toggleFavorite,
   isFavorite: faceIndexer.isFavorite,
   getFavoriteMedia: faceIndexer.getFavoriteMedia,
+  getSavedCollections: faceIndexer.getSavedCollections,
+  saveCollection: faceIndexer.saveCollection,
+  deleteSavedCollection: faceIndexer.deleteSavedCollection,
   deleteMediaFiles: faceIndexer.deleteMediaFiles,
 };

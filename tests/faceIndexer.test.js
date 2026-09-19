@@ -55,6 +55,96 @@ describe('computeFaceQualityScore', () => {
   });
 });
 
+describe('saved collections', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  let dataDir;
+  let originalDataDir;
+
+  beforeEach(() => {
+    originalDataDir = process.env.ROLLCALL_DATA_DIR;
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-collections-'));
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    jest.resetModules();
+  });
+
+  afterEach(() => {
+    if (originalDataDir === undefined) delete process.env.ROLLCALL_DATA_DIR;
+    else process.env.ROLLCALL_DATA_DIR = originalDataDir;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    jest.resetModules();
+  });
+
+  test('persists query criteria and removes a collection by id', () => {
+    const indexer = require('../lib/faceIndexer');
+    const collection = indexer.saveCollection('Trip faces', {
+      search: 'coast',
+      tag: '#travel',
+      coverage: 'faces',
+      sort: 'date-desc',
+    });
+
+    expect(collection).toMatchObject({ name: 'Trip faces', filters: { tag: '#travel' } });
+    expect(indexer.getSavedCollections()).toEqual([collection]);
+    expect(indexer.deleteSavedCollection(collection.id)).toBe(true);
+    expect(indexer.getSavedCollections()).toEqual([]);
+  });
+});
+
+describe('saved collections during an index run', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+
+  let mediaDir;
+  let dataDir;
+  let origEnv;
+
+  beforeEach(() => {
+    origEnv = { ...process.env };
+    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-coll-media-'));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-coll-data-'));
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    jest.resetModules();
+  });
+
+  afterEach(() => {
+    process.env = origEnv;
+    fs.rmSync(mediaDir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  // buildIndex() re-reads the index after detection, then awaits the sidecar
+  // again while clustering; a collection saved or deleted in that window
+  // must not be overwritten by the final save.
+  test('a collection saved and one deleted mid-cluster both survive the commit', async () => {
+    fs.writeFileSync(path.join(mediaDir, 'photo.jpg'), 'bytes');
+    const faceSidecar = require('../lib/faceSidecarClient');
+    const faceIndexer = require('../lib/faceIndexer');
+    const doomed = faceIndexer.saveCollection('Doomed', { search: 'a' });
+    let created;
+    // Unmocked, health() hits ROLLCALL_SIDECAR_URL, so the run only reaches
+    // clustering on a machine that happens to have a sidecar running.
+    faceSidecar.health = jest.fn().mockResolvedValue({ ok: true });
+    faceSidecar.detectFaces = jest.fn().mockResolvedValue({
+      ok: true,
+      faces: [{ x: 100, y: 150, w: 120, h: 160, score: 0.9, embedding: new Array(512).fill(0.1) }],
+    });
+    faceSidecar.clusterFaces = jest.fn().mockImplementation(async () => {
+      created = faceIndexer.saveCollection('Created mid-cluster', { search: 'b' });
+      faceIndexer.deleteSavedCollection(doomed.id);
+      return { ok: true, clusters: [], noise: [0] };
+    });
+
+    await faceIndexer.buildIndex([{ url: '/media-files/photo.jpg', type: 'image' }]);
+
+    expect(faceSidecar.clusterFaces).toHaveBeenCalled();
+    expect(faceIndexer.getSavedCollections().map((c) => c.id)).toEqual([created.id]);
+  });
+});
+
 describe('startup migration from face-people-indexer-branded data files', () => {
   const fs = require('fs');
   const os = require('os');

@@ -8,6 +8,7 @@ const errorEl = document.getElementById('person-error');
 const tagListEl = document.getElementById('person-tag-list');
 const tagFilterEl = document.getElementById('person-tag-filter');
 const gridEl = document.getElementById('person-media-grid');
+const mediaViewSelect = document.getElementById('person-media-view');
 const mediaSortSelect = document.getElementById('person-media-sort');
 const typeFilterSelect = document.getElementById('person-type-filter');
 const mediaDensitySelect = document.getElementById('person-media-density');
@@ -65,6 +66,7 @@ let selectedUrls = new Set();
 let mediaSort = 'date-desc';
 let typeFilter = null;
 let mediaDensity = 'standard';
+let mediaView = 'timeline';
 
 function restorePersonBrowseState() {
   const state = readBrowseContext();
@@ -83,6 +85,10 @@ function restorePersonBrowseState() {
   mediaSortSelect.value = mediaSort;
   typeFilterSelect.value = typeFilter || '';
   mediaDensitySelect.value = mediaDensity;
+  mediaView = ['timeline', 'grid'].includes(state.personMediaView)
+    ? state.personMediaView
+    : 'timeline';
+  mediaViewSelect.value = mediaView;
   gridEl.dataset.density = mediaDensity;
   backLink.href = '/?restore=1';
 }
@@ -94,6 +100,7 @@ function savePersonBrowseState() {
     personMediaSort: mediaSort,
     personTypeFilter: typeFilter,
     personMediaDensity: mediaDensity,
+    personMediaView: mediaView,
   });
 }
 
@@ -662,12 +669,33 @@ function renderGrid() {
     : typeFilter
       ? 'No media matches the selected type filter.'
       : 'No media found for this person.';
+  let previousMonth = null;
   for (const file of visibleFiles) {
+    // A person timeline groups their existing chronological media without
+    // altering the underlying sort/filter semantics. Filename order has no
+    // meaningful temporal grouping, so it remains a plain grid.
+    const month =
+      mediaView === 'timeline' && mediaSort !== 'name' ? timelineMonth(file.createdAt) : null;
+    if (month && month !== previousMonth) {
+      const heading = document.createElement('div');
+      heading.className = 'media-date-header';
+      heading.textContent = month;
+      gridEl.appendChild(heading);
+      previousMonth = month;
+    }
     gridEl.appendChild(renderMediaCard(file));
   }
   renderTagListBar();
   renderTagFilterBar();
   updateBulkBar();
+}
+
+function timelineMonth(createdAt) {
+  const timestamp = Number(createdAt);
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
+  return new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(
+    new Date(timestamp * 1000),
+  );
 }
 
 // Same select-mode pattern as app.js's Library tab (see setMediaSelectMode/
@@ -1231,6 +1259,11 @@ mediaDensitySelect.addEventListener('change', () => {
   mediaDensity = mediaDensitySelect.value;
   gridEl.dataset.density = mediaDensity;
   savePersonBrowseState();
+});
+mediaViewSelect.addEventListener('change', () => {
+  mediaView = mediaViewSelect.value;
+  savePersonBrowseState();
+  renderGrid();
 });
 
 // "/" jumps to the People tab's search box (see app.js) — this page has

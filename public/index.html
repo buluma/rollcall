@@ -51,6 +51,24 @@
           ></span>
           <span class="sidebar-label">People</span>
         </button>
+        <button class="sidebar-item" data-tab="unknown" title="Name or merge auto-labelled people">
+          <span class="sidebar-icon" aria-hidden="true"
+            ><svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 20c0-4 4-6 8-6s8 2 8 6" />
+              <path d="M19 4v4M17 6h4" /></svg
+          ></span>
+          <span class="sidebar-label"
+            >Unknown <span id="unknown-count" class="sidebar-count" aria-live="polite" hidden></span
+          ></span>
+        </button>
         <button class="sidebar-item" data-tab="review" title="Review possible duplicate people">
           <span class="sidebar-icon" aria-hidden="true"
             ><svg
@@ -131,6 +149,14 @@
               <path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg
           ></span>
           <span class="sidebar-label">Duplicates</span>
+        </button>
+        <button class="sidebar-item" data-tab="maintenance" title="View maintenance job status">
+          <span class="sidebar-icon" aria-hidden="true"
+            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
+              <circle cx="12" cy="12" r="4" /></svg
+          ></span>
+          <span class="sidebar-label">Maintenance</span>
         </button>
         <button
           class="sidebar-item"
@@ -225,20 +251,69 @@
           <button id="persons-load-more" class="load-more" hidden>Load more persons</button>
         </div>
 
+        <div class="tab-content" id="tab-unknown">
+          <section class="review-header">
+            <div>
+              <h2>Unknown people</h2>
+              <p>Name each person or merge them into someone you already know.</p>
+            </div>
+          </section>
+          <section id="unknown-persons-grid" class="persons-grid" aria-live="polite"></section>
+          <p id="unknown-empty-state" class="empty-state" hidden>
+            Everyone is named. Newly detected, auto-labelled people will appear here.
+          </p>
+          <button id="unknown-load-more" class="load-more" hidden>Load more unknown people</button>
+        </div>
+
         <div class="tab-content" id="tab-review">
           <section class="review-header">
             <div>
-              <h2>Review people</h2>
-              <p>Check likely duplicate people before they become harder to untangle.</p>
+              <h2>Quality review</h2>
+              <p>
+                Resolve unnamed clusters and likely duplicate people before they become harder to
+                untangle.
+              </p>
             </div>
             <button id="review-refresh-btn" type="button">Refresh suggestions</button>
           </section>
+          <section id="review-unknown-section" class="review-unknown-section" hidden>
+            <h3 id="review-unknown-heading">Unknown people</h3>
+            <p>Give a cluster a name or merge it into someone you already know.</p>
+            <div id="review-unknown-grid" class="persons-grid"></div>
+            <button id="review-unknown-load-more" class="load-more" hidden>
+              Load more unknown people
+            </button>
+          </section>
           <section id="duplicate-suggestions" class="duplicate-suggestions" aria-live="polite">
+            <h3>Possible duplicate people</h3>
             <div id="duplicate-suggestions-list"></div>
           </section>
           <p id="review-empty-state" class="empty-state" hidden>
-            Nothing needs review right now. New likely matches will appear here after indexing.
+            Nothing needs review right now. New unnamed clusters and likely matches will appear here
+            after indexing.
           </p>
+        </div>
+
+        <div class="tab-content" id="tab-maintenance">
+          <section class="review-header">
+            <div>
+              <h2>Maintenance</h2>
+              <p>Monitor Rollcall jobs and run recurring work from your external scheduler.</p>
+            </div>
+            <button id="maintenance-refresh-btn" type="button">Refresh status</button>
+          </section>
+          <section id="maintenance-jobs" class="duplicate-suggestions" aria-live="polite"></section>
+          <section class="review-unknown-section">
+            <h3>Suggested external schedule</h3>
+            <p>
+              Run favorites every 6 hours and refresh metadata daily. Rollcall does not schedule
+              these jobs internally, avoiding duplicate work when multiple instances run. When
+              <code>INDEXER_AUTH_TOKEN</code> is set, include an <code>X-Indexer-Token</code> header
+              on each call.
+            </p>
+            <code>POST /tiktok/download-favorites</code><br />
+            <code>POST /tiktok/refresh-meta</code>
+          </section>
         </div>
 
         <div class="tab-content" id="tab-photos">
@@ -264,6 +339,17 @@
                 <option value="standard" selected>Standard</option>
                 <option value="comfortable">Comfortable</option>
               </select>
+              <select id="saved-collection" aria-label="Open a saved collection">
+                <option value="">Saved collections</option>
+              </select>
+              <button
+                id="save-collection-btn"
+                type="button"
+                title="Save the current Library filters"
+              >
+                Save collection
+              </button>
+              <button id="delete-collection-btn" type="button" hidden>Delete collection</button>
             </div>
             <div class="tab-toolbar-right">
               <button id="media-select-toggle" class="select-toggle" aria-pressed="false">
@@ -548,6 +634,7 @@
     <script src="/people-tab.js"></script>
     <script src="/photos-tab.js"></script>
     <script src="/review-tab.js"></script>
+    <script src="/maintenance-tab.js"></script>
     <script src="/duplicates-tab.js"></script>
     <script src="/favorites-tab.js"></script>
     <script src="/following-tab.js"></script>

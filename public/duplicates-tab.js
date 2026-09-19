@@ -1,5 +1,7 @@
 'use strict';
 
+/* global refreshUnknownPersons */
+
 /* global dupScanBtn, dupScanStatusEl, dupBulkDeleteBtn */
 /* global wireHoverPlay, fetchJson, partitionBatchDeleteResult, showToast */
 /* global refreshCoverage, refreshMedia, refreshFavMedia, refreshPersons, activeTab */
@@ -275,6 +277,7 @@ async function deleteDuplicateFile(url, group) {
     await refreshMedia();
     if (activeTab === 'favorites') await refreshFavMedia(true);
     await refreshPersons();
+    await refreshUnknownPersons();
   } catch (err) {
     showToast(`Delete failed: ${err.message}`, 'error');
   }
@@ -309,6 +312,7 @@ async function bulkDeleteSelectedDuplicates() {
     await refreshMedia();
     if (activeTab === 'favorites') await refreshFavMedia(true);
     await refreshPersons();
+    await refreshUnknownPersons();
     if (failedUrls.length) {
       showToast(
         `${failedUrls.length} file${failedUrls.length === 1 ? '' : 's'} could not be deleted and remain selected.`,
