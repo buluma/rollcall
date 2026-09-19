@@ -197,6 +197,49 @@ describe('unknown people inbox', () => {
   });
 });
 
+const unknownPersonsUrl = (offset) =>
+  `/api/media/persons?limit=60&offset=${offset}&unidentified=true&sort=count`;
+
+describe('unknown people pagination and refresh ordering', () => {
+  it('lets the Review tab load further pages and disables load-more while one is pending', async () => {
+    const { elements, resolveFetch } = setUpAppPage([unknownPersonsUrl(0), unknownPersonsUrl(1)]);
+    await flush();
+    resolveFetch(unknownPersonsUrl(0), { persons: [person('p1', 'Person 1', 3)], total: 2 });
+    await flush();
+    await flush();
+
+    expect(elements['review-unknown-load-more'].hidden).toBe(false);
+    elements['review-unknown-load-more'].fireEvent('click');
+    expect(elements['review-unknown-load-more'].disabled).toBe(true);
+    expect(elements['unknown-load-more'].disabled).toBe(true);
+
+    resolveFetch(unknownPersonsUrl(1), { persons: [person('p2', 'Person 2', 2)], total: 2 });
+    await flush();
+    await flush();
+
+    expect(elements['review-unknown-grid'].children).toHaveLength(2);
+    expect(elements['review-unknown-load-more'].hidden).toBe(true);
+    expect(elements['review-unknown-load-more'].disabled).toBe(false);
+  });
+
+  it('ignores a stale refresh that resolves after a newer one', async () => {
+    const { sandbox, elements, resolveFetch, resolveFetchAt } = setUpAppPage([
+      unknownPersonsUrl(0),
+    ]);
+    await flush();
+    const newer = sandbox.refreshUnknownPersons(true);
+    // index 1 is the newer call (init's own refresh is still pending at 0).
+    resolveFetchAt(unknownPersonsUrl(0), 1, { persons: [person('new', 'New', 1)], total: 1 });
+    await newer;
+    resolveFetch(unknownPersonsUrl(0), { persons: [person('old', 'Old', 1)], total: 5 });
+    await flush();
+    await flush();
+
+    expect(elements['unknown-persons-grid'].children).toHaveLength(1);
+    expect(elements['unknown-count'].textContent).toBe('1');
+  });
+});
+
 describe('download-history toggle', () => {
   it('fetches only on the opening transition, not on close', async () => {
     const { sandbox, elements, resolveFetch } = setUpAppPage([DOWNLOAD_HISTORY_URL]);

@@ -475,6 +475,9 @@ button:disabled {
 .download-status.success {
   color: var(--accent);
 }
+.maintenance-error {
+  color: var(--danger);
+}
 
 /* Determinate progress for "Download profile" — polled from GET
    /tiktok/download-profile/status while the request that triggered it is
