@@ -6,6 +6,7 @@
 /* global loadFollowingIfNeeded */
 /* global refreshMedia, setTagFilter, updateMediaDateIndicator */
 /* global startOverview, stopOverview, overviewIsPlaying */
+/* global loadMaintenanceStatus */
 /* exported dupScanBtn, dupScanStatusEl, dupBulkDeleteBtn */
 /* exported dupGroupsEl, dupEmptyState, dupBulkBarEl, dupBulkCountEl */
 /* exported savedCollectionSelect, saveCollectionBtn, deleteCollectionBtn */
@@ -71,6 +72,10 @@ const duplicateSuggestionsList = document.getElementById('duplicate-suggestions-
 const reviewEmptyState = document.getElementById('review-empty-state');
 const reviewRefreshBtn = document.getElementById('review-refresh-btn');
 const reviewCount = document.getElementById('review-count');
+const reviewUnknownSection = document.getElementById('review-unknown-section');
+const reviewUnknownHeading = document.getElementById('review-unknown-heading');
+const reviewUnknownGrid = document.getElementById('review-unknown-grid');
+const reviewUnknownLoadMoreBtn = document.getElementById('review-unknown-load-more');
 const mediaGrid = document.getElementById('media-grid');
 const mediaEmptyState = document.getElementById('media-empty-state');
 const mediaTagListEl = document.getElementById('media-tag-list');
@@ -142,6 +147,8 @@ let personsTotal = 0;
 let unknownPersons = [];
 let unknownPersonsOffset = 0;
 let unknownPersonsTotal = 0;
+let unknownPersonsRequestId = 0;
+let duplicateSuggestions = [];
 let allPersonNames = [];
 let searchTerm = '';
 let searchDebounce = null;
@@ -398,20 +405,32 @@ async function refreshPersons(reset = true) {
 // that distinction so custom names and legacy index records stay correct.
 async function refreshUnknownPersons(reset = true) {
   const offset = reset ? 0 : unknownPersonsOffset;
+  const requestId = ++unknownPersonsRequestId;
+  unknownLoadMoreBtn.disabled = true;
+  reviewUnknownLoadMoreBtn.disabled = true;
   try {
     const data = await fetchJson(
       `/api/media/persons?limit=${PAGE_SIZE}&offset=${offset}&unidentified=true&sort=count`,
     );
+    // A newer refresh (e.g. a rename's reset) supersedes this one; applying
+    // its page would append to, or advance the offset of, the wrong list.
+    if (requestId !== unknownPersonsRequestId) return;
     unknownPersons = reset ? data.persons || [] : unknownPersons.concat(data.persons || []);
     unknownPersonsOffset = offset + (data.persons || []).length;
     unknownPersonsTotal = typeof data.total === 'number' ? data.total : unknownPersons.length;
     renderUnknownPersons();
   } catch (err) {
+    if (requestId !== unknownPersonsRequestId) return;
     // A failed inbox refresh must not erase a previously rendered queue.
     if (!unknownPersons.length) {
       unknownPersonsGrid.setAttribute('aria-busy', 'false');
       unknownEmptyState.hidden = false;
       unknownEmptyState.textContent = `Could not load unknown people: ${err.message}`;
+    }
+  } finally {
+    if (requestId === unknownPersonsRequestId) {
+      unknownLoadMoreBtn.disabled = false;
+      reviewUnknownLoadMoreBtn.disabled = false;
     }
   }
 }
@@ -431,9 +450,20 @@ function renderUnknownPersons() {
     'aria-label',
     `${unknownPersonsTotal} unknown ${unknownPersonsTotal === 1 ? 'person' : 'people'}`,
   );
+  renderReviewUnknownPeople();
+}
+
+function renderReviewUnknownPeople() {
+  reviewUnknownGrid.innerHTML = '';
+  reviewUnknownSection.hidden = unknownPersons.length === 0;
+  reviewUnknownHeading.textContent = `Unknown people (${unknownPersonsTotal})`;
+  unknownPersons.forEach((person) => reviewUnknownGrid.appendChild(renderPersonCard(person)));
+  reviewUnknownLoadMoreBtn.hidden = unknownPersonsOffset >= unknownPersonsTotal;
+  renderReviewQueueState();
 }
 
 unknownLoadMoreBtn.addEventListener('click', () => refreshUnknownPersons(false));
+reviewUnknownLoadMoreBtn.addEventListener('click', () => refreshUnknownPersons(false));
 
 let personNamesRequestId = 0;
 
@@ -514,16 +544,11 @@ async function loadDuplicateSuggestions() {
 }
 
 function renderDuplicateSuggestions(suggestions) {
+  duplicateSuggestions = suggestions;
   const visible = suggestions;
   duplicateSuggestionsList.innerHTML = '';
   duplicateSuggestionsSection.hidden = visible.length === 0;
-  reviewEmptyState.hidden = visible.length !== 0;
-  reviewCount.hidden = visible.length === 0;
-  reviewCount.textContent = String(visible.length);
-  reviewCount.setAttribute(
-    'aria-label',
-    `${visible.length} possible duplicate${visible.length === 1 ? '' : 's'} to review`,
-  );
+  renderReviewQueueState();
 
   for (const s of visible) {
     const row = document.createElement('div');
@@ -580,6 +605,17 @@ function renderDuplicateSuggestions(suggestions) {
     row.append(imgA, imgB, names, confidence, mergeA, mergeB, dismissBtn);
     duplicateSuggestionsList.appendChild(row);
   }
+}
+
+function renderReviewQueueState() {
+  const total = unknownPersonsTotal + duplicateSuggestions.length;
+  reviewEmptyState.hidden = total !== 0;
+  reviewCount.hidden = total === 0;
+  reviewCount.textContent = String(total);
+  reviewCount.setAttribute(
+    'aria-label',
+    `${total} quality-review ${total === 1 ? 'item' : 'items'}`,
+  );
 }
 
 function renderPersons() {
@@ -1250,7 +1286,7 @@ function switchTab(tab) {
   } else if (tab === 'unknown') {
     loader = refreshUnknownPersons(true);
   } else if (tab === 'review') {
-    loader = loadDuplicateSuggestions();
+    loader = Promise.all([loadDuplicateSuggestions(), refreshUnknownPersons(true)]);
   } else if (tab === 'photos') {
     loader = refreshMedia(true);
   } else if (tab === 'favorites') {
@@ -1259,6 +1295,8 @@ function switchTab(tab) {
     loader = loadAlbums();
   } else if (tab === 'duplicates') {
     loader = loadDuplicateScanStatus();
+  } else if (tab === 'maintenance') {
+    loader = loadMaintenanceStatus();
   } else if (tab === 'following') {
     loader = loadFollowingIfNeeded();
   } else if (tab === 'overview') {
@@ -1301,6 +1339,7 @@ function switchTab(tab) {
       'albums',
       'favorites',
       'duplicates',
+      'maintenance',
       'following',
       'overview',
     ].includes(requestedTab)
