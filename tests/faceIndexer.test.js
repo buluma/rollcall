@@ -125,6 +125,9 @@ describe('saved collections during an index run', () => {
     const faceIndexer = require('../lib/faceIndexer');
     const doomed = faceIndexer.saveCollection('Doomed', { search: 'a' });
     let created;
+    // Unmocked, health() hits ROLLCALL_SIDECAR_URL, so the run only reaches
+    // clustering on a machine that happens to have a sidecar running.
+    faceSidecar.health = jest.fn().mockResolvedValue({ ok: true });
     faceSidecar.detectFaces = jest.fn().mockResolvedValue({
       ok: true,
       faces: [{ x: 100, y: 150, w: 120, h: 160, score: 0.9, embedding: new Array(512).fill(0.1) }],
