@@ -58,7 +58,7 @@ describe('UI/UX plan completion', () => {
         activeTab: 'photos',
         searchTerm: 'alice',
         hideSingles: false,
-        personsSort: '',
+        personsSort: 'latest',
         photoSearchTerm: 'beach',
         mediaCoverageFilter: 'faces',
         mediaSort: 'name',
@@ -70,6 +70,7 @@ describe('UI/UX plan completion', () => {
 
     expect(elements.search.value).toBe('alice');
     expect(elements['hide-singles'].checked).toBe(false);
+    expect(elements['persons-sort'].value).toBe('latest');
     expect(elements['photo-search'].value).toBe('beach');
     expect(elements['media-sort'].value).toBe('name');
     expect(elements['media-grid'].dataset.density).toBe('compact');

@@ -279,6 +279,36 @@ describe('standalone server', () => {
     expect(invalid.status).toBe(400);
   });
 
+  it('/api/media/persons?sort=latest orders by newest attached media', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    fs.writeFileSync(path.join(mediaDir, 'older.jpg'), 'older');
+    fs.writeFileSync(path.join(mediaDir, 'newer.jpg'), 'newer');
+    fs.utimesSync(path.join(mediaDir, 'older.jpg'), 100, 100);
+    fs.utimesSync(path.join(mediaDir, 'newer.jpg'), 200, 200);
+    fs.writeFileSync(
+      path.join(dataDir, 'rollcall-index.json'),
+      JSON.stringify({
+        version: 2,
+        model: 'buffalo_l',
+        dim: 512,
+        indexed: [],
+        indexedUrls: [],
+        faces: [],
+        persons: [
+          { id: 'p1', name: 'Older', faceCount: 10, mediaUrls: ['/media-files/older.jpg'] },
+          { id: 'p2', name: 'Newer', faceCount: 1, mediaUrls: ['/media-files/newer.jpg'] },
+        ],
+      }),
+    );
+    const request = require('supertest');
+    const { createApp } = require('../server');
+    const app = createApp();
+
+    const sorted = await request(app).get('/api/media/persons?sort=latest');
+    expect(sorted.body.persons.map((p) => p.id)).toEqual(['p2', 'p1']);
+  });
+
   it('PATCH /api/media/persons/:id with {favorite:true} toggles person favorite (regardless of the value sent), 404s on an unknown id', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
