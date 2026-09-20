@@ -17,11 +17,11 @@ externally managed ArcFace sidecar using the `tgdl-faces` contract
 
 ```bash
 bun install
-bunx playwright install chromium   # profile scraping renders TikTok's WAF challenge page headlessly
+bunx playwright install chromium   # profile scraping and the browser smoke suite need Chromium
 cp .env.example .env   # every var is optional; the file documents the defaults
 ```
 
-Bun is the canonical package manager for this repository (`bun@1.4.0`). The
+Bun is the canonical package manager for this repository (`bun@1.4.2`). The
 application and Jest suite continue to run on Node.js. `bun install` also
 installs the Lefthook pre-commit hook, which formats staged files with Prettier
 and runs the existing ESLint check on staged JavaScript files.
@@ -257,4 +257,7 @@ timeout:
 
 ```bash
 bun run test -- --runInBand
+
+# Start the standalone server with a fixture and verify the live UI in Chromium.
+bun run e2e:smoke
 ```
