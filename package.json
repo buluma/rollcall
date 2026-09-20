@@ -1,13 +1,14 @@
 {
   "name": "@buluma/rollcall",
   "version": "0.1.0",
-  "packageManager": "bun@1.4.0",
+  "packageManager": "bun@1.4.2",
   "description": "Rollcall — face detection, embedding, and person-clustering library backed by an external ArcFace sidecar (tgdl-faces contract). Extracted from MessageForge's people-grouping feature.",
   "main": "index.js",
   "scripts": {
     "start": "node server.js",
     "test": "node scripts/run-jest.js",
     "test:watch": "node scripts/run-jest.js --watch",
+    "e2e:smoke": "node scripts/e2e-smoke.js",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",

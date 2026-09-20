@@ -23,7 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl unzip ffmp
 # Pin Bun to the same version declared in package.json. Bun is used for
 # dependency management; the application itself continues to run on Node.js.
 ENV BUN_INSTALL=/opt/bun
-RUN curl -fsSL https://bun.sh/install | bash -s -- bun-v1.4.0
+RUN curl -fsSL https://bun.sh/install | bash -s -- bun-v1.4.2
 ENV PATH="/opt/bun/bin:${PATH}"
 
 # Dependencies first so `bun install` only reruns when package.json or bun.lock

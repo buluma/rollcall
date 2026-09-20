@@ -1,0 +1,160 @@
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+const { chromium } = require('playwright');
+
+const ROOT_DIR = path.join(__dirname, '..');
+const AUTH_TOKEN = 'rollcall-e2e-smoke-token';
+
+function makeFixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-e2e-'));
+  const mediaDir = path.join(root, 'media');
+  const dataDir = path.join(root, 'data');
+  fs.mkdirSync(mediaDir);
+  fs.mkdirSync(dataDir);
+
+  // The smoke test exercises the rendered cards, not image decoding. Reuse a
+  // valid SVG for both media files so the browser has real static requests.
+  const favicon = fs.readFileSync(path.join(ROOT_DIR, 'public/favicon.svg'));
+  fs.writeFileSync(path.join(mediaDir, 'first.jpg'), favicon);
+  fs.writeFileSync(path.join(mediaDir, 'second.jpg'), favicon);
+  fs.writeFileSync(
+    path.join(dataDir, 'rollcall-index.json'),
+    JSON.stringify({
+      version: 2,
+      model: 'buffalo_l',
+      dim: 512,
+      indexed: [],
+      indexedUrls: [],
+      faces: [],
+      persons: [
+        {
+          id: 'p1',
+          name: 'Smoke Person',
+          faceCount: 2,
+          confidence: 0.9,
+          mediaUrls: ['/media-files/first.jpg', '/media-files/second.jpg'],
+        },
+      ],
+    }),
+  );
+  fs.writeFileSync(
+    path.join(dataDir, 'media-meta.json'),
+    JSON.stringify({
+      'first.jpg': { createdAt: 1735689600 },
+      'second.jpg': { createdAt: 1733011200 },
+    }),
+  );
+
+  return { root, mediaDir, dataDir };
+}
+
+function startServer(fixture, port) {
+  const child = spawn(process.execPath, ['server.js'], {
+    cwd: ROOT_DIR,
+    env: {
+      ...process.env,
+      HOST: '127.0.0.1',
+      PORT: String(port),
+      INDEXER_AUTH_TOKEN: AUTH_TOKEN,
+      ROLLCALL_DATA_DIR: fixture.dataDir,
+      ROLLCALL_MEDIA_DIR: fixture.mediaDir,
+      ROLLCALL_SIDECAR_URL: 'http://127.0.0.1:9',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const output = [];
+  child.stdout.on('data', (chunk) => output.push(chunk.toString()));
+  child.stderr.on('data', (chunk) => output.push(chunk.toString()));
+  return { child, output };
+}
+
+async function waitForServer(baseUrl, child, output) {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    if (child.exitCode !== null) {
+      throw new Error(`server exited early (${child.exitCode}):\n${output.join('')}`);
+    }
+    try {
+      const response = await fetch(`${baseUrl}/`);
+      if (response.ok) return;
+    } catch {
+      // The listener may not be ready yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`server did not become ready:\n${output.join('')}`);
+}
+
+async function run() {
+  const fixture = makeFixture();
+  const port = 18000 + Math.floor(Math.random() * 1000);
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const { child, output } = startServer(fixture, port);
+  let browser;
+
+  try {
+    await waitForServer(baseUrl, child, output);
+
+    const unauthorized = await fetch(`${baseUrl}/api/media/persons`);
+    assert.strictEqual(unauthorized.status, 401, 'API should require the auth token');
+
+    browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext();
+    await context.addInitScript(
+      (token) => globalThis.localStorage.setItem('indexerToken', token),
+      AUTH_TOKEN,
+    );
+    const page = await context.newPage();
+
+    await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
+    await page.locator('#persons-grid .person-card').first().waitFor();
+    assert.strictEqual(
+      await page.locator('.person-card-name').first().textContent(),
+      'Smoke Person',
+    );
+
+    await page.goto(`${baseUrl}/person.html?id=p1`, { waitUntil: 'networkidle' });
+    const viewSelect = page.locator('#person-media-view');
+    await viewSelect.waitFor();
+    assert.strictEqual(await viewSelect.inputValue(), 'grid', 'Grid should be the default layout');
+    await page.locator('#person-media-grid .media-card').first().waitFor();
+    assert.strictEqual(await page.locator('#person-media-grid .media-card').count(), 2);
+    assert.strictEqual(await page.locator('.media-date-header').count(), 0);
+
+    await viewSelect.selectOption('timeline');
+    await page.locator('.media-date-header').first().waitFor();
+    assert.strictEqual(await page.locator('.media-date-header').count(), 2);
+    await page.reload({ waitUntil: 'networkidle' });
+    assert.strictEqual(await viewSelect.inputValue(), 'timeline', 'Timeline choice should persist');
+
+    await context.close();
+    const freshContext = await browser.newContext();
+    await freshContext.addInitScript(
+      (token) => globalThis.localStorage.setItem('indexerToken', token),
+      AUTH_TOKEN,
+    );
+    const freshPage = await freshContext.newPage();
+    await freshPage.goto(`${baseUrl}/person.html?id=p1`, { waitUntil: 'networkidle' });
+    assert.strictEqual(
+      await freshPage.locator('#person-media-view').inputValue(),
+      'grid',
+      'A fresh browser session should start in Grid',
+    );
+    await freshContext.close();
+
+    console.log('E2E smoke passed: auth, People page, Grid default, and Timeline persistence.');
+  } finally {
+    await browser?.close();
+    child.kill('SIGTERM');
+    fs.rmSync(fixture.root, { recursive: true, force: true });
+  }
+}
+
+run().catch((error) => {
+  console.error(error.stack || error.message);
+  process.exitCode = 1;
+});
