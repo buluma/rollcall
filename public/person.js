@@ -66,7 +66,7 @@ let selectedUrls = new Set();
 let mediaSort = 'date-desc';
 let typeFilter = null;
 let mediaDensity = 'standard';
-let mediaView = 'timeline';
+let mediaView = 'grid';
 
 function restorePersonBrowseState() {
   const state = readBrowseContext();
@@ -85,9 +85,7 @@ function restorePersonBrowseState() {
   mediaSortSelect.value = mediaSort;
   typeFilterSelect.value = typeFilter || '';
   mediaDensitySelect.value = mediaDensity;
-  mediaView = ['timeline', 'grid'].includes(state.personMediaView)
-    ? state.personMediaView
-    : 'timeline';
+  mediaView = ['timeline', 'grid'].includes(state.personMediaView) ? state.personMediaView : 'grid';
   mediaViewSelect.value = mediaView;
   gridEl.dataset.density = mediaDensity;
   backLink.href = '/?restore=1';

@@ -154,7 +154,7 @@ describe('person detail hierarchy (P1)', () => {
     expect(elements['person-bulk-count'].textContent).toBe('1 selected');
   });
 
-  test('groups dated profile media into a chronological timeline by default', async () => {
+  test('uses the grid layout by default without timeline month headings', async () => {
     const person = {
       id: 'p1',
       name: 'Alex',
@@ -174,8 +174,8 @@ describe('person detail hierarchy (P1)', () => {
     await flush();
 
     const children = elements['person-media-grid'].children;
-    expect(children).toHaveLength(4);
-    expect(children[0].className).toBe('media-date-header');
-    expect(children[2].className).toBe('media-date-header');
+    expect(children).toHaveLength(2);
+    expect(children[0].className).not.toBe('media-date-header');
+    expect(children[1].className).not.toBe('media-date-header');
   });
 });
