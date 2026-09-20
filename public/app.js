@@ -217,7 +217,9 @@ function restoreBrowseState() {
   searchInput.value = searchTerm;
   if (typeof state.hideSingles === 'boolean') hideSinglesCheckbox.checked = state.hideSingles;
   if (typeof state.favoritesOnly === 'boolean') favoritesOnlyCheckbox.checked = state.favoritesOnly;
-  if (['', 'count'].includes(state.personsSort)) personsSortSelect.value = state.personsSort;
+  if (['', 'count', 'latest'].includes(state.personsSort)) {
+    personsSortSelect.value = state.personsSort;
+  }
   photoSearchTerm = typeof state.photoSearchTerm === 'string' ? state.photoSearchTerm : '';
   photoSearchInput.value = photoSearchTerm;
   mediaTagFilter = typeof state.mediaTagFilter === 'string' ? state.mediaTagFilter : null;
