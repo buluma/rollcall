@@ -17,6 +17,8 @@
 /* exported photoSearchTerm, mediaSort, mediaDensity */
 /* exported mediaTagFilter, mediaCoverageFilter */
 /* exported uploadMedia */
+/* exported toggleVaultTrash, restoreVaultItem */
+/* exported vaultTrashToggle */
 /* exported OVERVIEW_DEFAULT_IMAGE_DURATION, OVERVIEW_MAX_VIDEO_DURATION */
 /* exported OVERVIEW_INTERVAL_OPTIONS_MS, OVERVIEW_MEDIA_PAGE_SIZE */
 /* exported followingUsernameInput, followingLoadBtn, followingStatusEl */
@@ -61,6 +63,9 @@ const scanBtn = document.getElementById('scan-btn');
 const mediaUploadInput = document.getElementById('media-upload-input');
 const mediaUploadBtn = document.getElementById('media-upload-btn');
 const mediaUploadStatus = document.getElementById('media-upload-status');
+const vaultTrashToggle = document.getElementById('vault-trash-toggle');
+const vaultTrashList = document.getElementById('vault-trash-list');
+const vaultTrashStatus = document.getElementById('vault-trash-status');
 const downloadUrlInput = document.getElementById('download-url');
 const downloadQualitySelect = document.getElementById('download-quality');
 const downloadBtn = document.getElementById('download-btn');
@@ -979,6 +984,49 @@ async function uploadMedia() {
   } finally {
     mediaUploadBtn.disabled = false;
     mediaUploadInput.disabled = false;
+  }
+}
+
+async function toggleVaultTrash() {
+  const isHidden = vaultTrashList.hidden;
+  vaultTrashList.hidden = !isHidden;
+  if (!isHidden) return;
+  vaultTrashStatus.textContent = 'Loading deleted items…';
+  vaultTrashList.textContent = '';
+  try {
+    const result = await fetchJson('/api/media/vault/items?deleted=true');
+    if (!result.items.length) {
+      vaultTrashList.textContent = 'No recently deleted uploads.';
+    } else {
+      for (const item of result.items) {
+        const row = document.createElement('li');
+        row.className = 'vault-trash-item';
+        const label = document.createElement('span');
+        label.textContent = `${item.originalName} (${formatBytes(item.size)})`;
+        const restore = document.createElement('button');
+        restore.type = 'button';
+        restore.textContent = 'Restore';
+        restore.addEventListener('click', () => restoreVaultItem(item.id, restore));
+        row.append(label, restore);
+        vaultTrashList.append(row);
+      }
+    }
+    vaultTrashStatus.textContent = '';
+  } catch (err) {
+    vaultTrashStatus.textContent = `Could not load deleted items: ${err.message}`;
+  }
+}
+
+async function restoreVaultItem(id, button) {
+  button.disabled = true;
+  try {
+    await fetchJson(`/api/media/vault/items/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+    await refreshMedia();
+    vaultTrashList.hidden = true;
+    vaultTrashStatus.textContent = 'Item restored and queued for indexing.';
+  } catch (err) {
+    button.disabled = false;
+    vaultTrashStatus.textContent = `Could not restore item: ${err.message}`;
   }
 }
 

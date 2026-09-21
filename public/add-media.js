@@ -5,6 +5,7 @@
 /* global downloadProfileUsernameInput, startScan, openAddMediaDialog, closeAddMediaDialog */
 /* global trapAddMediaDialogFocus, startDownload, startProfileDownload, toggleDownloadHistory */
 /* global mediaUploadBtn, uploadMedia */
+/* global vaultTrashToggle, toggleVaultTrash */
 
 scanBtn.addEventListener('click', startScan);
 addMediaBtn.addEventListener('click', openAddMediaDialog);
@@ -25,3 +26,4 @@ downloadProfileUsernameInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !downloadProfileBtn.disabled) startProfileDownload();
 });
 mediaUploadBtn.addEventListener('click', uploadMedia);
+if (vaultTrashToggle) vaultTrashToggle.addEventListener('click', toggleVaultTrash);
