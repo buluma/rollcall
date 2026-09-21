@@ -7,7 +7,7 @@
 /* global mediaGrid, mediaEmptyState, mediaTagListEl, mediaTagFilterEl */
 /* global mediaCoverageFilterEl, mediaVaultFilterEl, mediaVaultSummaryEl, mediaDateIndicatorEl */
 /* global mediaSelectToggle, mediaBulkBarEl, mediaBulkCountEl */
-/* global mediaBulkFavoriteBtn, mediaBulkDeleteBtn */
+/* global mediaBulkFavoriteBtn, mediaBulkVaultBtn, mediaBulkDeleteBtn */
 /* global fetchJson, showToast, renderGridSkeleton, clearGridSkeleton */
 /* global buildMediaCard, partitionBatchDeleteResult, openLightbox */
 /* global PAGE_SIZE, activeTab, saveBrowseState */
@@ -734,6 +734,33 @@ function updateMediaBulkBar() {
   const n = mediaSelectedUrls.size;
   mediaBulkBarEl.hidden = !mediaSelectMode || n === 0;
   mediaBulkCountEl.textContent = `${n} selected`;
+  const selectedFiles = mediaFiles.filter((file) => mediaSelectedUrls.has(file.url));
+  mediaBulkVaultBtn.hidden =
+    !mediaSelectMode || n === 0 || !selectedFiles.some((file) => !file.vaultId);
+}
+
+async function bulkAdoptSelectedMedia() {
+  const urls = Array.from(mediaSelectedUrls).filter((url) => {
+    const file = mediaFiles.find((candidate) => candidate.url === url);
+    return file && !file.vaultId;
+  });
+  if (!urls.length) return;
+  try {
+    const result = await fetchJson('/api/media/vault/adopt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ urls }),
+    });
+    setMediaSelectMode(false);
+    await refreshMedia();
+    const adopted = result.adopted?.length || 0;
+    const duplicates = result.duplicates?.length || 0;
+    showToast(
+      `Added ${adopted} file${adopted === 1 ? '' : 's'} to the vault${duplicates ? `; skipped ${duplicates} duplicate${duplicates === 1 ? '' : 's'}` : ''}.`,
+    );
+  } catch (err) {
+    showToast(`Could not add media to the vault: ${err.message}`, 'error');
+  }
 }
 
 async function bulkDeleteSelectedMedia() {
@@ -917,6 +944,7 @@ saveCollectionBtn.addEventListener('click', saveCurrentCollection);
 deleteCollectionBtn.addEventListener('click', deleteCurrentCollection);
 mediaSelectToggle.addEventListener('click', () => setMediaSelectMode(!mediaSelectMode));
 mediaBulkFavoriteBtn.addEventListener('click', bulkFavoriteSelectedMedia);
+mediaBulkVaultBtn.addEventListener('click', bulkAdoptSelectedMedia);
 mediaBulkDeleteBtn.addEventListener('click', bulkDeleteSelectedMedia);
 
 loadSavedCollections();

@@ -35,7 +35,7 @@
 /* exported overviewFavoritesFilterCheckbox */
 /* exported overviewPersonFilter, overviewTypeFilter, overviewFavoritesOnly */
 /* exported searchTerm, searchDebounce */
-/* exported mediaBulkFavoriteBtn, mediaBulkDeleteBtn */
+/* exported mediaBulkFavoriteBtn, mediaBulkVaultBtn, mediaBulkDeleteBtn */
 /* exported startScan, openAddMediaDialog, closeAddMediaDialog, trapAddMediaDialogFocus */
 /* exported startDownload, startProfileDownload, toggleDownloadHistory */
 /* exported addMediaBtn, addMediaCloseBtn, downloadHistoryToggle */
@@ -116,6 +116,7 @@ const mediaSelectToggle = document.getElementById('media-select-toggle');
 const mediaBulkBarEl = document.getElementById('media-bulk-bar');
 const mediaBulkCountEl = document.getElementById('media-bulk-count');
 const mediaBulkFavoriteBtn = document.getElementById('media-bulk-favorite');
+const mediaBulkVaultBtn = document.getElementById('media-bulk-vault');
 const mediaBulkDeleteBtn = document.getElementById('media-bulk-delete');
 const dupScanBtn = document.getElementById('dup-scan-btn');
 const dupScanStatusEl = document.getElementById('dup-scan-status');
