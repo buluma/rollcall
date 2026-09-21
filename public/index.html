@@ -103,6 +103,21 @@
           ></span>
           <span class="sidebar-label">Library</span>
         </button>
+        <button class="sidebar-item" data-tab="vault" title="Browse vaulted media">
+          <span class="sidebar-icon" aria-hidden="true"
+            ><svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M5 7h14v12H5z" />
+              <path d="M8 7V5h8v2M9 12h6M9 15h4" /></svg
+          ></span>
+          <span class="sidebar-label">Vault</span>
+        </button>
         <button class="sidebar-item" data-tab="albums">
           <span class="sidebar-icon" aria-hidden="true"
             ><svg
@@ -321,6 +336,7 @@
           <div id="media-date-indicator" class="date-sticky-indicator" hidden></div>
           <div class="tab-toolbar">
             <div class="tab-toolbar-left">
+              <span id="media-scope-label" class="media-scope-label">Library · Unvaulted</span>
               <input
                 id="photo-search"
                 type="search"

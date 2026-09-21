@@ -87,6 +87,7 @@ const reviewUnknownGrid = document.getElementById('review-unknown-grid');
 const reviewUnknownLoadMoreBtn = document.getElementById('review-unknown-load-more');
 const mediaGrid = document.getElementById('media-grid');
 const mediaEmptyState = document.getElementById('media-empty-state');
+const mediaScopeLabel = document.getElementById('media-scope-label');
 const mediaTagListEl = document.getElementById('media-tag-list');
 const mediaTagFilterEl = document.getElementById('media-tag-filter');
 const mediaCoverageFilterEl = document.getElementById('media-coverage-filter');
@@ -1352,6 +1353,12 @@ function nextTabRenderBoundary() {
 
 function switchTab(tab) {
   activeTab = tab;
+  const isMediaTab = tab === 'photos' || tab === 'vault';
+  if (isMediaTab) {
+    mediaVaultFilter = tab === 'vault' ? 'vaulted' : 'unvaulted';
+    mediaScopeLabel.textContent = tab === 'vault' ? 'Vault · Vaulted' : 'Library · Unvaulted';
+    mediaVaultFilterEl.hidden = true;
+  }
   saveBrowseState();
   sidebarItems.forEach((item) => {
     const isActive = item.dataset.tab === tab;
@@ -1365,9 +1372,12 @@ function switchTab(tab) {
     else item.removeAttribute('aria-current');
   });
   tabContents.forEach((content) => {
-    content.classList.toggle('active', content.id === `tab-${tab}`);
+    content.classList.toggle(
+      'active',
+      content.id === `tab-${tab}` || (isMediaTab && content.id === 'tab-photos'),
+    );
   });
-  if (tab !== 'photos') updateMediaDateIndicator(); // hides it immediately
+  if (!isMediaTab) updateMediaDateIndicator(); // hides it immediately
 
   let loader = Promise.resolve();
   if (tab === 'people') {
@@ -1376,7 +1386,7 @@ function switchTab(tab) {
     loader = refreshUnknownPersons(true);
   } else if (tab === 'review') {
     loader = Promise.all([loadDuplicateSuggestions(), refreshUnknownPersons(true)]);
-  } else if (tab === 'photos') {
+  } else if (isMediaTab) {
     loader = refreshMedia(true);
   } else if (tab === 'favorites') {
     loader = refreshFavMedia(true);
@@ -1425,6 +1435,7 @@ function switchTab(tab) {
       'unknown',
       'review',
       'photos',
+      'vault',
       'albums',
       'favorites',
       'duplicates',
@@ -1442,7 +1453,7 @@ function switchTab(tab) {
   // meaningful alongside ?tab=photos; harmless no-op otherwise since
   // setTagFilter's refresh only affects mediaTagFilter/mediaFiles.
   const requestedTag = params.get('tag');
-  if (requestedTag && activeTab === 'photos') {
+  if (requestedTag && (activeTab === 'photos' || activeTab === 'vault')) {
     setTagFilter(requestedTag);
   }
 

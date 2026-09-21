@@ -16,6 +16,7 @@ sidebarItems.forEach((item) => {
 const tabSearchInputs = {
   people: searchInput,
   photos: photoSearchInput,
+  vault: photoSearchInput,
   albums: albumSearchInput,
 };
 

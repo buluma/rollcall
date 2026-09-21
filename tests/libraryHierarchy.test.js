@@ -61,6 +61,15 @@ describe('Library hierarchy (P1)', () => {
     expect(right).toContain('id="add-media-btn"');
   });
 
+  test('separates the Library and Vault sections visually', () => {
+    const html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+    expect(html).toContain('data-tab="photos"');
+    expect(html).toContain('>Library</span>');
+    expect(html).toContain('data-tab="vault"');
+    expect(html).toContain('>Vault</span>');
+    expect(html).toContain('id="media-scope-label"');
+  });
+
   test('coverage summary reports total/with-faces/without-faces/unscanned', async () => {
     const { sandbox, elements } = buildDomSandbox('index.html', {
       fetch: fetchFor({
