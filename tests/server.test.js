@@ -95,6 +95,8 @@ describe('standalone server', () => {
       originalName: 'holiday photo.png',
       type: 'image',
     });
+    expect(vault.body.items[0]).not.toHaveProperty('storageName');
+    expect(vault.body.items[0]).not.toHaveProperty('trashName');
     expect(['queued', 'indexing', 'indexed', 'failed']).toContain(vault.body.items[0].indexStatus);
 
     const mediaUrl = res.body.uploaded[0].url;
@@ -108,6 +110,7 @@ describe('standalone server', () => {
       `/api/media/vault/items/${encodeURIComponent(vault.body.items[0].id)}/restore`,
     );
     expect(restored.status).toBe(200);
+    expect(restored.body.item).not.toHaveProperty('storageName');
     expect(fs.readdirSync(mediaDir)).toHaveLength(1);
 
     const duplicate = await request(app)
@@ -679,6 +682,20 @@ describe('standalone server', () => {
       .get('/media-files/photo.jpg')
       .set('Cookie', 'indexer_token=secret123');
     expect(rightCookie.status).toBe(200);
+  });
+
+  it('protects vault metadata with the same token as private media', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    process.env.INDEXER_AUTH_TOKEN = 'secret123';
+    const request = require('supertest');
+    const { createApp } = require('../server');
+    const app = createApp();
+
+    expect((await request(app).get('/api/media/vault/items')).status).toBe(401);
+    expect(
+      (await request(app).get('/api/media/vault/items').set('X-Indexer-Token', 'secret123')).status,
+    ).toBe(200);
   });
 
   it('/health reports sidecar+mediaDir status when ROLLCALL_MEDIA_DIR is set, and 503s when the sidecar is down', async () => {
