@@ -101,4 +101,36 @@ describe('Library hierarchy (P1)', () => {
 
     expect(elements['coverage'].textContent).toBe('');
   });
+
+  test('shows vaulted/unvaulted counts and filters the Library visibly', async () => {
+    const urls = [];
+    const { sandbox, elements } = buildDomSandbox('index.html', {
+      fetch: (url) => {
+        urls.push(url);
+        let body = {};
+        if (url.startsWith('/api/media/media-list')) {
+          body = {
+            files: [],
+            total: 0,
+            vaultCounts: { vaulted: 1, unvaulted: 2 },
+          };
+        } else if (url === '/api/media/tags') body = { tags: [] };
+        else if (url === '/api/media/face-coverage') body = { indexed: [], detected: [] };
+        return Promise.resolve({ ok: true, status: 200, json: async () => body });
+      },
+    });
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
+
+    sandbox.renderMediaVaultSummary({ vaulted: 1, unvaulted: 2 });
+    sandbox.renderMediaVaultFilterBar();
+    expect(elements['media-vault-summary'].textContent).toBe('1 vaulted · 2 unvaulted');
+    expect(elements['media-vault-filter'].children).toHaveLength(3);
+    expect(elements['media-vault-filter'].children[0].getAttribute('aria-pressed')).toBe('true');
+
+    elements['media-vault-filter'].children[1].onclick();
+    await flush();
+    expect(urls.some((url) => url.includes('vault=vaulted'))).toBe(true);
+    expect(elements['media-vault-filter'].children[1].getAttribute('aria-pressed')).toBe('true');
+    expect(elements['media-vault-filter'].children[0].getAttribute('aria-pressed')).toBe('false');
+  });
 });

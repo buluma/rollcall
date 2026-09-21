@@ -5,7 +5,7 @@
 /* global mediaLoadMoreBtn, photoSearchInput, mediaSortSelect, mediaDensitySelect */
 /* global savedCollectionSelect, saveCollectionBtn, deleteCollectionBtn */
 /* global mediaGrid, mediaEmptyState, mediaTagListEl, mediaTagFilterEl */
-/* global mediaCoverageFilterEl, mediaDateIndicatorEl */
+/* global mediaCoverageFilterEl, mediaVaultFilterEl, mediaVaultSummaryEl, mediaDateIndicatorEl */
 /* global mediaSelectToggle, mediaBulkBarEl, mediaBulkCountEl */
 /* global mediaBulkFavoriteBtn, mediaBulkDeleteBtn */
 /* global fetchJson, showToast, renderGridSkeleton, clearGridSkeleton */
@@ -14,8 +14,8 @@
 /* global refreshCoverage, refreshFavMedia, refreshPersons */
 /* global toggleFav, favoriteUrls, lightboxFavoriteOptions, deleteMediaFile */
 /* global photoSearchTerm: writable, mediaSort: writable, mediaDensity: writable */
-/* global mediaTagFilter: writable, mediaCoverageFilter: writable */
-/* exported setTagFilterTo */
+/* global mediaTagFilter: writable, mediaCoverageFilter: writable, mediaVaultFilter: writable */
+/* exported setTagFilterTo, renderMediaVaultFilterBar, renderMediaVaultSummary */
 // setTagFilterTo has no caller inside this file — it exists only for
 // command-palette.js's window.setTagFilterTo(), unlike switchTab/
 // setTagFilter above it (also consumed externally, but not exclusively —
@@ -40,6 +40,7 @@ function collectionFilters() {
     search: photoSearchTerm.trim(),
     tag: mediaTagFilter,
     coverage: mediaCoverageFilter,
+    vault: mediaVaultFilter,
     sort: mediaSort,
   };
 }
@@ -114,6 +115,7 @@ function applySavedCollection() {
   photoSearchInput.value = photoSearchTerm;
   mediaTagFilter = filters.tag || null;
   mediaCoverageFilter = filters.coverage || null;
+  mediaVaultFilter = ['vaulted', 'unvaulted'].includes(filters.vault) ? filters.vault : null;
   mediaSort = ['date-desc', 'date-asc', 'name'].includes(filters.sort) ? filters.sort : 'date-desc';
   mediaSortSelect.value = mediaSort;
   saveBrowseState();
@@ -131,14 +133,16 @@ async function refreshMedia(reset = true) {
     const coverageParam = mediaCoverageFilter
       ? `&coverage=${encodeURIComponent(mediaCoverageFilter)}`
       : '';
+    const vaultParam = mediaVaultFilter ? `&vault=${encodeURIComponent(mediaVaultFilter)}` : '';
     const sortParam = mediaSort === 'date-desc' ? '' : `&sort=${encodeURIComponent(mediaSort)}`;
     const data = await fetchJson(
-      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${tagParam}${coverageParam}${sortParam}`,
+      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${tagParam}${coverageParam}${vaultParam}${sortParam}`,
     );
     if (requestId !== mediaRequestId) return;
     mediaFiles = reset ? data.files || [] : mediaFiles.concat(data.files || []);
     mediaOffset = offset + (data.files || []).length;
     mediaTotal = typeof data.total === 'number' ? data.total : mediaFiles.length;
+    renderMediaVaultSummary(data.vaultCounts);
     if (reset) await refreshMediaTags();
     renderMedia();
   } catch (err) {
@@ -653,9 +657,11 @@ function renderMedia() {
   mediaEmptyState.hidden = mediaFiles.length > 0;
   mediaEmptyState.textContent = mediaTagFilter
     ? `No media matches ${mediaTagFilter}.`
-    : mediaCoverageFilter
-      ? 'No media matches the selected coverage filter.'
-      : 'No media files yet — download something or drop files into ROLLCALL_MEDIA_DIR.';
+    : mediaVaultFilter
+      ? `No ${mediaVaultFilter} media matches the current filters.`
+      : mediaCoverageFilter
+        ? 'No media matches the selected coverage filter.'
+        : 'No media files yet — download something or drop files into ROLLCALL_MEDIA_DIR.';
 
   buildMediaRows();
   renderVisibleMediaRows(true);
@@ -665,7 +671,39 @@ function renderMedia() {
   renderMediaTagListBar();
   renderMediaTagFilterBar();
   renderMediaCoverageFilterBar();
+  renderMediaVaultFilterBar();
   updateMediaBulkBar();
+}
+
+const MEDIA_VAULT_OPTIONS = [
+  { value: null, label: 'All media' },
+  { value: 'vaulted', label: 'Vaulted' },
+  { value: 'unvaulted', label: 'Unvaulted' },
+];
+
+function renderMediaVaultSummary(counts = {}) {
+  const vaulted = Number.isFinite(counts.vaulted) ? counts.vaulted : 0;
+  const unvaulted = Number.isFinite(counts.unvaulted) ? counts.unvaulted : 0;
+  mediaVaultSummaryEl.textContent = `${vaulted} vaulted · ${unvaulted} unvaulted`;
+}
+
+function renderMediaVaultFilterBar() {
+  mediaVaultFilterEl.innerHTML = '';
+  for (const { value, label } of MEDIA_VAULT_OPTIONS) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'tag-chip' + (value === mediaVaultFilter ? ' active' : '');
+    chip.setAttribute('aria-pressed', String(value === mediaVaultFilter));
+    chip.textContent = label;
+    chip.onclick = () => {
+      if (mediaVaultFilter === value) return;
+      mediaVaultFilter = value;
+      saveBrowseState();
+      renderMediaVaultFilterBar();
+      refreshMedia(true);
+    };
+    mediaVaultFilterEl.appendChild(chip);
+  }
 }
 
 // Bulk select (Photos tab only — see the "Select" toggle in its toolbar).

@@ -400,6 +400,13 @@ button:disabled {
   color: var(--muted);
 }
 
+.vault-summary {
+  margin: 4px 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+
 .primary-action {
   background: var(--accent);
   border-color: var(--accent);

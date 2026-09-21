@@ -172,6 +172,11 @@ this, `/download-profile`/`/download-favorites` only dedup against what's
 _currently_ stored in `media-meta.json`, so a deleted file's post would just
 look new again on the next run and get re-downloaded.
 
+The Library's Vaulted and Unvaulted filters use `GET /api/media/media-list?vault=vaulted` or
+`vault=unvaulted`; each response also includes `vaultCounts` for the current search/tag/coverage
+scope. Files without a `vaultId` are legacy or externally downloaded media that has not been
+registered in the vault.
+
 `lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` are ported from
 MessageForge's `plugins/tiktok.js` / `lib/tiktokProfileScraper.js`, stripped
 of the WhatsApp-send / Telegram-relay / local-download bits — those two

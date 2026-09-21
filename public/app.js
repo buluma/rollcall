@@ -11,11 +11,11 @@
 /* exported dupGroupsEl, dupEmptyState, dupBulkBarEl, dupBulkCountEl */
 /* exported savedCollectionSelect, saveCollectionBtn, deleteCollectionBtn */
 /* exported mediaEmptyState, mediaTagListEl, mediaTagFilterEl */
-/* exported mediaCoverageFilterEl, mediaDateIndicatorEl, mediaLoadMoreBtn */
+/* exported mediaCoverageFilterEl, mediaVaultFilterEl, mediaVaultSummaryEl, mediaDateIndicatorEl, mediaLoadMoreBtn */
 /* exported mediaSelectToggle, mediaBulkBarEl, mediaBulkCountEl */
 /* exported lightboxFavoriteOptions, deleteMediaFile */
 /* exported photoSearchTerm, mediaSort, mediaDensity */
-/* exported mediaTagFilter, mediaCoverageFilter */
+/* exported mediaTagFilter, mediaCoverageFilter, mediaVaultFilter */
 /* exported uploadMedia */
 /* exported toggleVaultTrash, restoreVaultItem */
 /* exported vaultTrashToggle */
@@ -90,6 +90,8 @@ const mediaEmptyState = document.getElementById('media-empty-state');
 const mediaTagListEl = document.getElementById('media-tag-list');
 const mediaTagFilterEl = document.getElementById('media-tag-filter');
 const mediaCoverageFilterEl = document.getElementById('media-coverage-filter');
+const mediaVaultFilterEl = document.getElementById('media-vault-filter');
+const mediaVaultSummaryEl = document.getElementById('media-vault-summary');
 const mediaDateIndicatorEl = document.getElementById('media-date-indicator');
 const personsLoadMoreBtn = document.getElementById('persons-load-more');
 const mediaLoadMoreBtn = document.getElementById('media-load-more');
@@ -174,6 +176,7 @@ let mediaSort = 'date-desc';
 let mediaDensity = 'standard';
 let mediaTagFilter = null;
 let mediaCoverageFilter = null; // null | "faces" | "no-faces" | "unscanned" — see photos-tab.js's renderMediaCoverageFilterBar
+let mediaVaultFilter = null; // null | "vaulted" | "unvaulted" — see photos-tab.js
 let favoriteMediaFiles = [];
 let favSort = 'date-desc'; // "date-desc" | "date-asc" | "person"
 let favTypeFilter = null; // null | "image" | "video"
@@ -205,6 +208,7 @@ function saveBrowseState() {
     photoSearchTerm,
     mediaTagFilter,
     mediaCoverageFilter,
+    mediaVaultFilter,
     mediaSort,
     mediaDensity,
     favSort,
@@ -234,6 +238,9 @@ function restoreBrowseState() {
   mediaTagFilter = typeof state.mediaTagFilter === 'string' ? state.mediaTagFilter : null;
   mediaCoverageFilter = ['faces', 'no-faces', 'unscanned'].includes(state.mediaCoverageFilter)
     ? state.mediaCoverageFilter
+    : null;
+  mediaVaultFilter = ['vaulted', 'unvaulted'].includes(state.mediaVaultFilter)
+    ? state.mediaVaultFilter
     : null;
   mediaSort = ['date-desc', 'date-asc', 'name'].includes(state.mediaSort)
     ? state.mediaSort

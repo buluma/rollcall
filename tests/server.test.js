@@ -119,6 +119,19 @@ describe('standalone server', () => {
     expect(duplicate.status).toBe(201);
     expect(duplicate.body.uploaded[0].duplicate).toBe(true);
     expect(fs.readdirSync(mediaDir)).toHaveLength(1);
+
+    fs.writeFileSync(path.join(mediaDir, 'legacy.jpg'), 'legacy bytes');
+    const vaulted = await request(app).get('/api/media/media-list?vault=vaulted');
+    expect(vaulted.status).toBe(200);
+    expect(vaulted.body.total).toBe(1);
+    expect(vaulted.body.vaultCounts).toEqual({ vaulted: 1, unvaulted: 1 });
+    expect(vaulted.body.files[0].vaultId).toBeDefined();
+
+    const unvaulted = await request(app).get('/api/media/media-list?vault=unvaulted');
+    expect(unvaulted.status).toBe(200);
+    expect(unvaulted.body.total).toBe(1);
+    expect(unvaulted.body.files[0].url).toBe('/media-files/legacy.jpg');
+    expect((await request(app).get('/api/media/media-list?vault=bogus')).status).toBe(400);
   });
 
   it('/api/media/media-list reflects the media dir without needing a scan', async () => {
