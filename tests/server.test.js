@@ -73,17 +73,49 @@ describe('standalone server', () => {
     const request = require('supertest');
     const { createApp } = require('../server');
     const app = createApp();
+    const tinyPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
 
     const res = await request(app)
       .post('/api/media/upload')
-      .attach('files', Buffer.from('not a real image'), 'holiday photo.jpg');
+      .attach('files', tinyPng, 'holiday photo.png');
 
     expect(res.status).toBe(201);
     expect(res.body.total).toBe(1);
     expect(res.body.uploaded[0]).toMatchObject({ type: 'image' });
     const uploaded = fs.readdirSync(mediaDir);
     expect(uploaded).toHaveLength(1);
-    expect(uploaded[0]).toMatch(/^holiday_photo-[0-9a-f-]+\.jpg$/);
+    expect(uploaded[0]).toMatch(/^holiday_photo-[0-9a-f-]+\.png$/);
+
+    const vault = await request(app).get('/api/media/vault/items');
+    expect(vault.status).toBe(200);
+    expect(vault.body.items[0]).toMatchObject({
+      originalName: 'holiday photo.png',
+      type: 'image',
+    });
+    expect(['queued', 'indexing', 'indexed', 'failed']).toContain(vault.body.items[0].indexStatus);
+
+    const mediaUrl = res.body.uploaded[0].url;
+    const deleted = await request(app).delete('/api/media/media').send({ url: mediaUrl });
+    expect(deleted.status).toBe(200);
+    expect(fs.readdirSync(mediaDir)).toHaveLength(0);
+
+    const deletedVault = await request(app).get('/api/media/vault/items?deleted=true');
+    expect(deletedVault.body.items).toHaveLength(1);
+    const restored = await request(app).post(
+      `/api/media/vault/items/${encodeURIComponent(vault.body.items[0].id)}/restore`,
+    );
+    expect(restored.status).toBe(200);
+    expect(fs.readdirSync(mediaDir)).toHaveLength(1);
+
+    const duplicate = await request(app)
+      .post('/api/media/upload')
+      .attach('files', tinyPng, 'same-content.png');
+    expect(duplicate.status).toBe(201);
+    expect(duplicate.body.uploaded[0].duplicate).toBe(true);
+    expect(fs.readdirSync(mediaDir)).toHaveLength(1);
   });
 
   it('/api/media/media-list reflects the media dir without needing a scan', async () => {

@@ -659,6 +659,25 @@ button:disabled {
   gap: 16px;
 }
 
+.vault-trash-list {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vault-trash-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
 .duplicate-suggestions[hidden] {
   display: none;
 }

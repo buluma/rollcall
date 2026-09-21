@@ -17,11 +17,19 @@ Back up the complete data directory, including:
 - `rollcall-index.json` and `.rollcall/` face crops;
 - `media-meta.json` and `.media-thumbs/`;
 - `excluded-video-ids.json`, `dedup-hashes.json`, and `dedup-results.json`;
+- `vault.json` and `.vault-trash/` for uploaded-item metadata and recovery;
 - the media directory itself when it sits beneath `ROLLCALL_DATA_DIR`.
 
 Stop the writer before taking a filesystem-level backup, or use a
 snapshot-capable volume/filesystem. Restore the complete matching set of files
 to a writable data directory, then start one server and confirm `/health`.
+
+Vault uploads are private API resources: `/api/media/*` and `/media-files/*`
+remain protected by `X-Indexer-Token` when `INDEXER_AUTH_TOKEN` is configured.
+Do not expose `ROLLCALL_MEDIA_DIR` through another unauthenticated static server.
+The vault's current soft-delete behavior keeps a recovery copy in
+`.vault-trash/`; include it in backups and remove it only under an explicit
+retention policy.
 
 ## Health and recovery
 
