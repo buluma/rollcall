@@ -31,6 +31,17 @@ The vault's current soft-delete behavior keeps a recovery copy in
 `.vault-trash/`; include it in backups and remove it only under an explicit
 retention policy.
 
+To review deleted items older than 30 days without changing anything, run this
+from the same environment as Rollcall:
+
+```bash
+node scripts/prune-vault-trash.js --older-than-days 30
+```
+
+After confirming the report and taking a backup, add `--apply` to permanently
+remove eligible recovery copies and their metadata. Items whose recovery copy
+is missing are reported and retained.
+
 ## Health and recovery
 
 `GET /health` returns `200` only when the server is usable. When
