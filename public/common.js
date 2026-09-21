@@ -15,6 +15,20 @@ function getStoredToken() {
   }
 }
 
+function getCookieValue(name) {
+  const prefix = `${name}=`;
+  const part = document.cookie
+    .split(';')
+    .map((value) => value.trim())
+    .find((value) => value.startsWith(prefix));
+  if (!part) return '';
+  try {
+    return decodeURIComponent(part.slice(prefix.length));
+  } catch {
+    return '';
+  }
+}
+
 function setStoredToken(token) {
   try {
     localStorage.setItem('indexerToken', token);
@@ -38,14 +52,30 @@ async function fetchJson(url, options = {}, retrying = false) {
   const headers = { ...(options.headers || {}) };
   const token = getStoredToken();
   if (token) headers['X-Indexer-Token'] = token;
+  if (!['GET', 'HEAD', 'OPTIONS'].includes((options.method || 'GET').toUpperCase())) {
+    const csrf = getCookieValue('rollcall_csrf');
+    if (csrf) headers['X-Rollcall-CSRF'] = csrf;
+  }
 
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetch(url, { ...options, headers, credentials: 'same-origin' });
 
   if (res.status === 401 && !retrying) {
-    const entered = prompt('Indexer requires an auth token (X-Indexer-Token). Enter it:');
-    if (entered) {
-      setStoredToken(entered);
-      return fetchJson(url, options, true);
+    if (typeof window.showAuthDialog === 'function') {
+      const browserAuthenticated = await window.showAuthDialog();
+      if (browserAuthenticated) return fetchJson(url, options, true);
+      if (browserAuthenticated === null) {
+        const entered = prompt('Indexer requires an auth token (X-Indexer-Token). Enter it:');
+        if (entered) {
+          setStoredToken(entered);
+          return fetchJson(url, options, true);
+        }
+      }
+    } else {
+      const entered = prompt('Indexer requires an auth token (X-Indexer-Token). Enter it:');
+      if (entered) {
+        setStoredToken(entered);
+        return fetchJson(url, options, true);
+      }
     }
   }
 

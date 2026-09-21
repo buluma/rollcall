@@ -237,6 +237,7 @@
             <path d="M5 12v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6" /></svg
         ></span>
         <span class="sidebar-label" id="sidebar-storage">Media: &#8230;</span>
+        <button id="auth-action-btn" type="button" class="link-btn" hidden>Sign in</button>
       </div>
     </nav>
     <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
@@ -577,6 +578,33 @@
         <path d="M6 15l6-6 6 6" />
       </svg>
     </button>
+
+    <div
+      id="auth-dialog"
+      class="app-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-title"
+      hidden
+    >
+      <div class="app-dialog-box auth-dialog-box">
+        <div class="app-dialog-header">
+          <div>
+            <h2 id="auth-title">Unlock Rollcall</h2>
+            <p>Sign in to access your private Library and Vault.</p>
+          </div>
+        </div>
+        <form id="auth-form">
+          <label for="auth-password">Vault password</label>
+          <input id="auth-password" type="password" autocomplete="current-password" required />
+          <span id="auth-status" class="download-status" role="status"></span>
+          <div class="auth-dialog-actions">
+            <button id="auth-cancel-btn" type="button" class="secondary-action">Cancel</button>
+            <button id="auth-login-btn" type="submit" class="primary-action">Sign in</button>
+          </div>
+        </form>
+      </div>
+    </div>
 
     <div
       id="add-media-dialog"

@@ -10,6 +10,7 @@
 // createFaceRoutes() themselves via index.js instead of running this server.
 
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const express = require('express');
 const { createTiktokRoutes } = require('./lib/tiktokRoutes');
@@ -17,6 +18,7 @@ const { createFaceRoutes } = require('./lib/faceRoutes');
 const faceIndexer = require('./lib/faceIndexer');
 const faceSidecar = require('./lib/faceSidecarClient');
 const mediaMeta = require('./lib/mediaMeta');
+const auth = require('./lib/auth');
 const { scanMediaDir, MEDIA_EXTS } = require('./lib/mediaScanner');
 const logger = require('./lib/logger');
 
@@ -26,13 +28,20 @@ const ROLLCALL_MEDIA_DIR = process.env.ROLLCALL_MEDIA_DIR || null;
 // Defaults to loopback-only so a bare `bun run start` never accidentally exposes
 // an unauthenticated API on the LAN/internet. Set HOST to a Tailscale
 // address (or 0.0.0.0) to actually serve clients like clipboard-vault-android
-// — that requires INDEXER_AUTH_TOKEN too (enforced below), since Tailscale's
-// network ACLs alone aren't this process's only line of defense.
+// — that requires token or browser-password auth too (enforced below), since
+// Tailscale's network ACLs alone aren't this process's only line of defense.
 const HOST = process.env.HOST || '127.0.0.1';
 const isLoopbackHost = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
 
 // Shared-secret auth for exposure beyond localhost.
 const AUTH_TOKEN = process.env.INDEXER_AUTH_TOKEN || null;
+const AUTH_PASSWORD_HASH = process.env.ROLLCALL_AUTH_PASSWORD_HASH || null;
+const SESSION_SECRET = process.env.ROLLCALL_SESSION_SECRET || null;
+const AUTH_CONFIGURED = Boolean(AUTH_PASSWORD_HASH && SESSION_SECRET);
+const COOKIE_SECURE = process.env.ROLLCALL_COOKIE_SECURE === 'true';
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 5;
+const loginAttempts = new Map();
 
 // Minimal manual parse — avoids pulling in a cookie-parser dependency for
 // one exact-match lookup.
@@ -52,13 +61,81 @@ function getCookie(req, name) {
   return null;
 }
 
+function setCookie(res, name, value, options = {}) {
+  const parts = [`${name}=${encodeURIComponent(value)}`, 'Path=/', 'SameSite=Strict'];
+  if (options.httpOnly) parts.push('HttpOnly');
+  if (COOKIE_SECURE) parts.push('Secure');
+  if (options.maxAge !== undefined) parts.push(`Max-Age=${options.maxAge}`);
+  res.append('Set-Cookie', parts.join('; '));
+}
+
+function clearCookie(res, name, httpOnly = false) {
+  setCookie(res, name, '', { httpOnly, maxAge: 0 });
+}
+
+function authMethod(req) {
+  if (AUTH_TOKEN && req.get('x-indexer-token') === AUTH_TOKEN) return 'token';
+  if (AUTH_CONFIGURED && auth.verifySession(getCookie(req, 'rollcall_session'), SESSION_SECRET)) {
+    return 'session';
+  }
+  return null;
+}
+
 function requireAuth(req, res, next) {
-  if (!AUTH_TOKEN) return next();
-  if (req.get('x-indexer-token') === AUTH_TOKEN) return next();
+  if (!AUTH_TOKEN && !AUTH_CONFIGURED) return next();
+  const method = authMethod(req);
+  if (method) {
+    req.authMethod = method;
+    return next();
+  }
   // Plain <img>/<video src> requests can't carry a custom header — the UI
-  // (public/app.js) mirrors the token into a same-origin cookie for them.
-  if (getCookie(req, 'indexer_token') === AUTH_TOKEN) return next();
+  // (public/common.js) authenticates them with the HttpOnly session cookie.
+  // Legacy token-authenticated browsers still use the token cookie below.
+  if (AUTH_TOKEN && getCookie(req, 'indexer_token') === AUTH_TOKEN) {
+    req.authMethod = 'token';
+    return next();
+  }
   res.status(401).json({ error: 'unauthorized' });
+}
+
+function requireCsrf(req, res, next) {
+  if (req.authMethod !== 'session' || ['GET', 'HEAD', 'OPTIONS'].includes(req.method))
+    return next();
+  const supplied = req.get('x-rollcall-csrf');
+  const expected = getCookie(req, 'rollcall_csrf');
+  const suppliedBuffer = Buffer.from(supplied || '');
+  const expectedBuffer = Buffer.from(expected || '');
+  if (
+    !supplied ||
+    !expected ||
+    suppliedBuffer.length !== expectedBuffer.length ||
+    !crypto.timingSafeEqual(suppliedBuffer, expectedBuffer)
+  ) {
+    return res.status(403).json({ error: 'csrf validation failed' });
+  }
+  next();
+}
+
+function loginRateLimit(req, res, next) {
+  const now = Date.now();
+  const key = req.ip || 'unknown';
+  const current = loginAttempts.get(key);
+  if (!current || now - current.startedAt >= LOGIN_WINDOW_MS) {
+    loginAttempts.set(key, { startedAt: now, count: 0 });
+    return next();
+  }
+  if (current.count >= LOGIN_MAX_ATTEMPTS) {
+    res.set('Retry-After', String(Math.ceil((LOGIN_WINDOW_MS - (now - current.startedAt)) / 1000)));
+    return res.status(429).json({ error: 'too many login attempts' });
+  }
+  next();
+}
+
+function recordLoginFailure(req) {
+  const key = req.ip || 'unknown';
+  const current = loginAttempts.get(key) || { startedAt: Date.now(), count: 0 };
+  current.count++;
+  loginAttempts.set(key, current);
 }
 
 // faceIndexer.buildIndex() no-ops if a run is already in progress (e.g. the
@@ -164,7 +241,7 @@ function createApp() {
     next();
   });
 
-  app.use(express.json());
+  app.use(express.json({ limit: '1mb' }));
 
   // Reports whether this process can actually do its job, not just that
   // Express is up — a bare `{ok:true}` here would've hidden the sidecar
@@ -191,9 +268,40 @@ function createApp() {
     const ok = checks.server && checks.mediaDir !== false && checks.sidecar !== false;
     res.status(ok ? 200 : 503).json({ ok, checks });
   });
+
+  app.get('/api/auth/status', (req, res) => {
+    res.json({ configured: AUTH_CONFIGURED, authenticated: Boolean(authMethod(req)) });
+  });
+
+  app.post('/api/auth/login', loginRateLimit, async (req, res) => {
+    if (!AUTH_CONFIGURED)
+      return res.status(404).json({ error: 'browser authentication is not configured' });
+    const password = req.body?.password;
+    if (typeof password !== 'string' || password.length < 1 || password.length > 1024) {
+      recordLoginFailure(req);
+      return res.status(401).json({ error: 'invalid credentials' });
+    }
+    const valid = auth.verifyPassword(password, AUTH_PASSWORD_HASH);
+    if (!valid) {
+      recordLoginFailure(req);
+      return res.status(401).json({ error: 'invalid credentials' });
+    }
+    loginAttempts.delete(req.ip || 'unknown');
+    setCookie(res, 'rollcall_session', auth.signSession(SESSION_SECRET), { httpOnly: true });
+    setCookie(res, 'rollcall_csrf', crypto.randomBytes(32).toString('base64url'));
+    res.json({ authenticated: true });
+  });
+
+  app.post('/api/auth/logout', requireAuth, requireCsrf, (req, res) => {
+    clearCookie(res, 'rollcall_session', true);
+    clearCookie(res, 'rollcall_csrf');
+    res.json({ authenticated: false });
+  });
+
   app.use(
     '/tiktok',
     requireAuth,
+    requireCsrf,
     createTiktokRoutes({
       downloadDir: ROLLCALL_MEDIA_DIR,
       // Auto-index whatever a manual download just saved, same as the
@@ -219,6 +327,7 @@ function createApp() {
     app.use(
       '/api/media',
       requireAuth,
+      requireCsrf,
       createFaceRoutes({
         mediaDataDir: ROLLCALL_MEDIA_DIR,
         scanMediaDir,
@@ -259,10 +368,10 @@ function createApp() {
 }
 
 if (require.main === module) {
-  if (!isLoopbackHost && !AUTH_TOKEN) {
+  if (!isLoopbackHost && !AUTH_TOKEN && !AUTH_CONFIGURED) {
     logger.error(
-      `Refusing to bind to ${HOST} (non-loopback) without INDEXER_AUTH_TOKEN set. ` +
-        'Set INDEXER_AUTH_TOKEN, or unset HOST to bind to 127.0.0.1 only.',
+      `Refusing to bind to ${HOST} (non-loopback) without browser or token auth configured. ` +
+        'Set INDEXER_AUTH_TOKEN or ROLLCALL_AUTH_PASSWORD_HASH plus ROLLCALL_SESSION_SECRET, or unset HOST to bind to 127.0.0.1 only.',
     );
     process.exit(1);
   }
@@ -270,8 +379,8 @@ if (require.main === module) {
   const app = createApp();
   app.listen(PORT, HOST, () => {
     logger.info(`Rollcall standalone server listening on ${HOST}:${PORT}`);
-    if (!AUTH_TOKEN) {
-      logger.warn('INDEXER_AUTH_TOKEN not set — routes are unauthenticated.');
+    if (!AUTH_TOKEN && !AUTH_CONFIGURED) {
+      logger.warn('No browser or token auth configured — routes are unauthenticated.');
     }
     if (!ROLLCALL_MEDIA_DIR) {
       logger.warn('ROLLCALL_MEDIA_DIR not set — face-indexing API and UI are disabled.');
