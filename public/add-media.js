@@ -4,6 +4,7 @@
 /* global downloadBtn, downloadUrlInput, downloadProfileBtn, downloadHistoryToggle */
 /* global downloadProfileUsernameInput, startScan, openAddMediaDialog, closeAddMediaDialog */
 /* global trapAddMediaDialogFocus, startDownload, startProfileDownload, toggleDownloadHistory */
+/* global mediaUploadBtn, uploadMedia */
 
 scanBtn.addEventListener('click', startScan);
 addMediaBtn.addEventListener('click', openAddMediaDialog);
@@ -23,3 +24,4 @@ downloadProfileUsernameInput.addEventListener('keydown', (e) => {
   // handler directly and would otherwise bypass the in-progress guard.
   if (e.key === 'Enter' && !downloadProfileBtn.disabled) startProfileDownload();
 });
+mediaUploadBtn.addEventListener('click', uploadMedia);

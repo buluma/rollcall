@@ -617,6 +617,24 @@
           </div>
           <ul id="download-history-list" class="download-history-list" hidden></ul>
         </section>
+        <section class="add-media-section">
+          <h3>Upload from this device</h3>
+          <p>
+            Select images or videos from your browser. They will be uploaded and indexed
+            automatically.
+          </p>
+          <div class="download-bar upload-bar">
+            <input
+              id="media-upload-input"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/x-matroska"
+              multiple
+              aria-label="Images and videos to upload"
+            />
+            <button id="media-upload-btn" type="button">Upload files</button>
+          </div>
+          <span id="media-upload-status" class="download-status" role="status"></span>
+        </section>
         <section class="add-media-section add-media-scan">
           <div>
             <h3>Media folder</h3>

@@ -16,6 +16,7 @@
 /* exported lightboxFavoriteOptions, deleteMediaFile */
 /* exported photoSearchTerm, mediaSort, mediaDensity */
 /* exported mediaTagFilter, mediaCoverageFilter */
+/* exported uploadMedia */
 /* exported OVERVIEW_DEFAULT_IMAGE_DURATION, OVERVIEW_MAX_VIDEO_DURATION */
 /* exported OVERVIEW_INTERVAL_OPTIONS_MS, OVERVIEW_MEDIA_PAGE_SIZE */
 /* exported followingUsernameInput, followingLoadBtn, followingStatusEl */
@@ -57,6 +58,9 @@ const addMediaBtn = document.getElementById('add-media-btn');
 const addMediaDialog = document.getElementById('add-media-dialog');
 const addMediaCloseBtn = document.getElementById('add-media-close-btn');
 const scanBtn = document.getElementById('scan-btn');
+const mediaUploadInput = document.getElementById('media-upload-input');
+const mediaUploadBtn = document.getElementById('media-upload-btn');
+const mediaUploadStatus = document.getElementById('media-upload-status');
 const downloadUrlInput = document.getElementById('download-url');
 const downloadQualitySelect = document.getElementById('download-quality');
 const downloadBtn = document.getElementById('download-btn');
@@ -948,6 +952,33 @@ async function startScan() {
   } catch (err) {
     showToast(`Could not start indexing: ${err.message}`, 'error');
     scanBtn.disabled = false;
+  }
+}
+
+async function uploadMedia() {
+  const files = Array.from(mediaUploadInput.files || []);
+  if (!files.length) {
+    mediaUploadStatus.textContent = 'Choose at least one image or video first.';
+    return;
+  }
+
+  mediaUploadBtn.disabled = true;
+  mediaUploadInput.disabled = true;
+  mediaUploadStatus.textContent = `Uploading ${files.length} file${files.length === 1 ? '' : 's'}…`;
+  try {
+    const body = new FormData();
+    for (const file of files) body.append('files', file, file.name);
+    const result = await fetchJson('/api/media/upload', { method: 'POST', body });
+    mediaUploadStatus.textContent = `${result.total} file${result.total === 1 ? '' : 's'} uploaded. Indexing started…`;
+    mediaUploadInput.value = '';
+    pollWhileIndexing();
+    await refreshMedia();
+    await refreshPersons();
+  } catch (err) {
+    mediaUploadStatus.textContent = `Upload failed: ${err.message}`;
+  } finally {
+    mediaUploadBtn.disabled = false;
+    mediaUploadInput.disabled = false;
   }
 }
 

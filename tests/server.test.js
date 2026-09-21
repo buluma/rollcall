@@ -67,6 +67,25 @@ describe('standalone server', () => {
     });
   });
 
+  it('uploads browser media into the media dir', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    const request = require('supertest');
+    const { createApp } = require('../server');
+    const app = createApp();
+
+    const res = await request(app)
+      .post('/api/media/upload')
+      .attach('files', Buffer.from('not a real image'), 'holiday photo.jpg');
+
+    expect(res.status).toBe(201);
+    expect(res.body.total).toBe(1);
+    expect(res.body.uploaded[0]).toMatchObject({ type: 'image' });
+    const uploaded = fs.readdirSync(mediaDir);
+    expect(uploaded).toHaveLength(1);
+    expect(uploaded[0]).toMatch(/^holiday_photo-[0-9a-f-]+\.jpg$/);
+  });
+
   it('/api/media/media-list reflects the media dir without needing a scan', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
