@@ -10,6 +10,9 @@ services:
       HOST: 0.0.0.0
       PORT: 8012
       INDEXER_AUTH_TOKEN: ${INDEXER_AUTH_TOKEN:?INDEXER_AUTH_TOKEN required — HOST is non-loopback inside the container}
+      ROLLCALL_AUTH_PASSWORD_HASH: ${ROLLCALL_AUTH_PASSWORD_HASH:-}
+      ROLLCALL_SESSION_SECRET: ${ROLLCALL_SESSION_SECRET:-}
+      ROLLCALL_COOKIE_SECURE: ${ROLLCALL_COOKIE_SECURE:-true}
       # host.docker.internal reaches the tgdl-faces sidecar running on the
       # host (see ~/Library/LaunchAgents/com.buluma.tgdl-faces.plist) —
       # override via .env if the sidecar lives elsewhere.
