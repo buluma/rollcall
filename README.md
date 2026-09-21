@@ -39,8 +39,8 @@ ROLLCALL_MEDIA_DIR="$PWD/data/media" \
 bun run start
 ```
 
-Set `HOST` to a non-loopback address only together with
-`INDEXER_AUTH_TOKEN`; the server rejects an exposed, unauthenticated bind.
+Set `HOST` to a non-loopback address only together with `INDEXER_AUTH_TOKEN` or
+browser password auth; the server rejects an exposed, unauthenticated bind.
 See [Config](#config-env-vars) for the sidecar and storage settings.
 
 ## Usage
@@ -111,11 +111,14 @@ driving its own retry loop doesn't have to infer one from `getStatus()`:
 
 Standalone-server-only (`bun run start`, see below — ignored when a host app embeds the library):
 
-| Var                  | Default     | Purpose                                                                                          |
-| -------------------- | ----------- | ------------------------------------------------------------------------------------------------ |
-| `HOST`               | `127.0.0.1` | Bind address. A non-loopback value requires `INDEXER_AUTH_TOKEN` or the process refuses to start |
-| `PORT`               | `8012`      | Listen port                                                                                      |
-| `INDEXER_AUTH_TOKEN` | unset       | Shared secret required on `/tiktok/*` and `/api/media/*` via `X-Indexer-Token`                   |
+| Var                           | Default     | Purpose                                                                           |
+| ----------------------------- | ----------- | --------------------------------------------------------------------------------- |
+| `HOST`                        | `127.0.0.1` | Bind address. A non-loopback value requires token or browser password auth        |
+| `PORT`                        | `8012`      | Listen port                                                                       |
+| `INDEXER_AUTH_TOKEN`          | unset       | Shared secret required on `/tiktok/*` and `/api/media/*` via `X-Indexer-Token`    |
+| `ROLLCALL_AUTH_PASSWORD_HASH` | unset       | scrypt hash for browser sign-in; generate with `node scripts/create-auth-hash.js` |
+| `ROLLCALL_SESSION_SECRET`     | unset       | Secret used to sign browser sessions; use a long random value                     |
+| `ROLLCALL_COOKIE_SECURE`      | `false`     | Set `true` when HTTPS terminates in front of Rollcall                             |
 
 ## What moved here from MessageForge
 
@@ -140,7 +143,21 @@ HOST=100.x.y.z PORT=8012 INDEXER_AUTH_TOKEN=some-shared-secret bun run start
 By default it binds to `127.0.0.1` only (a bare `bun run start` never accidentally
 exposes an unauthenticated API). Set `HOST` to your Tailscale address (or
 `0.0.0.0`) to actually serve remote clients — the process refuses to start
-on a non-loopback `HOST` unless `INDEXER_AUTH_TOKEN` is also set.
+on a non-loopback `HOST` unless token or browser password auth is also set.
+
+For browser-only access, generate a password hash and configure it alongside a
+separate session-signing secret:
+
+```bash
+node scripts/create-auth-hash.js
+export ROLLCALL_AUTH_PASSWORD_HASH='the-generated-hash'
+export ROLLCALL_SESSION_SECRET="$(openssl rand -base64 48)"
+export ROLLCALL_COOKIE_SECURE=true # when HTTPS terminates at Caddy or another proxy
+```
+
+The UI signs in with an HttpOnly, SameSite session cookie. Automation clients
+can continue using `X-Indexer-Token`; browser state-changing requests include a
+CSRF token automatically.
 
 This always mounts the TikTok routes:
 

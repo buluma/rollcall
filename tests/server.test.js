@@ -30,6 +30,9 @@ describe('standalone server', () => {
     delete process.env.ROLLCALL_MEDIA_DIR;
     delete process.env.ROLLCALL_DATA_DIR;
     delete process.env.INDEXER_AUTH_TOKEN;
+    delete process.env.ROLLCALL_AUTH_PASSWORD_HASH;
+    delete process.env.ROLLCALL_SESSION_SECRET;
+    delete process.env.ROLLCALL_COOKIE_SECURE;
   });
 
   it('does not mount /api/media or the UI when ROLLCALL_MEDIA_DIR is unset', async () => {
@@ -65,6 +68,40 @@ describe('standalone server', () => {
       offset: 0,
       limit: 60,
     });
+  });
+
+  it('supports browser sessions while requiring CSRF on state changes', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    const { hashPassword } = require('../lib/auth');
+    process.env.ROLLCALL_AUTH_PASSWORD_HASH = hashPassword('correct horse');
+    process.env.ROLLCALL_SESSION_SECRET = 'test-session-secret-that-is-long-enough';
+    const request = require('supertest');
+    const { createApp } = require('../server');
+    const app = createApp();
+
+    await expect(request(app).get('/api/auth/status')).resolves.toMatchObject({
+      status: 200,
+      body: { configured: true, authenticated: false },
+    });
+    expect((await request(app).get('/api/media/persons')).status).toBe(401);
+    expect((await request(app).post('/api/auth/login').send({ password: 'wrong' })).status).toBe(
+      401,
+    );
+
+    const agent = request.agent(app);
+    const login = await agent.post('/api/auth/login').send({ password: 'correct horse' });
+    expect(login.status).toBe(200);
+    const csrfCookie = login.headers['set-cookie'].find((cookie) =>
+      cookie.startsWith('rollcall_csrf='),
+    );
+    const csrf = decodeURIComponent(csrfCookie.split(';', 1)[0].split('=')[1]);
+
+    expect((await agent.get('/api/media/persons')).status).toBe(200);
+    expect((await agent.post('/api/media/index-faces').send({})).status).toBe(403);
+    expect(
+      (await agent.post('/api/media/index-faces').set('X-Rollcall-CSRF', csrf).send({})).status,
+    ).toBe(200);
   });
 
   it('uploads browser media into the media dir', async () => {

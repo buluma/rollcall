@@ -624,6 +624,26 @@ button:disabled {
   padding: 20px;
 }
 
+.auth-dialog-box {
+  width: min(420px, 100%);
+}
+
+.auth-dialog-box form {
+  display: grid;
+  gap: 12px;
+}
+
+.auth-dialog-box input {
+  width: 100%;
+}
+
+.auth-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
 .app-dialog-header {
   display: flex;
   align-items: flex-start;

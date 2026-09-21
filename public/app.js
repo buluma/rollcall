@@ -1,5 +1,5 @@
 'use strict';
-/* global readBrowseContext, writeBrowseContext, renderGridSkeleton */
+/* global readBrowseContext, writeBrowseContext, renderGridSkeleton, getCookieValue */
 /* global loadAlbums */
 /* global refreshFavMedia */
 /* global loadDuplicateScanStatus */
@@ -41,6 +41,7 @@
 /* exported addMediaBtn, addMediaCloseBtn, downloadHistoryToggle */
 /* exported reviewRefreshBtn */
 /* exported albumSearchInput */
+/* exported showAuthDialog */
 
 const statusBar = document.getElementById('status-bar');
 const systemStatusDetails = document.getElementById('system-status-details');
@@ -59,6 +60,13 @@ const personsSortSelect = document.getElementById('persons-sort');
 const addMediaBtn = document.getElementById('add-media-btn');
 const addMediaDialog = document.getElementById('add-media-dialog');
 const addMediaCloseBtn = document.getElementById('add-media-close-btn');
+const authActionBtn = document.getElementById('auth-action-btn');
+const authDialog = document.getElementById('auth-dialog');
+const authForm = document.getElementById('auth-form');
+const authPasswordInput = document.getElementById('auth-password');
+const authStatusEl = document.getElementById('auth-status');
+const authLoginBtn = document.getElementById('auth-login-btn');
+const authCancelBtn = document.getElementById('auth-cancel-btn');
 const scanBtn = document.getElementById('scan-btn');
 const mediaUploadInput = document.getElementById('media-upload-input');
 const mediaUploadBtn = document.getElementById('media-upload-btn');
@@ -199,6 +207,95 @@ let overviewFavoritesOnly = false;
 let personsRequestId = 0;
 let favMediaRequestId = 0;
 let mediaCoverage = { indexed: [], detected: [] };
+let authDialogPromise = null;
+let browserAuthConfigured = false;
+let browserAuthenticated = false;
+
+async function fetchAuthStatus() {
+  if (!authActionBtn) return { configured: false, authenticated: false };
+  const response = await fetch('/api/auth/status', { credentials: 'same-origin' });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const status = await response.json();
+  browserAuthConfigured = status.configured === true;
+  browserAuthenticated = status.authenticated === true;
+  authActionBtn.hidden = !browserAuthConfigured;
+  authActionBtn.textContent = browserAuthenticated ? 'Sign out' : 'Sign in';
+  return status;
+}
+
+function showAuthDialog() {
+  if (!authDialog || !authForm) return Promise.resolve(null);
+  if (authDialogPromise) return authDialogPromise;
+  authDialogPromise = fetchAuthStatus()
+    .then((status) => {
+      if (status.authenticated) return true;
+      if (!status.configured) return null;
+      authDialog.hidden = false;
+      authStatusEl.textContent = '';
+      authPasswordInput.value = '';
+      authPasswordInput.focus();
+      return new Promise((resolve) => {
+        const finish = (result) => {
+          authDialog.hidden = true;
+          authForm.onsubmit = null;
+          authCancelBtn.onclick = null;
+          resolve(result);
+        };
+        authCancelBtn.onclick = () => finish(false);
+        authForm.onsubmit = async (event) => {
+          event.preventDefault();
+          authLoginBtn.disabled = true;
+          authStatusEl.textContent = 'Signing in…';
+          try {
+            const response = await fetch('/api/auth/login', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ password: authPasswordInput.value }),
+              credentials: 'same-origin',
+            });
+            const body = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(body.error || 'Sign-in failed');
+            browserAuthenticated = true;
+            authActionBtn.textContent = 'Sign out';
+            finish(true);
+          } catch (error) {
+            authStatusEl.textContent = error.message || 'Sign-in failed';
+          } finally {
+            authLoginBtn.disabled = false;
+          }
+        };
+      });
+    })
+    .catch(() => null)
+    .finally(() => {
+      authDialogPromise = null;
+    });
+  return authDialogPromise;
+}
+
+window.showAuthDialog = showAuthDialog;
+
+authActionBtn?.addEventListener('click', async () => {
+  try {
+    const status = await fetchAuthStatus();
+    if (!status.authenticated) {
+      await showAuthDialog();
+      return;
+    }
+    const csrf = getCookieValue('rollcall_csrf');
+    const response = await fetch('/api/auth/logout', {
+      method: 'POST',
+      headers: csrf ? { 'X-Rollcall-CSRF': csrf } : {},
+      credentials: 'same-origin',
+    });
+    if (!response.ok) throw new Error('Sign-out failed');
+    browserAuthenticated = false;
+    authActionBtn.textContent = 'Sign in';
+    window.location.reload();
+  } catch (error) {
+    if (authStatusEl) authStatusEl.textContent = error.message || 'Authentication failed';
+  }
+});
 
 function saveBrowseState() {
   writeBrowseContext({
@@ -1417,6 +1514,7 @@ function switchTab(tab) {
     mediaCoverageFilter = null;
   }
   resyncStoredToken();
+  fetchAuthStatus().catch(() => {});
   await refreshStatus();
   await refreshCoverage();
   await refreshStorageStats();
