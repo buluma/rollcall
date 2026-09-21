@@ -132,6 +132,14 @@ describe('standalone server', () => {
     expect(unvaulted.body.total).toBe(1);
     expect(unvaulted.body.files[0].url).toBe('/media-files/legacy.jpg');
     expect((await request(app).get('/api/media/media-list?vault=bogus')).status).toBe(400);
+
+    const adopted = await request(app)
+      .post('/api/media/vault/adopt')
+      .send({ urls: ['/media-files/legacy.jpg'] });
+    expect(adopted.status).toBe(201);
+    expect(adopted.body.adopted).toMatchObject([{ url: '/media-files/legacy.jpg', type: 'image' }]);
+    expect(fs.readFileSync(path.join(mediaDir, 'legacy.jpg'), 'utf8')).toBe('legacy bytes');
+    expect((await request(app).get('/api/media/media-list?vault=unvaulted')).body.total).toBe(0);
   });
 
   it('/api/media/media-list reflects the media dir without needing a scan', async () => {

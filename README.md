@@ -158,6 +158,7 @@ This always mounts the TikTok routes:
 | `/tiktok/profile-summary/:username`  | GET    | —                                                          | Public profile summary without the post list                                                                                                                                                                                                                                                                                        |
 | `/tiktok/following`                  | GET    | `?username=<handle>` optional                              | Profiles followed by `TIKWM_FOLLOWING_USERNAME`, or the supplied handle; requires `TIKWM_API_KEY`                                                                                                                                                                                                                                   |
 | `/api/media/upload`                  | POST   | multipart `files` (up to 50 files, 1 GiB each)             | Validates supported images/videos, hashes them with SHA-256, stores vault metadata, deduplicates active items, and queues face indexing                                                                                                                                                                                             |
+| `/api/media/vault/adopt`             | POST   | `{ urls: [...] }` (up to 200)                              | Registers existing media in place, hashes it, skips active hash duplicates, and preserves the source files                                                                                                                                                                                                                          |
 | `/api/media/vault/items`             | GET    | `?deleted=true\|false`                                     | Lists durable vault records and their upload/index lifecycle state                                                                                                                                                                                                                                                                  |
 | `/api/media/vault/items/:id/restore` | POST   | —                                                          | Restores a soft-deleted vault item and queues it for indexing                                                                                                                                                                                                                                                                       |
 
@@ -172,10 +173,10 @@ this, `/download-profile`/`/download-favorites` only dedup against what's
 _currently_ stored in `media-meta.json`, so a deleted file's post would just
 look new again on the next run and get re-downloaded.
 
-The Library's Vaulted and Unvaulted filters use `GET /api/media/media-list?vault=vaulted` or
-`vault=unvaulted`; each response also includes `vaultCounts` for the current search/tag/coverage
-scope. Files without a `vaultId` are legacy or externally downloaded media that has not been
-registered in the vault.
+The Library shows only unvaulted media, while the dedicated Vault section shows only vaulted media.
+The underlying filters use `GET /api/media/media-list?vault=vaulted` or `vault=unvaulted`; each
+response also includes `vaultCounts` for the current search/tag/coverage scope. Files without a
+`vaultId` are legacy or externally downloaded media that has not been registered in the vault.
 
 `lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` are ported from
 MessageForge's `plugins/tiktok.js` / `lib/tiktokProfileScraper.js`, stripped
