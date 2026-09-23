@@ -15,7 +15,7 @@ it provides required compatibility.
 
 ## Progress as of 2026-09-23
 
-**Implemented locally, not committed:** `bun run start` enters `Bun.serve()` in
+**Implemented in PR #183:** `bun run start` enters `Bun.serve()` in
 `bun-server.js`; `server.js` retains `createApp()` for the existing Express
 tests, while the exported routers remain Express-compatible for embedded
 consumers. `lib/bunRouter.js` adapts the existing route callbacks to Bun
@@ -25,22 +25,27 @@ streaming Formidable uploads. Formidable now uses a per-request temporary
 directory so a rejected multipart request does not leave partial files.
 `package.json`, `Dockerfile`, the CI e2e job, and the standalone README commands
 use Bun. No dependencies were removed, so `bun.lock` was not regenerated.
+The standalone Bun process uses `bun:sqlite` because Bun 1.4.2 rejects the
+`better-sqlite3` native addon; Node consumers retain `better-sqlite3`. Both
+drivers share the existing `rollcall.sqlite` file format and schema.
 
-**Validated locally:** 32 Jest suites and 466 tests passed; `bun run lint`,
+**Validated locally:** 33 Jest suites and 467 tests passed; `bun run lint`,
 `git diff --check`, and `bun run e2e:smoke` passed. The Bun HTTP contract test
 covers public/protected routes, token and browser-session auth, CSRF, a
 Node-generated scrypt fixture, malformed and oversized JSON, a successful
 upload, and rejection/cleanup when more than 50 files are supplied. Local Bun
-was 1.4.3-canary.1; the pinned 1.4.2 image was not validated. Docker build was
+was 1.4.3; the Bun 1.4.2 browser smoke passed after the SQLite driver fix.
+The initial PR CI run failed because Bun 1.4.2 could not load
+`better-sqlite3`; the next run must confirm the fix on Linux. Docker build was
 unavailable because the local daemon was not running. `bun run format:check`
 still reports the pre-existing formatting difference in `.coderabbit.yaml`;
 changed files pass Prettier.
 
 **Still open:** port the Jest/Supertest suite to `bun test` with equivalent
 module-mock isolation, timers, and coverage enforcement; validate the pinned
-Bun version and Docker image; complete the route-by-route differential contract
-matrix; and perform copied-data compatibility checks before any SQLite, Axios,
-or parser removal. Express remains a dependency for the exported embedded
+Bun Docker image and Linux CI; complete the route-by-route differential contract
+matrix; and perform copied-data compatibility checks before any Axios or parser
+removal. Express remains a dependency for the exported embedded
 routers and the Jest compatibility path. Decide explicitly how to preserve
 that public API before removing Express.
 
@@ -139,24 +144,22 @@ contract checks before changing their request/response implementation further.
 
 #### `lib/sqliteStore.js`
 
-The project currently uses CommonJS. Choose and document whether to keep
-CommonJS-compatible imports under Bun or migrate module format deliberately;
-do not mix an isolated ESM import example into CommonJS files without validating
-interop and updating the package/module configuration.
+The project currently uses CommonJS. The storage module selects `bun:sqlite`
+under Bun and `better-sqlite3` under Node. This preserves the module exports and
+the on-disk schema for existing embedded consumers.
 
 ```js
 // Before
 const Database = require('better-sqlite3');
 
-// After
-import { Database } from 'bun:sqlite';
+// Bun runtime
+const Database = require('bun:sqlite').Database;
 ```
 
-Do not assume API identity. Audit statement creation/binding, `.get()`/`.run()`
-result shapes, pragma setup, transaction wrappers (including rollback and
-callback return behavior), busy handling, and close semantics. Keep module
-exports stable for callers. If needed, add a small storage adapter and test it
-before removing `better-sqlite3`.
+The shared store uses `exec` for pragmas and schema setup, and both drivers
+support its prepared statements and transaction wrapper. A cross-runtime test
+opens a Node-created database in Bun, writes it, then reads the result in Node.
+Keep `better-sqlite3` while the embedded Node API and Jest suite use it.
 
 #### `lib/auth.js`
 

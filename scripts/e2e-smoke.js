@@ -74,7 +74,7 @@ function startServer(fixture, port) {
 }
 
 async function waitForServer(baseUrl, child, output) {
-  for (let attempt = 0; attempt < 30; attempt++) {
+  for (let attempt = 0; attempt < 150; attempt++) {
     if (child.exitCode !== null) {
       throw new Error(`server exited early (${child.exitCode}):\n${output.join('')}`);
     }
