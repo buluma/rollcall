@@ -77,6 +77,9 @@ function makeFixture() {
     path.join(dataDir, 'media-meta.json'),
     JSON.stringify({
       'contract.jpg': { createdAt: 1700000000, description: 'contract #fixture' },
+      'existing-tiktok.mp4': {
+        sourceUrl: 'https://www.tiktok.com/@target/video/1234567890',
+      },
     }),
   );
   return { root, mediaDir, dataDir };
@@ -97,6 +100,8 @@ function startServer(runtime, fixture, port, tikwmApiUrl) {
       ROLLCALL_SESSION_SECRET: 'bun-express-contract-session-secret',
       TIKWM_API_KEY: 'contract-test-api-key',
       TIKWM_API_BASE_URL: tikwmApiUrl,
+      TIKTOK_WEB_BASE_URL: `${tikwmApiUrl}/web`,
+      TIKTOK_API_BASE_URL: `${tikwmApiUrl}/mobile`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -109,25 +114,108 @@ function startServer(runtime, fixture, port, tikwmApiUrl) {
 function startTikwmStub() {
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
+    const sendJson = (body) => {
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify(body));
+    };
+
+    if (url.pathname === '/web/@target') {
+      response.setHeader('Content-Type', 'text/html; charset=utf-8');
+      response.end(
+        `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">${JSON.stringify({
+          __DEFAULT_SCOPE__: {
+            'webapp.user-detail': {
+              userInfo: {
+                user: {
+                  id: 'target-id',
+                  secUid: 'target-sec',
+                  uniqueId: 'target',
+                  nickname: 'Contract Target',
+                  signature: 'Fixture profile',
+                },
+                stats: { followerCount: 12, followingCount: 3, heartCount: 45, videoCount: 1 },
+              },
+            },
+          },
+        })}</script>`,
+      );
+      return;
+    }
+
+    if (url.pathname === '/mobile/aweme/v1/user/profile/other/') {
+      sendJson({
+        status_code: 0,
+        user: {
+          id: 'target-id',
+          secUid: 'target-sec',
+          uniqueId: 'target',
+          nickname: 'Contract Target',
+          followerCount: 12,
+          followingCount: 3,
+          heartCount: 45,
+          videoCount: 1,
+        },
+      });
+      return;
+    }
+
+    if (url.pathname === '/mobile/aweme/v1/aweme/post/') {
+      sendJson({
+        status_code: 0,
+        aweme_list: [
+          {
+            aweme_id: '1234567890',
+            desc: 'Contract video',
+            create_time: 1700000000,
+            duration: 8,
+            video: { play_addr: { url_list: ['https://cdn.example.invalid/video.mp4'] } },
+            author: { uniqueId: 'target', nickname: 'Contract Target' },
+            statistics: { play_count: 100, digg_count: 10 },
+          },
+        ],
+        has_more: 0,
+        cursor: 1,
+      });
+      return;
+    }
+
     response.setHeader('Content-Type', 'application/json');
     if (url.pathname === '/user/info') {
-      response.end(JSON.stringify({ code: 0, data: { user: { id: 'target-id' } } }));
+      sendJson({ code: 0, data: { user: { id: 'target-id' } } });
     } else if (url.pathname === '/user/following') {
-      response.end(
-        JSON.stringify({
-          code: 0,
-          data: {
-            followings: [
-              { id: 'followed-id', unique_id: 'target', sec_uid: 'target-sec', nickname: 'Target' },
-            ],
-            hasMore: false,
-            total: 1,
-          },
-        }),
-      );
+      sendJson({
+        code: 0,
+        data: {
+          followings: [
+            { id: 'followed-id', unique_id: 'target', sec_uid: 'target-sec', nickname: 'Target' },
+          ],
+          hasMore: false,
+          total: 1,
+        },
+      });
+    } else if (url.pathname === '/user/posts') {
+      sendJson({
+        code: 0,
+        data: {
+          videos: [
+            {
+              video_id: '1234567890',
+              title: 'Contract video',
+              create_time: 1700000000,
+              duration: 8,
+              play: 'https://cdn.example.invalid/video.mp4',
+              author: { id: 'target-id', unique_id: 'target', nickname: 'Contract Target' },
+              play_count: 100,
+              digg_count: 10,
+            },
+          ],
+          hasMore: false,
+          cursor: 1,
+        },
+      });
     } else {
       response.statusCode = 404;
-      response.end(JSON.stringify({ error: 'unexpected contract-stub path' }));
+      sendJson({ error: 'unexpected contract-stub path', path: url.pathname });
     }
   });
   return new Promise((resolve, reject) => {
@@ -327,6 +415,20 @@ describe('Bun and Express standalone route contracts', () => {
       { path: '/tiktok/download-profile/status', token: true },
       { path: '/tiktok/download-history', token: true },
       { path: '/tiktok/following?username=contract&count=1', token: true },
+      { path: '/tiktok/profile-summary/target', token: true },
+      { path: '/tiktok/profile/target', token: true },
+      {
+        path: '/tiktok/resolve',
+        method: 'POST',
+        token: true,
+        json: { url: 'https://www.tiktok.com/@target/video/1234567890', quality: 'hd' },
+      },
+      {
+        path: '/tiktok/download-profile',
+        method: 'POST',
+        token: true,
+        json: { username: 'target', limit: 1 },
+      },
       { path: '/tiktok/resolve', method: 'POST', token: true, json: {} },
       {
         path: '/tiktok/resolve',

@@ -45,10 +45,12 @@ Node reopened the Bun-written copy. The original database file was unchanged.
 `.coderabbit.yaml`; changed files pass Prettier.
 
 **Still open:** port the Jest/Supertest suite to `bun test` with equivalent
-module-mock isolation, timers, and coverage enforcement; add controlled
-comparisons for TikTok resolver/profile/download paths that currently call
-external TikTok hosts; and validate the remaining Axios transport contracts
-before considering dependency removal.
+module-mock isolation, timers, and coverage enforcement; compare direct TikTok
+media downloads and browser scraper paths with controlled transport fixtures;
+and validate the remaining Axios transport contracts before considering
+dependency removal. PR #184 added local external-host fixtures for profile
+summary, profile, resolve, and download-profile (already-downloaded post path).
+It also fixed the Formidable file-limit cleanup race found by Node 22 CI.
 Express remains a dependency for the exported embedded
 routers and the Jest compatibility path. Decide explicitly how to preserve
 that public API before removing Express.
@@ -116,12 +118,14 @@ conversion. `server.js` still exposes `createApp()` for the existing Express
 tests. Its route-option builders are shared with the Bun entry point so index
 queue wiring stays aligned.
 
-**Remaining:** add controlled comparisons for TikTok resolver/profile/download
-paths that call external TikTok hosts. The differential suite compares status,
-body, content type, redirects, cache control, cookies, query handling, method
-handling, successful and duplicate uploads, duplicate scans, and the upload
-index queue against the Express baseline. Remove `createApp()` only after the
-test migration and a decision about the exported Express router contract.
+**Remaining:** compare successful direct `/download` transfers and browser
+scraper fallback paths with controlled transport fixtures. The differential
+suite compares status, body, content type, redirects, cache control, cookies,
+query handling, method handling, successful and duplicate uploads, duplicate
+scans, the upload index queue, and TikTok profile-summary/profile/resolve and
+already-downloaded profile-download responses against the Express baseline.
+Remove `createApp()` only after the test migration and a decision about the
+exported Express router contract.
 
 #### `faceRoutes.js` → route handler update
 
@@ -138,9 +142,10 @@ existing `req`/`res` surface through the adapter.
   demonstrated safe; retaining Formidable is acceptable.
 - Deterministic routes, successful and duplicate multipart uploads, and
   duplicate-scan/index-queue behavior are compared in
-  `tests/bunExpressContract.test.js`. Still compare the remaining TikTok
-  routes that call external hosts before considering removal of the adapter or
-  Express API.
+  `tests/bunExpressContract.test.js`. The same suite uses controlled local
+  TikTok web, mobile API, and TikWM responses for profile-summary, profile,
+  resolve, and the already-downloaded profile-download path. Direct media
+  transfer and browser scraper fallback still need controlled fixtures.
 - Keep the explicit 1 MiB JSON bound; multipart uses Formidable with a
   per-request disk directory and its existing 50-file / 1-GiB-per-file limits.
 
@@ -148,9 +153,10 @@ existing `req`/`res` surface through the adapter.
 
 The standalone server uses the same router factory adapter; embedded callers
 still receive Express handlers. The `downloadInProgress` lock,
-`queueForIndexing`, and download logic remain in place. Run route-by-route
-contract checks for the external scraper/download calls before changing their
-request/response implementation further.
+`queueForIndexing`, and download logic remain in place. Route checks cover
+profile-summary, profile, resolve, and the already-downloaded
+profile-download path. Compare direct media downloads and browser scraper
+fallback before changing their request/response implementation further.
 
 #### `lib/sqliteStore.js`
 
@@ -548,8 +554,11 @@ and the existing coverage thresholds are reproduced under Bun.
       cache control, uploads and duplicate handling, duplicate scans, and the
       upload indexing queue. Malformed/oversized JSON comparisons assert shared
       status because parser error body formats are runtime-specific.
-- [ ] Compare valid TikTok resolve/profile/download requests using controlled
-      responses for the external TikTok hosts.
+- [x] Compare TikTok profile-summary/profile/resolve and the already-downloaded
+      profile-download path using local controlled responses for TikTok web,
+      mobile API, and TikWM hosts.
+- [ ] Compare direct `/download` media transfer and browser scraper fallback
+      with controlled transport fixtures.
 - [x] `scripts/e2e-smoke.js` — verified `bun run e2e:smoke` with Chromium.
 - [ ] Run `bun test` and prove configured coverage thresholds fail when unmet
 - [ ] Fix any test failures from `supertest` → native `fetch` differences
