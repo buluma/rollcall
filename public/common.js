@@ -358,18 +358,14 @@ function renderMediaCardMeta(file, onTagClick) {
 // Play-on-hover for a media-card's inline preview <video> (shared by
 // app.js/person.js's renderMediaCard) — hover isn't a "user gesture"
 // browsers accept for unmuted autoplay (only a real click/tap counts, per
-// the HTML autoplay-policy spec), so an unmuted play() attempt reliably
-// gets rejected. Tried anyway first, since it's harmless and does work
-// once the tab/page already had a user gesture earlier in the session;
-// falls back to a silent muted preview rather than not playing at all.
+// the HTML autoplay-policy spec), so previews always start muted. The
+// lightbox remains the place for intentional playback with sound controls.
 // No-op on touch devices — nothing calls mouseenter there, so this never
 // interferes with the existing tap-to-open-lightbox behavior.
 function wireHoverPlay(video) {
-  // A fast hover-then-leave can let the unmuted play() above reject (or
-  // just settle) after mouseleave already ran — without this, the muted
-  // fallback below would then start playback back up on a card the user
-  // isn't even hovering anymore. Bumped on every mouseenter/mouseleave;
-  // the fallback only proceeds if it's still the hover that started it.
+  // A fast hover-then-leave can let play() settle after mouseleave already
+  // ran. Bump this on every mouseenter/mouseleave so stale playback cannot
+  // restart on a card the user is no longer hovering.
   let hoverToken = 0;
 
   video.addEventListener('mouseenter', () => {
@@ -379,15 +375,16 @@ function wireHoverPlay(video) {
     // reachable (and playable) by actually opening it in the lightbox.
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     const token = ++hoverToken;
-    video.muted = false;
-    video.play().catch(() => {
-      if (token !== hoverToken) return; // stale — see comment above
-      video.muted = true;
-      video.play().catch(() => {
-        // Still rejected (e.g. mid-navigation, source not ready
-        // yet) — leave the poster frame showing, nothing to do.
+    video.muted = true;
+    video
+      .play()
+      .then(() => {
+        if (token !== hoverToken) video.pause();
+      })
+      .catch(() => {
+        // Rejected (e.g. mid-navigation, source not ready yet) — leave the
+        // poster frame showing, nothing to do.
       });
-    });
   });
   video.addEventListener('mouseleave', () => {
     hoverToken++; // invalidate any in-flight play() from this hover
