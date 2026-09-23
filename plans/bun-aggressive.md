@@ -45,10 +45,12 @@ Node reopened the Bun-written copy. The original database file was unchanged.
 `.coderabbit.yaml`; changed files pass Prettier.
 
 **Still open:** port the Jest/Supertest suite to `bun test` with equivalent
-module-mock isolation, timers, and coverage enforcement; compare direct TikTok
-media downloads and browser scraper paths with controlled transport fixtures;
-and validate the remaining Axios transport contracts before considering
-dependency removal. PR #184 added local external-host fixtures for profile
+module-mock isolation, timers, and coverage enforcement; compare successful
+standalone direct TikTok media transfers with the Express baseline using a
+controlled fixture that preserves the production SSRF checks; and validate
+the remaining Axios transport contracts before considering dependency
+removal. Browser scraper fallback now has a controlled Playwright page test
+in `tests/tiktokProfileScraper.test.js`. PR #184 added local external-host fixtures for profile
 summary, profile, resolve, and download-profile (already-downloaded post path).
 It also fixed the Formidable file-limit cleanup race found by Node 22 CI.
 Express remains a dependency for the exported embedded
@@ -557,8 +559,10 @@ and the existing coverage thresholds are reproduced under Bun.
 - [x] Compare TikTok profile-summary/profile/resolve and the already-downloaded
       profile-download path using local controlled responses for TikTok web,
       mobile API, and TikWM hosts.
-- [ ] Compare direct `/download` media transfer and browser scraper fallback
-      with controlled transport fixtures.
+- [ ] Compare successful direct `/download` media transfer against the Express
+      baseline with a controlled fixture that preserves SSRF validation.
+- [x] Exercise the browser scraper fallback with a controlled Playwright page
+      returning a TikTok SSR payload (`tests/tiktokProfileScraper.test.js`).
 - [x] `scripts/e2e-smoke.js` — verified `bun run e2e:smoke` with Chromium.
 - [ ] Run `bun test` and prove configured coverage thresholds fail when unmet
 - [ ] Fix any test failures from `supertest` → native `fetch` differences

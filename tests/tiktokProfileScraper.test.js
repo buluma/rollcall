@@ -7,11 +7,12 @@ jest.mock('axios');
 // CJS transform can't load it, so both need a stub here or requiring the
 // module at all throws before any test runs.
 jest.mock('jsdom', () => ({ JSDOM: class {} }));
-jest.mock('playwright', () => ({ chromium: {} }));
+jest.mock('playwright', () => ({ chromium: { launch: jest.fn() } }));
 
-describe('tiktokProfileScraper.fetchPostsViaTikwmApi', () => {
+describe('tiktokProfileScraper', () => {
   let origEnv;
   let axios;
+  let chromium;
 
   beforeEach(() => {
     origEnv = { ...process.env };
@@ -22,6 +23,44 @@ describe('tiktokProfileScraper.fetchPostsViaTikwmApi', () => {
     // mock object than what the freshly-required scraper module below
     // actually calls into.
     axios = require('axios');
+    chromium = require('playwright').chromium;
+  });
+
+  it('falls back to the browser when the plain profile request has no SSR payload', async () => {
+    const { resolveUsername, closeBrowser } = require('../lib/tiktokProfileScraper');
+    const html = `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">${JSON.stringify({
+      __DEFAULT_SCOPE__: {
+        'webapp.user-detail': {
+          userInfo: {
+            user: { id: 'browser-id', secUid: 'browser-sec', uniqueId: 'browser-user' },
+            stats: { followerCount: 12, followingCount: 3, heartCount: 45, videoCount: 1 },
+          },
+        },
+      },
+    })}</script>`;
+    const page = {
+      goto: jest.fn().mockResolvedValue({ status: () => 200 }),
+      waitForFunction: jest.fn().mockResolvedValue(undefined),
+      content: jest.fn().mockResolvedValue(html),
+      close: jest.fn().mockResolvedValue(undefined),
+    };
+    chromium.launch.mockResolvedValue({
+      isConnected: () => true,
+      newPage: jest.fn().mockResolvedValue(page),
+      close: jest.fn().mockResolvedValue(undefined),
+    });
+    axios.get.mockResolvedValue({ data: '<html>challenge</html>' });
+
+    await expect(resolveUsername('browseruser')).resolves.toMatchObject({
+      ok: true,
+      secUid: 'browser-sec',
+      uniqueId: 'browser-user',
+    });
+    expect(page.goto).toHaveBeenCalledWith(
+      'https://www.tiktok.com/@browseruser',
+      expect.objectContaining({ waitUntil: 'domcontentloaded' }),
+    );
+    await closeBrowser();
   });
 
   afterEach(() => {
