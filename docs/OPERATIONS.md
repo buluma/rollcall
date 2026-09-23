@@ -6,23 +6,22 @@ routes own their process lifecycle, but the data-directory rules still apply.
 ## Data ownership and backups
 
 Run only one Rollcall process that can write a given `ROLLCALL_DATA_DIR`.
-Rollcall protects its JSON stores with temp-file-and-rename writes, which
-prevents a partial file if a single process crashes. It does not coordinate
-multiple processes sharing the same directory; concurrent writers can still
-overwrite each other's latest index, metadata, exclusion-list, or dedup-cache
-updates.
+Rollcall stores durable metadata in `rollcall.sqlite` using SQLite transactions.
+It does not coordinate multiple processes sharing the same directory; run only
+one writer for a data directory.
 
 Back up the complete data directory, including:
 
-- `rollcall-index.json` and `.rollcall/` face crops;
-- `media-meta.json` and `.media-thumbs/`;
-- `excluded-video-ids.json`, `dedup-hashes.json`, and `dedup-results.json`;
-- `vault.json` and `.vault-trash/` for uploaded-item metadata and recovery;
+- `rollcall.sqlite` (all durable metadata) and `.rollcall/` face crops;
+- `.media-thumbs/`;
+- `rollcall.sqlite-wal` and `rollcall.sqlite-shm` when present;
+- `.vault-trash/` for uploaded-item metadata's recovery files;
 - the media directory itself when it sits beneath `ROLLCALL_DATA_DIR`.
 
-Stop the writer before taking a filesystem-level backup, or use a
-snapshot-capable volume/filesystem. Restore the complete matching set of files
-to a writable data directory, then start one server and confirm `/health`.
+Stop the writer before taking a filesystem-level backup, or use SQLite's
+backup API / a snapshot-capable volume. Restore `rollcall.sqlite` and the
+matching filesystem assets to a writable data directory, then start one server
+and confirm `/health`.
 
 Vault uploads are private API resources: `/api/media/*` and `/media-files/*`
 remain protected by `X-Indexer-Token` when `INDEXER_AUTH_TOKEN` is configured.

@@ -28,7 +28,7 @@
 // Usage (run wherever ROLLCALL_DATA_DIR/ROLLCALL_SIDECAR_URL point at the
 // real data — e.g. inside the heimdal container, same env this package's
 // server normally runs with):
-//   node scripts/resplit-persons.js            # dry run: leaves rollcall-index.json
+//   node scripts/resplit-persons.js            # dry run: leaves SQLite untouched
 //                                               # untouched, but does still
 //                                               # rewrite cover-crop images
 //                                               # (see the dry-run log line)
@@ -150,7 +150,7 @@ async function main() {
   }
 
   if (!apply) {
-    // "Nothing written" is about rollcall-index.json specifically, not
+    // "Nothing written" is about the SQLite face index specifically, not
     // literally every file: rebuildPersons() (already run above, by
     // design — the report needs its real output) calls copyBestCrop()
     // for every person it builds, which does copy cover-crop JPGs into
@@ -158,7 +158,7 @@ async function main() {
     // repeatedly for the *identity* decision this reports on, but it
     // can still rewrite/orphan crop files on disk.
     console.log(
-      '\nDry run only — rollcall-index.json is unchanged (crop images in .rollcall/ may have been rewritten by the reclustering above, independent of --apply). Re-run with --apply to write the index.',
+      '\nDry run only — the SQLite face index is unchanged (crop images in .rollcall/ may have been rewritten by the reclustering above, independent of --apply). Re-run with --apply to write the index.',
     );
     return;
   }

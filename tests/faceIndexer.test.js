@@ -217,7 +217,7 @@ describe('startup migration from face-people-indexer-branded data files', () => 
     jest.resetModules();
   });
 
-  test('renames face-index.json/.faces to rollcall-index.json/.rollcall on require, preserving content', () => {
+  test('imports face-index.json and renames legacy face assets on require', () => {
     fs.writeFileSync(
       path.join(dataDir, 'face-index.json'),
       JSON.stringify({
@@ -233,11 +233,13 @@ describe('startup migration from face-people-indexer-branded data files', () => 
     fs.mkdirSync(path.join(dataDir, '.faces'));
     fs.writeFileSync(path.join(dataDir, '.faces', 'personA.jpg'), 'crop-bytes');
 
-    require('../lib/faceIndexer');
+    const indexer = require('../lib/faceIndexer');
+    indexer._private.loadIndex();
 
     expect(fs.existsSync(path.join(dataDir, 'face-index.json'))).toBe(false);
     expect(fs.existsSync(path.join(dataDir, '.faces'))).toBe(false);
-    expect(fs.existsSync(path.join(dataDir, 'rollcall-index.json'))).toBe(true);
+    expect(require('../lib/sqliteStore').read('face-index').version).toBe(2);
+    expect(fs.existsSync(path.join(dataDir, 'rollcall-index.json.migrated'))).toBe(true);
     expect(fs.readFileSync(path.join(dataDir, '.rollcall', 'personA.jpg'), 'utf8')).toBe(
       'crop-bytes',
     );
@@ -250,10 +252,12 @@ describe('startup migration from face-people-indexer-branded data files', () => 
       JSON.stringify({ version: 2, model: 'buffalo_l', dim: 512 }),
     );
 
-    expect(() => require('../lib/faceIndexer')).not.toThrow();
+    const indexer = require('../lib/faceIndexer');
+    expect(() => indexer._private.loadIndex()).not.toThrow();
 
     expect(fs.existsSync(path.join(dataDir, 'face-index.json'))).toBe(false);
-    expect(fs.existsSync(path.join(dataDir, 'rollcall-index.json'))).toBe(true);
+    expect(require('../lib/sqliteStore').read('face-index').version).toBe(2);
+    expect(fs.existsSync(path.join(dataDir, 'rollcall-index.json.migrated'))).toBe(true);
   });
 
   test('never overwrites an already-migrated rollcall-index.json with a stale legacy one', () => {
@@ -266,11 +270,10 @@ describe('startup migration from face-people-indexer-branded data files', () => 
       JSON.stringify({ version: 2, model: 'buffalo_l', dim: 512, marker: 'current' }),
     );
 
-    require('../lib/faceIndexer');
+    const indexer = require('../lib/faceIndexer');
+    indexer._private.loadIndex();
 
-    const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, 'rollcall-index.json'), 'utf8'),
-    );
+    const persisted = require('../lib/sqliteStore').read('face-index');
     expect(persisted.marker).toBe('current');
     // Legacy file is left alone (not renamed away, not deleted) since the
     // new name already exists — surfaces the conflict instead of silently
@@ -339,9 +342,7 @@ describe('buildIndex backfills indexedUrls for a legacy index.json', () => {
     expect(faceSidecar.detectFaces).not.toHaveBeenCalled();
     expect(faceIndexer.getFaceCoverage().indexed).toEqual([`/media-files/${filename}`]);
 
-    const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, 'rollcall-index.json'), 'utf8'),
-    );
+    const persisted = require('../lib/sqliteStore').read('face-index');
     expect(persisted.indexedUrls).toEqual([`/media-files/${filename}`]);
   });
 });
@@ -2957,9 +2958,7 @@ describe('buildIndex prunes a dead person mediaUrl reachable from nothing else',
     expect(faceSidecar.detectFaces).not.toHaveBeenCalled();
     expect(faceSidecar.clusterFaces).not.toHaveBeenCalled();
 
-    const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, 'rollcall-index.json'), 'utf8'),
-    );
+    const persisted = require('../lib/sqliteStore').read('face-index');
     expect(persisted.persons).toHaveLength(1);
     expect(persisted.persons[0].mediaUrls).toEqual(['/media-files/kept.jpg']);
     expect(persisted.persons[0].faceCount).toBe(1);
@@ -3018,13 +3017,11 @@ describe('favorites', () => {
     expect(faceIndexer.toggleFavorite('not-a-url')).toBeNull();
   });
 
-  test('toggleFavorite persists to rollcall-index.json', () => {
+  test('toggleFavorite persists to SQLite', () => {
     const faceIndexer = require('../lib/faceIndexer');
     faceIndexer.toggleFavorite('/media-files/photo.jpg');
     faceIndexer.toggleFavorite('/media-files/photo2.jpg');
-    const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, 'rollcall-index.json'), 'utf8'),
-    );
+    const persisted = require('../lib/sqliteStore').read('face-index');
     expect(persisted.favorites).toEqual(['/media-files/photo.jpg', '/media-files/photo2.jpg']);
   });
 
@@ -3063,9 +3060,7 @@ describe('favorites', () => {
     await faceIndexer.buildIndex([{ url: '/media-files/photo.jpg', type: 'image' }]);
     expect(faceIndexer.getFavorites()).toContain('/media-files/photo.jpg');
 
-    const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, 'rollcall-index.json'), 'utf8'),
-    );
+    const persisted = require('../lib/sqliteStore').read('face-index');
     expect(persisted.favorites).toContain('/media-files/photo.jpg');
   });
 });
@@ -3178,13 +3173,11 @@ describe('person-level favorites', () => {
     expect(faceIndexer.getFavoritePersonIds()).toEqual([]);
   });
 
-  test('favoritePersons persists to rollcall-index.json', () => {
+  test('favoritePersons persists to SQLite', () => {
     seedIndex([{ id: 'p1', name: 'Alice', mediaUrls: [] }]);
     const faceIndexer = require('../lib/faceIndexer');
     faceIndexer.toggleFavoritePerson('p1');
-    const persisted = JSON.parse(
-      fs.readFileSync(path.join(dataDir, 'rollcall-index.json'), 'utf8'),
-    );
+    const persisted = require('../lib/sqliteStore').read('face-index');
     expect(persisted.favoritePersons).toEqual(['p1']);
   });
 

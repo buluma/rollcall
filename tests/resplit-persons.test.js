@@ -130,7 +130,15 @@ describe('scripts/resplit-persons.js', () => {
   }
 
   function readIndex() {
-    return JSON.parse(fs.readFileSync(path.join(dataDir, 'rollcall-index.json'), 'utf8'));
+    const Database = require('better-sqlite3');
+    const db = new Database(path.join(dataDir, 'rollcall.sqlite'), { readonly: true });
+    const value = JSON.parse(
+      db
+        .prepare('SELECT value FROM json_store WHERE namespace = ? AND key = ?')
+        .get('face-index', 'default').value,
+    );
+    db.close();
+    return value;
   }
 
   test('dry run reports the split but writes nothing', async () => {
@@ -252,9 +260,6 @@ describe('scripts/resplit-persons.js', () => {
 
     // Untouched either way — still the original stale file, not an
     // empty one.
-    const raw = fs.readFileSync(path.join(dataDir, 'rollcall-index.json'), 'utf8');
-    expect(JSON.parse(raw).persons).toEqual([
-      { id: 'legacy_person', name: 'Legacy', mediaUrls: [] },
-    ]);
+    expect(readIndex().persons).toEqual([{ id: 'legacy_person', name: 'Legacy', mediaUrls: [] }]);
   });
 });
