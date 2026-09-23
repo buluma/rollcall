@@ -117,7 +117,7 @@ describe('scripts/resplit-persons.js', () => {
   // request. A sync spawn here just deadlocks until the child's own
   // fetch() times out.
   async function run(args) {
-    const { stdout } = await execFileAsync('node', [SCRIPT_PATH, ...args], {
+    const { stdout } = await execFileAsync(process.execPath, [SCRIPT_PATH, ...args], {
       env: {
         ...process.env,
         ROLLCALL_DATA_DIR: dataDir,
@@ -129,16 +129,18 @@ describe('scripts/resplit-persons.js', () => {
     return stdout;
   }
 
-  function readIndex() {
-    const Database = require('better-sqlite3');
+  async function readIndex() {
+    const isBun = Boolean(process.versions.bun);
+    const Database = isBun ? require('bun:sqlite').Database : require('better-sqlite3');
     const db = new Database(path.join(dataDir, 'rollcall.sqlite'), { readonly: true });
-    const value = JSON.parse(
-      db
+    try {
+      const row = db
         .prepare('SELECT value FROM json_store WHERE namespace = ? AND key = ?')
-        .get('face-index', 'default').value,
-    );
-    db.close();
-    return value;
+        .get('face-index', 'default');
+      return JSON.parse(row.value);
+    } finally {
+      db.close();
+    }
   }
 
   test('dry run reports the split but writes nothing', async () => {
@@ -150,7 +152,7 @@ describe('scripts/resplit-persons.js', () => {
     expect(output).toContain('Dry run only');
 
     // Untouched on disk.
-    const index = readIndex();
+    const index = await readIndex();
     expect(index.persons).toHaveLength(1);
     expect(index.persons[0].id).toBe('person_jumbled');
   });
@@ -160,7 +162,7 @@ describe('scripts/resplit-persons.js', () => {
 
     expect(output).toContain('Written.');
 
-    const index = readIndex();
+    const index = await readIndex();
     expect(index.persons).toHaveLength(2);
     const byHandle = (h) => index.persons.find((p) => p.identityHandle === h);
 
@@ -229,7 +231,7 @@ describe('scripts/resplit-persons.js', () => {
 
     await run(['--apply']);
 
-    const index = readIndex();
+    const index = await readIndex();
     const ghost = index.persons.find((p) => p.id === 'person_ghost');
     const zed = index.persons.find((p) => p.identityHandle === '@zed');
 
@@ -260,6 +262,8 @@ describe('scripts/resplit-persons.js', () => {
 
     // Untouched either way — still the original stale file, not an
     // empty one.
-    expect(readIndex().persons).toEqual([{ id: 'legacy_person', name: 'Legacy', mediaUrls: [] }]);
+    expect((await readIndex()).persons).toEqual([
+      { id: 'legacy_person', name: 'Legacy', mediaUrls: [] },
+    ]);
   });
 });
