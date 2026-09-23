@@ -5,7 +5,6 @@ const os = require('node:os');
 const path = require('node:path');
 const { Readable } = require('node:stream');
 const express = require('express');
-const request = require('supertest');
 jest.mock('dns', () => ({ promises: { lookup: jest.fn() } }));
 jest.mock('../lib/tiktokClient', () => ({
   resolveVideo: jest.fn(),
@@ -21,6 +20,22 @@ const { createBunRouter } = require('../lib/bunRouter');
 const { createTiktokRoutes } = require('../lib/tiktokRoutes');
 const dns = require('dns').promises;
 const tiktokClient = require('../lib/tiktokClient');
+
+async function withExpressServer(app, run) {
+  const server = app.listen(0, '127.0.0.1');
+  try {
+    await new Promise((resolve, reject) => {
+      server.once('listening', resolve);
+      server.once('error', reject);
+    });
+    const { port } = server.address();
+    return await run(`http://127.0.0.1:${port}`);
+  } finally {
+    await new Promise((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+}
 
 describe('Bun and Express TikTok download route contract', () => {
   let root;
@@ -69,7 +84,14 @@ describe('Bun and Express TikTok download route contract', () => {
     };
 
     const [expressResponse, bunResponse] = await Promise.all([
-      request(expressApp).post('/tiktok/download').send(body),
+      withExpressServer(expressApp, async (baseUrl) => {
+        const response = await nativeFetch(`${baseUrl}/tiktok/download`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        return { status: response.status, body: await response.json() };
+      }),
       bunRouter.dispatch(
         new Request('http://localhost/download', {
           method: 'POST',
