@@ -520,11 +520,13 @@ by the current implementation; never commit production hashes or secrets.
 - [x] Keep existing lint/format tools initially; do not combine formatter
       migration with runtime changes.
 
-The current audit covers 36 Jest suites: 67 `jest.resetModules`, 33
+The initial audit covered 36 Jest suites: 67 `jest.resetModules`, 33
 `jest.doMock`, 24 `jest.mock`, 242 `jest.fn`, 12
-`jest.advanceTimersByTimeAsync`, and four files importing Supertest. Fake timers
-are used in `server.test.js`; package and core-module mocks need explicit
-compatibility checks. Bun documents `mock.module()` for CommonJS, test-file
+`jest.advanceTimersByTimeAsync`, and four files importing Supertest. Native
+Fetch has since replaced Supertest in `bunTiktokDownloadContract.test.js`,
+`faceRoutes.test.js`, and `server.test.js`; only `tiktokRoutes.test.js` still
+imports it. Fake timers are used in `server.test.js`; package and core-module
+mocks need explicit compatibility checks. Bun documents `mock.module()` for CommonJS, test-file
 isolation, fake timers, and line/function coverage thresholds. It does not
 enforce branch or statement thresholds, so the existing Jest coverage gate
 cannot be removed without an equivalent additional gate. `bun-tests/auth.test.js`
@@ -586,9 +588,10 @@ remains the full regression gate.
       Progress: `bunTiktokDownloadContract.test.js` now sends its Express
       request through native Fetch to an ephemeral listener. `faceRoutes.test.js`
       now uses the native Fetch request helper in `tests/helpers` against a
-      per-request ephemeral Express listener; the server and face-route cases
-      remain covered by Jest while `server.test.js` and `tiktokRoutes.test.js`
-      still use Supertest.
+      per-request ephemeral Express listener. `server.test.js` now uses the
+      same helper, including cookie-preserving agents and multipart uploads;
+      both suites remain covered by Jest. `tiktokRoutes.test.js` still uses
+      Supertest.
 - [x] Compare Bun/Express auth/token/session/CSRF, public and protected routes,
       static paths, query/path parsing, validation errors, mutations, redirects,
       cache control, uploads and duplicate handling, duplicate scans, and the
@@ -611,14 +614,15 @@ remains the full regression gate.
 - [ ] Fix any test failures from `supertest` → native `fetch` differences
 
 Use `tests/bunServer.test.js` as the starting fetch-based contract test. Port
-the three Supertest files and the mock-heavy suites deliberately. The Bun
+the remaining `tiktokRoutes.test.js` Supertest usage and mock-heavy suites
+deliberately. The Bun
 coverage gate must demonstrably fail below the configured thresholds before
 removing Jest or `scripts/run-jest.js`.
 
 ### Phase 5: CI, container, and data verification
 
 - [ ] Existing lint and format commands pass; consider Biome separately.
-- [x] `bun run test` — all 466 tests pass with existing Jest coverage thresholds;
+- [x] `bun run test` — all 480 tests pass with existing Jest coverage thresholds;
       native `bun test` remains in Phase 4.
 - [x] `bun run start` — server starts on Bun locally; pinned-version and process
       tree verification remain open.
