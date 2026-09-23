@@ -1226,26 +1226,11 @@ button:disabled {
   gap: 4px;
 }
 
-/* Collapses author/stats/caption/tags/date to a sliver by default, revealed
-   on hover/focus — at a few hundred files, all of that always-on turns the
-   grid into a scrolling novel instead of a library. :focus-within (not
-   :focus) so tabbing into a tag chip or the author link inside it keeps the
-   block open, not just a raw :hover on the card itself. Expanding to `none`
-   (not a fixed px cap) since a file's actual tag count is unbounded — a
-   busy caption's hashtags wrapping past a fixed height would otherwise get
-   silently clipped by the `overflow: hidden` below. `none` can't itself be
-   transitioned (browsers just jump to it), so only opacity animates; the
-   height change is an instant snap, not a smooth expand. */
+/* Keep author/stats/caption/tags/date visible so moving between cards does
+   not change their height or make the metadata jump in and out. A file's
+   actual tag count is unbounded, so the card is allowed to grow naturally. */
 .media-card-meta {
-  max-height: 0;
-  overflow: hidden;
-  opacity: 0;
-  transition: opacity 0.1s ease;
-}
-
-.media-card:hover .media-card-meta,
-.media-card:focus-within .media-card-meta {
-  max-height: none;
+  overflow: visible;
   opacity: 1;
 }
 
