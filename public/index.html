@@ -223,21 +223,25 @@
         <div id="status-bar" class="status-bar">Loading status&#8230;</div>
       </details>
       <div class="sidebar-footer" id="sidebar-footer">
-        <span class="sidebar-icon" aria-hidden="true"
-          ><svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <ellipse cx="12" cy="6" rx="7" ry="2.5" />
-            <path d="M5 6v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6" />
-            <path d="M5 12v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6" /></svg
-        ></span>
-        <span class="sidebar-label" id="sidebar-storage">Media: &#8230;</span>
-        <button id="auth-action-btn" type="button" class="link-btn" hidden>Sign in</button>
+        <div class="sidebar-storage-row">
+          <span class="sidebar-icon" aria-hidden="true"
+            ><svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <ellipse cx="12" cy="6" rx="7" ry="2.5" />
+              <path d="M5 6v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6" />
+              <path d="M5 12v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6" /></svg
+          ></span>
+          <span class="sidebar-label" id="sidebar-storage">Media: &#8230;</span>
+        </div>
+        <button id="auth-action-btn" type="button" class="sidebar-auth-action" hidden>
+          <span class="sidebar-label">Sign in</span>
+        </button>
       </div>
     </nav>
     <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
