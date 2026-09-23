@@ -86,7 +86,8 @@ function makeFixture() {
 }
 
 function startServer(runtime, fixture, port, tikwmApiUrl) {
-  const child = spawn(runtime === 'bun' ? 'bun' : process.execPath, ['server.js'], {
+  const executable = runtime === 'bun' ? 'bun' : process.versions.bun ? 'node' : process.execPath;
+  const child = spawn(executable, ['server.js'], {
     cwd: ROOT,
     env: {
       ...process.env,
