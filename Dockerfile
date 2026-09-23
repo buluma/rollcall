@@ -29,7 +29,11 @@ ENV PATH="/opt/bun/bin:${PATH}"
 # Dependencies first so `bun install` only reruns when package.json or bun.lock
 # changes, not on every source edit.
 COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile --production --ignore-scripts
+# Install once with development tooling so the package prepare hook and the
+# better-sqlite3 native-addon install can run, then prune dev dependencies
+# without rerunning lifecycle scripts in the production image.
+RUN bun install --frozen-lockfile \
+    && bun install --frozen-lockfile --production --ignore-scripts
 
 COPY . .
 
@@ -39,7 +43,7 @@ COPY . .
 # drops a real security boundary for a process that renders untrusted TikTok
 # profile pages. /app must be writable by pwuser since Bun installed dependencies above (and
 # left node_modules owned by) root.
-RUN chown -R pwuser:pwuser /app
+RUN mkdir -p /data && chown -R pwuser:pwuser /app /data
 USER pwuser
 
 # ROLLCALL_SIDECAR_URL is intentionally not set here — it defaults to

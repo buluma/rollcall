@@ -22,7 +22,7 @@ services:
       # same as before this existed.
       TIKWM_API_KEY: ${TIKWM_API_KEY:-}
     volumes:
-      # Host ./data already holds rollcall-index.json, .rollcall/, .media-thumbs/
+      # Host ./data holds rollcall.sqlite, .rollcall/, .media-thumbs/
       # and media/ in this layout (see ROLLCALL_DATA_DIR/ROLLCALL_MEDIA_DIR in
       # .env) — bind-mount it as one directory so both container paths
       # resolve against the same data. The image runs as pwuser (uid/gid

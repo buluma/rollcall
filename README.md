@@ -93,7 +93,7 @@ driving its own retry loop doesn't have to infer one from `getStatus()`:
 
 | Var                              | Default                           | Purpose                                                                                                                                                                                                                    |
 | -------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ROLLCALL_DATA_DIR`              | `./data` (cwd)                    | Where `rollcall-index.json`, `media-meta.json`, `.rollcall/` crops and `.media-thumbs/` live                                                                                                                               |
+| `ROLLCALL_DATA_DIR`              | `./data` (cwd)                    | Where `rollcall.sqlite`, `.rollcall/` crops and `.media-thumbs/` live. Existing JSON stores are imported once and retained as `.migrated` backups                                                                                                                                    |
 | `ROLLCALL_MEDIA_DIR`             | falls back to `ROLLCALL_DATA_DIR` | Where `/media-files/<rel>` URLs resolve on disk. Setting it is also what enables the standalone server's face API, UI and `/tiktok/download`                                                                               |
 | `ROLLCALL_SIDECAR_URL`           | `http://127.0.0.1:8011`           | tgdl-faces sidecar base URL                                                                                                                                                                                                |
 | `ROLLCALL_SIDECAR_TIMEOUT_MS`    | `60000`                           | Per-request timeout to the sidecar                                                                                                                                                                                         |
@@ -166,7 +166,7 @@ This always mounts the TikTok routes:
 | `/health`                            | GET    | —                                                          | `{ ok, checks: { server, mediaDir?, sidecar?, sidecarError? } }` — 503 if `ROLLCALL_MEDIA_DIR` is set but unreadable, or the sidecar is unreachable                                                                                                                                                                                 |
 | `/tiktok/resolve`                    | POST   | `{ url, quality?: 'hd' }`                                  | Resolved no-watermark video URL + candidates (no server-side download/storage)                                                                                                                                                                                                                                                      |
 | `/tiktok/download`                   | POST   | `{ url, quality?: 'hd' }`                                  | Downloads the resolved video/photos into `ROLLCALL_MEDIA_DIR` and kicks off face-indexing on them. 503s if `ROLLCALL_MEDIA_DIR` isn't set                                                                                                                                                                                           |
-| `/tiktok/refresh-meta`               | POST   | `{ limit?: 1-50, default 15 }`                             | Re-resolves already-downloaded files' `sourceUrl` and merges fresh stats, author and description back into media-meta.json — oldest-refreshed first, one request every 1.5s. Meant for a periodic cron hit, not the UI: this metadata is otherwise captured once at download time and never updated                                 |
+| `/tiktok/refresh-meta`               | POST   | `{ limit?: 1-50, default 15 }`                             | Re-resolves already-downloaded files' `sourceUrl` and merges fresh stats, author and description into SQLite — oldest-refreshed first, one request every 1.5s. Meant for a periodic cron hit, not the UI                                                                                                                                    |
 | `/tiktok/download-profile`           | POST   | `{ username, limit?: 1-300, default 100, quality?: 'hd' }` | Downloads a TikTok profile's recent posts (skips anything already in the library by video id). Needs `TIKWM_API_KEY` for the video listing                                                                                                                                                                                          |
 | `/tiktok/download-favorites`         | POST   | `{ limit?: 1-300, default 20, quality?: 'hd' }`            | Same as `/tiktok/download-profile`, run for every favorited person (People grid's ★) with a known handle — an incremental "anything new since last time" check, not a full backfill, so its default `limit` is much smaller. Meant for a periodic cron hit, not the UI. Shares its in-progress lock with `/tiktok/download-profile` |
 | `/tiktok/download-profile/status`    | GET    | —                                                          | Current profile/favorites download progress, or `{ running: false }` when idle                                                                                                                                                                                                                                                      |
@@ -184,10 +184,10 @@ If `INDEXER_AUTH_TOKEN` is set, `/tiktok/*` and `/api/media/*` require an
 
 Deleting a media file (`DELETE /api/media/media` or `/media/batch`) moves
 uploaded vault items into the data directory's `.vault-trash/` recovery area
-and records them in `vault.json`; legacy files retain their existing permanent
-delete behavior. It also permanently excludes a deleted item's TikTok video/photo id (`data/excluded-video-ids.json`) — without
+and records them in SQLite; legacy files retain their existing permanent
+delete behavior. It also permanently excludes a deleted item's TikTok video/photo id in SQLite — without
 this, `/download-profile`/`/download-favorites` only dedup against what's
-_currently_ stored in `media-meta.json`, so a deleted file's post would just
+_currently_ stored in SQLite, so a deleted file's post would just
 look new again on the next run and get re-downloaded.
 
 The Library shows only unvaulted media, while the dedicated Vault section shows only vaulted media.
@@ -245,7 +245,7 @@ a TikTok handle became the primary identity key (`lib/faceIndexer.js`'s
 already-indexed faces alone (no new detection), splitting any person whose
 faces span more than one handle. Also backfills `sourceHandle` on any face
 record detected before that fix shipped — those permanently carry no
-handle at all, even though their file's `media-meta.json` entry has always
+handle at all, even though their media metadata entry has always
 had the correct one, which without this backfill lets them keep re-matching
 their old (jumbled) person by plain embedding similarity instead of
 consolidating into the correct handle-keyed person. A normal scan won't do
@@ -260,7 +260,7 @@ node scripts/resplit-persons.js            # dry run: reports what would change
 node scripts/resplit-persons.js --apply    # writes the split
 ```
 
-A dry run leaves `rollcall-index.json` untouched, but the reclustering it
+A dry run leaves the SQLite face index untouched, but the reclustering it
 runs to produce the report still calls the same crop-selection logic a real
 scan does — cover-crop images under `.rollcall/` can get rewritten either
 way, independent of `--apply`. Refuses to run against a stale/version-

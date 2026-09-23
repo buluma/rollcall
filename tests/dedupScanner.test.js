@@ -100,11 +100,11 @@ describe('dedupScanner', () => {
       { url: '/media-files/b.jpg', type: 'image' },
     ];
     await dedupScanner.scanAndGroup(mediaDir, files);
-    expect(fs.existsSync(dedupScanner.HASH_FILE)).toBe(true);
-    const before = JSON.parse(fs.readFileSync(dedupScanner.HASH_FILE, 'utf8'));
+    const store = require('../lib/sqliteStore');
+    const before = store.read('dedup-hashes');
 
     const groups = await dedupScanner.scanAndGroup(mediaDir, files);
-    const after = JSON.parse(fs.readFileSync(dedupScanner.HASH_FILE, 'utf8'));
+    const after = store.read('dedup-hashes');
 
     expect(groups.length).toBe(1);
     expect(after['a.jpg'].mtimeMs).toBe(before['a.jpg'].mtimeMs);
@@ -117,7 +117,7 @@ describe('dedupScanner', () => {
       { url: '/media-files/c.jpg', type: 'image' },
     ]);
     await dedupScanner.scanAndGroup(mediaDir, [{ url: '/media-files/a.jpg', type: 'image' }]);
-    const cache = JSON.parse(fs.readFileSync(dedupScanner.HASH_FILE, 'utf8'));
+    const cache = require('../lib/sqliteStore').read('dedup-hashes');
     expect(Object.keys(cache)).toEqual(['a.jpg']);
   });
 
@@ -132,7 +132,7 @@ describe('dedupScanner', () => {
     const groups = await dedupScanner.scanAndGroup(mediaDir, files);
     expect(groups).toEqual([]);
 
-    const cache = JSON.parse(fs.readFileSync(dedupScanner.HASH_FILE, 'utf8'));
+    const cache = require('../lib/sqliteStore').read('dedup-hashes');
     expect(cache['broken.jpg']).toBeUndefined();
   });
 

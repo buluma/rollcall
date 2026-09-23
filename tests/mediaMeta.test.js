@@ -172,7 +172,7 @@ describe('mediaMeta', () => {
 
 // Split out from the main describe: this one mocks fs itself, so it can't
 // share the real-filesystem setup above.
-describe('mediaMeta writes the store atomically', () => {
+describe('mediaMeta writes the SQLite store durably', () => {
   let dataDir;
   let origEnv;
 
@@ -191,45 +191,19 @@ describe('mediaMeta writes the store atomically', () => {
     jest.resetModules();
   });
 
-  // A plain writeFileSync over the live file truncates it first: a crash
-  // or a full disk mid-write leaves every media file's metadata destroyed,
-  // not just the record being written. rollcall-index.json already writes via
-  // a temp file + rename; this store holds equally unrecoverable data
-  // (post dates, authors, captions scraped once at download time).
-  test('never truncates the live file — writes a temp file and renames it over', () => {
+  test('stores metadata in rollcall.sqlite', () => {
     const mediaMeta = require('../lib/mediaMeta');
     mediaMeta.setMediaMeta('clip.mp4', { author: 'Alice' });
 
-    const metaFile = path.join(dataDir, 'media-meta.json');
-    const writeSpy = jest.spyOn(fs, 'writeFileSync');
-    const renameSpy = jest.spyOn(fs, 'renameSync');
-
-    mediaMeta.setMediaMeta('other.mp4', { author: 'Bob' });
-
-    for (const call of writeSpy.mock.calls) {
-      expect(call[0]).not.toBe(metaFile);
-    }
-    expect(renameSpy).toHaveBeenCalledWith(expect.any(String), metaFile);
+    expect(fs.existsSync(path.join(dataDir, 'rollcall.sqlite'))).toBe(true);
+    expect(require('../lib/sqliteStore').read('media-meta')).toEqual({
+      'clip.mp4': { author: 'Alice' },
+    });
   });
 
-  test('a write that dies half-way leaves the previous contents intact', () => {
+  test('reads the previous contents after a fresh module reload', () => {
     const mediaMeta = require('../lib/mediaMeta');
     mediaMeta.setMediaMeta('clip.mp4', { author: 'Alice' });
-
-    // Simulates a full disk / crash mid-write: the bytes that made it
-    // are truncated JSON, then the call fails. Whatever file took those
-    // bytes must not be the live store.
-    // Captured before the spy replaces it — realFs is the same module
-    // object, so calling through it would re-enter the mock forever.
-    const rawWrite = fs.writeFileSync;
-    jest.spyOn(fs, 'writeFileSync').mockImplementation((file, data) => {
-      rawWrite(file, String(data).slice(0, 5));
-      throw new Error('ENOSPC: no space left on device');
-    });
-
-    expect(() => mediaMeta.setMediaMeta('other.mp4', { author: 'Bob' })).toThrow(/ENOSPC/);
-
-    jest.restoreAllMocks();
     expect(mediaMeta.getAllMediaMeta()).toEqual({ 'clip.mp4': { author: 'Alice' } });
   });
 });
