@@ -78,6 +78,17 @@ function makeRequest(app, cookieJar) {
         let body;
         const headers = {};
         const files = [];
+        let pending;
+        const execute = () =>
+          (pending ??= sendRequest(
+            app,
+            method.toUpperCase(),
+            pathname,
+            body,
+            headers,
+            files,
+            cookieJar,
+          ));
         const chain = {
           send(value) {
             body = value;
@@ -92,15 +103,10 @@ function makeRequest(app, cookieJar) {
             return chain;
           },
           then(resolve, reject) {
-            return sendRequest(
-              app,
-              method.toUpperCase(),
-              pathname,
-              body,
-              headers,
-              files,
-              cookieJar,
-            ).then(resolve, reject);
+            return execute().then(resolve, reject);
+          },
+          catch(reject) {
+            return execute().catch(reject);
           },
         };
         return chain;
