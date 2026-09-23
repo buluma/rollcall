@@ -53,7 +53,8 @@ form-body behavior is covered in Jest and the standalone route fixtures. The dir
 `/tiktok/download` pipeline now runs through both route adapters with a
 controlled Fetch stream and real downloader URL validation in
 `tests/bunTiktokDownloadContract.test.js`; browser scraper fallback has a
-controlled Playwright page test in `tests/tiktokProfileScraper.test.js`. PR #184 added local external-host fixtures for profile
+controlled Playwright page test in `tests/tiktokProfileScraper.test.js`, plus
+a real Bun + Chromium challenge-page smoke in `scripts/e2e-smoke.js`. PR #184 added local external-host fixtures for profile
 summary, profile, resolve, and download-profile (already-downloaded post path).
 It also fixed the Formidable file-limit cleanup race found by Node 22 CI.
 Express remains a dependency for the exported embedded
@@ -546,8 +547,11 @@ and the existing coverage thresholds are reproduced under Bun.
 - [x] `lib/tiktokClient.js` — native fetch preserves the short-link redirect
       limit, provider status fallback, resolver timeout, and Musicaldown form
       body; local TikTok route fixtures cover the standalone Node/Bun servers.
-- [ ] Migrate `tiktokProfileScraper.js` only after validating its browser/API
-      paths under Bun (keep `jsdom` + `playwright`).
+- [x] Validate `tiktokProfileScraper.js` browser fallback and API paths under
+      Bun using a local challenge page and TikTok API fixtures.
+- [ ] Migrate `tiktokProfileScraper.js` to native fetch while keeping its
+      profile parsing, API pagination, browser fallback, and error behavior
+      (retain `jsdom` + `playwright`).
 - [x] `lib/tiktokDownload.js` — verified no direct Axios usage; its downloader
       dependencies still require their separate transport review.
 - [ ] `lib/mediaMeta.js` — verify `bun:sqlite` import

@@ -2,6 +2,7 @@
 
 const assert = require('assert');
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -12,6 +13,44 @@ const { downloadToFile } = require('../lib/resilientDownloader');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const AUTH_TOKEN = 'rollcall-e2e-smoke-token';
+
+async function runBrowserScraperSmoke() {
+  const previousBaseUrl = process.env.TIKTOK_WEB_BASE_URL;
+  const profile = {
+    __DEFAULT_SCOPE__: {
+      'webapp.user-detail': {
+        userInfo: {
+          user: { id: 'bun-user-id', secUid: 'bun-sec-uid', uniqueId: 'bunbrowserfixture' },
+          stats: { followerCount: 7, followingCount: 2, heartCount: 11, videoCount: 1 },
+        },
+      },
+    },
+  };
+  const server = http.createServer((_request, response) => {
+    response.setHeader('Content-Type', 'text/html; charset=utf-8');
+    response.end(
+      `<script>setTimeout(() => { const node = document.createElement('script'); node.id = '__UNIVERSAL_DATA_FOR_REHYDRATION__'; node.textContent = ${JSON.stringify(JSON.stringify(profile))}; document.body.appendChild(node); }, 50);</script>`,
+    );
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  process.env.TIKTOK_WEB_BASE_URL = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const scraper = require('../lib/tiktokProfileScraper');
+    const result = await scraper.resolveUsername('bunbrowserfixture');
+    assert.strictEqual(result.ok, true, 'browser should extract the hydrated profile');
+    assert.strictEqual(result.secUid, 'bun-sec-uid');
+    assert.strictEqual(result.uniqueId, 'bunbrowserfixture');
+    await scraper.closeBrowser();
+  } finally {
+    if (previousBaseUrl === undefined) delete process.env.TIKTOK_WEB_BASE_URL;
+    else process.env.TIKTOK_WEB_BASE_URL = previousBaseUrl;
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
 
 async function runDownloaderTransportSmoke() {
   const nativeFetch = globalThis.fetch;
@@ -136,6 +175,7 @@ async function waitForServer(baseUrl, child, output) {
 
 async function run() {
   await runDownloaderTransportSmoke();
+  await runBrowserScraperSmoke();
   const fixture = makeFixture();
   const port = 18000 + Math.floor(Math.random() * 1000);
   const baseUrl = `http://127.0.0.1:${port}`;
