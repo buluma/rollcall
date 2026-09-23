@@ -1023,6 +1023,27 @@ describe('tiktokRoutes', () => {
       });
     });
 
+    it('records nested profile errors instead of undefined in favorite history', async () => {
+      const getPersons = () => [
+        { id: 'p1', name: '@alice', favorite: true, sourceHandles: ['alice'] },
+      ];
+      tiktokScraper.getProfileWithPosts.mockResolvedValue({
+        ok: false,
+        errors: { profile: undefined, posts: undefined },
+      });
+
+      const app = buildApp({ downloadDir: '/tmp/media', getPersons });
+      await request(app).post('/tiktok/download-favorites').send({});
+
+      const res = await request(app).get('/tiktok/download-history');
+      expect(res.body.runs[0]).toMatchObject({
+        ok: false,
+        failed: 1,
+        error: '@alice: profile_and_posts_fetch_failed',
+      });
+      expect(res.body.runs[0].error).not.toContain('undefined');
+    });
+
     it('marks a /download-favorites run unsuccessful when a favorited profile succeeds but one media download fails', async () => {
       const getPersons = () => [
         { id: 'p1', name: 'Alice', favorite: true, sourceHandles: ['alice'] },
