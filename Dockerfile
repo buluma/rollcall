@@ -39,7 +39,7 @@ COPY . .
 # drops a real security boundary for a process that renders untrusted TikTok
 # profile pages. /app must be writable by pwuser since Bun installed dependencies above (and
 # left node_modules owned by) root.
-RUN chown -R pwuser:pwuser /app
+RUN mkdir -p /data && chown -R pwuser:pwuser /app /data
 USER pwuser
 
 # ROLLCALL_SIDECAR_URL is intentionally not set here — it defaults to
