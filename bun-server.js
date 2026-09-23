@@ -9,6 +9,7 @@ const {
   createBunRouter,
   staticDirectory,
   staticResponse,
+  notFound,
   json,
   readJson,
 } = require('./lib/bunRouter');
@@ -168,14 +169,14 @@ function createHandler() {
         response =
           guarded(request) ||
           (await staticResponse(MEDIA_DIR, pathname.slice('/media-files'.length))) ||
-          json({ error: 'not found' }, 404);
+          notFound(request);
       } else if (MEDIA_DIR && ['GET', 'HEAD'].includes(request.method)) {
         response =
           (await staticResponse(
             path.join(__dirname, 'public'),
             pathname === '/' ? '/index.html' : pathname,
-          )) || json({ error: 'not found' }, 404);
-      } else response = json({ error: 'not found' }, 404);
+          )) || notFound(request);
+      } else response = notFound(request);
     } catch (error) {
       logger.error(`request failed: ${error.stack || error.message}`);
       response = json({ error: 'internal server error' }, 500);

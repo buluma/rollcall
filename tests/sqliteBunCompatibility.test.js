@@ -9,6 +9,7 @@ const Database = require('better-sqlite3');
 test('Bun reads and writes an existing Node SQLite store', () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-sqlite-bun-'));
   const file = path.join(dataDir, 'rollcall.sqlite');
+  const legacyFile = path.join(dataDir, 'legacy-media-meta.json');
   try {
     const nodeDb = new Database(file);
     nodeDb.exec(`
@@ -24,19 +25,44 @@ test('Bun reads and writes an existing Node SQLite store', () => {
       .prepare('INSERT INTO json_store VALUES (?, ?, ?, ?)')
       .run('existing', 'default', '{"v":1}', 1);
     nodeDb.close();
+    fs.writeFileSync(legacyFile, JSON.stringify({ 'sample.jpg': { createdAt: 123 } }));
 
     const script = `
       const assert = require('node:assert/strict');
+      const { Database } = require('bun:sqlite');
       const store = require('./lib/sqliteStore');
+      const db = new Database(store.DB_FILE);
       assert.deepEqual(store.get('existing'), { v: 1 });
+      assert.equal(db.query('PRAGMA journal_mode').get().journal_mode, 'wal');
       store.set('existing', { v: 2 });
       store.set('new', ['bun']);
       store.remove('new');
+
+      const legacyFile = process.env.ROLLCALL_TEST_LEGACY_JSON;
+      assert.deepEqual(
+        store.importJson('legacy-media-meta', legacyFile, null),
+        { 'sample.jpg': { createdAt: 123 } },
+      );
+
+      const update = db.prepare(
+        'UPDATE json_store SET value = ? WHERE namespace = ? AND key = ?',
+      );
+      const failAfterUpdate = db.transaction(() => {
+        update.run('{"v":"must-roll-back"}', 'existing', 'default');
+        throw new Error('rollback probe');
+      });
+      assert.throws(() => failAfterUpdate(), /rollback probe/);
+      assert.equal(db.inTransaction, false);
+      db.close();
       store.close();
     `;
     const result = spawnSync('bun', ['-e', script], {
       cwd: path.join(__dirname, '..'),
-      env: { ...process.env, ROLLCALL_DATA_DIR: dataDir },
+      env: {
+        ...process.env,
+        ROLLCALL_DATA_DIR: dataDir,
+        ROLLCALL_TEST_LEGACY_JSON: legacyFile,
+      },
       encoding: 'utf8',
     });
     expect(result.status).toBe(0);
@@ -51,8 +77,19 @@ test('Bun reads and writes an existing Node SQLite store', () => {
         ),
       ).toEqual({ v: 2 });
       expect(
+        JSON.parse(
+          updatedDb
+            .prepare('SELECT value FROM json_store WHERE namespace = ?')
+            .get('legacy-media-meta').value,
+        ),
+      ).toEqual({ 'sample.jpg': { createdAt: 123 } });
+      expect(
         updatedDb.prepare('SELECT value FROM json_store WHERE namespace = ?').get('new'),
       ).toBeUndefined();
+      expect(fs.existsSync(legacyFile)).toBe(false);
+      expect(fs.readFileSync(`${legacyFile}.migrated`, 'utf8')).toBe(
+        JSON.stringify({ 'sample.jpg': { createdAt: 123 } }),
+      );
     } finally {
       updatedDb.close();
     }

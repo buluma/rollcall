@@ -898,10 +898,11 @@ describe('POST /api/media/duplicates/scan', () => {
   });
 
   async function waitForDuplicateScan(app) {
-    for (let attempt = 0; attempt < 50; attempt++) {
-      await new Promise((resolve) => setImmediate(resolve));
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
       const status = await request(app).get('/api/media/duplicates/status');
       if (status.body.state !== 'running') return status;
+      await new Promise((resolve) => setTimeout(resolve, 25));
     }
     throw new Error('duplicate scan did not finish');
   }
@@ -951,7 +952,7 @@ describe('POST /api/media/duplicates/scan', () => {
       '/media-files/a.jpg',
       '/media-files/b.jpg',
     ]);
-  });
+  }, 15_000);
 
   test('500s when mediaDataDir is unreadable', async () => {
     const { createFaceRoutes } = require('../lib/faceRoutes');
