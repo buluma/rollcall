@@ -20,8 +20,8 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends curl unzip ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
-# Pin Bun to the same version declared in package.json. Bun is used for
-# dependency management; the application itself continues to run on Node.js.
+# Pin Bun to the same version declared in package.json. It runs the application
+# as well as managing dependencies.
 ENV BUN_INSTALL=/opt/bun
 RUN curl -fsSL https://bun.sh/install | bash -s -- bun-v1.4.2
 ENV PATH="/opt/bun/bin:${PATH}"
@@ -63,4 +63,4 @@ ENV NODE_ENV=production \
 
 EXPOSE 8012
 
-CMD ["node", "server.js"]
+CMD ["bun", "server.js"]

@@ -47,11 +47,24 @@ module.exports = [
   },
   {
     // eslint.config.js itself, lib/, server.js, scripts/ — Node, CommonJS.
-    files: ['eslint.config.js', 'lib/**/*.js', 'server.js', 'scripts/**/*.js', 'index.js'],
+    files: [
+      'eslint.config.js',
+      'lib/**/*.js',
+      'server.js',
+      'bun-server.js',
+      'scripts/**/*.js',
+      'index.js',
+    ],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'commonjs',
       globals: globals.node,
+    },
+  },
+  {
+    files: ['bun-server.js', 'lib/bunRouter.js'],
+    languageOptions: {
+      globals: { ...globals.browser, Bun: 'readonly' },
     },
   },
   {

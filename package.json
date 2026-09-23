@@ -5,10 +5,10 @@
   "description": "Rollcall — face detection, embedding, and person-clustering library backed by an external ArcFace sidecar (tgdl-faces contract). Extracted from MessageForge's people-grouping feature.",
   "main": "index.js",
   "scripts": {
-    "start": "node server.js",
+    "start": "bun server.js",
     "test": "node scripts/run-jest.js",
     "test:watch": "node scripts/run-jest.js --watch",
-    "e2e:smoke": "node scripts/e2e-smoke.js",
+    "e2e:smoke": "bun scripts/e2e-smoke.js",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
