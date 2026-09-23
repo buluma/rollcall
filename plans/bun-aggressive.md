@@ -48,7 +48,7 @@ Node reopened the Bun-written copy. The original database file was unchanged.
 module-mock isolation, timers, and coverage enforcement; compare the remaining
 Axios transport contracts before considering dependency removal. The direct
 `/tiktok/download` pipeline now runs through both route adapters with a
-controlled Axios stream and real downloader URL validation in
+controlled Fetch stream and real downloader URL validation in
 `tests/bunTiktokDownloadContract.test.js`; browser scraper fallback has a
 controlled Playwright page test in `tests/tiktokProfileScraper.test.js`. PR #184 added local external-host fixtures for profile
 summary, profile, resolve, and download-profile (already-downloaded post path).
@@ -312,7 +312,7 @@ built-in linter and should not be bundled into the runtime migration.
 | `lib/faceSidecarClient.js`     | Already uses `fetch`; validate timeout/abort, response parsing, and error behavior under Bun.                                    |
 | `lib/tiktokClient.js`          | Requires per-call translation; retain redirect, status, timeout, and response behavior.                                          |
 | `lib/tiktokDownload.js`        | Uses `downloadToFile` from resilientDownloader + `mediaMeta`. No Express/Node-specific code.                                     |
-| `lib/resilientDownloader.js`   | High-risk adapter: preserve DNS/IP checks, redirect validation, streaming, timeouts, and error classification.                   |
+| `lib/resilientDownloader.js`   | Uses native fetch with manual, validated redirects and streamed writes; Bun 1.4 smoke and Node contract tests cover its transport boundary. |
 | `lib/tiktokProfileScraper.js`  | Uses `axios`, `jsdom`, `playwright`. All available on Bun. `playwright` works via `bunx playwright`.                             |
 | `lib/mediaMeta.js`             | SQLite migration is conditional on adapter/API compatibility.                                                                    |
 | `lib/mediaScanner.js`          | Pure `fs`/`path`. No change.                                                                                                     |
@@ -533,11 +533,13 @@ and the existing coverage thresholds are reproduced under Bun.
       disk with per-request cleanup.
 - [x] `lib/tiktokRoutes.js` — use the same Bun router adapter for standalone
       requests while retaining the embedded Express router.
-- [ ] Translate Axios calls one module at a time, preserving status handling,
+- [ ] Translate remaining Axios calls one module at a time, preserving status handling,
       timeout/abort behavior, query parameters, redirects, response bodies,
       stream backpressure, retries, and error classification.
-- [ ] Prioritize `resilientDownloader.js` redirect validation and streaming;
-      prove no public-URL/DNS validation bypass.
+- [x] `resilientDownloader.js` — native fetch preserves manual redirect
+      validation, DNS/IP checks, timeouts, streaming, status classification,
+      and candidate retry behavior. Verified with Jest fixtures and the Bun
+      downloader smoke in `scripts/e2e-smoke.js`.
 - [ ] Migrate `tiktokProfileScraper.js` only after validating its browser/API
       paths under Bun (keep `jsdom` + `playwright`).
 - [x] `lib/tiktokDownload.js` — verified no direct Axios usage; its downloader
