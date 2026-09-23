@@ -581,8 +581,9 @@ remains the full regression gate.
       suite and the static/browser-stub accessibility audit now run from
       `bun-tests/` under `bun:test`; fourteen browser-stub Jest suites and the
       `resplit-persons` CLI integration and two Bun/Express contract suites
-      plus the `faceSidecarClient`, `fetchTransport`, and `tiktokClient` suites
-      also run under Bun (133 tests across 22 files). CI runs these through
+      plus the `faceSidecarClient`, `fetchTransport`, `tiktokClient`, and
+      `resilientDownloader` suites also run under Bun (161 tests across 23
+      files). CI runs these through
       `bun run test:bun:smoke` alongside the Jest regression gate.
 - [x] Replace Supertest with a Bun server on an ephemeral port or a tested
       request adapter; keep assertions for status, headers, cookies, and bodies.
