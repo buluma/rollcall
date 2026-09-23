@@ -6,8 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
+const resilientDownloader = require('../lib/resilientDownloader');
+const originalDownloadToFile = resilientDownloader.downloadToFile;
 const downloadToFile = mock();
-mock.module('../lib/resilientDownloader', () => ({ downloadToFile }));
 
 function clearConfigModules() {
   for (const modulePath of ['../lib/mediaMeta', '../lib/sqliteStore', '../lib/config']) {
@@ -25,12 +26,14 @@ describe('mediaMeta', () => {
     process.env.ROLLCALL_DATA_DIR = dataDir;
     clearConfigModules();
     downloadToFile.mockClear();
+    resilientDownloader.downloadToFile = downloadToFile;
   });
 
   afterEach(() => {
     process.env = origEnv;
     fs.rmSync(dataDir, { recursive: true, force: true });
     clearConfigModules();
+    resilientDownloader.downloadToFile = originalDownloadToFile;
   });
 
   test('getAllMediaMeta() returns {} when no store file exists yet', () => {
