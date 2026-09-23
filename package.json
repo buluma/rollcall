@@ -32,8 +32,7 @@
     "@arkweid/lefthook": "^0.7.7",
     "eslint": "^9.39.4",
     "jest": "^30.3.0",
-    "prettier": "^3.9.6",
-    "supertest": "^7.0.0"
+    "prettier": "^3.9.6"
   },
   "jest": {
     "testEnvironment": "node",

@@ -13,7 +13,7 @@ visible API, authentication, upload, and data behavior; replacing the HTTP,
 database, upload, and test layers is not behavior-free. Keep `node:crypto` where
 it provides required compatibility.
 
-## Progress as of 2026-09-23
+## Progress as of 2026-09-24
 
 **Implemented in PR #183:** `bun run start` enters `Bun.serve()` in
 `bun-server.js`; `server.js` retains `createApp()` for the existing Express
@@ -29,7 +29,7 @@ The standalone Bun process uses `bun:sqlite` because Bun 1.4.2 rejects the
 `better-sqlite3` native addon; Node consumers retain `better-sqlite3`. Both
 drivers share the existing `rollcall.sqlite` file format and schema.
 
-**Validated locally:** 33 Jest suites and 467 tests passed; `bun run lint`,
+**Validated locally:** 36 Jest suites and 480 tests passed; `bun run lint`,
 `git diff --check`, and `bun run e2e:smoke` passed. The Bun HTTP contract test
 covers public/protected routes, token and browser-session auth, CSRF, a
 Node-generated scrypt fixture, malformed and oversized JSON, a successful
@@ -44,8 +44,10 @@ Node reopened the Bun-written copy. The original database file was unchanged.
 `bun run format:check` still reports the pre-existing formatting difference in
 `.coderabbit.yaml`; changed files pass Prettier.
 
-**Still open:** port the Jest/Supertest suite to `bun test` with equivalent
-module-mock isolation, timers, and coverage enforcement. All application Axios
+**Still open:** port the remaining Jest suites to `bun test` with equivalent
+module-mock isolation, timers, and coverage enforcement. The four suites that
+used Supertest now use native Fetch against ephemeral Express listeners, and
+Supertest has been removed. All application Axios
 call sites now use native Fetch, and Axios has been removed from
 `package.json`/`bun.lock`. The downloader and TikTok transports are covered by
 controlled stream, URL, status, timeout, redirect, and browser fixtures.
@@ -522,10 +524,9 @@ by the current implementation; never commit production hashes or secrets.
 
 The initial audit covered 36 Jest suites: 67 `jest.resetModules`, 33
 `jest.doMock`, 24 `jest.mock`, 242 `jest.fn`, 12
-`jest.advanceTimersByTimeAsync`, and four files importing Supertest. Native
-Fetch has since replaced Supertest in `bunTiktokDownloadContract.test.js`,
-`faceRoutes.test.js`, and `server.test.js`; only `tiktokRoutes.test.js` still
-imports it. Fake timers are used in `server.test.js`; package and core-module
+`jest.advanceTimersByTimeAsync`, and four files importing Supertest. All four
+now use native Fetch in `bunTiktokDownloadContract.test.js`,
+`faceRoutes.test.js`, `server.test.js`, and `tiktokRoutes.test.js`. Package and core-module
 mocks need explicit compatibility checks. Bun documents `mock.module()` for CommonJS, test-file
 isolation, fake timers, and line/function coverage thresholds. It does not
 enforce branch or statement thresholds, so the existing Jest coverage gate
@@ -583,15 +584,15 @@ remains the full regression gate.
       plus the `faceSidecarClient` and `fetchTransport` suites also run under
       Bun (114 tests across 21 files). CI runs these through
       `bun run test:bun:smoke` alongside the Jest regression gate.
-- [ ] Replace Supertest with a Bun server on an ephemeral port or a tested
+- [x] Replace Supertest with a Bun server on an ephemeral port or a tested
       request adapter; keep assertions for status, headers, cookies, and bodies.
       Progress: `bunTiktokDownloadContract.test.js` now sends its Express
       request through native Fetch to an ephemeral listener. `faceRoutes.test.js`
       now uses the native Fetch request helper in `tests/helpers` against a
       per-request ephemeral Express listener. `server.test.js` now uses the
       same helper, including cookie-preserving agents and multipart uploads;
-      both suites remain covered by Jest. `tiktokRoutes.test.js` still uses
-      Supertest.
+      `tiktokRoutes.test.js` uses its cached lazy request behavior for in-flight
+      request checks. All four route suites remain covered by Jest.
 - [x] Compare Bun/Express auth/token/session/CSRF, public and protected routes,
       static paths, query/path parsing, validation errors, mutations, redirects,
       cache control, uploads and duplicate handling, duplicate scans, and the
@@ -611,11 +612,11 @@ remains the full regression gate.
       returning a TikTok SSR payload (`tests/tiktokProfileScraper.test.js`).
 - [x] `scripts/e2e-smoke.js` — verified `bun run e2e:smoke` with Chromium.
 - [ ] Run `bun test` and prove configured coverage thresholds fail when unmet
-- [ ] Fix any test failures from `supertest` → native `fetch` differences
+- [x] Fix any test failures from `supertest` → native `fetch` differences;
+      all 480 Jest tests pass after the conversion.
 
 Use `tests/bunServer.test.js` as the starting fetch-based contract test. Port
-the remaining `tiktokRoutes.test.js` Supertest usage and mock-heavy suites
-deliberately. The Bun
+the mock-heavy suites deliberately. The Bun
 coverage gate must demonstrably fail below the configured thresholds before
 removing Jest or `scripts/run-jest.js`.
 
@@ -639,8 +640,7 @@ removing Jest or `scripts/run-jest.js`.
 
 - [x] Update `README.md` for the standalone Bun runtime and auth-hash command;
       review remaining contributor script commands after their Bun validation.
-- [ ] Update `bun.lock` only when a dependency changes; no lockfile update is
-      needed for the current runtime-only slice.
+- [x] Update `bun.lock` after removing the unused Supertest dependency.
 - [x] Retain ESLint/Prettier for this migration; reconsider Biome separately.
 - [ ] Update `.env.example` — add any Bun-specific env vars
 - [ ] Update `Dockerfile` — optimize for Bun base image
@@ -697,7 +697,7 @@ removing Jest or `scripts/run-jest.js`.
 | `better-sqlite3`    | **Retained for Node** | Node and embedded consumers use it; standalone Bun selects `bun:sqlite`.                                                                  |
 | `axios`             | **Removed**          | App HTTP requests now use native Fetch.                                                                                                |
 | `jest`              | **Conditional**      | Remove after Bun test feature and coverage parity                                                                                          |
-| `supertest`         | **Conditional**      | Replace after request/test semantics are covered                                                                                           |
+| `supertest`         | **Removed**          | Route suites now use native Fetch against ephemeral Express listeners.                                                                    |
 | `sharp`             | **Kept**             | No native replacement needed                                                                                                               |
 | `jsdom`             | **Kept**             | Required by `tiktokProfileScraper.js`                                                                                                      |
 | `playwright`        | **Kept**             | Required by `tiktokProfileScraper.js` and `e2e-smoke.js`                                                                                   |

@@ -1,6 +1,6 @@
 'use strict';
 
-const request = require('supertest');
+const request = require('./helpers/nativeFetchRequest');
 const express = require('express');
 
 // Factory mocks (rather than bare jest.mock(path)) so jest never has to
@@ -1216,7 +1216,7 @@ describe('tiktokRoutes', () => {
     // Real 1.5s delay between candidates (see REFRESH_DELAY_MS in
     // lib/tiktokRoutes.js) — same trade-off tests/faceRoutes.test.js
     // already makes for its own retry-delay coverage rather than
-    // fighting fake timers against supertest's real sockets.
+    // fighting fake timers against real HTTP sockets.
     it('processes each stale candidate, pacing requests between them, and summarizes results', async () => {
       mediaMeta.getRefreshCandidates.mockReturnValue([
         { relPath: 'a.mp4', sourceUrl: 'https://tiktok.com/a' },
@@ -1281,7 +1281,7 @@ describe('tiktokRoutes', () => {
 
       const app = buildApp();
       const firstReq = request(app).post('/tiktok/refresh-meta').send({});
-      // supertest's Test object is a lazy thenable — it doesn't
+      // The native Fetch request helper is a lazy thenable — it doesn't
       // actually send the request until something .then()s/awaits
       // it, so kick it off now rather than waiting until `await
       // firstReq` further down (which would deadlock the poll
