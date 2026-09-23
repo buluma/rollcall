@@ -45,12 +45,12 @@ Node reopened the Bun-written copy. The original database file was unchanged.
 `.coderabbit.yaml`; changed files pass Prettier.
 
 **Still open:** port the Jest/Supertest suite to `bun test` with equivalent
-module-mock isolation, timers, and coverage enforcement; compare successful
-standalone direct TikTok media transfers through the real downloader with the
-Express baseline using a controlled fixture that preserves production SSRF
-checks; and validate the remaining Axios transport contracts before
-considering dependency removal. Browser scraper fallback now has a controlled
-Playwright page test in `tests/tiktokProfileScraper.test.js`. PR #184 added local external-host fixtures for profile
+module-mock isolation, timers, and coverage enforcement; compare the remaining
+Axios transport contracts before considering dependency removal. The direct
+`/tiktok/download` pipeline now runs through both route adapters with a
+controlled Axios stream and real downloader URL validation in
+`tests/bunTiktokDownloadContract.test.js`; browser scraper fallback has a
+controlled Playwright page test in `tests/tiktokProfileScraper.test.js`. PR #184 added local external-host fixtures for profile
 summary, profile, resolve, and download-profile (already-downloaded post path).
 It also fixed the Formidable file-limit cleanup race found by Node 22 CI.
 Express remains a dependency for the exported embedded
@@ -562,9 +562,10 @@ and the existing coverage thresholds are reproduced under Bun.
 - [x] Compare successful `/download` response and indexing callback behavior
       through Express and Bun route adapters with a controlled transfer fixture
       (`tests/bunTiktokDownloadContract.test.js`).
-- [ ] Compare successful direct `/download` media transfer against the Express
-      baseline through `lib/resilientDownloader` with a controlled fixture
-      that preserves SSRF validation.
+- [x] Compare successful direct `/download` media transfer against the Express
+      baseline through the real `tiktokDownload` and `resilientDownloader`
+      pipeline. Axios and DNS return controlled fixtures; production URL
+      validation, redirect handling, and file streaming remain active.
 - [x] Exercise the browser scraper fallback with a controlled Playwright page
       returning a TikTok SSR payload (`tests/tiktokProfileScraper.test.js`).
 - [x] `scripts/e2e-smoke.js` — verified `bun run e2e:smoke` with Chromium.
