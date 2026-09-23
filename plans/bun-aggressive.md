@@ -584,8 +584,11 @@ remains the full regression gate.
 - [ ] Replace Supertest with a Bun server on an ephemeral port or a tested
       request adapter; keep assertions for status, headers, cookies, and bodies.
       Progress: `bunTiktokDownloadContract.test.js` now sends its Express
-      request through native Fetch to an ephemeral listener; `server.test.js`,
-      `faceRoutes.test.js`, and `tiktokRoutes.test.js` still use Supertest.
+      request through native Fetch to an ephemeral listener. `faceRoutes.test.js`
+      now uses the native Fetch request helper in `tests/helpers` against a
+      per-request ephemeral Express listener; the server and face-route cases
+      remain covered by Jest while `server.test.js` and `tiktokRoutes.test.js`
+      still use Supertest.
 - [x] Compare Bun/Express auth/token/session/CSRF, public and protected routes,
       static paths, query/path parsing, validation errors, mutations, redirects,
       cache control, uploads and duplicate handling, duplicate scans, and the

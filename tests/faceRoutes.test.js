@@ -11,7 +11,7 @@ const express = require('express');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const request = require('supertest');
+const request = require('./helpers/nativeFetchRequest');
 const { createFaceRoutes } = require('../lib/faceRoutes');
 
 function buildApp(facesBuildIndex, overrides = {}) {
