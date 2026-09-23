@@ -1,35 +1,51 @@
 'use strict';
 
-jest.mock('axios');
 // Factory mock — see tests/tiktokRoutes.test.js for why (jsdom/ESM under jest).
 jest.mock('../lib/tiktokProfileScraper', () => ({
   resolveUsername: jest.fn(),
   fetchPosts: jest.fn(),
 }));
 
-const axios = require('axios');
 const tiktokScraper = require('../lib/tiktokProfileScraper');
-const { resolveVideo, extractHandle, extractVideoId } = require('../lib/tiktokClient');
+const {
+  resolveVideo,
+  resolveShareUrl,
+  extractHandle,
+  extractVideoId,
+} = require('../lib/tiktokClient');
+const nativeFetch = global.fetch;
+
+function jsonResponse(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
 
 describe('tiktokClient.resolveVideo', () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    global.fetch = jest.fn();
     // TikTok-API strategy has no video id to match against for these
     // plain (non vm./vt. short-link) test URLs, so it throws internally
     // and every test below exercises the TikWM fallback.
   });
 
+  afterEach(() => {
+    global.fetch = nativeFetch;
+  });
+
   it('prefers the watermark-free "play" URL over "wmplay" from TikWM', async () => {
-    axios.get.mockResolvedValue({
-      data: {
+    global.fetch.mockResolvedValue(
+      jsonResponse({
         data: {
           play: 'https://cdn.example/clean.mp4',
           wmplay: 'https://cdn.example/watermarked.mp4',
           wm: 1,
           id: 'abc',
         },
-      },
-    });
+      }),
+    );
 
     const result = await resolveVideo('https://www.tiktok.com/@user/video/123');
 
@@ -38,15 +54,15 @@ describe('tiktokClient.resolveVideo', () => {
   });
 
   it('falls back to hdplay when only hdplay is present (not null)', async () => {
-    axios.get.mockResolvedValue({
-      data: {
+    global.fetch.mockResolvedValue(
+      jsonResponse({
         data: {
           hdplay: 'https://cdn.example/hd.mp4',
           wm: 0,
           id: 'abc',
         },
-      },
-    });
+      }),
+    );
 
     const result = await resolveVideo('https://www.tiktok.com/@user/video/123');
 
@@ -55,15 +71,15 @@ describe('tiktokClient.resolveVideo', () => {
   });
 
   it('only uses wmplay as a last resort when play/hdplay are absent', async () => {
-    axios.get.mockResolvedValue({
-      data: {
+    global.fetch.mockResolvedValue(
+      jsonResponse({
         data: {
           wmplay: 'https://cdn.example/watermarked-only.mp4',
           wm: 1,
           id: 'abc',
         },
-      },
-    });
+      }),
+    );
 
     const result = await resolveVideo('https://www.tiktok.com/@user/video/123');
 
@@ -72,8 +88,8 @@ describe('tiktokClient.resolveVideo', () => {
   });
 
   it('does not clobber an hd quality pick with wmplay afterward', async () => {
-    axios.get.mockResolvedValue({
-      data: {
+    global.fetch.mockResolvedValue(
+      jsonResponse({
         data: {
           play: 'https://cdn.example/sd.mp4',
           hdplay: 'https://cdn.example/hd.mp4',
@@ -81,8 +97,8 @@ describe('tiktokClient.resolveVideo', () => {
           wm: 1,
           id: 'abc',
         },
-      },
-    });
+      }),
+    );
 
     const result = await resolveVideo('https://www.tiktok.com/@user/video/123', 'hd');
 
@@ -104,7 +120,7 @@ describe('tiktokClient.resolveVideo', () => {
     expect(result.ok).toBe(true);
     expect(result.videoUrl).toBe('https://cdn.example/right-video.mp4');
     expect(result.api).toBe('TikTok API');
-    expect(axios.get).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 
   it('falls through to TikWM when the TikTok-API result has no matching aweme id', async () => {
@@ -113,15 +129,96 @@ describe('tiktokClient.resolveVideo', () => {
       ok: true,
       videos: [{ id: '999', videoUrl: 'https://cdn.example/wrong-video.mp4' }],
     });
-    axios.get.mockResolvedValue({
-      data: { data: { play: 'https://cdn.example/tikwm-fallback.mp4', wm: 0, id: 'abc' } },
-    });
+    global.fetch.mockResolvedValue(
+      jsonResponse({ data: { play: 'https://cdn.example/tikwm-fallback.mp4', wm: 0, id: 'abc' } }),
+    );
 
     const result = await resolveVideo('https://www.tiktok.com/@user/video/123');
 
     expect(result.ok).toBe(true);
     expect(result.videoUrl).toBe('https://cdn.example/tikwm-fallback.mp4');
     expect(result.api).toBe('TikWM');
+  });
+
+  it('falls through when a resolver responds with an HTTP error', async () => {
+    global.fetch
+      .mockResolvedValueOnce(jsonResponse({ error: 'upstream unavailable' }, 503))
+      .mockResolvedValueOnce(
+        jsonResponse({ data: { play: 'https://cdn.example/recovered.mp4', wm: 0 } }),
+      );
+
+    const result = await resolveVideo('https://www.tiktok.com/@user/video/123');
+
+    expect(result).toMatchObject({ ok: true, videoUrl: 'https://cdn.example/recovered.mp4' });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(global.fetch.mock.calls[0][1]).toEqual(
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it('sends Musicaldown form data with the existing content type', async () => {
+    global.fetch
+      .mockResolvedValueOnce(jsonResponse({}))
+      .mockResolvedValueOnce(jsonResponse({}))
+      .mockResolvedValueOnce(jsonResponse({}))
+      .mockResolvedValueOnce(jsonResponse({}))
+      .mockResolvedValueOnce(jsonResponse({ videoUrl: 'https://cdn.example/musicaldown.mp4' }));
+
+    const url = 'https://www.tiktok.com/@user/video/123';
+    const result = await resolveVideo(url);
+
+    expect(result).toMatchObject({ ok: true, api: 'Musicaldown' });
+    expect(global.fetch).toHaveBeenCalledTimes(5);
+    const [requestUrl, options] = global.fetch.mock.calls[4];
+    expect(requestUrl).toBe('https://api.musicaldown.com/download');
+    expect(options).toEqual(
+      expect.objectContaining({
+        method: 'POST',
+        body: `url=${encodeURIComponent(url)}`,
+        headers: expect.objectContaining({
+          'Content-Type': 'application/x-www-form-urlencoded',
+        }),
+      }),
+    );
+  });
+});
+
+describe('tiktokClient.resolveShareUrl', () => {
+  beforeEach(() => {
+    global.fetch = jest.fn();
+  });
+
+  afterEach(() => {
+    global.fetch = nativeFetch;
+  });
+
+  it('follows a short-link redirect and returns the final TikTok URL', async () => {
+    global.fetch
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: 'https://www.tiktok.com/next' } }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+
+    await expect(resolveShareUrl('https://vt.tiktok.com/abc/')).resolves.toBe(
+      'https://www.tiktok.com/next',
+    );
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(global.fetch).toHaveBeenNthCalledWith(
+      1,
+      'https://vt.tiktok.com/abc/',
+      expect.objectContaining({ redirect: 'manual', signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it('stops after five short-link redirects', async () => {
+    global.fetch.mockResolvedValue(
+      new Response(null, { status: 302, headers: { location: '/next' } }),
+    );
+
+    await expect(resolveShareUrl('https://vt.tiktok.com/abc/')).rejects.toThrow(
+      'short_link_unresolved',
+    );
+    expect(global.fetch).toHaveBeenCalledTimes(6);
   });
 });
 
