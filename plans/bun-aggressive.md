@@ -562,8 +562,10 @@ and the existing coverage thresholds are reproduced under Bun.
       error responses. `fetchTransport.js` tests request conversion.
 - [x] `lib/tiktokDownload.js` — verified no direct Axios usage; its downloader
       dependencies still require their separate transport review.
-- [ ] `lib/mediaMeta.js` — verify `bun:sqlite` import
-- [ ] `lib/vaultStore.js` — verify `bun:sqlite` import
+- [x] `lib/mediaMeta.js` — require under Bun and verify metadata reads/writes
+      against the shared disposable SQLite database.
+- [x] `lib/vaultStore.js` — require under Bun and verify item writes/listing
+      against the shared disposable SQLite database.
 
 ### Phase 4: Test runner and regression coverage
 
