@@ -509,7 +509,7 @@ by the current implementation; never commit production hashes or secrets.
 
 - [ ] Record current API/auth behavior for health, auth status/login/logout,
       representative media/TikTok routes, static assets, and media-file access.
-- [ ] Inventory Jest usage (`jest.mock`, `doMock`, `resetModules`, fake timers,
+- [x] Inventory Jest usage (`jest.mock`, `doMock`, `resetModules`, fake timers,
       globals) and Supertest features; prove required equivalents before runner
       and dependency removal.
 - [ ] Pin the Bun version and confirm current server, SQLite, test, coverage,
@@ -520,12 +520,16 @@ by the current implementation; never commit production hashes or secrets.
 - [x] Keep existing lint/format tools initially; do not combine formatter
       migration with runtime changes.
 
-The initial audit found 67 `jest.resetModules`, 33 `jest.doMock`, 23
-`jest.mock`, and 12 `jest.advanceTimersByTimeAsync` references across 15 test
-files; three files import Supertest. A direct `bun test` trial failed because
-`jest.resetModules` is unavailable. A compatibility trial also failed to
-preserve package/core-module mock behavior. Keep Jest until those semantics
-and the existing coverage thresholds are reproduced under Bun.
+The current audit covers 36 Jest suites: 67 `jest.resetModules`, 33
+`jest.doMock`, 24 `jest.mock`, 242 `jest.fn`, 12
+`jest.advanceTimersByTimeAsync`, and four files importing Supertest. Fake timers
+are used in `server.test.js`; package and core-module mocks need explicit
+compatibility checks. Bun documents `mock.module()` for CommonJS, test-file
+isolation, fake timers, and line/function coverage thresholds. It does not
+enforce branch or statement thresholds, so the existing Jest coverage gate
+cannot be removed without an equivalent additional gate. `bun-tests/auth.test.js`
+is the first suite port and validates pure crypto/session behavior while Jest
+remains the full regression gate.
 
 ### Phase 2: Data and runtime compatibility
 
@@ -569,8 +573,9 @@ and the existing coverage thresholds are reproduced under Bun.
 
 ### Phase 4: Test runner and regression coverage
 
-- [ ] Port test suites only after the Jest API inventory; preserve module mock
-      isolation, reset behavior, timers, and cleanup guarantees.
+- [ ] Port remaining test suites after the API inventory; preserve module mock
+      isolation, reset behavior, timers, and cleanup guarantees. The pure auth
+      suite now also runs from `bun-tests/auth.test.js` under `bun:test`.
 - [ ] Replace Supertest with a Bun server on an ephemeral port or a tested
       request adapter; keep assertions for status, headers, cookies, and bodies.
 - [x] Compare Bun/Express auth/token/session/CSRF, public and protected routes,
