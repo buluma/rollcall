@@ -5,10 +5,55 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const { Readable } = require('stream');
 const { chromium } = require('playwright');
+const dns = require('dns').promises;
+const { downloadToFile } = require('../lib/resilientDownloader');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const AUTH_TOKEN = 'rollcall-e2e-smoke-token';
+
+async function runDownloaderTransportSmoke() {
+  const nativeFetch = globalThis.fetch;
+  const nativeLookup = dns.lookup;
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-downloader-smoke-'));
+  const outputPath = path.join(directory, 'fixture.mp4');
+  const calls = [];
+  dns.lookup = async () => [{ address: '8.8.8.8', family: 4 }];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    if (calls.length === 1) {
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://cdn2.example.com/fixture.mp4' },
+      });
+    }
+    return new Response(Readable.toWeb(Readable.from([Buffer.alloc(4096, 0x5a)])), {
+      status: 200,
+      headers: { 'content-type': 'video/mp4' },
+    });
+  };
+
+  try {
+    const result = await downloadToFile(
+      [{ url: 'https://cdn.example.com/fixture.mp4' }],
+      outputPath,
+    );
+    assert.strictEqual(result.size, 4096);
+    assert.strictEqual(result.finalUrl, 'https://cdn2.example.com/fixture.mp4');
+    assert.strictEqual(calls.length, 2);
+    assert.strictEqual(calls[0].options.redirect, 'manual');
+    await assert.rejects(
+      downloadToFile([{ url: 'http://127.0.0.1/blocked' }], outputPath),
+      /blocked_private_address/,
+    );
+    assert.strictEqual(calls.length, 2, 'private URLs must be rejected before fetch');
+  } finally {
+    globalThis.fetch = nativeFetch;
+    dns.lookup = nativeLookup;
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
 
 function makeFixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-e2e-'));
@@ -90,6 +135,7 @@ async function waitForServer(baseUrl, child, output) {
 }
 
 async function run() {
+  await runDownloaderTransportSmoke();
   const fixture = makeFixture();
   const port = 18000 + Math.floor(Math.random() * 1000);
   const baseUrl = `http://127.0.0.1:${port}`;
