@@ -12,7 +12,6 @@
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
-const express = require('express');
 const { createTiktokRoutes } = require('./lib/tiktokRoutes');
 const { createFaceRoutes } = require('./lib/faceRoutes');
 const faceIndexer = require('./lib/faceIndexer');
@@ -155,6 +154,49 @@ function queueForIndexing(files) {
   if (!draining) drainIndexQueue();
 }
 
+function tiktokRouteOptions() {
+  return {
+    downloadDir: ROLLCALL_MEDIA_DIR,
+    onDownloaded: ROLLCALL_MEDIA_DIR ? queueForIndexing : undefined,
+    getPersons: faceIndexer.getPersons,
+  };
+}
+
+function faceRouteOptions() {
+  return {
+    mediaDataDir: ROLLCALL_MEDIA_DIR,
+    scanMediaDir,
+    mediaExts: MEDIA_EXTS,
+    facesDir: faceIndexer.FACES_DIR,
+    mediaThumbsDir: mediaMeta.THUMBS_DIR,
+    facesBuildIndex: faceIndexer.buildIndex,
+    facesStatus: faceIndexer.getStatus,
+    getPersons: faceIndexer.getPersons,
+    getFaceCoverage: faceIndexer.getFaceCoverage,
+    getDuplicatePersonSuggestions: faceIndexer.getDuplicatePersonSuggestions,
+    dismissDuplicatePersonSuggestion: faceIndexer.dismissDuplicatePersonSuggestion,
+    renamePerson: faceIndexer.renamePerson,
+    mergePerson: faceIndexer.mergePerson,
+    deletePerson: faceIndexer.deletePerson,
+    getPersonWithFaces: faceIndexer.getPersonWithFaces,
+    rejectFace: faceIndexer.rejectFace,
+    reassignFace: faceIndexer.reassignFace,
+    unpinFace: faceIndexer.unpinFace,
+    setFaceCover: faceIndexer.setFaceCover,
+    deleteMediaFile: faceIndexer.deleteMediaFile,
+    deleteMediaFiles: faceIndexer.deleteMediaFiles,
+    linkPersonJid: faceIndexer.linkPersonJid,
+    getFavorites: faceIndexer.getFavorites,
+    toggleFavorite: faceIndexer.toggleFavorite,
+    isFavorite: faceIndexer.isFavorite,
+    getFavoriteMedia: faceIndexer.getFavoriteMedia,
+    toggleFavoritePerson: faceIndexer.toggleFavoritePerson,
+    getSavedCollections: faceIndexer.getSavedCollections,
+    saveCollection: faceIndexer.saveCollection,
+    deleteSavedCollection: faceIndexer.deleteSavedCollection,
+  };
+}
+
 // faceIndexer.buildIndex() catches its own errors internally (sidecar
 // unreachable, detect/cluster failures) and resolves rather than rejecting —
 // so treating a resolved call as "done, move on" silently drops the batch on
@@ -228,6 +270,7 @@ async function drainIndexQueue() {
 }
 
 function createApp() {
+  const express = require('express');
   const app = express();
 
   // Request logging middleware — logs method, URL, status, and response time.
@@ -298,22 +341,7 @@ function createApp() {
     res.json({ authenticated: false });
   });
 
-  app.use(
-    '/tiktok',
-    requireAuth,
-    requireCsrf,
-    createTiktokRoutes({
-      downloadDir: ROLLCALL_MEDIA_DIR,
-      // Auto-index whatever a manual download just saved, same as the
-      // UI's "Scan & index" button — fire-and-forget from the route's
-      // perspective, queued (see queueForIndexing) so it isn't lost if
-      // a scan is already running.
-      onDownloaded: ROLLCALL_MEDIA_DIR ? queueForIndexing : undefined,
-      // Powers GET /following's inLibrary/personId cross-reference and
-      // POST /download-favorites' favorited-persons lookup.
-      getPersons: faceIndexer.getPersons,
-    }),
-  );
+  app.use('/tiktok', requireAuth, requireCsrf, createTiktokRoutes(tiktokRouteOptions()));
 
   if (ROLLCALL_MEDIA_DIR) {
     // Static UI shell is unauthenticated (it's just HTML/CSS/JS, and a
@@ -324,68 +352,36 @@ function createApp() {
     // faceIndexer.js bakes person face-crop URLs in as "/api/media/face/..."
     // (MessageForge's historical mount point) — mount here to match rather
     // than touch that hardcoded path.
-    app.use(
-      '/api/media',
-      requireAuth,
-      requireCsrf,
-      createFaceRoutes({
-        mediaDataDir: ROLLCALL_MEDIA_DIR,
-        scanMediaDir,
-        mediaExts: MEDIA_EXTS,
-        facesDir: faceIndexer.FACES_DIR,
-        mediaThumbsDir: mediaMeta.THUMBS_DIR,
-        facesBuildIndex: faceIndexer.buildIndex,
-        facesStatus: faceIndexer.getStatus,
-        getPersons: faceIndexer.getPersons,
-        getFaceCoverage: faceIndexer.getFaceCoverage,
-        getDuplicatePersonSuggestions: faceIndexer.getDuplicatePersonSuggestions,
-        dismissDuplicatePersonSuggestion: faceIndexer.dismissDuplicatePersonSuggestion,
-        renamePerson: faceIndexer.renamePerson,
-        mergePerson: faceIndexer.mergePerson,
-        deletePerson: faceIndexer.deletePerson,
-        getPersonWithFaces: faceIndexer.getPersonWithFaces,
-        rejectFace: faceIndexer.rejectFace,
-        reassignFace: faceIndexer.reassignFace,
-        unpinFace: faceIndexer.unpinFace,
-        setFaceCover: faceIndexer.setFaceCover,
-        deleteMediaFile: faceIndexer.deleteMediaFile,
-        deleteMediaFiles: faceIndexer.deleteMediaFiles,
-        linkPersonJid: faceIndexer.linkPersonJid,
-        getFavorites: faceIndexer.getFavorites,
-        toggleFavorite: faceIndexer.toggleFavorite,
-        isFavorite: faceIndexer.isFavorite,
-        getFavoriteMedia: faceIndexer.getFavoriteMedia,
-        toggleFavoritePerson: faceIndexer.toggleFavoritePerson,
-        getSavedCollections: faceIndexer.getSavedCollections,
-        saveCollection: faceIndexer.saveCollection,
-        deleteSavedCollection: faceIndexer.deleteSavedCollection,
-      }),
-    );
+    app.use('/api/media', requireAuth, requireCsrf, createFaceRoutes(faceRouteOptions()));
     app.use('/media-files', requireAuth, express.static(ROLLCALL_MEDIA_DIR));
   }
 
   return app;
 }
 
+module.exports = { createApp, faceRouteOptions, tiktokRouteOptions };
+
 if (require.main === module) {
-  if (!isLoopbackHost && !AUTH_TOKEN && !AUTH_CONFIGURED) {
-    logger.error(
-      `Refusing to bind to ${HOST} (non-loopback) without browser or token auth configured. ` +
-        'Set INDEXER_AUTH_TOKEN or ROLLCALL_AUTH_PASSWORD_HASH plus ROLLCALL_SESSION_SECRET, or unset HOST to bind to 127.0.0.1 only.',
-    );
-    process.exit(1);
+  if (typeof Bun !== 'undefined') {
+    require('./bun-server').start();
+  } else {
+    if (!isLoopbackHost && !AUTH_TOKEN && !AUTH_CONFIGURED) {
+      logger.error(
+        `Refusing to bind to ${HOST} (non-loopback) without browser or token auth configured. ` +
+          'Set INDEXER_AUTH_TOKEN or ROLLCALL_AUTH_PASSWORD_HASH plus ROLLCALL_SESSION_SECRET, or unset HOST to bind to 127.0.0.1 only.',
+      );
+      process.exit(1);
+    }
+
+    const app = createApp();
+    app.listen(PORT, HOST, () => {
+      logger.info(`Rollcall standalone server listening on ${HOST}:${PORT}`);
+      if (!AUTH_TOKEN && !AUTH_CONFIGURED) {
+        logger.warn('No browser or token auth configured — routes are unauthenticated.');
+      }
+      if (!ROLLCALL_MEDIA_DIR) {
+        logger.warn('ROLLCALL_MEDIA_DIR not set — face-indexing API and UI are disabled.');
+      }
+    });
   }
-
-  const app = createApp();
-  app.listen(PORT, HOST, () => {
-    logger.info(`Rollcall standalone server listening on ${HOST}:${PORT}`);
-    if (!AUTH_TOKEN && !AUTH_CONFIGURED) {
-      logger.warn('No browser or token auth configured — routes are unauthenticated.');
-    }
-    if (!ROLLCALL_MEDIA_DIR) {
-      logger.warn('ROLLCALL_MEDIA_DIR not set — face-indexing API and UI are disabled.');
-    }
-  });
 }
-
-module.exports = { createApp };

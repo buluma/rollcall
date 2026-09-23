@@ -21,8 +21,8 @@ bunx playwright install chromium   # profile scraping and the browser smoke suit
 cp .env.example .env   # every var is optional; the file documents the defaults
 ```
 
-Bun is the canonical package manager for this repository (`bun@1.4.2`). The
-application and Jest suite continue to run on Node.js. `bun install` also
+Bun is the package manager and standalone server runtime for this repository
+(`bun@1.4.2`). The Jest suite still runs on Node.js. `bun install` also
 installs the Lefthook pre-commit hook, which formats staged files with Prettier
 and runs the existing ESLint check on staged JavaScript files.
 
@@ -93,7 +93,7 @@ driving its own retry loop doesn't have to infer one from `getStatus()`:
 
 | Var                              | Default                           | Purpose                                                                                                                                                                                                                    |
 | -------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ROLLCALL_DATA_DIR`              | `./data` (cwd)                    | Where `rollcall.sqlite`, `.rollcall/` crops and `.media-thumbs/` live. Existing JSON stores are imported once and retained as `.migrated` backups                                                                                                                                    |
+| `ROLLCALL_DATA_DIR`              | `./data` (cwd)                    | Where `rollcall.sqlite`, `.rollcall/` crops and `.media-thumbs/` live. Existing JSON stores are imported once and retained as `.migrated` backups                                                                          |
 | `ROLLCALL_MEDIA_DIR`             | falls back to `ROLLCALL_DATA_DIR` | Where `/media-files/<rel>` URLs resolve on disk. Setting it is also what enables the standalone server's face API, UI and `/tiktok/download`                                                                               |
 | `ROLLCALL_SIDECAR_URL`           | `http://127.0.0.1:8011`           | tgdl-faces sidecar base URL                                                                                                                                                                                                |
 | `ROLLCALL_SIDECAR_TIMEOUT_MS`    | `60000`                           | Per-request timeout to the sidecar                                                                                                                                                                                         |
@@ -111,14 +111,14 @@ driving its own retry loop doesn't have to infer one from `getStatus()`:
 
 Standalone-server-only (`bun run start`, see below — ignored when a host app embeds the library):
 
-| Var                           | Default     | Purpose                                                                           |
-| ----------------------------- | ----------- | --------------------------------------------------------------------------------- |
-| `HOST`                        | `127.0.0.1` | Bind address. A non-loopback value requires token or browser password auth        |
-| `PORT`                        | `8012`      | Listen port                                                                       |
-| `INDEXER_AUTH_TOKEN`          | unset       | Shared secret required on `/tiktok/*` and `/api/media/*` via `X-Indexer-Token`    |
-| `ROLLCALL_AUTH_PASSWORD_HASH` | unset       | scrypt hash for browser sign-in; generate with `node scripts/create-auth-hash.js` |
-| `ROLLCALL_SESSION_SECRET`     | unset       | Secret used to sign browser sessions; use a long random value                     |
-| `ROLLCALL_COOKIE_SECURE`      | `false`     | Set `true` when HTTPS terminates in front of Rollcall                             |
+| Var                           | Default     | Purpose                                                                          |
+| ----------------------------- | ----------- | -------------------------------------------------------------------------------- |
+| `HOST`                        | `127.0.0.1` | Bind address. A non-loopback value requires token or browser password auth       |
+| `PORT`                        | `8012`      | Listen port                                                                      |
+| `INDEXER_AUTH_TOKEN`          | unset       | Shared secret required on `/tiktok/*` and `/api/media/*` via `X-Indexer-Token`   |
+| `ROLLCALL_AUTH_PASSWORD_HASH` | unset       | scrypt hash for browser sign-in; generate with `bun scripts/create-auth-hash.js` |
+| `ROLLCALL_SESSION_SECRET`     | unset       | Secret used to sign browser sessions; use a long random value                    |
+| `ROLLCALL_COOKIE_SECURE`      | `false`     | Set `true` when HTTPS terminates in front of Rollcall                            |
 
 ## What moved here from MessageForge
 
@@ -149,7 +149,7 @@ For browser-only access, generate a password hash and configure it alongside a
 separate session-signing secret:
 
 ```bash
-node scripts/create-auth-hash.js
+bun scripts/create-auth-hash.js
 export ROLLCALL_AUTH_PASSWORD_HASH='the-generated-hash'
 export ROLLCALL_SESSION_SECRET="$(openssl rand -base64 48)"
 export ROLLCALL_COOKIE_SECURE=true # when HTTPS terminates at Caddy or another proxy
@@ -166,7 +166,7 @@ This always mounts the TikTok routes:
 | `/health`                            | GET    | —                                                          | `{ ok, checks: { server, mediaDir?, sidecar?, sidecarError? } }` — 503 if `ROLLCALL_MEDIA_DIR` is set but unreadable, or the sidecar is unreachable                                                                                                                                                                                 |
 | `/tiktok/resolve`                    | POST   | `{ url, quality?: 'hd' }`                                  | Resolved no-watermark video URL + candidates (no server-side download/storage)                                                                                                                                                                                                                                                      |
 | `/tiktok/download`                   | POST   | `{ url, quality?: 'hd' }`                                  | Downloads the resolved video/photos into `ROLLCALL_MEDIA_DIR` and kicks off face-indexing on them. 503s if `ROLLCALL_MEDIA_DIR` isn't set                                                                                                                                                                                           |
-| `/tiktok/refresh-meta`               | POST   | `{ limit?: 1-50, default 15 }`                             | Re-resolves already-downloaded files' `sourceUrl` and merges fresh stats, author and description into SQLite — oldest-refreshed first, one request every 1.5s. Meant for a periodic cron hit, not the UI                                                                                                                                    |
+| `/tiktok/refresh-meta`               | POST   | `{ limit?: 1-50, default 15 }`                             | Re-resolves already-downloaded files' `sourceUrl` and merges fresh stats, author and description into SQLite — oldest-refreshed first, one request every 1.5s. Meant for a periodic cron hit, not the UI                                                                                                                            |
 | `/tiktok/download-profile`           | POST   | `{ username, limit?: 1-300, default 100, quality?: 'hd' }` | Downloads a TikTok profile's recent posts (skips anything already in the library by video id). Needs `TIKWM_API_KEY` for the video listing                                                                                                                                                                                          |
 | `/tiktok/download-favorites`         | POST   | `{ limit?: 1-300, default 20, quality?: 'hd' }`            | Same as `/tiktok/download-profile`, run for every favorited person (People grid's ★) with a known handle — an incremental "anything new since last time" check, not a full backfill, so its default `limit` is much smaller. Meant for a periodic cron hit, not the UI. Shares its in-progress lock with `/tiktok/download-profile` |
 | `/tiktok/download-profile/status`    | GET    | —                                                          | Current profile/favorites download progress, or `{ running: false }` when idle                                                                                                                                                                                                                                                      |
