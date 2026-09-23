@@ -46,7 +46,10 @@ Node reopened the Bun-written copy. The original database file was unchanged.
 
 **Still open:** port the Jest/Supertest suite to `bun test` with equivalent
 module-mock isolation, timers, and coverage enforcement; compare the remaining
-Axios transport contracts before considering dependency removal. The direct
+Axios transport contracts in `tiktokProfileScraper.js` before considering
+dependency removal. `lib/tiktokClient.js` now uses native Fetch for TikTok
+share-link redirects and resolver APIs; its request, timeout, status, and
+form-body behavior is covered in Jest and the standalone route fixtures. The direct
 `/tiktok/download` pipeline now runs through both route adapters with a
 controlled Fetch stream and real downloader URL validation in
 `tests/bunTiktokDownloadContract.test.js`; browser scraper fallback has a
@@ -310,7 +313,7 @@ built-in linter and should not be bundled into the runtime migration.
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
 | `lib/faceIndexer.js`           | Mostly runtime-neutral, but validate Node built-ins, subprocess behavior, and file operations under the pinned Bun version.      |
 | `lib/faceSidecarClient.js`     | Already uses `fetch`; validate timeout/abort, response parsing, and error behavior under Bun.                                    |
-| `lib/tiktokClient.js`          | Requires per-call translation; retain redirect, status, timeout, and response behavior.                                          |
+| `lib/tiktokClient.js`          | Uses native Fetch for short-link redirects and resolver APIs; status, timeout, and form encoding are contract-tested.              |
 | `lib/tiktokDownload.js`        | Uses `downloadToFile` from resilientDownloader + `mediaMeta`. No Express/Node-specific code.                                     |
 | `lib/resilientDownloader.js`   | Uses native fetch with manual, validated redirects and streamed writes; Bun 1.4 smoke and Node contract tests cover its transport boundary. |
 | `lib/tiktokProfileScraper.js`  | Uses `axios`, `jsdom`, `playwright`. All available on Bun. `playwright` works via `bunx playwright`.                             |
@@ -540,6 +543,9 @@ and the existing coverage thresholds are reproduced under Bun.
       validation, DNS/IP checks, timeouts, streaming, status classification,
       and candidate retry behavior. Verified with Jest fixtures and the Bun
       downloader smoke in `scripts/e2e-smoke.js`.
+- [x] `lib/tiktokClient.js` — native fetch preserves the short-link redirect
+      limit, provider status fallback, resolver timeout, and Musicaldown form
+      body; local TikTok route fixtures cover the standalone Node/Bun servers.
 - [ ] Migrate `tiktokProfileScraper.js` only after validating its browser/API
       paths under Bun (keep `jsdom` + `playwright`).
 - [x] `lib/tiktokDownload.js` — verified no direct Axios usage; its downloader
