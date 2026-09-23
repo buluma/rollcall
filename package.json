@@ -7,7 +7,7 @@
   "scripts": {
     "start": "bun server.js",
     "test": "node scripts/run-jest.js",
-    "test:bun:smoke": "bun test bun-tests tests/appPanelState.test.js tests/personTiktokProfile.test.js tests/favoritesHierarchy.test.js tests/libraryHierarchy.test.js tests/maintenanceTab.test.js tests/personHierarchy.test.js tests/appDestructiveActions.test.js tests/appDuplicateSuggestions.test.js tests/appDuplicates.test.js tests/resplit-persons.test.js tests/keyboardDispatch.test.js tests/lightboxViewer.test.js tests/overviewViewer.test.js tests/uiFoundations.test.js tests/uiUxCompletion.test.js --coverage",
+    "test:bun:smoke": "bun test bun-tests tests/appPanelState.test.js tests/personTiktokProfile.test.js tests/favoritesHierarchy.test.js tests/libraryHierarchy.test.js tests/maintenanceTab.test.js tests/personHierarchy.test.js tests/appDestructiveActions.test.js tests/appDuplicateSuggestions.test.js tests/appDuplicates.test.js tests/resplit-persons.test.js tests/keyboardDispatch.test.js tests/lightboxViewer.test.js tests/overviewViewer.test.js tests/uiFoundations.test.js tests/uiUxCompletion.test.js tests/bunServer.test.js tests/bunExpressContract.test.js --coverage",
     "test:watch": "node scripts/run-jest.js --watch",
     "e2e:smoke": "bun scripts/e2e-smoke.js",
     "lint": "eslint .",
