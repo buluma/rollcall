@@ -36,7 +36,7 @@ describe('standalone server', () => {
   });
 
   it('does not mount /api/media or the UI when ROLLCALL_MEDIA_DIR is unset', async () => {
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -53,7 +53,7 @@ describe('standalone server', () => {
   it('mounts the UI and /api/media when ROLLCALL_MEDIA_DIR is set', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -76,7 +76,7 @@ describe('standalone server', () => {
     const { hashPassword } = require('../lib/auth');
     process.env.ROLLCALL_AUTH_PASSWORD_HASH = hashPassword('correct horse');
     process.env.ROLLCALL_SESSION_SECRET = 'test-session-secret-that-is-long-enough';
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -107,7 +107,7 @@ describe('standalone server', () => {
   it('uploads browser media into the media dir', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
     const tinyPng = Buffer.from(
@@ -183,7 +183,7 @@ describe('standalone server', () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
     fs.writeFileSync(path.join(mediaDir, 'a photo #1.jpg'), 'bytes');
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -199,7 +199,7 @@ describe('standalone server', () => {
     process.env.ROLLCALL_DATA_DIR = dataDir;
     fs.writeFileSync(path.join(mediaDir, 'a.jpg'), 'bytes');
     fs.writeFileSync(path.join(mediaDir, 'b.jpg'), 'bytes');
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -225,7 +225,7 @@ describe('standalone server', () => {
     fs.writeFileSync(path.join(mediaDir, 'a.jpg'), 'bytes');
     fs.writeFileSync(path.join(mediaDir, 'b.jpg'), 'bytes');
     fs.writeFileSync(path.join(mediaDir, 'c.jpg'), 'bytes');
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -245,7 +245,7 @@ describe('standalone server', () => {
   it('DELETE /api/media/media 400s without a url, and for a path escaping the media dir', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -264,7 +264,7 @@ describe('standalone server', () => {
     for (let i = 0; i < 5; i++) {
       fs.writeFileSync(path.join(mediaDir, `photo-${i}.jpg`), 'bytes');
     }
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -301,7 +301,7 @@ describe('standalone server', () => {
         ],
       }),
     );
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -341,7 +341,7 @@ describe('standalone server', () => {
         ],
       }),
     );
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -375,7 +375,7 @@ describe('standalone server', () => {
         ],
       }),
     );
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -413,7 +413,7 @@ describe('standalone server', () => {
         ],
       }),
     );
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -436,7 +436,7 @@ describe('standalone server', () => {
         persons: [{ id: 'p1', name: 'Alice', faceCount: 1, mediaUrls: [] }],
       }),
     );
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -473,7 +473,7 @@ describe('standalone server', () => {
         ],
       }),
     );
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -507,7 +507,7 @@ describe('standalone server', () => {
         persons: many,
       }),
     );
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -542,7 +542,7 @@ describe('standalone server', () => {
         ],
       }),
     );
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -588,7 +588,7 @@ describe('standalone server', () => {
         ],
       }),
     );
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -645,7 +645,7 @@ describe('standalone server', () => {
         },
       }),
     );
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -683,7 +683,7 @@ describe('standalone server', () => {
     const thumbsDir = path.join(dataDir, '.media-thumbs');
     fs.mkdirSync(thumbsDir, { recursive: true });
     fs.writeFileSync(path.join(thumbsDir, 'x-cover.jpg'), 'fake-jpeg-bytes');
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -696,7 +696,7 @@ describe('standalone server', () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
     process.env.INDEXER_AUTH_TOKEN = 'secret123';
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -727,7 +727,7 @@ describe('standalone server', () => {
     process.env.ROLLCALL_DATA_DIR = dataDir;
     process.env.INDEXER_AUTH_TOKEN = 'secret123';
     fs.writeFileSync(path.join(mediaDir, 'photo.jpg'), 'fake-image-bytes');
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -746,7 +746,7 @@ describe('standalone server', () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
     process.env.INDEXER_AUTH_TOKEN = 'secret123';
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -762,7 +762,7 @@ describe('standalone server', () => {
     jest.doMock('../lib/faceSidecarClient', () => ({
       health: jest.fn().mockResolvedValue({ ok: false, error: 'sidecar unreachable' }),
     }));
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -786,7 +786,7 @@ describe('standalone server', () => {
     jest.doMock('../lib/faceSidecarClient', () => ({
       health: jest.fn().mockResolvedValue({ ok: true }),
     }));
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -802,7 +802,7 @@ describe('standalone server', () => {
   it('/api/media/media-list 500s (not a silent empty list) when the dir is unreadable', async () => {
     process.env.ROLLCALL_MEDIA_DIR = path.join(mediaDir, 'does-not-exist');
     process.env.ROLLCALL_DATA_DIR = dataDir;
-    const request = require('supertest');
+    const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
@@ -851,7 +851,7 @@ describe('standalone server', () => {
     it('indexes a download immediately when nothing else is running', async () => {
       process.env.ROLLCALL_MEDIA_DIR = mediaDir;
       process.env.ROLLCALL_DATA_DIR = dataDir;
-      const request = require('supertest');
+      const request = require('./helpers/nativeFetchRequest');
       const tiktokDownload = require('../lib/tiktokDownload');
       const faceIndexer = require('../lib/faceIndexer');
       const { createApp } = require('../server');
@@ -873,7 +873,7 @@ describe('standalone server', () => {
     it('queues a download instead of dropping it when a scan is already running', async () => {
       process.env.ROLLCALL_MEDIA_DIR = mediaDir;
       process.env.ROLLCALL_DATA_DIR = dataDir;
-      const request = require('supertest');
+      const request = require('./helpers/nativeFetchRequest');
       const tiktokDownload = require('../lib/tiktokDownload');
       const faceIndexer = require('../lib/faceIndexer');
       const { createApp } = require('../server');
@@ -905,7 +905,7 @@ describe('standalone server', () => {
     it('retries a batch that failed (buildIndex resolved with a retryable outcome), then succeeds', async () => {
       process.env.ROLLCALL_MEDIA_DIR = mediaDir;
       process.env.ROLLCALL_DATA_DIR = dataDir;
-      const request = require('supertest');
+      const request = require('./helpers/nativeFetchRequest');
       const tiktokDownload = require('../lib/tiktokDownload');
       const faceIndexer = require('../lib/faceIndexer');
       const { createApp } = require('../server');
@@ -940,7 +940,7 @@ describe('standalone server', () => {
     it('gives up after MAX_INDEX_BATCH_RETRIES consecutive failures', async () => {
       process.env.ROLLCALL_MEDIA_DIR = mediaDir;
       process.env.ROLLCALL_DATA_DIR = dataDir;
-      const request = require('supertest');
+      const request = require('./helpers/nativeFetchRequest');
       const tiktokDownload = require('../lib/tiktokDownload');
       const faceIndexer = require('../lib/faceIndexer');
       const { createApp } = require('../server');
@@ -975,7 +975,7 @@ describe('standalone server', () => {
     it('does not retry a run that merely skipped a permanently-broken file', async () => {
       process.env.ROLLCALL_MEDIA_DIR = mediaDir;
       process.env.ROLLCALL_DATA_DIR = dataDir;
-      const request = require('supertest');
+      const request = require('./helpers/nativeFetchRequest');
       const tiktokDownload = require('../lib/tiktokDownload');
       const faceIndexer = require('../lib/faceIndexer');
       const { createApp } = require('../server');
@@ -1017,7 +1017,7 @@ describe('standalone server', () => {
     it('re-queues a batch that raced a scan instead of burning a retry on it', async () => {
       process.env.ROLLCALL_MEDIA_DIR = mediaDir;
       process.env.ROLLCALL_DATA_DIR = dataDir;
-      const request = require('supertest');
+      const request = require('./helpers/nativeFetchRequest');
       const tiktokDownload = require('../lib/tiktokDownload');
       const faceIndexer = require('../lib/faceIndexer');
       const { createApp } = require('../server');
