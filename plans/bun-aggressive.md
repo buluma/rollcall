@@ -45,9 +45,11 @@ Node reopened the Bun-written copy. The original database file was unchanged.
 `.coderabbit.yaml`; changed files pass Prettier.
 
 **Still open:** port the Jest/Supertest suite to `bun test` with equivalent
-module-mock isolation, timers, and coverage enforcement; compare the remaining
-Axios transport contracts in `tiktokProfileScraper.js` before considering
-dependency removal. `lib/tiktokClient.js` now uses native Fetch for TikTok
+module-mock isolation, timers, and coverage enforcement. All application Axios
+call sites now use native Fetch, and Axios has been removed from
+`package.json`/`bun.lock`. The downloader and TikTok transports are covered by
+controlled stream, URL, status, timeout, redirect, and browser fixtures.
+`lib/tiktokClient.js` uses native Fetch for TikTok
 share-link redirects and resolver APIs; its request, timeout, status, and
 form-body behavior is covered in Jest and the standalone route fixtures. The direct
 `/tiktok/download` pipeline now runs through both route adapters with a
@@ -436,6 +438,12 @@ Axios serializes JSON and exposes `response.data`; `fetch` requires explicit
 body encoding and response parsing. Preserve each call site's transport and
 error contracts rather than treating this as a mechanical rewrite.
 
+**Implemented:** `lib/resilientDownloader.js`, `lib/tiktokClient.js`, and
+`lib/tiktokProfileScraper.js` now use native Fetch. `lib/fetchTransport.js`
+centralizes JSON parsing, query parameters, timeouts, and Axios-style status
+errors for profile API calls. The Axios package and lock entry have been
+removed after call-site compatibility tests passed.
+
 ---
 
 ## 7. Use `bun:sqlite` under Bun and retain `better-sqlite3` under Node
@@ -537,7 +545,7 @@ and the existing coverage thresholds are reproduced under Bun.
       disk with per-request cleanup.
 - [x] `lib/tiktokRoutes.js` — use the same Bun router adapter for standalone
       requests while retaining the embedded Express router.
-- [ ] Translate remaining Axios calls one module at a time, preserving status handling,
+- [x] Translate Axios calls one module at a time, preserving status handling,
       timeout/abort behavior, query parameters, redirects, response bodies,
       stream backpressure, retries, and error classification.
 - [x] `resilientDownloader.js` — native fetch preserves manual redirect
@@ -549,9 +557,9 @@ and the existing coverage thresholds are reproduced under Bun.
       body; local TikTok route fixtures cover the standalone Node/Bun servers.
 - [x] Validate `tiktokProfileScraper.js` browser fallback and API paths under
       Bun using a local challenge page and TikTok API fixtures.
-- [ ] Migrate `tiktokProfileScraper.js` to native fetch while keeping its
-      profile parsing, API pagination, browser fallback, and error behavior
-      (retain `jsdom` + `playwright`).
+- [x] `lib/tiktokProfileScraper.js` — native Fetch transport preserves profile
+      parsing, pagination, browser fallback, query parameters, timeouts, and
+      error responses. `fetchTransport.js` tests request conversion.
 - [x] `lib/tiktokDownload.js` — verified no direct Axios usage; its downloader
       dependencies still require their separate transport review.
 - [ ] `lib/mediaMeta.js` — verify `bun:sqlite` import
@@ -665,7 +673,7 @@ removing Jest or `scripts/run-jest.js`.
 | `express`           | **Retained for now** | Bun serves standalone HTTP; exported embedded routers and Jest tests still use Express. Decide on a compatible replacement before removal. |
 | `formidable`        | **Conditional**      | Remove only if bounded disk-backed uploads are preserved                                                                                   |
 | `better-sqlite3`    | **Retained for Node** | Node and embedded consumers use it; standalone Bun selects `bun:sqlite`.                                                                  |
-| `axios`             | **Conditional**      | Remove only after transport behavior parity is proven                                                                                      |
+| `axios`             | **Removed**          | App HTTP requests now use native Fetch.                                                                                                |
 | `jest`              | **Conditional**      | Remove after Bun test feature and coverage parity                                                                                          |
 | `supertest`         | **Conditional**      | Replace after request/test semantics are covered                                                                                           |
 | `sharp`             | **Kept**             | No native replacement needed                                                                                                               |
