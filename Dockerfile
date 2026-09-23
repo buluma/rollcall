@@ -29,7 +29,9 @@ ENV PATH="/opt/bun/bin:${PATH}"
 # Dependencies first so `bun install` only reruns when package.json or bun.lock
 # changes, not on every source edit.
 COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile --production --ignore-scripts
+# better-sqlite3 is a native addon and needs its install script to fetch or
+# build the binding used by the Node runtime.
+RUN bun install --frozen-lockfile --production
 
 COPY . .
 
