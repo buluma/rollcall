@@ -211,6 +211,11 @@ let authDialogPromise = null;
 let browserAuthConfigured = false;
 let browserAuthenticated = false;
 
+function setAuthActionLabel(label) {
+  const labelEl = authActionBtn?.querySelector('.sidebar-label');
+  if (labelEl) labelEl.textContent = label;
+}
+
 async function fetchAuthStatus() {
   if (!authActionBtn) return { configured: false, authenticated: false };
   const response = await fetch('/api/auth/status', { credentials: 'same-origin' });
@@ -219,7 +224,7 @@ async function fetchAuthStatus() {
   browserAuthConfigured = status.configured === true;
   browserAuthenticated = status.authenticated === true;
   authActionBtn.hidden = !browserAuthConfigured;
-  authActionBtn.textContent = browserAuthenticated ? 'Sign out' : 'Sign in';
+  setAuthActionLabel(browserAuthenticated ? 'Sign out' : 'Sign in');
   return status;
 }
 
@@ -256,7 +261,7 @@ function showAuthDialog() {
             const body = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(body.error || 'Sign-in failed');
             browserAuthenticated = true;
-            authActionBtn.textContent = 'Sign out';
+            setAuthActionLabel('Sign out');
             finish(true);
           } catch (error) {
             authStatusEl.textContent = error.message || 'Sign-in failed';
@@ -290,7 +295,7 @@ authActionBtn?.addEventListener('click', async () => {
     });
     if (!response.ok) throw new Error('Sign-out failed');
     browserAuthenticated = false;
-    authActionBtn.textContent = 'Sign in';
+    setAuthActionLabel('Sign in');
     window.location.reload();
   } catch (error) {
     if (authStatusEl) authStatusEl.textContent = error.message || 'Authentication failed';

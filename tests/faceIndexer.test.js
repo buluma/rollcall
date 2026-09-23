@@ -2398,7 +2398,7 @@ describe('buildIndex does not clobber edits made while it was running', () => {
     }));
   }
 
-  test('a rename that lands mid-scan survives the scan writing the index back', async () => {
+  test('a rename and dismissal that land mid-scan survive the scan writing the index back', async () => {
     fs.writeFileSync(path.join(mediaDir, 'a.jpg'), 'bytes-a');
     fs.writeFileSync(path.join(mediaDir, 'b.jpg'), 'bytes-b');
 
@@ -2441,6 +2441,7 @@ describe('buildIndex does not clobber edits made while it was running', () => {
     // The user hits "rename" from the UI while b.jpg is being detected.
     mockSidecar(async () => {
       faceIndexer.renamePerson('personA', 'Alice');
+      faceIndexer.dismissDuplicatePersonSuggestion('personA', 'personB');
       return {
         ok: true,
         faces: [
@@ -2464,6 +2465,7 @@ describe('buildIndex does not clobber edits made while it was running', () => {
 
     const personA = faceIndexer.getPersons().find((p) => p.id === 'personA');
     expect(personA.name).toBe('Alice');
+    expect(faceIndexer._private.loadIndex().ignoredDuplicatePairs).toContain('personA:personB');
   });
 
   test('a media file deleted mid-scan is not resurrected by the scan', async () => {
