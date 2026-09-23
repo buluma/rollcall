@@ -576,7 +576,9 @@ remains the full regression gate.
 - [ ] Port remaining test suites after the API inventory; preserve module mock
       isolation, reset behavior, timers, and cleanup guarantees. The pure auth
       suite and the static/browser-stub accessibility audit now run from
-      `bun-tests/` under `bun:test` (10 tests total).
+      `bun-tests/` under `bun:test`; the browser-stub panel-state suite also
+      runs under Bun (19 tests total). CI runs these through
+      `bun run test:bun:smoke` alongside the Jest regression gate.
 - [ ] Replace Supertest with a Bun server on an ephemeral port or a tested
       request adapter; keep assertions for status, headers, cookies, and bodies.
 - [x] Compare Bun/Express auth/token/session/CSRF, public and protected routes,
