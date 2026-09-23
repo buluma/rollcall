@@ -84,6 +84,7 @@ describe('reduced motion', () => {
 
     video.fireEvent('mouseenter');
     expect(video.paused).toBe(false);
+    expect(video.muted).toBe(true);
   });
 
   test('the lightbox stage-slide transition is disabled under prefers-reduced-motion', () => {
