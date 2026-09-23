@@ -34,18 +34,22 @@ drivers share the existing `rollcall.sqlite` file format and schema.
 covers public/protected routes, token and browser-session auth, CSRF, a
 Node-generated scrypt fixture, malformed and oversized JSON, a successful
 upload, and rejection/cleanup when more than 50 files are supplied. Local Bun
-was 1.4.3; the Bun 1.4.2 browser smoke passed after the SQLite driver fix.
-The initial PR CI run failed because Bun 1.4.2 could not load
-`better-sqlite3`; the next run must confirm the fix on Linux. Docker build was
-unavailable because the local daemon was not running. `bun run format:check`
-still reports the pre-existing formatting difference in `.coderabbit.yaml`;
-changed files pass Prettier.
+was 1.4.3. Bun 1.4.2 passed the browser smoke and the populated-database
+compatibility checks. GitHub Actions run 35853256211 passed the Node 20/22/24
+test matrix, browser smoke, and Docker build/runtime smoke. A SQLite backup of
+the populated local database opened in Bun 1.4.2; namespace hashes remained
+unchanged after cross-runtime reads, Bun writes, JSON import, and a forced
+rollback. `PRAGMA integrity_check` returned `ok`, WAL remained enabled, and
+Node reopened the Bun-written copy. The original database file was unchanged.
+`bun run format:check` still reports the pre-existing formatting difference in
+`.coderabbit.yaml`; changed files pass Prettier.
 
 **Still open:** port the Jest/Supertest suite to `bun test` with equivalent
-module-mock isolation, timers, and coverage enforcement; validate the pinned
-Bun Docker image and Linux CI; complete the route-by-route differential contract
-matrix; and perform copied-data compatibility checks before any Axios or parser
-removal. Express remains a dependency for the exported embedded
+module-mock isolation, timers, and coverage enforcement; add controlled
+comparisons for TikTok resolver/profile/download paths that currently call
+external TikTok hosts; and validate the remaining Axios transport contracts
+before considering dependency removal.
+Express remains a dependency for the exported embedded
 routers and the Jest compatibility path. Decide explicitly how to preserve
 that public API before removing Express.
 
@@ -112,10 +116,12 @@ conversion. `server.js` still exposes `createApp()` for the existing Express
 tests. Its route-option builders are shared with the Bun entry point so index
 queue wiring stays aligned.
 
-**Remaining:** compare every route's status, headers, method handling, query
-parsing, static-file behavior, and error body with the Express baseline.
-Exercise the index queue lifecycle through Bun. Remove `createApp()` only after
-the test migration and a decision about the exported Express router contract.
+**Remaining:** add controlled comparisons for TikTok resolver/profile/download
+paths that call external TikTok hosts. The differential suite compares status,
+body, content type, redirects, cache control, cookies, query handling, method
+handling, successful and duplicate uploads, duplicate scans, and the upload
+index queue against the Express baseline. Remove `createApp()` only after the
+test migration and a decision about the exported Express router contract.
 
 #### `faceRoutes.js` → route handler update
 
@@ -130,8 +136,11 @@ existing `req`/`res` surface through the adapter.
   not automatically equivalent to Formidable's bounded disk-backed parsing.
   Do not use it for production uploads until memory use and request limits are
   demonstrated safe; retaining Formidable is acceptable.
-- Extend differential checks for every mutation, static mount, and upload
-  failure mode before considering removal of the adapter or Express API.
+- Deterministic routes, successful and duplicate multipart uploads, and
+  duplicate-scan/index-queue behavior are compared in
+  `tests/bunExpressContract.test.js`. Still compare the remaining TikTok
+  routes that call external hosts before considering removal of the adapter or
+  Express API.
 - Keep the explicit 1 MiB JSON bound; multipart uses Formidable with a
   per-request disk directory and its existing 50-file / 1-GiB-per-file limits.
 
@@ -140,7 +149,8 @@ existing `req`/`res` surface through the adapter.
 The standalone server uses the same router factory adapter; embedded callers
 still receive Express handlers. The `downloadInProgress` lock,
 `queueForIndexing`, and download logic remain in place. Run route-by-route
-contract checks before changing their request/response implementation further.
+contract checks for the external scraper/download calls before changing their
+request/response implementation further.
 
 #### `lib/sqliteStore.js`
 
@@ -416,7 +426,7 @@ error contracts rather than treating this as a mechanical rewrite.
 
 ---
 
-## 7. Evaluate `better-sqlite3` → `bun:sqlite`
+## 7. Use `bun:sqlite` under Bun and retain `better-sqlite3` under Node
 
 ### Current
 
@@ -429,10 +439,10 @@ const row = db
   .get(namespace, key);
 ```
 
-### Target
+### Bun runtime
 
 ```js
-import { Database } from 'bun:sqlite';
+const Database = require('bun:sqlite').Database;
 const db = new Database(DB_FILE);
 db.exec('PRAGMA journal_mode = WAL');
 const row = db
@@ -440,11 +450,13 @@ const row = db
   .get(namespace, key);
 ```
 
-This is a candidate translation, not an import swap. Audit `sqliteStore`,
-`mediaMeta`, and `vaultStore` for statement, pragma, transaction, result,
-binding, and lifecycle differences. Compare behavior against copied existing
-databases (schema, rows, WAL mode, writes, rollback, close/reopen). Retain
-`better-sqlite3` if compatibility or data safety is not demonstrated.
+`lib/sqliteStore.js` selects the driver from the current runtime. Bun and Node
+share the schema and on-disk database. `better-sqlite3` remains installed for
+Node and embedded consumers. A copy of the populated database passed read/write
+checks under both runtimes; namespace hashes were preserved, WAL stayed active,
+transaction rollback worked, JSON migration created its backup, and the copy
+passed `PRAGMA integrity_check` after close/reopen. Never run migration checks
+against the original data directory.
 
 ---
 
@@ -497,12 +509,12 @@ and the existing coverage thresholds are reproduced under Bun.
 
 ### Phase 2: Data and runtime compatibility
 
-- [ ] If the SQLite spike passes, add an adapter and migrate stores individually;
-      otherwise retain `better-sqlite3`.
+- [x] Select `bun:sqlite` under Bun and `better-sqlite3` under Node behind the
+      shared `sqliteStore` API; retain the Node driver for embedded consumers.
 - [x] Keep `node:crypto`; verify a fixed Node-generated scrypt fixture and
       session/CSRF behavior under the Bun standalone server.
-- [ ] Test schema, reads, writes, transaction rollback, WAL, and close/reopen on
-      disposable copies of existing-format database and JSON migration fixtures.
+- [x] Test schema, reads, writes, transaction rollback, WAL, JSON import/backup,
+      integrity, and close/reopen on a disposable copy of the populated database.
 
 ### Phase 3: HTTP and network adapters
 
@@ -531,9 +543,13 @@ and the existing coverage thresholds are reproduced under Bun.
       isolation, reset behavior, timers, and cleanup guarantees.
 - [ ] Replace Supertest with a Bun server on an ephemeral port or a tested
       request adapter; keep assertions for status, headers, cookies, and bodies.
-- [ ] Add differential contract checks for auth/token/cookie/CSRF, public and
-      protected routes, static paths, malformed/oversized JSON, multipart limits
-      (50 files, 1 GiB per file), cleanup, duplicates, and indexing queueing.
+- [x] Compare Bun/Express auth/token/session/CSRF, public and protected routes,
+      static paths, query/path parsing, validation errors, mutations, redirects,
+      cache control, uploads and duplicate handling, duplicate scans, and the
+      upload indexing queue. Malformed/oversized JSON comparisons assert shared
+      status because parser error body formats are runtime-specific.
+- [ ] Compare valid TikTok resolve/profile/download requests using controlled
+      responses for the external TikTok hosts.
 - [x] `scripts/e2e-smoke.js` — verified `bun run e2e:smoke` with Chromium.
 - [ ] Run `bun test` and prove configured coverage thresholds fail when unmet
 - [ ] Fix any test failures from `supertest` → native `fetch` differences
@@ -552,9 +568,10 @@ removing Jest or `scripts/run-jest.js`.
       tree verification remain open.
 - [x] `bunx playwright install chromium` — Chromium installed locally.
 - [x] `bun run e2e:smoke` — end-to-end test passed.
-- [ ] `bun build` or Docker build — production image builds
-- [ ] Verify copied SQLite and JSON fixtures open/migrate correctly without
-      changing original data; verify values, metadata, and rollback behavior.
+- [x] Docker build and runtime smoke passed in GitHub Actions run 35853256211.
+- [x] Verify a copied populated SQLite database and JSON migration fixture
+      open/migrate without changing the original data; compare namespace hashes,
+      integrity, WAL, and rollback behavior.
 - [x] Verify a fixed Node-generated scrypt fixture under Bun; validation
       against copied representative deployed data remains open.
 
@@ -596,9 +613,9 @@ removing Jest or `scripts/run-jest.js`.
       spawned)
 - [x] `bun run e2e:smoke` passes locally
 - [ ] `bun run lint` and `bun run format` pass
-- [ ] Docker image builds and starts on Bun
-- [ ] Copied representative `rollcall.sqlite`, `rollcall-index.json`, and
-      `vault.json` fixtures open and preserve values without mutating originals
+- [x] Docker image builds and starts on Bun in CI
+- [x] Copied populated `rollcall.sqlite` and JSON migration fixture open and
+      preserve existing namespace values without mutating the original database
 - [x] A fixed Node-generated scrypt password hash verifies under Bun;
       representative deployed hashes remain untested
 - [ ] API contract checks pass for status/body/headers, auth and CSRF policy,
@@ -617,7 +634,7 @@ removing Jest or `scripts/run-jest.js`.
 | ------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `express`           | **Retained for now** | Bun serves standalone HTTP; exported embedded routers and Jest tests still use Express. Decide on a compatible replacement before removal. |
 | `formidable`        | **Conditional**      | Remove only if bounded disk-backed uploads are preserved                                                                                   |
-| `better-sqlite3`    | **Conditional**      | Remove only after SQLite compatibility spike passes                                                                                        |
+| `better-sqlite3`    | **Retained for Node** | Node and embedded consumers use it; standalone Bun selects `bun:sqlite`.                                                                  |
 | `axios`             | **Conditional**      | Remove only after transport behavior parity is proven                                                                                      |
 | `jest`              | **Conditional**      | Remove after Bun test feature and coverage parity                                                                                          |
 | `supertest`         | **Conditional**      | Replace after request/test semantics are covered                                                                                           |
