@@ -716,8 +716,9 @@ removing Jest or `scripts/run-jest.js`.
       spawned)
 - [x] `bun run e2e:smoke` passes locally
 - [x] `bun run lint` and `bun run format:check` pass
-- [ ] Current Dockerfile builds and starts on Bun in CI (local build and
-      runtime smoke pass; CI has not yet run against this Dockerfile change).
+- [x] Current Dockerfile builds and starts on Bun in CI. PR #222's Docker job
+      passed after the multi-stage Bun binary change; local build and runtime
+      smoke also pass.
 - [x] Copied populated `rollcall.sqlite` and JSON migration fixture open and
       preserve existing namespace values without mutating the original database
 - [x] A fixed Node-generated scrypt password hash verifies under Bun; the
