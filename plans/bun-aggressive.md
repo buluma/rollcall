@@ -609,7 +609,13 @@ remains the full regression gate.
       into another; CI runs it alongside the full Jest regression gate. Bun's
       per-file coverage gate is 60% for functions and lines; files whose broad
       behavior remains covered by Jest are excluded until their deeper Bun
-      ports are complete. Latest verified smoke: 335 tests across 36 files,
+      ports are complete. Bun ports also cover rebuild cleanup when media files
+      vanish outside the API, including a dangling person media URL whose only
+      face is discarded for a malformed embedding, and handle-keyed person
+      merges surviving rescans into either a handle-keyed or clustered person.
+      A pinned face reassignment also stays out of reclustering and with its
+      target through a subsequent real rebuild. Latest verified smoke: 340
+      tests across 36 files,
       with 91.33% function and 93.06% line coverage in the configured scope.
 - [x] Replace Supertest with a Bun server on an ephemeral port or a tested
       request adapter; keep assertions for status, headers, cookies, and bodies.
@@ -642,6 +648,15 @@ remains the full regression gate.
       that a separate fixture below the function threshold exits non-zero.
 - [x] Fix any test failures from `supertest` → native `fetch` differences;
       all 480 Jest tests pass after the conversion.
+- [x] Port the rebuild self-healing and malformed-face orphan-URL cleanup
+      regressions to `bun-tests/faceIndexerModuleMock.test.js`; verify they pass
+      under pinned Bun 1.4.2 and remain green with the 480-test Jest gate.
+- [x] Port both handle-keyed merge/rescan regressions to Bun, including merges
+      into a handle-keyed person and into a clustered person. Pinned Bun smoke
+      and the full Jest suite pass.
+- [x] Port the pinned-face/rebuild regression: a manually reassigned face
+      remains with its target while only unpinned and newly detected faces are
+      sent to the clusterer.
 
 Use `tests/bunServer.test.js` as the starting fetch-based contract test. Port
 the mock-heavy suites deliberately. The Bun
