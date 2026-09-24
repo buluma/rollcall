@@ -583,10 +583,11 @@ remains the full regression gate.
       `resplit-persons` CLI integration and two Bun/Express contract suites
       plus the `faceSidecarClient`, `fetchTransport`, `tiktokClient`, and
       `resilientDownloader`, `mediaScanner`, `thumbnailer`, `dedupScanner`,
-      `vaultStore`, `mediaMeta`, `tiktokDownload`, and `tiktokProfileScraper`
-      suites also run under Bun (240 tests across 30 files). The smoke command
-      uses Bun's `--isolate` option so one suite's temporary module stubs cannot
-      leak into another; CI runs it alongside the Jest regression gate.
+      `vaultStore`, `mediaMeta`, `tiktokDownload`, `tiktokProfileScraper`, and
+      `tiktokRoutes` suites also run under Bun (300 tests across 31 files). The
+      smoke command uses Bun's `--isolate` option so one suite's temporary
+      module stubs cannot leak into another; CI runs it alongside the Jest
+      regression gate.
 - [x] Replace Supertest with a Bun server on an ephemeral port or a tested
       request adapter; keep assertions for status, headers, cookies, and bodies.
       Progress: `bunTiktokDownloadContract.test.js` now sends its Express
