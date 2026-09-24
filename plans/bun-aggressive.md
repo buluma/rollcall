@@ -611,8 +611,9 @@ remains the full regression gate.
       behavior remains covered by Jest are excluded until their deeper Bun
       ports are complete. Bun ports also cover rebuild cleanup when media files
       vanish outside the API, including a dangling person media URL whose only
-      face is discarded for a malformed embedding. Latest verified smoke:
-      337 tests across 36 files,
+      face is discarded for a malformed embedding, and handle-keyed person
+      merges surviving rescans into either a handle-keyed or clustered person.
+      Latest verified smoke: 339 tests across 36 files,
       with 91.33% function and 93.06% line coverage in the configured scope.
 - [x] Replace Supertest with a Bun server on an ephemeral port or a tested
       request adapter; keep assertions for status, headers, cookies, and bodies.
@@ -648,6 +649,9 @@ remains the full regression gate.
 - [x] Port the rebuild self-healing and malformed-face orphan-URL cleanup
       regressions to `bun-tests/faceIndexerModuleMock.test.js`; verify they pass
       under pinned Bun 1.4.2 and remain green with the 480-test Jest gate.
+- [x] Port both handle-keyed merge/rescan regressions to Bun, including merges
+      into a handle-keyed person and into a clustered person. Pinned Bun smoke
+      and the full Jest suite pass.
 
 Use `tests/bunServer.test.js` as the starting fetch-based contract test. Port
 the mock-heavy suites deliberately. The Bun

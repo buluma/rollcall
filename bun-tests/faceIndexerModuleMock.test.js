@@ -64,6 +64,10 @@ beforeEach(() => {
     'vanishing.jpg',
     'kept.jpg',
     'gone.jpg',
+    'alice.jpg',
+    'bob.jpg',
+    'clustered.jpg',
+    'new.jpg',
   ]) {
     fs.rmSync(path.join(dataDir, file), { force: true });
   }
@@ -392,5 +396,190 @@ describe('faceIndexer CommonJS module mocks under bun:test', () => {
     expect(persisted.persons).toHaveLength(1);
     expect(persisted.persons[0].mediaUrls).toEqual(['/media-files/kept.jpg']);
     expect(persisted.persons[0].faceCount).toBe(1);
+  });
+
+  it('keeps two merged handle-keyed people together after a rescan', async () => {
+    for (const filename of ['alice.jpg', 'bob.jpg', 'new.jpg']) {
+      fs.writeFileSync(path.join(dataDir, filename), `bytes-${filename}`);
+    }
+    const embeddingA = new Array(512).fill(0.1);
+    const embeddingB = new Array(512).fill(0.9);
+    const embeddingNew = new Array(512).fill(0.5);
+    const hash = (filename) => createHash('sha1').update(filename).digest('hex');
+    const fixture = {
+      version: 2,
+      model: 'buffalo_l',
+      dim: 512,
+      indexed: [hash('alice.jpg'), hash('bob.jpg')],
+      indexedUrls: ['/media-files/alice.jpg', '/media-files/bob.jpg'],
+      faces: [
+        {
+          id: 'faceAlice',
+          mediaUrl: '/media-files/alice.jpg',
+          personId: 'personAlice',
+          x: 0,
+          y: 0,
+          w: 10,
+          h: 10,
+          score: 0.9,
+          qualityScore: 0.9,
+          embedding: embeddingA,
+          sourceHandle: '@alice',
+        },
+        {
+          id: 'faceBob',
+          mediaUrl: '/media-files/bob.jpg',
+          personId: 'personBob',
+          x: 0,
+          y: 0,
+          w: 10,
+          h: 10,
+          score: 0.9,
+          qualityScore: 0.9,
+          embedding: embeddingB,
+          sourceHandle: '@bob',
+        },
+      ],
+      persons: [
+        {
+          id: 'personAlice',
+          name: '@alice',
+          nameSource: 'default',
+          mediaUrls: ['/media-files/alice.jpg'],
+          centroid: embeddingA,
+          faceCount: 1,
+          identityHandle: '@alice',
+          sourceHandles: ['@alice'],
+        },
+        {
+          id: 'personBob',
+          name: '@bob',
+          nameSource: 'default',
+          mediaUrls: ['/media-files/bob.jpg'],
+          centroid: embeddingB,
+          faceCount: 1,
+          identityHandle: '@bob',
+          sourceHandles: ['@bob'],
+        },
+      ],
+    };
+    const localIndexer = seedRaceIndex(fixture);
+    sidecar.detectFaces.mockImplementation(async () => ({
+      ok: true,
+      faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+    }));
+    useOneClusterPerFace();
+
+    expect(localIndexer.mergePerson('personBob', 'personAlice')).toBe(true);
+    await localIndexer.buildIndex([
+      { url: '/media-files/alice.jpg', type: 'image', sourceHandle: '@alice' },
+      { url: '/media-files/bob.jpg', type: 'image', sourceHandle: '@bob' },
+      { url: '/media-files/new.jpg', type: 'image' },
+    ]);
+
+    const persons = localIndexer.getPersons();
+    expect(persons.find((person) => person.name === '@bob')).toBeUndefined();
+    expect(
+      persons.filter((person) => person.mediaUrls.includes('/media-files/bob.jpg')),
+    ).toHaveLength(1);
+    const alice = persons.find((person) => person.id === 'personAlice');
+    expect(alice.count).toBe(2);
+    expect(alice.mediaUrls.sort()).toEqual(['/media-files/alice.jpg', '/media-files/bob.jpg']);
+    expect(alice.sourceHandles.sort()).toEqual(['@alice', '@bob']);
+    expect(localIndexer.getPersonWithFaces('personAlice').identityHandle).toBe('@alice');
+    expect(persons).toHaveLength(2);
+  });
+
+  it('keeps a merged handle on a clustered person after a rescan', async () => {
+    for (const filename of ['clustered.jpg', 'bob.jpg', 'new.jpg']) {
+      fs.writeFileSync(path.join(dataDir, filename), `bytes-${filename}`);
+    }
+    const embeddingClustered = new Array(512).fill(0.1);
+    const embeddingBob = new Array(512).fill(0.9);
+    const embeddingNew = new Array(512).fill(0.5);
+    const hash = (filename) => createHash('sha1').update(filename).digest('hex');
+    const fixture = {
+      version: 2,
+      model: 'buffalo_l',
+      dim: 512,
+      indexed: [hash('clustered.jpg'), hash('bob.jpg')],
+      indexedUrls: ['/media-files/clustered.jpg', '/media-files/bob.jpg'],
+      faces: [
+        {
+          id: 'faceClustered',
+          mediaUrl: '/media-files/clustered.jpg',
+          personId: 'personTarget',
+          x: 0,
+          y: 0,
+          w: 10,
+          h: 10,
+          score: 0.9,
+          qualityScore: 0.9,
+          embedding: embeddingClustered,
+        },
+        {
+          id: 'faceBob',
+          mediaUrl: '/media-files/bob.jpg',
+          personId: 'personBob',
+          x: 0,
+          y: 0,
+          w: 10,
+          h: 10,
+          score: 0.9,
+          qualityScore: 0.9,
+          embedding: embeddingBob,
+          sourceHandle: '@bob',
+        },
+      ],
+      persons: [
+        {
+          id: 'personTarget',
+          name: 'Dave',
+          nameSource: 'custom',
+          mediaUrls: ['/media-files/clustered.jpg'],
+          centroid: embeddingClustered,
+          faceCount: 1,
+          identityHandle: null,
+          sourceHandles: [],
+        },
+        {
+          id: 'personBob',
+          name: '@bob',
+          nameSource: 'default',
+          mediaUrls: ['/media-files/bob.jpg'],
+          centroid: embeddingBob,
+          faceCount: 1,
+          identityHandle: '@bob',
+          sourceHandles: ['@bob'],
+        },
+      ],
+    };
+    const localIndexer = seedRaceIndex(fixture);
+    sidecar.detectFaces.mockImplementation(async () => ({
+      ok: true,
+      faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+    }));
+    sidecar.clusterFaces.mockImplementation(async (faces) => ({
+      ok: true,
+      clusters: [],
+      noise: faces.map((_face, index) => index),
+    }));
+
+    expect(localIndexer.mergePerson('personBob', 'personTarget')).toBe(true);
+    await localIndexer.buildIndex([
+      { url: '/media-files/clustered.jpg', type: 'image' },
+      { url: '/media-files/bob.jpg', type: 'image', sourceHandle: '@bob' },
+      { url: '/media-files/new.jpg', type: 'image' },
+    ]);
+
+    const persons = localIndexer.getPersons();
+    expect(persons.filter((person) => person.id === 'personTarget')).toHaveLength(1);
+    const dave = persons.find((person) => person.id === 'personTarget');
+    expect(dave.name).toBe('Dave');
+    expect(dave.count).toBe(2);
+    expect(dave.mediaUrls.sort()).toEqual(['/media-files/bob.jpg', '/media-files/clustered.jpg']);
+    expect(dave.sourceHandles).toEqual(['@bob']);
+    expect(localIndexer.getPersonWithFaces('personTarget').identityHandle).toBe('@bob');
+    expect(persons).toHaveLength(2);
   });
 });
