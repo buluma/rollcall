@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const Database = require('better-sqlite3');
+const Database = process.versions.bun ? require('bun:sqlite').Database : require('better-sqlite3');
 
 test('Bun reads and writes an existing Node SQLite store', () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-sqlite-bun-'));
@@ -97,7 +97,8 @@ test('Bun reads and writes an existing Node SQLite store', () => {
         ),
       ).toEqual({ 'sample.jpg': { createdAt: 123 } });
       expect(
-        updatedDb.prepare('SELECT value FROM json_store WHERE namespace = ?').get('new'),
+        updatedDb.prepare('SELECT value FROM json_store WHERE namespace = ?').get('new') ??
+          undefined,
       ).toBeUndefined();
       expect(
         JSON.parse(

@@ -1,0 +1,16 @@
+[test]
+coverageThreshold = { functions = 0.6, lines = 0.6 }
+coveragePathIgnorePatterns = [
+  "lib/bunRouter.js",
+  "lib/dedupScanner.js",
+  "lib/faceIndexer.js",
+  "lib/faceRoutes.js",
+  "lib/hashtags.js",
+  "lib/logger.js",
+  "lib/mediaMeta.js",
+  "lib/sqliteStore.js",
+  "lib/thumbnailer.js",
+  "lib/tiktokDownload.js",
+  "lib/tiktokProfileScraper.js",
+  "lib/vaultStore.js",
+]
