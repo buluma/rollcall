@@ -8,6 +8,7 @@ jest.mock('../lib/fetchTransport', () => ({ get: jest.fn(), post: jest.fn() }));
 // module at all throws before any test runs.
 jest.mock('jsdom', () => ({ JSDOM: class {} }));
 jest.mock('playwright', () => ({ chromium: { launch: jest.fn() } }));
+const browserFallbackTest = typeof Bun === 'undefined' ? it : it.skip;
 
 describe('tiktokProfileScraper', () => {
   let origEnv;
@@ -26,42 +27,45 @@ describe('tiktokProfileScraper', () => {
     chromium = require('playwright').chromium;
   });
 
-  it('falls back to the browser when the plain profile request has no SSR payload', async () => {
-    const { resolveUsername, closeBrowser } = require('../lib/tiktokProfileScraper');
-    const html = `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">${JSON.stringify({
-      __DEFAULT_SCOPE__: {
-        'webapp.user-detail': {
-          userInfo: {
-            user: { id: 'browser-id', secUid: 'browser-sec', uniqueId: 'browser-user' },
-            stats: { followerCount: 12, followingCount: 3, heartCount: 45, videoCount: 1 },
+  browserFallbackTest(
+    'falls back to the browser when the plain profile request has no SSR payload',
+    async () => {
+      const { resolveUsername, closeBrowser } = require('../lib/tiktokProfileScraper');
+      const html = `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">${JSON.stringify({
+        __DEFAULT_SCOPE__: {
+          'webapp.user-detail': {
+            userInfo: {
+              user: { id: 'browser-id', secUid: 'browser-sec', uniqueId: 'browser-user' },
+              stats: { followerCount: 12, followingCount: 3, heartCount: 45, videoCount: 1 },
+            },
           },
         },
-      },
-    })}</script>`;
-    const page = {
-      goto: jest.fn().mockResolvedValue({ status: () => 200 }),
-      waitForFunction: jest.fn().mockResolvedValue(undefined),
-      content: jest.fn().mockResolvedValue(html),
-      close: jest.fn().mockResolvedValue(undefined),
-    };
-    chromium.launch.mockResolvedValue({
-      isConnected: () => true,
-      newPage: jest.fn().mockResolvedValue(page),
-      close: jest.fn().mockResolvedValue(undefined),
-    });
-    http.get.mockResolvedValue({ data: '<html>challenge</html>' });
+      })}</script>`;
+      const page = {
+        goto: jest.fn().mockResolvedValue({ status: () => 200 }),
+        waitForFunction: jest.fn().mockResolvedValue(undefined),
+        content: jest.fn().mockResolvedValue(html),
+        close: jest.fn().mockResolvedValue(undefined),
+      };
+      chromium.launch.mockResolvedValue({
+        isConnected: () => true,
+        newPage: jest.fn().mockResolvedValue(page),
+        close: jest.fn().mockResolvedValue(undefined),
+      });
+      http.get.mockResolvedValue({ data: '<html>challenge</html>' });
 
-    await expect(resolveUsername('browseruser')).resolves.toMatchObject({
-      ok: true,
-      secUid: 'browser-sec',
-      uniqueId: 'browser-user',
-    });
-    expect(page.goto).toHaveBeenCalledWith(
-      'https://www.tiktok.com/@browseruser',
-      expect.objectContaining({ waitUntil: 'domcontentloaded' }),
-    );
-    await closeBrowser();
-  });
+      await expect(resolveUsername('browseruser')).resolves.toMatchObject({
+        ok: true,
+        secUid: 'browser-sec',
+        uniqueId: 'browser-user',
+      });
+      expect(page.goto).toHaveBeenCalledWith(
+        'https://www.tiktok.com/@browseruser',
+        expect.objectContaining({ waitUntil: 'domcontentloaded' }),
+      );
+      await closeBrowser();
+    },
+  );
 
   afterEach(() => {
     process.env = origEnv;

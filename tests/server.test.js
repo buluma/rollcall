@@ -3,6 +3,14 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { setTimeout: delay } = require('node:timers');
+
+async function advanceTimersByTimeAsync(milliseconds) {
+  if (typeof Bun === 'undefined') return jest.advanceTimersByTimeAsync(milliseconds);
+  jest.advanceTimersByTime(milliseconds);
+  await Promise.resolve();
+  await Promise.resolve();
+}
 
 // Same reasoning as tests/tiktokRoutes.test.js: factory-mock so jest never
 // has to require the real tiktokProfileScraper, whose jsdom dependency
@@ -17,14 +25,24 @@ jest.mock('../lib/tiktokDownload', () => ({ downloadMedia: jest.fn() }));
 describe('standalone server', () => {
   let mediaDir;
   let dataDir;
+  let waitForBackgroundIndex = false;
 
   beforeEach(() => {
     jest.resetModules();
+    waitForBackgroundIndex = false;
     mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-media-'));
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-data-'));
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // Upload auto-indexing is detached from the HTTP response. Let it reach an
+    // idle point before removing this test's SQLite directory.
+    if (typeof Bun !== 'undefined' && waitForBackgroundIndex && process.env.ROLLCALL_DATA_DIR) {
+      const indexer = require('../lib/faceIndexer');
+      for (let attempt = 0; attempt < 500 && indexer.getStatus().running; attempt++) {
+        await new Promise((resolve) => delay(resolve, 10));
+      }
+    }
     fs.rmSync(mediaDir, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
     delete process.env.ROLLCALL_MEDIA_DIR;
@@ -80,7 +98,7 @@ describe('standalone server', () => {
     const { createApp } = require('../server');
     const app = createApp();
 
-    await expect(request(app).get('/api/auth/status')).resolves.toMatchObject({
+    await expect(await request(app).get('/api/auth/status')).toMatchObject({
       status: 200,
       body: { configured: true, authenticated: false },
     });
@@ -105,6 +123,7 @@ describe('standalone server', () => {
   });
 
   it('uploads browser media into the media dir', async () => {
+    waitForBackgroundIndex = true;
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
     const request = require('./helpers/nativeFetchRequest');
@@ -863,7 +882,7 @@ describe('standalone server', () => {
 
       const app = createApp();
       await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
-      await jest.advanceTimersByTimeAsync(0);
+      await advanceTimersByTimeAsync(0);
 
       expect(faceIndexer.buildIndex).toHaveBeenCalledWith([
         { url: '/media-files/tiktok-1.mp4', type: 'video' },
@@ -895,7 +914,7 @@ describe('standalone server', () => {
       // reports running — nothing should be indexed yet.
       expect(faceIndexer.buildIndex).not.toHaveBeenCalled();
 
-      await jest.advanceTimersByTimeAsync(1000);
+      await advanceTimersByTimeAsync(1000);
 
       expect(faceIndexer.buildIndex).toHaveBeenCalledWith([
         { url: '/media-files/tiktok-1.mp4', type: 'video' },
@@ -930,10 +949,10 @@ describe('standalone server', () => {
 
       const app = createApp();
       await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
-      await jest.advanceTimersByTimeAsync(0);
+      await advanceTimersByTimeAsync(0);
       expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
 
-      await jest.advanceTimersByTimeAsync(5000);
+      await advanceTimersByTimeAsync(5000);
       expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(2);
     });
 
@@ -957,14 +976,14 @@ describe('standalone server', () => {
 
       const app = createApp();
       await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
-      await jest.advanceTimersByTimeAsync(0);
-      await jest.advanceTimersByTimeAsync(5000);
-      await jest.advanceTimersByTimeAsync(5000);
+      await advanceTimersByTimeAsync(0);
+      await advanceTimersByTimeAsync(5000);
+      await advanceTimersByTimeAsync(5000);
 
       // 3 attempts total (MAX_INDEX_BATCH_RETRIES), then stop retrying
       // this batch — no more calls no matter how much more time passes.
       expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(3);
-      await jest.advanceTimersByTimeAsync(30000);
+      await advanceTimersByTimeAsync(30000);
       expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(3);
     });
 
@@ -1003,10 +1022,10 @@ describe('standalone server', () => {
 
       const app = createApp();
       await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
-      await jest.advanceTimersByTimeAsync(0);
+      await advanceTimersByTimeAsync(0);
 
       expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
-      await jest.advanceTimersByTimeAsync(30000);
+      await advanceTimersByTimeAsync(30000);
       expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
     });
 
@@ -1035,12 +1054,12 @@ describe('standalone server', () => {
 
       const app = createApp();
       await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
-      await jest.advanceTimersByTimeAsync(0);
+      await advanceTimersByTimeAsync(0);
       expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(1);
 
       // Retried on the 1s busy-wait, not the 5s failure backoff, and
       // with the batch intact.
-      await jest.advanceTimersByTimeAsync(1000);
+      await advanceTimersByTimeAsync(1000);
       expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(2);
       expect(faceIndexer.buildIndex).toHaveBeenLastCalledWith([
         { url: '/media-files/tiktok-1.mp4', type: 'video' },
