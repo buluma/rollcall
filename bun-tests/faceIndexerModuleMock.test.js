@@ -582,4 +582,84 @@ describe('faceIndexer CommonJS module mocks under bun:test', () => {
     expect(localIndexer.getPersonWithFaces('personTarget').identityHandle).toBe('@bob');
     expect(persons).toHaveLength(2);
   });
+
+  it('keeps a manually reassigned face pinned through a real rebuild', async () => {
+    for (const filename of ['alice.jpg', 'bob.jpg', 'new.jpg']) {
+      fs.writeFileSync(path.join(dataDir, filename), `bytes-${filename}`);
+    }
+    const embeddingA = new Array(512).fill(0.1);
+    const embeddingB = new Array(512).fill(0.9);
+    const embeddingNew = new Array(512).fill(0.5);
+    const hash = (filename) => createHash('sha1').update(filename).digest('hex');
+    const fixture = {
+      version: 2,
+      model: 'buffalo_l',
+      dim: 512,
+      indexed: [hash('alice.jpg'), hash('bob.jpg')],
+      indexedUrls: ['/media-files/alice.jpg', '/media-files/bob.jpg'],
+      faces: [
+        {
+          id: 'faceAlice',
+          mediaUrl: '/media-files/alice.jpg',
+          personId: 'personAlice',
+          embedding: embeddingA,
+          qualityScore: 0.9,
+        },
+        {
+          id: 'faceBob',
+          mediaUrl: '/media-files/bob.jpg',
+          personId: 'personBob',
+          embedding: embeddingB,
+          qualityScore: 0.9,
+        },
+      ],
+      persons: [
+        {
+          id: 'personAlice',
+          name: 'Alice',
+          nameSource: 'custom',
+          mediaUrls: ['/media-files/alice.jpg'],
+          centroid: embeddingA,
+          faceCount: 1,
+        },
+        {
+          id: 'personBob',
+          name: 'Bob',
+          nameSource: 'custom',
+          mediaUrls: ['/media-files/bob.jpg'],
+          centroid: embeddingB,
+          faceCount: 1,
+        },
+      ],
+    };
+    const localIndexer = seedRaceIndex(fixture);
+    const clusteredFaces = [];
+    sidecar.detectFaces.mockImplementation(async () => ({
+      ok: true,
+      faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+    }));
+    sidecar.clusterFaces.mockImplementation(async (faces) => {
+      clusteredFaces.push(...faces);
+      return { ok: true, clusters: [], noise: faces.map((_face, index) => index) };
+    });
+
+    expect(localIndexer.reassignFace('faceAlice', 'personBob')).toBe(true);
+    expect(localIndexer.getPersons().find((person) => person.id === 'personAlice')).toBeUndefined();
+    await localIndexer.buildIndex([
+      { url: '/media-files/alice.jpg', type: 'image' },
+      { url: '/media-files/bob.jpg', type: 'image' },
+      { url: '/media-files/new.jpg', type: 'image' },
+    ]);
+
+    expect(clusteredFaces).toHaveLength(2);
+    expect(clusteredFaces.some((face) => face.id === 'faceAlice')).toBe(false);
+    expect(clusteredFaces.some((face) => face.id === 'faceBob')).toBe(true);
+    const persons = localIndexer.getPersons();
+    expect(persons.find((person) => person.id === 'personAlice')).toBeUndefined();
+    const bob = persons.find((person) => person.id === 'personBob');
+    expect(bob.name).toBe('Bob');
+    expect(bob.count).toBe(2);
+    expect(bob.mediaUrls.sort()).toEqual(['/media-files/alice.jpg', '/media-files/bob.jpg']);
+    expect(persons).toHaveLength(2);
+  });
 });
