@@ -34,7 +34,7 @@ To review deleted items older than 30 days without changing anything, run this
 from the same environment as Rollcall:
 
 ```bash
-node scripts/prune-vault-trash.js --older-than-days 30
+bun scripts/prune-vault-trash.js --older-than-days 30
 ```
 
 After confirming the report and taking a backup, add `--apply` to permanently

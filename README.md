@@ -256,8 +256,8 @@ stays jumbled without it. Needs the same `ROLLCALL_DATA_DIR`/
 `ROLLCALL_MEDIA_DIR`/`ROLLCALL_SIDECAR_URL` as the server itself:
 
 ```bash
-node scripts/resplit-persons.js            # dry run: reports what would change
-node scripts/resplit-persons.js --apply    # writes the split
+bun scripts/resplit-persons.js            # dry run: reports what would change
+bun scripts/resplit-persons.js --apply    # writes the split
 ```
 
 A dry run leaves the SQLite face index untouched, but the reclustering it

@@ -3,7 +3,13 @@
 # more reliable than installing playwright-core on a bare node image and
 # running `bunx playwright install-deps` ourselves. Keep this tag in sync with
 # the "playwright" version in package.json.
+# Take Bun from its versioned official image, then keep Playwright's matching
+# Chromium build and OS libraries in the final image.
+FROM oven/bun:1.4.2 AS bun-runtime
+
 FROM mcr.microsoft.com/playwright:v1.63.0-noble
+
+COPY --from=bun-runtime /usr/local/bin/bun /usr/local/bin/bun
 
 WORKDIR /app
 
@@ -17,14 +23,8 @@ WORKDIR /app
 # gap surfaces as spookily-quiet feature failure — no video faces ever
 # detected, no video dedup hashes, no video grid thumbnails — rather than
 # a loud one.
-RUN apt-get update && apt-get install -y --no-install-recommends curl unzip ffmpeg \
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
-
-# Pin Bun to the same version declared in package.json. It runs the application
-# as well as managing dependencies.
-ENV BUN_INSTALL=/opt/bun
-RUN curl -fsSL https://bun.sh/install | bash -s -- bun-v1.4.2
-ENV PATH="/opt/bun/bin:${PATH}"
 
 # Dependencies first so `bun install` only reruns when package.json or bun.lock
 # changes, not on every source edit.
