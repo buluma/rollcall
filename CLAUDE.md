@@ -15,7 +15,7 @@ bun run lint:fix
 bun run start                     # standalone server — see below
 ```
 
-`bun run test` goes through `scripts/run-jest.js` (adds a Node flag conditionally, then execs Jest), so `bun run test -- <jest args>` also works, but `bunx jest ...` is simpler for targeting one file/test. Bun manages dependencies and scripts; the application and Jest suite continue to run on Node.js.
+`bun run test` goes through `scripts/run-jest.js` (adds a Node flag conditionally, then execs Jest), so `bun run test -- <jest args>` also works, but `bunx jest ...` is simpler for targeting one file/test. Bun runs the standalone application and manages dependencies/scripts; Jest still runs on Node.js.
 
 `bun install` installs Lefthook's pre-commit hook. It formats staged files with Prettier, then runs the existing ESLint command against staged JavaScript files; ESLint remains the repository's only lint tool.
 

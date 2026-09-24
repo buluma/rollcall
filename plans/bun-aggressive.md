@@ -650,19 +650,23 @@ removing Jest or `scripts/run-jest.js`.
 
 ### Phase 5: CI, container, and data verification
 
-- [ ] Existing lint and format commands pass; consider Biome separately.
+- [x] `bun run lint` and `bun run format:check` pass; keep ESLint/Prettier
+      for this migration and consider Biome separately.
 - [x] `bun run test` — all 480 tests pass with existing Jest coverage thresholds;
       native `bun test` remains in Phase 4.
-- [x] `bun run start` — server starts on Bun locally; pinned-version and process
-      tree verification remain open.
+- [x] `bun run start` — verified with pinned Bun 1.4.2; `/health` confirms the
+      server and media directory, and the process tree contains Bun only.
 - [x] `bunx playwright install chromium` — Chromium installed locally.
 - [x] `bun run e2e:smoke` — end-to-end test passed.
-- [x] Docker build and runtime smoke passed in GitHub Actions run 35853256211.
+- [x] Docker build and runtime smoke passed in GitHub Actions runs 35853256211
+      and 35946784714.
 - [x] Verify a copied populated SQLite database and JSON migration fixture
       open/migrate without changing the original data; compare namespace hashes,
       integrity, WAL, and rollback behavior.
-- [x] Verify a fixed Node-generated scrypt fixture under Bun; validation
-      against copied representative deployed data remains open.
+- [x] Verify a fixed Node-generated scrypt fixture under Bun. Also checked the
+      configured deployed scrypt hash in place under Bun: its encoding parsed
+      and a deliberately incorrect candidate was rejected; the hash was not
+      exported or logged.
 
 ### Phase 6: Polish and release readiness
 
@@ -670,10 +674,21 @@ removing Jest or `scripts/run-jest.js`.
       review remaining contributor script commands after their Bun validation.
 - [x] Update `bun.lock` after removing the unused Supertest dependency.
 - [x] Retain ESLint/Prettier for this migration; reconsider Biome separately.
-- [ ] Update `.env.example` — add any Bun-specific env vars
-- [ ] Update `Dockerfile` — optimize for Bun base image
-- [ ] Update `docker-compose.yml` — if needed
-- [ ] Update other contributor docs that describe runtime commands.
+- [x] Review `.env.example`; no Bun-specific application environment variables
+      are needed. Updated the auth-hash command to use Bun.
+- [x] Optimize `Dockerfile` by copying the pinned Bun 1.4.2 executable from
+      the official `oven/bun` image while retaining the Playwright base for its
+      matching Chromium build and system libraries. Removed curl/unzip, which
+      were only used by the Bun install script.
+- [x] Rebuild and runtime-smoke-test the revised Dockerfile locally. The
+      container serves the public page on Bun, reports its server and mounted
+      media directory healthy, preserves token gating (401 without the token,
+      200 with it), and runs only the Bun server process. The intentionally
+      unreachable sidecar returns the expected degraded 503 health response.
+- [x] Review `docker-compose.yml`; its runtime environment, volume, and
+      networking settings remain compatible, so no changes were needed.
+- [x] Update contributor commands in `README.md` and `docs/OPERATIONS.md` to
+      invoke the Bun runtime.
 
 ---
 
@@ -696,17 +711,20 @@ removing Jest or `scripts/run-jest.js`.
 
 ## 12. Success Criteria
 
-- [ ] `bun run start` starts the server on Bun (no `node` in the process tree)
+- [x] `bun run start` starts the server on Bun (no `node` in the process tree)
 - [ ] `bun run test` runs all tests via Bun's test runner (no Jest process
       spawned)
 - [x] `bun run e2e:smoke` passes locally
-- [ ] `bun run lint` and `bun run format` pass
-- [x] Docker image builds and starts on Bun in CI
+- [x] `bun run lint` and `bun run format:check` pass
+- [x] Current Dockerfile builds and starts on Bun in CI. PR #222's Docker job
+      passed after the multi-stage Bun binary change; local build and runtime
+      smoke also pass.
 - [x] Copied populated `rollcall.sqlite` and JSON migration fixture open and
       preserve existing namespace values without mutating the original database
-- [x] A fixed Node-generated scrypt password hash verifies under Bun;
-      representative deployed hashes remain untested
-- [ ] API contract checks pass for status/body/headers, auth and CSRF policy,
+- [x] A fixed Node-generated scrypt password hash verifies under Bun; the
+      configured deployed hash parses and rejects a deliberately wrong
+      candidate under Bun without exposing the hash.
+- [x] API contract checks pass for status/body/headers, auth and CSRF policy,
       static assets, media access, upload limits, and error behavior
 - [ ] All existing test behaviors are covered under Bun; coverage thresholds
       are configured and demonstrably enforced
