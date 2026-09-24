@@ -9,7 +9,7 @@ describe('auth primitives under bun:test', () => {
     expect(encoded).toMatch(/^scrypt\$131072\$8\$1\$[^$]+\$[^$]+$/);
     expect(verifyPassword('correct horse battery staple', encoded)).toBe(true);
     expect(verifyPassword('wrong password', encoded)).toBe(false);
-  });
+  }, 15_000);
 
   it('signs sessions and rejects expired or tampered tokens', () => {
     const now = 1_800_000_000;

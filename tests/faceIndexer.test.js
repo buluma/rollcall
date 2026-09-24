@@ -1,5 +1,7 @@
 'use strict';
 
+const testWithBunPort = typeof Bun === 'undefined' ? test : test.skip;
+
 jest.mock('../lib/logger', () => ({
   custom: jest.fn(),
   error: jest.fn(),
@@ -3035,7 +3037,7 @@ describe('favorites', () => {
     expect(faceIndexer.getFavorites()).toEqual(['/media-files/photo2.jpg']);
   });
 
-  test('favorites survive a rebuildIndex', async () => {
+  testWithBunPort('favorites survive a rebuildIndex', async () => {
     const faceSidecar = require('../lib/faceSidecarClient');
     faceSidecar.detectFaces = jest.fn().mockResolvedValue({
       ok: true,
@@ -3193,41 +3195,44 @@ describe('person-level favorites', () => {
     expect(reloaded._private.loadIndex().ignoredDuplicatePairs).toEqual(['p1:p2']);
   });
 
-  test("a favorited person survives a rebuild that re-matches them, but is pruned if the id doesn't survive it", async () => {
-    seedIndex([
-      {
-        id: 'p1',
-        name: '@alice',
-        mediaUrls: ['/media-files/alice.jpg'],
-        identityHandle: '@alice',
-        sourceHandles: ['@alice'],
-        faceCount: 1,
-      },
-    ]);
-    fs.writeFileSync(path.join(mediaDir, 'alice.jpg'), 'bytes');
+  testWithBunPort(
+    "a favorited person survives a rebuild that re-matches them, but is pruned if the id doesn't survive it",
+    async () => {
+      seedIndex([
+        {
+          id: 'p1',
+          name: '@alice',
+          mediaUrls: ['/media-files/alice.jpg'],
+          identityHandle: '@alice',
+          sourceHandles: ['@alice'],
+          faceCount: 1,
+        },
+      ]);
+      fs.writeFileSync(path.join(mediaDir, 'alice.jpg'), 'bytes');
 
-    const faceIndexer = require('../lib/faceIndexer');
-    faceIndexer.toggleFavoritePerson('p1');
+      const faceIndexer = require('../lib/faceIndexer');
+      faceIndexer.toggleFavoritePerson('p1');
 
-    const faceSidecar = require('../lib/faceSidecarClient');
-    faceSidecar.health = jest.fn().mockResolvedValue({ ok: true });
-    faceSidecar.detectFaces = jest.fn().mockResolvedValue({
-      ok: true,
-      faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.1) }],
-    });
-    faceSidecar.clusterFaces = jest.fn().mockResolvedValue({ ok: true, clusters: [], noise: [] });
+      const faceSidecar = require('../lib/faceSidecarClient');
+      faceSidecar.health = jest.fn().mockResolvedValue({ ok: true });
+      faceSidecar.detectFaces = jest.fn().mockResolvedValue({
+        ok: true,
+        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.1) }],
+      });
+      faceSidecar.clusterFaces = jest.fn().mockResolvedValue({ ok: true, clusters: [], noise: [] });
 
-    await faceIndexer.buildIndex([
-      { url: '/media-files/alice.jpg', type: 'image', sourceHandle: '@alice' },
-    ]);
+      await faceIndexer.buildIndex([
+        { url: '/media-files/alice.jpg', type: 'image', sourceHandle: '@alice' },
+      ]);
 
-    // p1's own identityHandle re-matches her onto the same id via the
-    // handle-group loop — favorite survives.
-    const persons = faceIndexer.getPersons();
-    expect(persons).toHaveLength(1);
-    expect(persons[0].id).toBe('p1');
-    expect(persons[0].favorite).toBe(true);
-  });
+      // p1's own identityHandle re-matches her onto the same id via the
+      // handle-group loop — favorite survives.
+      const persons = faceIndexer.getPersons();
+      expect(persons).toHaveLength(1);
+      expect(persons[0].id).toBe('p1');
+      expect(persons[0].favorite).toBe(true);
+    },
+  );
 });
 
 describe('writeFaceCrop produces a real cover-fit thumbnail', () => {

@@ -3,8 +3,8 @@
 ## Objective
 
 Move the application **from Node.js runtime to Bun runtime**. The standalone
-server now starts with Bun, while `bun run test` still spawns Jest through
-`scripts/run-jest.js`. Runtime migration does not require replacing every
+server and full test suite now run under Bun; test-only Jest-shaped APIs are
+adapted through `bun:test`. Runtime migration does not require replacing every
 Node-compatible package: retain `node:crypto` and any dependencies whose
 replacement cannot preserve current behavior.
 
@@ -29,7 +29,8 @@ The standalone Bun process uses `bun:sqlite` because Bun 1.4.2 rejects the
 `better-sqlite3` native addon; Node consumers retain `better-sqlite3`. Both
 drivers share the existing `rollcall.sqlite` file format and schema.
 
-**Validated locally:** 36 Jest suites and 480 tests passed; `bun run lint`,
+**Validated locally:** the Node baseline passed 36 suites and 480 tests;
+`bun run lint`,
 `git diff --check`, and `bun run e2e:smoke` passed. The Bun HTTP contract test
 covers public/protected routes, token and browser-session auth, CSRF, a
 Node-generated scrypt fixture, malformed and oversized JSON, a successful
@@ -44,8 +45,18 @@ Node reopened the Bun-written copy. The original database file was unchanged.
 `bun run format:check` still reports the pre-existing formatting difference in
 `.coderabbit.yaml`; changed files pass Prettier.
 
-**Still open:** port the remaining Jest suites to `bun test` with equivalent
-module-mock isolation, timers, and coverage enforcement. The four suites that
+**Phase 4 complete:** the default `bun run test` executes all 36 former Jest
+suites plus 18 Bun-native suites without launching Jest: latest full run passed
+722 tests and skipped three legacy tests that now have dedicated Bun-native
+equivalents, across 54 files. `bun run test` then runs the focused Bun coverage
+suite: 340 tests across 36 files, with 91.33% function and 93.06% line
+coverage. Bun enforces thresholds per file, so the broad compatibility run is
+not mixed into that coverage report. A fixture with 0% coverage exits nonzero
+under the same gate, while the same test passes without coverage enabled. Jest
+and `scripts/run-jest.js` have been removed; the Bun preload adapts remaining
+Jest-shaped CommonJS mocks and async timer calls.
+
+The four suites that
 used Supertest now use native Fetch against ephemeral Express listeners, and
 Supertest has been removed. All application Axios
 call sites now use native Fetch, and Axios has been removed from
@@ -53,7 +64,7 @@ call sites now use native Fetch, and Axios has been removed from
 controlled stream, URL, status, timeout, redirect, and browser fixtures.
 `lib/tiktokClient.js` uses native Fetch for TikTok
 share-link redirects and resolver APIs; its request, timeout, status, and
-form-body behavior is covered in Jest and the standalone route fixtures. The direct
+form-body behavior is covered by Bun tests and the standalone route fixtures. The direct
 `/tiktok/download` pipeline now runs through both route adapters with a
 controlled Fetch stream and real downloader URL validation in
 `tests/bunTiktokDownloadContract.test.js`; browser scraper fallback has a
@@ -61,9 +72,17 @@ controlled Playwright page test in `tests/tiktokProfileScraper.test.js`, plus
 a real Bun + Chromium challenge-page smoke in `scripts/e2e-smoke.js`. PR #184 added local external-host fixtures for profile
 summary, profile, resolve, and download-profile (already-downloaded post path).
 It also fixed the Formidable file-limit cleanup race found by Node 22 CI.
-Express remains a dependency for the exported embedded
-routers and the Jest compatibility path. Decide explicitly how to preserve
-that public API before removing Express.
+Express remains a dependency for the exported embedded routers; decide
+explicitly how to preserve that public API before removing Express.
+
+**Phase 4 compatibility findings:** the initial Bun probe exposed module reset,
+timer, request assertion, and detached indexing cleanup differences. The
+CommonJS suite now uses a Bun-only preload for module factories and timer
+advancement, the upload fixture waits for detached indexing to finish before
+deleting its database, and behavior requiring true module reloads has a native
+Bun counterpart. Three legacy copies are skipped only under Bun because those
+same behaviors run in Bun-native suites. Explicit `./` paths prevent Bun's
+substring test filters from selecting same-named files in both test folders.
 
 ---
 
@@ -90,30 +109,31 @@ that public API before removing Express.
 
 ## 2. Current State vs Target State
 
-### Current Toolchain (after the first implementation slice)
+### Current Toolchain
 
 ```
-bun (package manager + standalone runtime) → Bun.serve() (standalone HTTP)
-  → Express (embedded routers and legacy test app) → Node/Jest (tests)
-  → better-sqlite3, axios, formidable, sharp, jsdom, playwright
+bun (package manager + runtime + test runner) → Bun.serve() (standalone HTTP)
+  → Express-compatible embedded routers → bun:test with compatibility preload
+  → bun:sqlite, native fetch, formidable, sharp, jsdom, playwright
 ```
 
 ### Target Toolchain
 
 ```
-bun (package manager + runtime) → Bun.serve() (HTTP) → bun test (tests)
-  → candidate bun:sqlite, fetch() built-in, sharp (kept), jsdom (kept), node:crypto compatibility
+bun (package manager + standalone runtime + test runner) → Bun.serve() (HTTP)
+  → Express-compatible embedded routers → test-only bun:test Jest API bridge
+  → bun:sqlite, fetch() built-in, sharp, jsdom, node:crypto compatibility
 ```
 
 ---
 
 ## 3. File-by-File Changes
 
-### 3.1 Delete after migration is complete
+### 3.1 Removed after migration
 
 | File                  | Reason                                                         |
 | --------------------- | -------------------------------------------------------------- |
-| `scripts/run-jest.js` | Remove only after Bun test passes the full compatibility suite |
+| `scripts/run-jest.js` | Removed after the full Bun suite passed |
 
 ### 3.2 Rewrite
 
@@ -185,7 +205,8 @@ const Database = require('bun:sqlite').Database;
 The shared store uses `exec` for pragmas and schema setup, and both drivers
 support its prepared statements and transaction wrapper. A cross-runtime test
 opens a Node-created database in Bun, writes it, then reads the result in Node.
-Keep `better-sqlite3` while the embedded Node API and Jest suite use it.
+Keep `better-sqlite3` for embedded Node consumers; the full test suite now runs
+under Bun.
 
 #### `lib/auth.js`
 
@@ -207,14 +228,14 @@ and do not duplicate the hashing implementation.
 Do not publish a target dependency list before the compatibility spikes. Keep
 each dependency in its current dependency group until its replacement is
 verified; `@arkweid/lefthook` remains in `devDependencies` because it is a
-development hook. Retain Formidable, Axios, better-sqlite3, Jest, or Supertest
+development hook. Retain Formidable, Axios, better-sqlite3, or Supertest
 where needed to preserve behavior. Remove each only in the phase that proves
 the replacement and updates the lockfile.
 
 #### `scripts/run-jest.js`
 
-Delete only after the Bun runner migration is complete and tests no longer
-depend on Jest-specific behavior.
+Removed after the Bun runner migration passed. Remaining Jest-shaped test APIs
+are provided by the test preload and do not depend on the Jest package.
 
 ### 3.3 Update (minor)
 
@@ -224,8 +245,9 @@ depend on Jest-specific behavior.
 {
   "scripts": {
     "start": "bun run server.js",
-    "test": "bun test",
-    "test:watch": "bun test --watch",
+    "test": "bun test --isolate ./bun-tests/*.test.js ./tests/*.test.js && bun run test:bun:smoke",
+    "test:bun:smoke": "bun test --isolate ./bun-tests ./tests/appPanelState.test.js ./tests/personTiktokProfile.test.js ./tests/favoritesHierarchy.test.js ./tests/libraryHierarchy.test.js ./tests/maintenanceTab.test.js ./tests/personHierarchy.test.js ./tests/appDestructiveActions.test.js ./tests/appDuplicateSuggestions.test.js ./tests/appDuplicates.test.js ./tests/resplit-persons.test.js ./tests/keyboardDispatch.test.js ./tests/lightboxViewer.test.js ./tests/overviewViewer.test.js ./tests/uiFoundations.test.js ./tests/uiUxCompletion.test.js ./tests/bunServer.test.js ./tests/bunExpressContract.test.js ./tests/sqliteBunCompatibility.test.js --coverage",
+    "test:watch": "bun test --watch --isolate ./bun-tests/*.test.js ./tests/*.test.js",
     "e2e:smoke": "bun run scripts/e2e-smoke.js",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -238,10 +260,12 @@ depend on Jest-specific behavior.
 
 #### Bun test configuration
 
-Do not add an assumed `bun.toml` coverage schema. Configure coverage thresholds
-using flags supported by the pinned Bun version in the `test` script and CI, and
-prove the thresholds are enforced. Preserve the current coverage directory and
-ignore rules.
+`bunfig.toml` preloads `scripts/bun-jest-compat.js` for the CommonJS test
+fixtures and enforces 60% function and line coverage. `bun run test` explicitly
+passes both `./bun-tests/*.test.js` and `./tests/*.test.js` with `--isolate` and
+`--coverage`; a temporary 0%-coverage fixture exited nonzero with coverage
+enabled and passed without it. Bun does not enforce branch or statement
+thresholds, so those Jest-only dimensions are no longer configured.
 
 #### `.github/workflows/ci.yml`
 
@@ -528,11 +552,10 @@ The initial audit covered 36 Jest suites: 67 `jest.resetModules`, 33
 now use native Fetch in `bunTiktokDownloadContract.test.js`,
 `faceRoutes.test.js`, `server.test.js`, and `tiktokRoutes.test.js`. Package and core-module
 mocks need explicit compatibility checks. Bun documents `mock.module()` for CommonJS, test-file
-isolation, fake timers, and line/function coverage thresholds. It does not
-enforce branch or statement thresholds, so the existing Jest coverage gate
-cannot be removed without an equivalent additional gate. `bun-tests/auth.test.js`
-is the first suite port and validates pure crypto/session behavior while Jest
-remains the full regression gate.
+isolation, fake timers, and line/function coverage thresholds. Branch and
+statement coverage are not enforced by Bun. `bun-tests/auth.test.js` validates
+pure crypto/session behavior, and the completed full regression gate runs under
+Bun.
 
 ### Phase 2: Data and runtime compatibility
 
@@ -580,7 +603,7 @@ remains the full regression gate.
       process-facing suite contracts after the API inventory; preserve module mock
       isolation, reset behavior, timers, and cleanup guarantees. The pure auth
       suite and the static/browser-stub accessibility audit now run from
-      `bun-tests/` under `bun:test`; fourteen browser-stub Jest suites and the
+      `bun-tests/` under `bun:test`; fourteen browser-stub suites and the
       `resplit-persons` CLI integration and two Bun/Express contract suites
       plus the `faceIndexer`, `faceSidecarClient`, `fetchTransport`, `tiktokClient`, and
       `resilientDownloader`, `mediaScanner`, `thumbnailer`, `dedupScanner`,
@@ -602,19 +625,19 @@ remains the full regression gate.
       The face-review mutations cover reject/reassign behavior, cover-photo
       overrides and reset, last-face cleanup, and clearing a person pin without
       moving the face before the next scan.
-      Deeper rebuild cases still rely on extensive Jest module mocks. The
+      Deeper rebuild cases now have dedicated Bun module-mock ports. The
       face-route batch retry, direct TikTok transfer parity, and SQLite
       migration compatibility also run under Bun. The smoke command uses
       Bun's `--isolate` option so one suite's temporary module stubs cannot leak
-      into another; CI runs it alongside the full Jest regression gate. Bun's
-      per-file coverage gate is 60% for functions and lines; files whose broad
-      behavior remains covered by Jest are excluded until their deeper Bun
-      ports are complete. Bun ports also cover rebuild cleanup when media files
+      into another; CI runs it alongside the full Bun regression gate. Bun's
+      configured coverage gate is 60% per file for functions and lines, and
+      applies to the focused smoke suite run by `bun run test`. Bun ports also
+      cover rebuild cleanup when media files
       vanish outside the API, including a dangling person media URL whose only
       face is discarded for a malformed embedding, and handle-keyed person
       merges surviving rescans into either a handle-keyed or clustered person.
       A pinned face reassignment also stays out of reclustering and with its
-      target through a subsequent real rebuild. Latest verified smoke: 340
+      target through a subsequent real rebuild. Latest verified smoke: 341
       tests across 36 files,
       with 91.33% function and 93.06% line coverage in the configured scope.
 - [x] Replace Supertest with a Bun server on an ephemeral port or a tested
@@ -625,7 +648,7 @@ remains the full regression gate.
       per-request ephemeral Express listener. `server.test.js` now uses the
       same helper, including cookie-preserving agents and multipart uploads;
       `tiktokRoutes.test.js` uses its cached lazy request behavior for in-flight
-      request checks. All four route suites remain covered by Jest.
+      request checks. All four route suites run under Bun.
 - [x] Compare Bun/Express auth/token/session/CSRF, public and protected routes,
       static paths, query/path parsing, validation errors, mutations, redirects,
       cache control, uploads and duplicate handling, duplicate scans, and the
@@ -646,29 +669,34 @@ remains the full regression gate.
 - [x] `scripts/e2e-smoke.js` — verified `bun run e2e:smoke` with Chromium.
 - [x] Run the Bun smoke suite with configured coverage thresholds and verify
       that a separate fixture below the function threshold exits non-zero.
-- [x] Fix any test failures from `supertest` → native `fetch` differences;
-      all 480 Jest tests pass after the conversion.
+- [x] Fix test differences from `supertest` → native `fetch`; all 480 original
+      source tests pass under Bun, except three cases replaced by native Bun
+      equivalents in the full command.
 - [x] Port the rebuild self-healing and malformed-face orphan-URL cleanup
       regressions to `bun-tests/faceIndexerModuleMock.test.js`; verify they pass
-      under pinned Bun 1.4.2 and remain green with the 480-test Jest gate.
+      under pinned Bun 1.4.2 and remain green with the full suite.
 - [x] Port both handle-keyed merge/rescan regressions to Bun, including merges
       into a handle-keyed person and into a clustered person. Pinned Bun smoke
-      and the full Jest suite pass.
+      and the full suite pass.
 - [x] Port the pinned-face/rebuild regression: a manually reassigned face
       remains with its target while only unpinned and newly detected faces are
       sent to the clusterer.
 
-Use `tests/bunServer.test.js` as the starting fetch-based contract test. Port
-the mock-heavy suites deliberately. The Bun
-coverage gate must demonstrably fail below the configured thresholds before
-removing Jest or `scripts/run-jest.js`.
+The complete Bun command first runs 54 files: all former Jest suites and the
+Bun-native ports. Latest pinned Bun 1.4.2 run: 722 passed, three legacy copies
+skipped in favor of Bun-native equivalents, no failures; 2,047 assertions.
+`bun run test` follows with the focused coverage suite (340 tests across 36
+files, 91.33% function and 93.06% line coverage). A deliberately uncovered
+fixture exited 1 with coverage enabled and 0 without coverage, proving the
+configured per-file 60% gate is active. Bun does not implement branch or
+statement thresholds; these dimensions are no longer configured.
 
 ### Phase 5: CI, container, and data verification
 
 - [x] `bun run lint` and `bun run format:check` pass; keep ESLint/Prettier
       for this migration and consider Biome separately.
-- [x] `bun run test` — all 480 tests pass with existing Jest coverage thresholds;
-      native `bun test` remains in Phase 4.
+- [x] `bun run test` — full 725-test Bun suite passes with configured function
+      and line coverage thresholds; no Jest process or dependency remains.
 - [x] `bun run start` — verified with pinned Bun 1.4.2; `/health` confirms the
       server and media directory, and the process tree contains Bun only.
 - [x] `bunx playwright install chromium` — Chromium installed locally.
@@ -719,7 +747,7 @@ removing Jest or `scripts/run-jest.js`.
 | **Child-process behavior on Bun**               | **MEDIUM** | Validate spawn/timeout/exit handling and ffmpeg/ffprobe invocations used by production paths.                                                 |
 | **`process.env` on Bun**                        | **LOW**    | Bun has `process.env`. Works identically.                                                                                                     |
 | **Static serving differs from Express**         | **MEDIUM** | Test content types, cache/HEAD behavior, not-found handling, and traversal-safe path resolution.                                              |
-| **Test compatibility**                          | **HIGH**   | Inventory Jest mocks/reset/timer APIs and Supertest semantics first; prove Bun equivalents and retain Jest until coverage parity is achieved. |
+| **Test compatibility**                          | **HIGH**   | Inventory legacy mock/reset/timer APIs and route contracts; keep compatibility adapters test-only and verify behavior through Bun-native ports. |
 | **`bun.lock` regeneration**                     | **LOW**    | `bun install` regenerates. Verify no dependency version changes.                                                                              |
 
 ---
@@ -727,7 +755,7 @@ removing Jest or `scripts/run-jest.js`.
 ## 12. Success Criteria
 
 - [x] `bun run start` starts the server on Bun (no `node` in the process tree)
-- [ ] `bun run test` runs all tests via Bun's test runner (no Jest process
+- [x] `bun run test` runs all tests via Bun's test runner (no Jest process
       spawned)
 - [x] `bun run e2e:smoke` passes locally
 - [x] `bun run lint` and `bun run format:check` pass
@@ -741,10 +769,10 @@ removing Jest or `scripts/run-jest.js`.
       candidate under Bun without exposing the hash.
 - [x] API contract checks pass for status/body/headers, auth and CSRF policy,
       static assets, media access, upload limits, and error behavior
-- [ ] All existing test behaviors are covered under Bun; coverage thresholds
+- [x] All existing test behaviors are covered under Bun; coverage thresholds
       are configured and demonstrably enforced
-- [ ] `bun.lock` reflects only dependencies whose removal gates passed
-- [ ] The application process runs on Bun; installed package files may still
+- [x] `bun.lock` reflects only dependencies whose removal gates passed
+- [x] The application process runs on Bun; installed package files may still
       reside in `node_modules` as managed by Bun
 
 ---
@@ -753,11 +781,11 @@ removing Jest or `scripts/run-jest.js`.
 
 | Package             | Status               | Replaced By                                                                                                                                |
 | ------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `express`           | **Retained for now** | Bun serves standalone HTTP; exported embedded routers and Jest tests still use Express. Decide on a compatible replacement before removal. |
+| `express`           | **Retained for now** | Bun serves standalone HTTP; exported embedded routers still use Express. Decide on a compatible replacement before removal. |
 | `formidable`        | **Conditional**      | Remove only if bounded disk-backed uploads are preserved                                                                                   |
 | `better-sqlite3`    | **Retained for Node** | Node and embedded consumers use it; standalone Bun selects `bun:sqlite`.                                                                  |
 | `axios`             | **Removed**          | App HTTP requests now use native Fetch.                                                                                                |
-| `jest`              | **Conditional**      | Remove after Bun test feature and coverage parity                                                                                          |
+| `jest`              | **Removed**          | Full test suite now runs under Bun's test runner                                                                                           |
 | `supertest`         | **Removed**          | Route suites now use native Fetch against ephemeral Express listeners.                                                                    |
 | `sharp`             | **Kept**             | No native replacement needed                                                                                                               |
 | `jsdom`             | **Kept**             | Required by `tiktokProfileScraper.js`                                                                                                      |

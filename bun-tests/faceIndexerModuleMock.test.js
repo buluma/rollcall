@@ -662,4 +662,49 @@ describe('faceIndexer CommonJS module mocks under bun:test', () => {
     expect(bob.mediaUrls.sort()).toEqual(['/media-files/alice.jpg', '/media-files/bob.jpg']);
     expect(persons).toHaveLength(2);
   });
+
+  it('keeps a favorited handle keyed person through a matching rebuild', async () => {
+    const fixture = {
+      version: 2,
+      model: 'buffalo_l',
+      dim: 512,
+      indexed: [],
+      indexedUrls: [],
+      faces: [],
+      persons: [
+        {
+          id: 'personAlice',
+          name: '@alice',
+          nameSource: 'handle',
+          identityHandle: '@alice',
+          sourceHandles: ['@alice'],
+          mediaUrls: ['/media-files/alice.jpg'],
+          centroid: new Array(512).fill(0.1),
+          faceCount: 1,
+        },
+      ],
+    };
+    const localIndexer = seedRaceIndex(fixture);
+    const photo = await sharp({
+      create: { width: 160, height: 160, channels: 3, background: '#808080' },
+    })
+      .jpeg()
+      .toBuffer();
+    fs.writeFileSync(path.join(dataDir, 'alice.jpg'), photo);
+    localIndexer.toggleFavoritePerson('personAlice');
+    useOneClusterPerFace();
+    sidecar.detectFaces.mockImplementation(async () => ({
+      ok: true,
+      faces: [{ x: 10, y: 10, w: 80, h: 80, score: 0.9, embedding: new Array(512).fill(0.1) }],
+    }));
+
+    await localIndexer.buildIndex([
+      { url: '/media-files/alice.jpg', type: 'image', sourceHandle: '@alice' },
+    ]);
+
+    const [alice] = localIndexer.getPersons();
+    expect(localIndexer.getPersons()).toHaveLength(1);
+    expect(alice).toMatchObject({ id: 'personAlice', favorite: true });
+    expect(localIndexer.getFavoritePersonIds()).toEqual(['personAlice']);
+  });
 });

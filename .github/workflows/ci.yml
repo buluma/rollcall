@@ -43,11 +43,8 @@ jobs:
       - name: Lint
         run: bun run lint
 
-      - name: Test
+      - name: Bun test suite and coverage gate
         run: bun run test
-
-      - name: Bun test compatibility slice
-        run: bun run test:bun:smoke
 
   docker:
     runs-on: ubuntu-latest

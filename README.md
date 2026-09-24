@@ -21,8 +21,9 @@ bunx playwright install chromium   # profile scraping and the browser smoke suit
 cp .env.example .env   # every var is optional; the file documents the defaults
 ```
 
-Bun is the package manager and standalone server runtime for this repository
-(`bun@1.4.2`). The Jest suite still runs on Node.js. `bun install` also
+Bun is the package manager, standalone server runtime, and test runner for this
+repository (`bun@1.4.2`). The full suite runs through `bun run test` with
+per-file isolation and coverage thresholds. `bun install` also
 installs the Lefthook pre-commit hook, which formats staged files with Prettier
 and runs the existing ESLint check on staged JavaScript files.
 
@@ -291,7 +292,7 @@ Run the test suite serially when sharing a constrained machine or diagnosing a
 timeout:
 
 ```bash
-bun run test -- --runInBand
+bun run test
 
 # Start the standalone server with a fixture and verify the live UI in Chromium.
 bun run e2e:smoke

@@ -7,15 +7,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 bun install
 bunx playwright install chromium   # profile scraping renders TikTok's WAF challenge page headlessly
-bun run test                       # full suite (jest, testEnvironment: node)
-bunx jest tests/faceRoutes.test.js       # one file
-bunx jest tests/faceRoutes.test.js -t "tag"   # one test by name (grep on describe/it text)
+bun run test                       # full Bun suite with coverage thresholds
+bun test ./tests/faceRoutes.test.js      # one legacy-compatible suite
+bun test ./tests/faceRoutes.test.js -t "tag"  # one test by name
 bun run lint                      # eslint .
 bun run lint:fix
 bun run start                     # standalone server — see below
 ```
 
-`bun run test` goes through `scripts/run-jest.js` (adds a Node flag conditionally, then execs Jest), so `bun run test -- <jest args>` also works, but `bunx jest ...` is simpler for targeting one file/test. Bun runs the standalone application and manages dependencies/scripts; Jest still runs on Node.js.
+The full suite runs under Bun's test runner with per-file isolation and the repository's coverage thresholds. A small preload adapts remaining Jest-shaped CommonJS mocks and timer calls to `bun:test`; it is test-only and is not used by application code.
 
 `bun install` installs Lefthook's pre-commit hook. It formats staged files with Prettier, then runs the existing ESLint command against staged JavaScript files; ESLint remains the repository's only lint tool.
 
