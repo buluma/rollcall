@@ -1,0 +1,334 @@
+import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import process from 'node:process';
+import { createHash } from 'node:crypto';
+import sharp from 'sharp';
+
+const require = createRequire(import.meta.url);
+const originalDataDir = process.env.ROLLCALL_DATA_DIR;
+const originalMediaDir = process.env.ROLLCALL_MEDIA_DIR;
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-bun-mock-indexer-'));
+process.env.ROLLCALL_DATA_DIR = dataDir;
+process.env.ROLLCALL_MEDIA_DIR = dataDir;
+
+const sidecar = {
+  health: mock(async () => ({ ok: true })),
+  detectFaces: mock(async () => ({
+    ok: true,
+    faces: [{ x: 20, y: 20, w: 80, h: 80, score: 0.9, embedding: new Array(512).fill(0.1) }],
+  })),
+  clusterFaces: mock(async (_faces) => ({ ok: true, clusters: [], noise: [0] })),
+};
+
+mock.module('../lib/faceSidecarClient.js', () => sidecar);
+mock.module('../lib/logger.js', () => ({
+  custom: mock(),
+  error: mock(),
+  warn: mock(),
+  info: mock(),
+}));
+const indexer = require('../lib/faceIndexer');
+
+afterAll(() => {
+  require('../lib/sqliteStore').close();
+  if (originalDataDir === undefined) delete process.env.ROLLCALL_DATA_DIR;
+  else process.env.ROLLCALL_DATA_DIR = originalDataDir;
+  if (originalMediaDir === undefined) delete process.env.ROLLCALL_MEDIA_DIR;
+  else process.env.ROLLCALL_MEDIA_DIR = originalMediaDir;
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  for (const method of ['health', 'detectFaces', 'clusterFaces']) {
+    sidecar[method].mockClear();
+  }
+  sidecar.health.mockImplementation(async () => ({ ok: true }));
+  sidecar.detectFaces.mockImplementation(async () => ({
+    ok: true,
+    faces: [{ x: 20, y: 20, w: 80, h: 80, score: 0.9, embedding: new Array(512).fill(0.1) }],
+  }));
+  sidecar.clusterFaces.mockImplementation(async () => ({ ok: true, clusters: [], noise: [0] }));
+  require('../lib/sqliteStore').remove('face-index');
+  fs.rmSync(path.join(dataDir, 'rollcall-index.json'), { force: true });
+  fs.rmSync(path.join(dataDir, '.rollcall'), { recursive: true, force: true });
+  for (const file of [
+    'photo.jpg',
+    'corrupt.jpg',
+    'slow.jpg',
+    'a.jpg',
+    'b.jpg',
+    'doomed.jpg',
+    'vanishing.jpg',
+  ]) {
+    fs.rmSync(path.join(dataDir, file), { force: true });
+  }
+});
+
+function seedRaceIndex(index) {
+  require('../lib/sqliteStore').remove('face-index');
+  fs.writeFileSync(path.join(dataDir, 'rollcall-index.json'), JSON.stringify(index));
+  delete require.cache[require.resolve('../lib/faceIndexer')];
+  return require('../lib/faceIndexer');
+}
+
+function raceFixture(filename) {
+  return {
+    version: 2,
+    model: 'buffalo_l',
+    dim: 512,
+    indexed: [createHash('sha1').update(filename).digest('hex')],
+    indexedUrls: [`/media-files/${filename}`],
+    faces: [
+      {
+        id: 'faceA',
+        mediaUrl: `/media-files/${filename}`,
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        score: 0.9,
+        qualityScore: 0.9,
+        embedding: new Array(512).fill(0.1),
+        personId: 'personA',
+      },
+    ],
+    persons: [
+      {
+        id: 'personA',
+        name: 'Person 1',
+        nameSource: 'default',
+        mediaUrls: [`/media-files/${filename}`],
+        centroid: new Array(512).fill(0.1),
+        faceCount: 1,
+      },
+    ],
+  };
+}
+
+function useOneClusterPerFace() {
+  sidecar.clusterFaces.mockImplementation(async (faces) => ({
+    ok: true,
+    clusters: faces.map((_face, i) => ({ memberIdxs: [i], faceCount: 1, centroid: null })),
+    noise: [],
+  }));
+}
+
+describe('faceIndexer CommonJS module mocks under bun:test', () => {
+  it('uses a module mock for sidecar calls while indexing a real image', async () => {
+    const photo = await sharp({
+      create: { width: 160, height: 160, channels: 3, background: '#808080' },
+    })
+      .jpeg()
+      .toBuffer();
+    fs.writeFileSync(path.join(dataDir, 'photo.jpg'), photo);
+    indexer.toggleFavorite('/media-files/photo.jpg');
+
+    const result = await indexer.buildIndex([{ url: '/media-files/photo.jpg', type: 'image' }]);
+
+    expect(result).toMatchObject({ ok: true, indexed: 1, retryable: false });
+    expect(sidecar.health).toHaveBeenCalledTimes(1);
+    expect(sidecar.detectFaces).toHaveBeenCalledTimes(1);
+    expect(sidecar.clusterFaces).toHaveBeenCalledTimes(1);
+    expect(indexer.getPersons()).toHaveLength(1);
+    expect(indexer.getPersons()[0].mediaUrls).toEqual(['/media-files/photo.jpg']);
+    expect(indexer.getFavorites()).toEqual(['/media-files/photo.jpg']);
+    expect(require('../lib/sqliteStore').read('face-index').favorites).toEqual([
+      '/media-files/photo.jpg',
+    ]);
+  });
+
+  it('treats a permanently rejected file as a successful non-retryable run', async () => {
+    sidecar.detectFaces.mockImplementation(async () => ({
+      ok: false,
+      error: 'image_decode_failed',
+      status: 400,
+    }));
+    fs.writeFileSync(path.join(dataDir, 'corrupt.jpg'), 'fixture bytes');
+
+    const result = await indexer.buildIndex([{ url: '/media-files/corrupt.jpg', type: 'image' }]);
+
+    expect(result).toMatchObject({
+      ok: true,
+      retryable: false,
+      skipped: [
+        { url: '/media-files/corrupt.jpg', reason: 'image_decode_failed', transient: false },
+      ],
+    });
+    expect(sidecar.detectFaces).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks a transient detection failure as retryable', async () => {
+    sidecar.detectFaces.mockImplementation(async () => ({ ok: false, error: 'timeout' }));
+    fs.writeFileSync(path.join(dataDir, 'slow.jpg'), 'fixture bytes');
+
+    const result = await indexer.buildIndex([{ url: '/media-files/slow.jpg', type: 'image' }]);
+
+    expect(result).toMatchObject({ ok: true, retryable: true });
+  });
+
+  it('reports an unreachable sidecar as a fatal retryable failure', async () => {
+    sidecar.health.mockImplementation(async () => ({ ok: false, error: 'ECONNREFUSED' }));
+
+    const result = await indexer.buildIndex([]);
+
+    expect(result).toMatchObject({ ok: false, retryable: true });
+    expect(result.error).toMatch(/Sidecar unreachable/);
+    expect(sidecar.detectFaces).not.toHaveBeenCalled();
+  });
+
+  it('reports a concurrent build as busy until the first health check finishes', async () => {
+    let releaseHealth;
+    sidecar.health.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releaseHealth = () => resolve({ ok: true });
+        }),
+    );
+    const first = indexer.buildIndex([]);
+    await Promise.resolve();
+
+    try {
+      expect(await indexer.buildIndex([])).toEqual({ ok: false, busy: true });
+    } finally {
+      releaseHealth();
+      await first;
+    }
+  });
+
+  it('retries transient detection failures but does not retry permanent rejections', async () => {
+    fs.writeFileSync(path.join(dataDir, 'transient.jpg'), 'fixture bytes');
+    fs.writeFileSync(path.join(dataDir, 'permanent.jpg'), 'fixture bytes');
+    const files = [
+      { url: '/media-files/transient.jpg', type: 'image' },
+      { url: '/media-files/permanent.jpg', type: 'image' },
+    ];
+    sidecar.detectFaces.mockImplementation(async (absPath) => {
+      if (absPath.endsWith('transient.jpg')) return { ok: false, error: 'timeout' };
+      return { ok: false, error: 'image_decode_failed', status: 400 };
+    });
+
+    await indexer.buildIndex(files);
+    expect(indexer.getFaceCoverage().indexed).toEqual(['/media-files/permanent.jpg']);
+
+    sidecar.detectFaces.mockImplementation(async () => ({ ok: true, faces: [] }));
+    await indexer.buildIndex(files);
+
+    expect(sidecar.detectFaces).toHaveBeenCalledTimes(3);
+    expect(sidecar.detectFaces.mock.calls[2][0].endsWith('transient.jpg')).toBe(true);
+    expect(indexer.getFaceCoverage().indexed.sort()).toEqual([
+      '/media-files/permanent.jpg',
+      '/media-files/transient.jpg',
+    ]);
+  });
+
+  it('leaves a missing file eligible, then indexes it once it appears', async () => {
+    const files = [{ url: '/media-files/missing.jpg', type: 'image' }];
+
+    const missing = await indexer.buildIndex(files);
+    expect(sidecar.detectFaces).not.toHaveBeenCalled();
+    expect(missing.retryable).toBe(true);
+    expect(indexer.getFaceCoverage().indexed).toEqual([]);
+
+    fs.writeFileSync(path.join(dataDir, 'missing.jpg'), 'fixture bytes');
+    await indexer.buildIndex(files);
+
+    expect(sidecar.detectFaces).toHaveBeenCalledTimes(1);
+    expect(indexer.getFaceCoverage().indexed).toEqual(['/media-files/missing.jpg']);
+  });
+
+  it('backfills a legacy indexed URL without reprocessing its file', async () => {
+    const filename = 'already-indexed.jpg';
+    fs.writeFileSync(path.join(dataDir, filename), 'fixture bytes');
+    const hash = createHash('sha1').update(filename).digest('hex');
+    fs.writeFileSync(
+      path.join(dataDir, 'rollcall-index.json'),
+      JSON.stringify({
+        version: 2,
+        model: 'buffalo_l',
+        dim: 512,
+        indexed: [hash],
+        faces: [],
+        persons: [],
+      }),
+    );
+
+    await indexer.buildIndex([{ url: `/media-files/${filename}`, type: 'image' }]);
+
+    expect(sidecar.detectFaces).not.toHaveBeenCalled();
+    expect(indexer.getFaceCoverage().indexed).toEqual([`/media-files/${filename}`]);
+    expect(require('../lib/sqliteStore').read('face-index').indexedUrls).toEqual([
+      `/media-files/${filename}`,
+    ]);
+  });
+
+  it('preserves a rename and duplicate dismissal made while indexing', async () => {
+    fs.writeFileSync(path.join(dataDir, 'a.jpg'), 'bytes-a');
+    fs.writeFileSync(path.join(dataDir, 'b.jpg'), 'bytes-b');
+    const localIndexer = seedRaceIndex(raceFixture('a.jpg'));
+    useOneClusterPerFace();
+    sidecar.detectFaces.mockImplementation(async () => {
+      localIndexer.renamePerson('personA', 'Alice');
+      localIndexer.dismissDuplicatePersonSuggestion('personA', 'personB');
+      return {
+        ok: true,
+        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.2) }],
+      };
+    });
+
+    await localIndexer.buildIndex([
+      { url: '/media-files/a.jpg', type: 'image' },
+      { url: '/media-files/b.jpg', type: 'image' },
+    ]);
+
+    expect(localIndexer.getPersons().find((person) => person.id === 'personA').name).toBe('Alice');
+    expect(localIndexer._private.loadIndex().ignoredDuplicatePairs).toContain('personA:personB');
+  });
+
+  it('does not resurrect a media file deleted during another file detection', async () => {
+    fs.writeFileSync(path.join(dataDir, 'doomed.jpg'), 'bytes-d');
+    fs.writeFileSync(path.join(dataDir, 'b.jpg'), 'bytes-b');
+    const fixture = raceFixture('doomed.jpg');
+    fixture.faces[0].id = 'faceD';
+    fixture.faces[0].personId = 'personD';
+    fixture.persons[0].id = 'personD';
+    const localIndexer = seedRaceIndex(fixture);
+    useOneClusterPerFace();
+    sidecar.detectFaces.mockImplementation(async () => {
+      localIndexer.deleteMediaFile('/media-files/doomed.jpg');
+      return {
+        ok: true,
+        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.2) }],
+      };
+    });
+
+    await localIndexer.buildIndex([
+      { url: '/media-files/doomed.jpg', type: 'image' },
+      { url: '/media-files/b.jpg', type: 'image' },
+    ]);
+
+    const coverage = localIndexer.getFaceCoverage();
+    expect(coverage.indexed).not.toContain('/media-files/doomed.jpg');
+    expect(coverage.detected).not.toContain('/media-files/doomed.jpg');
+    expect(localIndexer.getPersons().map((person) => person.id)).not.toContain('personD');
+  });
+
+  it('does not index a file deleted by the time its detection resolves', async () => {
+    fs.writeFileSync(path.join(dataDir, 'vanishing.jpg'), 'bytes-v');
+    const localIndexer = require('../lib/faceIndexer');
+    useOneClusterPerFace();
+    sidecar.detectFaces.mockImplementation(async () => {
+      const faces = [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: new Array(512).fill(0.3) }];
+      localIndexer.deleteMediaFile('/media-files/vanishing.jpg');
+      return { ok: true, faces };
+    });
+
+    await localIndexer.buildIndex([{ url: '/media-files/vanishing.jpg', type: 'image' }]);
+
+    const coverage = localIndexer.getFaceCoverage();
+    expect(coverage.indexed).not.toContain('/media-files/vanishing.jpg');
+    expect(coverage.detected).not.toContain('/media-files/vanishing.jpg');
+  });
+});
