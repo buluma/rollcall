@@ -62,6 +62,8 @@ beforeEach(() => {
     'b.jpg',
     'doomed.jpg',
     'vanishing.jpg',
+    'kept.jpg',
+    'gone.jpg',
   ]) {
     fs.rmSync(path.join(dataDir, file), { force: true });
   }
@@ -330,5 +332,65 @@ describe('faceIndexer CommonJS module mocks under bun:test', () => {
     const coverage = localIndexer.getFaceCoverage();
     expect(coverage.indexed).not.toContain('/media-files/vanishing.jpg');
     expect(coverage.detected).not.toContain('/media-files/vanishing.jpg');
+  });
+
+  it('removes vanished media from coverage and people without rerunning detection', async () => {
+    fs.writeFileSync(path.join(dataDir, 'kept.jpg'), 'bytes-k');
+    const fixture = raceFixture('kept.jpg');
+    fixture.indexed.push(createHash('sha1').update('gone.jpg').digest('hex'));
+    fixture.indexedUrls.push('/media-files/gone.jpg');
+    fixture.faces.push({
+      ...fixture.faces[0],
+      id: 'faceGone',
+      mediaUrl: '/media-files/gone.jpg',
+    });
+    fixture.persons[0].mediaUrls.push('/media-files/gone.jpg');
+    fixture.persons[0].faceCount = 2;
+    fixture.persons.push({
+      ...fixture.persons[0],
+      id: 'personOrphaned',
+      name: 'Orphaned',
+      mediaUrls: ['/media-files/gone.jpg'],
+      faceCount: 1,
+    });
+    fixture.faces.push({
+      ...fixture.faces[1],
+      id: 'faceOrphaned',
+      personId: 'personOrphaned',
+    });
+    const localIndexer = seedRaceIndex(fixture);
+
+    await localIndexer.buildIndex([{ url: '/media-files/kept.jpg', type: 'image' }]);
+
+    expect(sidecar.detectFaces).not.toHaveBeenCalled();
+    expect(sidecar.clusterFaces).not.toHaveBeenCalled();
+    expect(localIndexer.getFaceCoverage().indexed).toEqual(['/media-files/kept.jpg']);
+    expect(localIndexer.getFaceCoverage().detected).toEqual(['/media-files/kept.jpg']);
+    expect(localIndexer.getPersons().map((person) => person.id)).toEqual(['personA']);
+    expect(localIndexer.getPersons()[0].mediaUrls).toEqual(['/media-files/kept.jpg']);
+    expect(localIndexer.getPersons()[0].count).toBe(1);
+  });
+
+  it('prunes a missing person media URL when its malformed face was discarded', async () => {
+    fs.writeFileSync(path.join(dataDir, 'kept.jpg'), 'bytes-k');
+    const fixture = raceFixture('kept.jpg');
+    fixture.faces.push({
+      ...fixture.faces[0],
+      id: 'malformedFace',
+      mediaUrl: '/media-files/gone.jpg',
+      embedding: [1, 2, 3],
+    });
+    fixture.persons[0].mediaUrls.push('/media-files/gone.jpg');
+    fixture.persons[0].faceCount = 2;
+    const localIndexer = seedRaceIndex(fixture);
+
+    await localIndexer.buildIndex([{ url: '/media-files/kept.jpg', type: 'image' }]);
+
+    expect(sidecar.detectFaces).not.toHaveBeenCalled();
+    expect(sidecar.clusterFaces).not.toHaveBeenCalled();
+    const persisted = require('../lib/sqliteStore').read('face-index');
+    expect(persisted.persons).toHaveLength(1);
+    expect(persisted.persons[0].mediaUrls).toEqual(['/media-files/kept.jpg']);
+    expect(persisted.persons[0].faceCount).toBe(1);
   });
 });
