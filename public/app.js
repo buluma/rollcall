@@ -11,7 +11,7 @@
 /* exported dupGroupsEl, dupEmptyState, dupBulkBarEl, dupBulkCountEl */
 /* exported savedCollectionSelect, saveCollectionBtn, deleteCollectionBtn */
 /* exported mediaEmptyState, mediaTagListEl, mediaTagFilterEl */
-/* exported mediaCoverageFilterEl, mediaVaultFilterEl, mediaVaultSummaryEl, mediaDateIndicatorEl, mediaLoadMoreBtn */
+/* exported mediaCoverageFilterEl, mediaDateIndicatorEl, mediaLoadMoreBtn */
 /* exported mediaTypeFilterEl, mediaTypeSummaryEl */
 /* exported mediaSelectToggle, mediaBulkBarEl, mediaBulkCountEl */
 /* exported lightboxFavoriteOptions, deleteMediaFile */
@@ -100,8 +100,6 @@ const mediaScopeLabel = document.getElementById('media-scope-label');
 const mediaTagListEl = document.getElementById('media-tag-list');
 const mediaTagFilterEl = document.getElementById('media-tag-filter');
 const mediaCoverageFilterEl = document.getElementById('media-coverage-filter');
-const mediaVaultFilterEl = document.getElementById('media-vault-filter');
-const mediaVaultSummaryEl = document.getElementById('media-vault-summary');
 const mediaTypeFilterEl = document.getElementById('media-type-filter');
 const mediaTypeSummaryEl = document.getElementById('media-type-summary');
 const mediaDateIndicatorEl = document.getElementById('media-date-indicator');
@@ -1472,7 +1470,6 @@ function switchTab(tab) {
   if (isMediaTab) {
     mediaVaultFilter = tab === 'vault' ? 'vaulted' : 'unvaulted';
     mediaScopeLabel.textContent = tab === 'vault' ? 'Vault · Vaulted' : 'Library · Unvaulted';
-    mediaVaultFilterEl.hidden = true;
   }
   saveBrowseState();
   sidebarItems.forEach((item) => {
