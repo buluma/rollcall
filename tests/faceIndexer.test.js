@@ -3719,6 +3719,115 @@ describe('mergePerson survives a rebuild for handle-keyed persons', () => {
 
     expect(persons).toHaveLength(2); // Dave (merged) + the new person from new.jpg
   });
+
+  // Bug report: a manually-uploaded (Vault) face gets clustered into its own
+  // handle-less person, the user merges it into the correct handle-keyed
+  // person via "Keep @handle" in the duplicate-suggestions UI, and the next
+  // TikTok sync's rebuild silently undoes it — the vault face pops back out
+  // as a brand-new person. Root cause: a handle-less source has no
+  // identityHandle for mergedHandleAliases to carry, and rebuildPersons()
+  // excludes handle-keyed persons from matchExistingPerson()'s candidate
+  // pool entirely, so an unpinned merged face has nothing left to re-match.
+  test('merging a handle-less (Vault) person into a handle-keyed person keeps the vault face attached after a rescan', async () => {
+    fs.writeFileSync(path.join(mediaDir, 'vault.jpg'), 'bytes-vault');
+    fs.writeFileSync(path.join(mediaDir, 'bob.jpg'), 'bytes-bob');
+    fs.writeFileSync(path.join(mediaDir, 'new.jpg'), 'bytes-new');
+
+    const embeddingVault = new Array(512).fill(0.1);
+    const embeddingB = new Array(512).fill(0.9);
+    const embeddingNew = new Array(512).fill(0.5);
+
+    fs.writeFileSync(
+      path.join(dataDir, 'rollcall-index.json'),
+      JSON.stringify({
+        version: 2,
+        model: 'buffalo_l',
+        dim: 512,
+        indexed: [hashOf('vault.jpg'), hashOf('bob.jpg')],
+        indexedUrls: ['/media-files/vault.jpg', '/media-files/bob.jpg'],
+        faces: [
+          {
+            id: 'fVault',
+            mediaUrl: '/media-files/vault.jpg',
+            personId: 'personVault',
+            embedding: embeddingVault,
+            qualityScore: 0.9,
+          },
+          {
+            id: 'fB',
+            mediaUrl: '/media-files/bob.jpg',
+            personId: 'personBob',
+            embedding: embeddingB,
+            qualityScore: 0.9,
+            sourceHandle: '@bob',
+          },
+        ],
+        persons: [
+          {
+            id: 'personVault',
+            name: 'Person 31',
+            nameSource: 'default',
+            mediaUrls: ['/media-files/vault.jpg'],
+            centroid: embeddingVault,
+            faceCount: 1,
+            identityHandle: null,
+            sourceHandles: [],
+          },
+          {
+            id: 'personBob',
+            name: '@bob',
+            nameSource: 'default',
+            mediaUrls: ['/media-files/bob.jpg'],
+            centroid: embeddingB,
+            faceCount: 1,
+            identityHandle: '@bob',
+            sourceHandles: ['@bob'],
+          },
+        ],
+      }),
+    );
+
+    let clusterFacesCallArg = null;
+    jest.doMock('../lib/faceSidecarClient', () => ({
+      health: jest.fn().mockResolvedValue({ ok: true }),
+      detectFaces: jest.fn().mockResolvedValue({
+        ok: true,
+        faces: [{ x: 0, y: 0, w: 10, h: 10, score: 0.9, embedding: embeddingNew }],
+      }),
+      clusterFaces: jest.fn(async (faces) => {
+        clusterFacesCallArg = faces;
+        return { ok: true, clusters: [], noise: faces.map((_, i) => i) };
+      }),
+    }));
+
+    const faceIndexer = require('../lib/faceIndexer');
+
+    expect(faceIndexer.mergePerson('personVault', 'personBob')).toBe(true);
+    expect(faceIndexer.getPersons().find((p) => p.id === 'personVault')).toBeUndefined();
+
+    await faceIndexer.buildIndex([
+      { url: '/media-files/vault.jpg', type: 'image' },
+      { url: '/media-files/bob.jpg', type: 'image', sourceHandle: '@bob' },
+      { url: '/media-files/new.jpg', type: 'image' },
+    ]);
+
+    // fVault's pin followed it to personBob — it never reached the
+    // clusterer, so it has no chance to re-match onto a fresh person.
+    expect(clusterFacesCallArg.some((f) => f.id === 'fVault')).toBe(false);
+
+    const persons = faceIndexer.getPersons();
+    // The merge must not have silently undone itself — no fresh
+    // "Person N" reappeared holding the vault face.
+    expect(persons.filter((p) => p.mediaUrls.includes('/media-files/vault.jpg'))).toHaveLength(1);
+
+    const bob = persons.find((p) => p.id === 'personBob');
+    expect(bob).toBeDefined();
+    expect(bob.count).toBe(2);
+    expect(bob.mediaUrls.sort()).toEqual(['/media-files/bob.jpg', '/media-files/vault.jpg']);
+    expect(faceIndexer.getPersonWithFaces('personBob').identityHandle).toBe('@bob');
+
+    expect(persons).toHaveLength(2); // Bob (merged) + the new person from new.jpg
+  });
 });
 
 describe('getDuplicatePersonSuggestions', () => {
