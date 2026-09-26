@@ -1570,6 +1570,31 @@ function switchTab(tab) {
     setTagFilter(requestedTag);
   }
 
+  // ?url= — the TikTok "Send to Rollcall" userscript's button lands here
+  // with the post's URL already in hand (alongside ?tab=photos, handled
+  // above). Fires the same /tiktok/download call startDownload() makes from
+  // the manual paste box, so landing on this page from that one click IS
+  // the whole interaction — no second paste, no dialog to open first.
+  const importUrl = params.get('url');
+  if (importUrl) {
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('url');
+    window.history.replaceState({}, '', cleanUrl);
+    showToast('Downloading TikTok post…');
+    try {
+      const result = await fetchJson('/tiktok/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: importUrl }),
+      });
+      const count = result.files?.length || 0;
+      showToast(`Saved ${count} file${count === 1 ? '' : 's'} — indexing…`);
+      await refreshMedia();
+    } catch (err) {
+      showToast(`TikTok import failed: ${err.message}`, 'error');
+    }
+  }
+
   // ?focus=search — the "/" shortcut's landing point when triggered from
   // person.html (which has no local search input of its own, see
   // person.js). requestedTab above already defaults People into view

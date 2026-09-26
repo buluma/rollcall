@@ -291,7 +291,8 @@ function buildDomSandbox(htmlFileName, overrides = {}) {
   // to avoid losing them to a flat spread.
   const windowListeners = {};
   const window = {
-    location: { search: '' },
+    location: { search: '', href: 'http://localhost/' },
+    history: { replaceState() {} },
     innerHeight: 800,
     scrollY: 0,
     addEventListener(type, handler) {
@@ -348,6 +349,7 @@ function buildDomSandbox(htmlFileName, overrides = {}) {
     localStorage: makeStorage(),
     sessionStorage: makeStorage(),
     fetch: () => Promise.reject(new Error('fetch not stubbed for this test')),
+    URL,
     URLSearchParams,
     navigator: { platform: '', userAgent: '' },
     // app.js's "load more" infinite-scroll trigger — never fires here
