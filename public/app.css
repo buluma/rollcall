@@ -960,8 +960,27 @@ button:disabled {
 }
 
 /* #vault-lock-screen reuses .app-dialog/.app-dialog-box (see the auth
-   dialog above) for the fixed, dimmed-backdrop overlay chrome — only its
-   own width and form layout need declaring here. */
+   dialog above) for the dimmed-backdrop overlay chrome, but must NOT use
+   .app-dialog's own `position: fixed` — that covers the whole viewport,
+   including the fixed sidebar, trapping the user on the Vault tab with no
+   way to switch away while it's locked. Scoping it to #tab-photos instead
+   (itself given position: relative below) dims only the tab's own content
+   area, leaving the sidebar nav clickable. This id selector's specificity
+   beats .app-dialog's class selector, so no !important needed. */
+#vault-lock-screen {
+  position: absolute;
+}
+
+#tab-photos {
+  position: relative;
+  /* #vault-lock-screen's `inset: 0` needs a real height to size against —
+     #media-library-content is `hidden` while locked, so without this
+     #tab-photos would collapse to 0 height (its only other child is the
+     absolutely-positioned lock screen itself, which contributes none) and
+     the overlay would render with no vertical extent. */
+  min-height: 60vh;
+}
+
 .vault-lock-box {
   width: min(360px, 100%);
 }
