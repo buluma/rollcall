@@ -145,6 +145,14 @@ describe('standalone server', () => {
     expect(uploaded).toHaveLength(1);
     expect(uploaded[0]).toMatch(/^holiday_photo-[0-9a-f-]+\.png$/);
 
+    // A vault upload has no TikTok post date, so it must get a createdAt
+    // stamped from the upload itself — otherwise the media grid's
+    // date-header grouping treats it as dateless and renders it floating
+    // above every date section instead of grouped under one.
+    const beforeUpload = Math.floor(Date.now() / 1000) - 5;
+    const uploadedList = await request(app).get('/api/media/media-list?vault=vaulted');
+    expect(uploadedList.body.files[0].createdAt).toBeGreaterThanOrEqual(beforeUpload);
+
     const vault = await request(app).get('/api/media/vault/items');
     expect(vault.status).toBe(200);
     expect(vault.body.items[0]).toMatchObject({
