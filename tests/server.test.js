@@ -49,6 +49,7 @@ describe('standalone server', () => {
     delete process.env.ROLLCALL_DATA_DIR;
     delete process.env.INDEXER_AUTH_TOKEN;
     delete process.env.ROLLCALL_AUTH_PASSWORD_HASH;
+    delete process.env.ROLLCALL_VAULT_PASSWORD_HASH;
     delete process.env.ROLLCALL_SESSION_SECRET;
     delete process.env.ROLLCALL_COOKIE_SECURE;
   });
@@ -781,6 +782,71 @@ describe('standalone server', () => {
     expect(
       (await request(app).get('/api/media/vault/items').set('X-Indexer-Token', 'secret123')).status,
     ).toBe(200);
+  });
+
+  // A second, independent password gate on top of the main auth session —
+  // vaulted items (and their raw files) must stay hidden from every read
+  // path until this is unlocked, not just refuse the one endpoint that
+  // lists them.
+  it('gates vaulted media behind ROLLCALL_VAULT_PASSWORD_HASH, independent of the main session', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    const { hashPassword } = require('../lib/auth');
+    process.env.ROLLCALL_VAULT_PASSWORD_HASH = hashPassword('vault secret');
+    process.env.ROLLCALL_SESSION_SECRET = 'test-session-secret-that-is-long-enough';
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const app = createApp();
+    const tinyPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
+
+    const uploaded = await request(app)
+      .post('/api/media/upload')
+      .attach('files', tinyPng, 'secret.png');
+    const fileUrl = uploaded.body.uploaded[0].url;
+
+    expect((await request(app).get('/api/vault/status')).body).toEqual({
+      configured: true,
+      unlocked: false,
+    });
+
+    // Every vault read path stays blocked while locked — the vault grid
+    // (?vault=vaulted), the recently-deleted panel, and the raw file itself
+    // (a cached thumbnail URL or browser history entry must not still work).
+    expect((await request(app).get('/api/media/media-list?vault=vaulted')).status).toBe(403);
+    expect((await request(app).get('/api/media/vault/items')).status).toBe(403);
+    expect((await request(app).get(fileUrl)).status).toBe(403);
+
+    // The unfiltered list must not leak the vaulted file or its count either.
+    const unfiltered = await request(app).get('/api/media/media-list');
+    expect(unfiltered.body.files).toEqual([]);
+    expect(unfiltered.body.vaultCounts).toEqual({ vaulted: 0, unvaulted: 0 });
+
+    expect((await request(app).post('/api/vault/unlock').send({ password: 'wrong' })).status).toBe(
+      401,
+    );
+
+    const agent = request.agent(app);
+    const unlock = await agent.post('/api/vault/unlock').send({ password: 'vault secret' });
+    expect(unlock.body).toEqual({ unlocked: true });
+
+    expect((await agent.get('/api/vault/status')).body).toEqual({
+      configured: true,
+      unlocked: true,
+    });
+    expect((await agent.get('/api/media/media-list?vault=vaulted')).body.files).toHaveLength(1);
+    expect((await agent.get('/api/media/vault/items')).body.items).toHaveLength(1);
+    expect((await agent.get(fileUrl)).status).toBe(200);
+
+    // A stale token/cookie from a different unlock cannot be reused as this
+    // one — a plain GET without the agent's cookie jar must still be locked.
+    expect((await request(app).get(fileUrl)).status).toBe(403);
+
+    const lock = await agent.post('/api/vault/lock');
+    expect(lock.body).toEqual({ unlocked: false });
+    expect((await agent.get('/api/media/vault/items')).status).toBe(403);
   });
 
   it('/health reports sidecar+mediaDir status when ROLLCALL_MEDIA_DIR is set, and 503s when the sidecar is down', async () => {

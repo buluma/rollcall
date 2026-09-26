@@ -37,6 +37,8 @@
 /* exported overviewPersonFilter, overviewTypeFilter, overviewFavoritesOnly */
 /* exported searchTerm, searchDebounce */
 /* exported mediaBulkFavoriteBtn, mediaBulkVaultBtn, mediaBulkDeleteBtn */
+/* exported vaultLockScreen, mediaLibraryContent, vaultLockBtn */
+/* exported vaultUnlockForm, vaultUnlockPassword, vaultUnlockStatus */
 /* exported startScan, openAddMediaDialog, closeAddMediaDialog, trapAddMediaDialogFocus */
 /* exported startDownload, startProfileDownload, toggleDownloadHistory */
 /* exported addMediaBtn, addMediaCloseBtn, downloadHistoryToggle */
@@ -129,6 +131,12 @@ const mediaBulkCountEl = document.getElementById('media-bulk-count');
 const mediaBulkFavoriteBtn = document.getElementById('media-bulk-favorite');
 const mediaBulkVaultBtn = document.getElementById('media-bulk-vault');
 const mediaBulkDeleteBtn = document.getElementById('media-bulk-delete');
+const vaultLockScreen = document.getElementById('vault-lock-screen');
+const mediaLibraryContent = document.getElementById('media-library-content');
+const vaultLockBtn = document.getElementById('vault-lock-btn');
+const vaultUnlockForm = document.getElementById('vault-unlock-form');
+const vaultUnlockPassword = document.getElementById('vault-unlock-password');
+const vaultUnlockStatus = document.getElementById('vault-unlock-status');
 const dupScanBtn = document.getElementById('dup-scan-btn');
 const dupScanStatusEl = document.getElementById('dup-scan-status');
 const dupGroupsEl = document.getElementById('dup-groups');

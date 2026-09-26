@@ -959,6 +959,43 @@ button:disabled {
   margin-top: 40px;
 }
 
+/* Shown in place of #media-library-content while the Vault tab is locked —
+   inline (not a fixed-position .app-dialog overlay) since it replaces this
+   one tab's content rather than blocking the whole app. */
+.vault-lock-screen {
+  display: flex;
+  justify-content: center;
+  margin-top: 60px;
+}
+
+.vault-lock-box {
+  width: min(360px, 100%);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px;
+  text-align: center;
+}
+
+.vault-lock-box h2 {
+  margin: 0 0 4px;
+}
+
+.vault-lock-box p {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.vault-lock-box form {
+  display: grid;
+  gap: 10px;
+}
+
+.vault-lock-box input {
+  width: 100%;
+}
+
 .section-heading {
   font-size: 14px;
   font-weight: 600;

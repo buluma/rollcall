@@ -18,6 +18,7 @@ const faceIndexer = require('./lib/faceIndexer');
 const faceSidecar = require('./lib/faceSidecarClient');
 const mediaMeta = require('./lib/mediaMeta');
 const auth = require('./lib/auth');
+const vaultStore = require('./lib/vaultStore');
 const { scanMediaDir, MEDIA_EXTS } = require('./lib/mediaScanner');
 const logger = require('./lib/logger');
 
@@ -41,6 +42,21 @@ const COOKIE_SECURE = process.env.ROLLCALL_COOKIE_SECURE === 'true';
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 5;
 const loginAttempts = new Map();
+
+// A second, independent password gate scoped to vault items only — the main
+// session above proves "this browser may use the app at all"; this proves
+// "this browser may see vaulted media right now", and can be re-locked
+// without signing out of the app entirely. VAULT_SESSION_SECRET is derived
+// from SESSION_SECRET with domain separation (HMAC, not reuse) so a stolen
+// rollcall_session cookie can't just be replayed as rollcall_vault_session —
+// the two tokens are otherwise identically shaped (auth.signSession/
+// verifySession don't encode their own purpose).
+const VAULT_PASSWORD_HASH = process.env.ROLLCALL_VAULT_PASSWORD_HASH || null;
+const VAULT_CONFIGURED = Boolean(VAULT_PASSWORD_HASH && SESSION_SECRET);
+const VAULT_SESSION_SECRET = SESSION_SECRET
+  ? crypto.createHmac('sha256', SESSION_SECRET).update('rollcall-vault-session').digest('base64url')
+  : null;
+const vaultLoginAttempts = new Map();
 
 // Minimal manual parse — avoids pulling in a cookie-parser dependency for
 // one exact-match lookup.
@@ -115,26 +131,53 @@ function requireCsrf(req, res, next) {
   next();
 }
 
-function loginRateLimit(req, res, next) {
-  const now = Date.now();
-  const key = req.ip || 'unknown';
-  const current = loginAttempts.get(key);
-  if (!current || now - current.startedAt >= LOGIN_WINDOW_MS) {
-    loginAttempts.set(key, { startedAt: now, count: 0 });
-    return next();
-  }
-  if (current.count >= LOGIN_MAX_ATTEMPTS) {
-    res.set('Retry-After', String(Math.ceil((LOGIN_WINDOW_MS - (now - current.startedAt)) / 1000)));
-    return res.status(429).json({ error: 'too many login attempts' });
-  }
-  next();
+function makeLoginRateLimit(attempts) {
+  return function loginRateLimit(req, res, next) {
+    const now = Date.now();
+    const key = req.ip || 'unknown';
+    const current = attempts.get(key);
+    if (!current || now - current.startedAt >= LOGIN_WINDOW_MS) {
+      attempts.set(key, { startedAt: now, count: 0 });
+      return next();
+    }
+    if (current.count >= LOGIN_MAX_ATTEMPTS) {
+      res.set(
+        'Retry-After',
+        String(Math.ceil((LOGIN_WINDOW_MS - (now - current.startedAt)) / 1000)),
+      );
+      return res.status(429).json({ error: 'too many login attempts' });
+    }
+    next();
+  };
 }
 
-function recordLoginFailure(req) {
+function recordLoginFailure(attempts, req) {
   const key = req.ip || 'unknown';
-  const current = loginAttempts.get(key) || { startedAt: Date.now(), count: 0 };
+  const current = attempts.get(key) || { startedAt: Date.now(), count: 0 };
   current.count++;
-  loginAttempts.set(key, current);
+  attempts.set(key, current);
+}
+
+const loginRateLimit = makeLoginRateLimit(loginAttempts);
+const vaultLoginRateLimit = makeLoginRateLimit(vaultLoginAttempts);
+
+function vaultAuthMethod(req) {
+  if (VAULT_CONFIGURED && auth.verifySession(getCookie(req, 'rollcall_vault_session'), VAULT_SESSION_SECRET)) {
+    return 'session';
+  }
+  return null;
+}
+
+// /media-files serves every media file, vaulted or not, by the same static
+// mount — this is the one place that can gate the raw bytes themselves, not
+// just the API's listing of them. Without it, a vaulted file's URL (from a
+// cached thumbnail, browser history, or a shared link) would keep working
+// even while the vault is locked, making the rest of this gate cosmetic.
+function requireVaultFileAuth(req, res, next) {
+  if (!VAULT_CONFIGURED) return next();
+  const item = vaultStore.findByRel(vaultStore.relFromUrl(`/media-files${req.path}`) || '');
+  if (!item || vaultAuthMethod(req)) return next();
+  res.status(403).json({ error: 'vault locked' });
 }
 
 // faceIndexer.buildIndex() no-ops if a run is already in progress (e.g. the
@@ -194,6 +237,8 @@ function faceRouteOptions() {
     getSavedCollections: faceIndexer.getSavedCollections,
     saveCollection: faceIndexer.saveCollection,
     deleteSavedCollection: faceIndexer.deleteSavedCollection,
+    vaultConfigured: VAULT_CONFIGURED,
+    vaultSessionSecret: VAULT_SESSION_SECRET,
   };
 }
 
@@ -321,12 +366,12 @@ function createApp() {
       return res.status(404).json({ error: 'browser authentication is not configured' });
     const password = req.body?.password;
     if (typeof password !== 'string' || password.length < 1 || password.length > 1024) {
-      recordLoginFailure(req);
+      recordLoginFailure(loginAttempts, req);
       return res.status(401).json({ error: 'invalid credentials' });
     }
     const valid = auth.verifyPassword(password, AUTH_PASSWORD_HASH);
     if (!valid) {
-      recordLoginFailure(req);
+      recordLoginFailure(loginAttempts, req);
       return res.status(401).json({ error: 'invalid credentials' });
     }
     loginAttempts.delete(req.ip || 'unknown');
@@ -341,6 +386,41 @@ function createApp() {
     res.json({ authenticated: false });
   });
 
+  app.get('/api/vault/status', requireAuth, (req, res) => {
+    res.json({ configured: VAULT_CONFIGURED, unlocked: Boolean(vaultAuthMethod(req)) });
+  });
+
+  app.post(
+    '/api/vault/unlock',
+    requireAuth,
+    requireCsrf,
+    vaultLoginRateLimit,
+    async (req, res) => {
+      if (!VAULT_CONFIGURED)
+        return res.status(404).json({ error: 'vault lock is not configured' });
+      const password = req.body?.password;
+      if (typeof password !== 'string' || password.length < 1 || password.length > 1024) {
+        recordLoginFailure(vaultLoginAttempts, req);
+        return res.status(401).json({ error: 'invalid credentials' });
+      }
+      const valid = auth.verifyPassword(password, VAULT_PASSWORD_HASH);
+      if (!valid) {
+        recordLoginFailure(vaultLoginAttempts, req);
+        return res.status(401).json({ error: 'invalid credentials' });
+      }
+      vaultLoginAttempts.delete(req.ip || 'unknown');
+      setCookie(res, 'rollcall_vault_session', auth.signSession(VAULT_SESSION_SECRET), {
+        httpOnly: true,
+      });
+      res.json({ unlocked: true });
+    },
+  );
+
+  app.post('/api/vault/lock', requireAuth, requireCsrf, (req, res) => {
+    clearCookie(res, 'rollcall_vault_session', true);
+    res.json({ unlocked: false });
+  });
+
   app.use('/tiktok', requireAuth, requireCsrf, createTiktokRoutes(tiktokRouteOptions()));
 
   if (ROLLCALL_MEDIA_DIR) {
@@ -353,7 +433,7 @@ function createApp() {
     // (MessageForge's historical mount point) — mount here to match rather
     // than touch that hardcoded path.
     app.use('/api/media', requireAuth, requireCsrf, createFaceRoutes(faceRouteOptions()));
-    app.use('/media-files', requireAuth, express.static(ROLLCALL_MEDIA_DIR));
+    app.use('/media-files', requireAuth, requireVaultFileAuth, express.static(ROLLCALL_MEDIA_DIR));
   }
 
   return app;

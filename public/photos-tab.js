@@ -9,7 +9,9 @@
 /* global mediaTypeFilterEl, mediaTypeSummaryEl */
 /* global mediaSelectToggle, mediaBulkBarEl, mediaBulkCountEl */
 /* global mediaBulkFavoriteBtn, mediaBulkVaultBtn, mediaBulkDeleteBtn */
-/* global fetchJson, showToast, renderGridSkeleton, clearGridSkeleton */
+/* global vaultLockScreen, mediaLibraryContent, vaultLockBtn */
+/* global vaultUnlockForm, vaultUnlockPassword, vaultUnlockStatus */
+/* global fetchJson, getStoredToken, getCookieValue, showToast, renderGridSkeleton, clearGridSkeleton */
 /* global buildMediaCard, partitionBatchDeleteResult, openLightbox */
 /* global PAGE_SIZE, activeTab, saveBrowseState */
 /* global refreshCoverage, refreshFavMedia, refreshPersons */
@@ -36,6 +38,51 @@ let mediaSelectMode = false;
 let mediaSelectedUrls = new Set();
 let mediaRequestId = 0;
 let savedCollections = [];
+
+// A second, independent password gate scoped to the Vault tab only (see
+// server.js's ROLLCALL_VAULT_PASSWORD_HASH) — vaultConfigured stays false
+// (the default) for hosts that never set it up, in which case none of the
+// checks below ever trigger and the Vault tab behaves exactly as before.
+let vaultConfigured = false;
+let vaultUnlocked = false;
+
+async function refreshVaultStatus() {
+  try {
+    const status = await fetchJson('/api/vault/status');
+    vaultConfigured = Boolean(status.configured);
+    vaultUnlocked = Boolean(status.unlocked);
+  } catch {
+    vaultConfigured = false;
+    vaultUnlocked = false;
+  }
+}
+
+function showVaultLockScreen(locked) {
+  vaultLockScreen.hidden = !locked;
+  mediaLibraryContent.hidden = locked;
+}
+
+// Bypasses fetchJson deliberately — its 401 handling pops the *main* app
+// sign-in dialog (see common.js), which is wrong here: a wrong vault
+// password is answered inline (vaultUnlockStatus), the same way the main
+// auth dialog's own login form (app.js's showAuthDialog) uses a raw fetch()
+// rather than fetchJson for the exact same reason.
+async function unlockVault(password) {
+  const headers = { 'Content-Type': 'application/json' };
+  const token = getStoredToken();
+  if (token) headers['X-Indexer-Token'] = token;
+  const csrf = getCookieValue('rollcall_csrf');
+  if (csrf) headers['X-Rollcall-CSRF'] = csrf;
+  const res = await fetch('/api/vault/unlock', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ password }),
+    credentials: 'same-origin',
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+  return body;
+}
 
 function collectionFilters() {
   return {
@@ -127,6 +174,23 @@ function applySavedCollection() {
 }
 
 async function refreshMedia(reset = true) {
+  if (mediaVaultFilter === 'vaulted') {
+    await refreshVaultStatus();
+    vaultLockBtn.hidden = !(vaultConfigured && vaultUnlocked);
+    if (vaultConfigured && !vaultUnlocked) {
+      mediaFiles = [];
+      mediaOffset = 0;
+      mediaTotal = 0;
+      renderMediaTypeSummary({});
+      mediaLoadMoreBtn.hidden = true;
+      showVaultLockScreen(true);
+      return;
+    }
+  } else {
+    vaultLockBtn.hidden = true;
+  }
+  showVaultLockScreen(false);
+
   const requestId = ++mediaRequestId;
   const offset = reset ? 0 : mediaOffset;
   if (reset && mediaFiles.length === 0) renderGridSkeleton(mediaGrid, 10);
@@ -960,5 +1024,27 @@ mediaSelectToggle.addEventListener('click', () => setMediaSelectMode(!mediaSelec
 mediaBulkFavoriteBtn.addEventListener('click', bulkFavoriteSelectedMedia);
 mediaBulkVaultBtn.addEventListener('click', bulkAdoptSelectedMedia);
 mediaBulkDeleteBtn.addEventListener('click', bulkDeleteSelectedMedia);
+
+vaultUnlockForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  vaultUnlockStatus.textContent = 'Unlocking…';
+  try {
+    await unlockVault(vaultUnlockPassword.value);
+    vaultUnlockPassword.value = '';
+    vaultUnlockStatus.textContent = '';
+    await refreshMedia(true);
+  } catch (err) {
+    vaultUnlockStatus.textContent = err.message || 'Unlock failed';
+  }
+});
+
+vaultLockBtn.addEventListener('click', async () => {
+  try {
+    await fetchJson('/api/vault/lock', { method: 'POST' });
+  } catch (err) {
+    showToast(`Could not lock the vault: ${err.message}`, 'error');
+  }
+  await refreshMedia(true);
+});
 
 loadSavedCollections();

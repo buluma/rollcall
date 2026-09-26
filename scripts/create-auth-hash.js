@@ -3,7 +3,10 @@
 
 const { hashPassword } = require('../lib/auth');
 
-process.stdout.write('Vault password: ');
+// Hashes whatever password you type — reuse this for either
+// ROLLCALL_AUTH_PASSWORD_HASH (the app-wide sign-in) or
+// ROLLCALL_VAULT_PASSWORD_HASH (the Vault tab's separate lock).
+process.stdout.write('Password: ');
 if (!process.stdin.isTTY) {
   console.error('Password input requires an interactive terminal.');
   process.exitCode = 1;

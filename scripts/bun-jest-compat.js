@@ -3,6 +3,24 @@
 const path = require('node:path');
 const { jest: jestCompat, mock } = require('bun:test');
 
+// lib/sqliteStore.js opens a real SQLite connection at *require* time
+// against ROLLCALL_DATA_DIR, falling back to ./data — this repo's own live
+// production data directory — when that env var isn't set yet. Most test
+// files set their own disposable dir before requiring anything storage-
+// backed (directly or transitively, e.g. via lib/mediaMeta.js/
+// lib/faceRoutes.js/server.js), but a handful historically didn't, which let
+// ordinary test runs touch real production data (confirmed via the prod
+// rollcall.sqlite's own -wal file changing after a plain `bun run test`).
+// This preload runs before every test file (see bunfig.toml), so it's the
+// one place that can guarantee a safe default is in place before ANY
+// require happens — a file's own explicit `process.env.ROLLCALL_DATA_DIR =
+// ...` simply overwrites this.
+if (!process.env.ROLLCALL_DATA_DIR) {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  process.env.ROLLCALL_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-test-default-'));
+}
+
 const factories = new Map();
 const testsDirectory = path.resolve(process.cwd(), 'tests');
 
