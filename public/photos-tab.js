@@ -5,7 +5,7 @@
 /* global mediaLoadMoreBtn, photoSearchInput, mediaViewSelect, mediaSortSelect, mediaDensitySelect */
 /* global savedCollectionSelect, saveCollectionBtn, deleteCollectionBtn */
 /* global mediaGrid, mediaEmptyState, mediaTagListEl, mediaTagFilterEl */
-/* global mediaCoverageFilterEl, mediaVaultFilterEl, mediaVaultSummaryEl, mediaDateIndicatorEl */
+/* global mediaCoverageFilterEl, mediaDateIndicatorEl */
 /* global mediaTypeFilterEl, mediaTypeSummaryEl */
 /* global mediaSelectToggle, mediaBulkBarEl, mediaBulkCountEl */
 /* global mediaBulkFavoriteBtn, mediaBulkVaultBtn, mediaBulkDeleteBtn */
@@ -17,8 +17,7 @@
 /* global photoSearchTerm: writable, mediaView: writable, mediaSort: writable, mediaDensity: writable */
 /* global mediaTagFilter: writable, mediaCoverageFilter: writable, mediaVaultFilter: writable */
 /* global mediaTypeFilter: writable */
-/* exported setTagFilterTo, renderMediaVaultFilterBar, renderMediaVaultSummary */
-/* exported renderMediaTypeFilterBar, renderMediaTypeSummary */
+/* exported setTagFilterTo, renderMediaTypeFilterBar, renderMediaTypeSummary */
 // setTagFilterTo has no caller inside this file — it exists only for
 // command-palette.js's window.setTagFilterTo(), unlike switchTab/
 // setTagFilter above it (also consumed externally, but not exclusively —
@@ -148,7 +147,6 @@ async function refreshMedia(reset = true) {
     mediaFiles = reset ? data.files || [] : mediaFiles.concat(data.files || []);
     mediaOffset = offset + (data.files || []).length;
     mediaTotal = typeof data.total === 'number' ? data.total : mediaFiles.length;
-    renderMediaVaultSummary(data.vaultCounts);
     renderMediaTypeSummary(data.typeCounts);
     if (reset) await refreshMediaTags();
     renderMedia();
@@ -680,40 +678,8 @@ function renderMedia() {
   renderMediaTagListBar();
   renderMediaTagFilterBar();
   renderMediaCoverageFilterBar();
-  renderMediaVaultFilterBar();
   renderMediaTypeFilterBar();
   updateMediaBulkBar();
-}
-
-const MEDIA_VAULT_OPTIONS = [
-  { value: null, label: 'All media' },
-  { value: 'vaulted', label: 'Vaulted' },
-  { value: 'unvaulted', label: 'Unvaulted' },
-];
-
-function renderMediaVaultSummary(counts = {}) {
-  const vaulted = Number.isFinite(counts.vaulted) ? counts.vaulted : 0;
-  const unvaulted = Number.isFinite(counts.unvaulted) ? counts.unvaulted : 0;
-  mediaVaultSummaryEl.textContent = `${vaulted} vaulted · ${unvaulted} unvaulted`;
-}
-
-function renderMediaVaultFilterBar() {
-  mediaVaultFilterEl.innerHTML = '';
-  for (const { value, label } of MEDIA_VAULT_OPTIONS) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'tag-chip' + (value === mediaVaultFilter ? ' active' : '');
-    chip.setAttribute('aria-pressed', String(value === mediaVaultFilter));
-    chip.textContent = label;
-    chip.onclick = () => {
-      if (mediaVaultFilter === value) return;
-      mediaVaultFilter = value;
-      saveBrowseState();
-      renderMediaVaultFilterBar();
-      refreshMedia(true);
-    };
-    mediaVaultFilterEl.appendChild(chip);
-  }
 }
 
 const MEDIA_TYPE_OPTIONS = [
