@@ -45,11 +45,11 @@ Node reopened the Bun-written copy. The original database file was unchanged.
 `bun run format:check` still reports the pre-existing formatting difference in
 `.coderabbit.yaml`; changed files pass Prettier.
 
-**Phase 4 complete:** the default `bun run test` executes all 36 former Jest
-suites plus 18 Bun-native suites without launching Jest: latest full run passed
-722 tests and skipped three legacy tests that now have dedicated Bun-native
+**Phase 4 complete (merged in PR #224):** the default `bun run test` executes
+all 36 former Jest suites plus 18 Bun-native suites without launching Jest.
+Latest full run passed 722 tests and skipped three legacy tests that now have dedicated Bun-native
 equivalents, across 54 files. `bun run test` then runs the focused Bun coverage
-suite: 340 tests across 36 files, with 91.33% function and 93.06% line
+suite: 341 tests across 36 files, with 91.33% function and 93.06% line
 coverage. Bun enforces thresholds per file, so the broad compatibility run is
 not mixed into that coverage report. A fixture with 0% coverage exits nonzero
 under the same gate, while the same test passes without coverage enabled. Jest
@@ -84,20 +84,27 @@ Bun counterpart. Three legacy copies are skipped only under Bun because those
 same behaviors run in Bun-native suites. Explicit `./` paths prevent Bun's
 substring test filters from selecting same-named files in both test folders.
 
+**Migration status:** the planned standalone runtime migration and Bun test
+runner work are complete and merged in PR #224. Remaining follow-up choices
+are whether to drop Express's embedded-router compatibility API, replace the
+bounded disk-backed Formidable upload path, or adopt Biome; none blocks running
+Rollcall's standalone server and full test suite on Bun. PR #224 CI passed its
+Node 20/22/24 matrix, Docker, and E2E checks.
+
 ---
 
 ## 1. Requirements Summary
 
 | #   | Requirement                                   | Detail                                                                                  |
 | --- | --------------------------------------------- | --------------------------------------------------------------------------------------- |
-| 1   | Replace Express with `Bun.serve()`            | `server.js` + `faceRoutes.js` + `tiktokRoutes.js` route registration                    |
-| 2   | Evaluate `better-sqlite3` → `bun:sqlite`      | Adapt query, pragma, transaction, binding, and result APIs; validate existing DB copies |
-| 3   | Evaluate `axios` → native `fetch`             | Preserve status, timeout, redirects, streaming, URL params, and error classification    |
-| 4   | Evaluate upload parser replacement            | Preserve bounded streaming uploads, validation, cleanup, and response behavior          |
-| 5   | Replace Jest with `bun test` only after audit | Inventory Jest mocks/reset APIs and Supertest usage; define supported replacements      |
+| 1   | Use `Bun.serve()` for standalone HTTP          | Express-compatible exported routers remain for embedded consumers                      |
+| 2   | Use `bun:sqlite` under Bun                     | Validate database APIs; retain `better-sqlite3` for Node consumers                       |
+| 3   | Replace Axios with native `fetch`              | Preserve status, timeout, redirects, streaming, URL params, and error classification    |
+| 4   | Preserve upload parser behavior                | Keep bounded disk-backed Formidable parsing and cleanup/error contracts                 |
+| 5   | Run tests with `bun test`                      | Jest removed after mock/reset/timer audit and compatibility coverage                    |
 | 6   | Keep `node:crypto` for scrypt and HMAC        | Preserve current password encoding and timing-safe verification                         |
 | 7   | Replace Express JSON middleware               | Parse JSON with an explicit 1 MiB streaming limit                                       |
-| 8   | Replace ESLint + Prettier with `biome`        | Optional — `eslint.config.js` → `biome.json`                                            |
+| 8   | Consider Biome                               | Optional follow-up; ESLint/Prettier retained                                            |
 | 9   | Rewrite `Dockerfile`                          | Bun becomes the runtime binary, not just the package manager                            |
 | 10  | Update `package.json` dependencies            | Remove dependencies only after each replacement passes its compatibility gate           |
 | 11  | Update CI pipeline                            | `.github/workflows/ci.yml` for Bun + `bun test`                                         |
@@ -148,14 +155,13 @@ conversion. `server.js` still exposes `createApp()` for the existing Express
 tests. Its route-option builders are shared with the Bun entry point so index
 queue wiring stays aligned.
 
-**Remaining:** compare successful direct `/download` transfers and browser
-scraper fallback paths with controlled transport fixtures. The differential
-suite compares status, body, content type, redirects, cache control, cookies,
-query handling, method handling, successful and duplicate uploads, duplicate
-scans, the upload index queue, and TikTok profile-summary/profile/resolve and
-already-downloaded profile-download responses against the Express baseline.
-Remove `createApp()` only after the test migration and a decision about the
-exported Express router contract.
+**Validated:** the differential suite compares status, body, content type,
+redirects, cache control, cookies, query and method handling, successful and
+duplicate uploads, duplicate scans, the upload index queue, TikTok profile
+routes, direct media transfers, and browser scraper fallback against the
+Express behavior. `createApp()` and Express-compatible routers remain available
+for embedded consumers; removing that public compatibility path is a separate
+decision, outside the completed standalone Bun runtime migration.
 
 #### `faceRoutes.js` → route handler update
 
@@ -175,7 +181,9 @@ existing `req`/`res` surface through the adapter.
   `tests/bunExpressContract.test.js`. The same suite uses controlled local
   TikTok web, mobile API, and TikWM responses for profile-summary, profile,
   resolve, and the already-downloaded profile-download path. Direct media
-  transfer and browser scraper fallback still need controlled fixtures.
+  transfer and browser scraper fallback are covered by
+  `tests/bunTiktokDownloadContract.test.js` and
+  `tests/tiktokProfileScraper.test.js`, respectively.
 - Keep the explicit 1 MiB JSON bound; multipart uses Formidable with a
   per-request disk directory and its existing 50-file / 1-GiB-per-file limits.
 
@@ -185,8 +193,9 @@ The standalone server uses the same router factory adapter; embedded callers
 still receive Express handlers. The `downloadInProgress` lock,
 `queueForIndexing`, and download logic remain in place. Route checks cover
 profile-summary, profile, resolve, and the already-downloaded
-profile-download path. Compare direct media downloads and browser scraper
-fallback before changing their request/response implementation further.
+profile-download path. Direct media downloads and browser scraper fallback
+have controlled regression fixtures; the embedded Express API remains for
+compatibility.
 
 #### `lib/sqliteStore.js`
 
@@ -225,12 +234,11 @@ and do not duplicate the hashing implementation.
 
 #### `package.json`
 
-Do not publish a target dependency list before the compatibility spikes. Keep
-each dependency in its current dependency group until its replacement is
-verified; `@arkweid/lefthook` remains in `devDependencies` because it is a
-development hook. Retain Formidable, Axios, better-sqlite3, or Supertest
-where needed to preserve behavior. Remove each only in the phase that proves
-the replacement and updates the lockfile.
+`@arkweid/lefthook` remains in `devDependencies` because it is a development
+hook. Axios, Jest, and Supertest have been removed after their replacements
+passed compatibility checks. Formidable remains for bounded disk-backed
+uploads; `better-sqlite3` remains for Node and embedded consumers while Bun uses
+`bun:sqlite`.
 
 #### `scripts/run-jest.js`
 
@@ -533,14 +541,14 @@ by the current implementation; never commit production hashes or secrets.
 
 ### Phase 1: Baseline and compatibility spikes
 
-- [ ] Record current API/auth behavior for health, auth status/login/logout,
+- [x] Record current API/auth behavior for health, auth status/login/logout,
       representative media/TikTok routes, static assets, and media-file access.
 - [x] Inventory Jest usage (`jest.mock`, `doMock`, `resetModules`, fake timers,
       globals) and Supertest features; prove required equivalents before runner
       and dependency removal.
-- [ ] Pin the Bun version and confirm current server, SQLite, test, coverage,
+- [x] Pin the Bun version and confirm current server, SQLite, test, coverage,
       and install APIs against its official docs.
-- [ ] Prototype isolated `bun:sqlite` reads/writes/transactions against a copy
+- [x] Prototype isolated `bun:sqlite` reads/writes/transactions against a copy
       of the database; prototype Bun execution of `node:crypto`, Playwright,
       sharp, and child processes.
 - [x] Keep existing lint/format tools initially; do not combine formatter
@@ -685,7 +693,7 @@ Bun.
 The complete Bun command first runs 54 files: all former Jest suites and the
 Bun-native ports. Latest pinned Bun 1.4.2 run: 722 passed, three legacy copies
 skipped in favor of Bun-native equivalents, no failures; 2,047 assertions.
-`bun run test` follows with the focused coverage suite (340 tests across 36
+`bun run test` follows with the focused coverage suite (341 tests across 36
 files, 91.33% function and 93.06% line coverage). A deliberately uncovered
 fixture exited 1 with coverage enabled and 0 without coverage, proving the
 configured per-file 60% gate is active. Bun does not implement branch or
@@ -693,8 +701,10 @@ statement thresholds; these dimensions are no longer configured.
 
 ### Phase 5: CI, container, and data verification
 
-- [x] `bun run lint` and `bun run format:check` pass; keep ESLint/Prettier
-      for this migration and consider Biome separately.
+- [x] `bun run lint` passes; changed files pass Prettier. The repository-wide
+      `bun run format:check` still reports the pre-existing `.coderabbit.yaml`
+      formatting difference. Keep ESLint/Prettier for this migration and
+      consider Biome separately.
 - [x] `bun run test` — full 725-test Bun suite passes with configured function
       and line coverage thresholds; no Jest process or dependency remains.
 - [x] `bun run start` — verified with pinned Bun 1.4.2; `/health` confirms the
