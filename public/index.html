@@ -338,6 +338,24 @@
         </div>
 
         <div class="tab-content" id="tab-photos">
+          <div id="vault-lock-screen" class="vault-lock-screen" hidden>
+            <div class="vault-lock-box">
+              <h2>Vault locked</h2>
+              <p>Enter the vault password to view vaulted media.</p>
+              <form id="vault-unlock-form">
+                <label for="vault-unlock-password">Vault password</label>
+                <input
+                  id="vault-unlock-password"
+                  type="password"
+                  autocomplete="current-password"
+                  required
+                />
+                <button type="submit" class="primary-action">Unlock</button>
+              </form>
+              <span id="vault-unlock-status" class="download-status" role="status"></span>
+            </div>
+          </div>
+          <div id="media-library-content">
           <div id="media-date-indicator" class="date-sticky-indicator" hidden></div>
           <div class="tab-toolbar">
             <div class="tab-toolbar-left">
@@ -378,6 +396,7 @@
               <button id="delete-collection-btn" type="button" hidden>Delete collection</button>
             </div>
             <div class="tab-toolbar-right">
+              <button id="vault-lock-btn" type="button" hidden>Lock vault</button>
               <button id="media-select-toggle" class="select-toggle" aria-pressed="false">
                 Select
               </button>
@@ -403,6 +422,7 @@
             No media files yet &#8212; download something or drop files into ROLLCALL_MEDIA_DIR.
           </p>
           <button id="media-load-more" class="load-more" hidden>Load more media</button>
+          </div>
         </div>
 
         <div class="tab-content" id="tab-albums">
@@ -603,7 +623,7 @@
           </div>
         </div>
         <form id="auth-form">
-          <label for="auth-password">Vault password</label>
+          <label for="auth-password">App password</label>
           <input id="auth-password" type="password" autocomplete="current-password" required />
           <span id="auth-status" class="download-status" role="status"></span>
           <div class="auth-dialog-actions">

@@ -16,6 +16,7 @@ const {
 const { faceRouteOptions, tiktokRouteOptions } = require('./server');
 const faceSidecar = require('./lib/faceSidecarClient');
 const auth = require('./lib/auth');
+const vaultStore = require('./lib/vaultStore');
 const logger = require('./lib/logger');
 
 const HOST = process.env.HOST || '127.0.0.1';
@@ -29,6 +30,17 @@ const COOKIE_SECURE = process.env.ROLLCALL_COOKIE_SECURE === 'true';
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 5;
 const loginAttempts = new Map();
+
+// Mirrors server.js's VAULT_* — see the comment there. Kept in sync by hand
+// since this file already duplicates the rest of server.js's auth model for
+// the Bun runtime path (server.js's own createApp() is Express-only; `bun
+// run start` uses this file, via server.js's require.main branch below).
+const VAULT_PASSWORD_HASH = process.env.ROLLCALL_VAULT_PASSWORD_HASH || null;
+const VAULT_CONFIGURED = Boolean(VAULT_PASSWORD_HASH && SESSION_SECRET);
+const VAULT_SESSION_SECRET = SESSION_SECRET
+  ? crypto.createHmac('sha256', SESSION_SECRET).update('rollcall-vault-session').digest('base64url')
+  : null;
+const vaultLoginAttempts = new Map();
 
 function cookie(request, name) {
   for (const part of (request.headers.get('cookie') || '').split(';')) {
@@ -135,6 +147,53 @@ function logout() {
   return json({ authenticated: false }, 200, headers);
 }
 
+function vaultAuthMethod(request) {
+  return VAULT_CONFIGURED &&
+    auth.verifySession(cookie(request, 'rollcall_vault_session'), VAULT_SESSION_SECRET)
+    ? 'session'
+    : null;
+}
+
+async function vaultUnlock(request, server) {
+  if (!VAULT_CONFIGURED) return json({ error: 'vault lock is not configured' }, 404);
+  const key = server.requestIP(request)?.address || 'unknown';
+  const now = Date.now();
+  let attempt = vaultLoginAttempts.get(key);
+  if (!attempt || now - attempt.startedAt >= LOGIN_WINDOW_MS) {
+    attempt = { startedAt: now, count: 0 };
+    vaultLoginAttempts.set(key, attempt);
+  }
+  if (attempt.count >= LOGIN_MAX_ATTEMPTS) {
+    return json({ error: 'too many login attempts' }, 429, {
+      'Retry-After': String(Math.ceil((LOGIN_WINDOW_MS - (now - attempt.startedAt)) / 1000)),
+    });
+  }
+  const parsed = await readJson(request);
+  if (parsed.error) return parsed.error;
+  const password = parsed.body?.password;
+  if (
+    typeof password !== 'string' ||
+    password.length < 1 ||
+    password.length > 1024 ||
+    !auth.verifyPassword(password, VAULT_PASSWORD_HASH)
+  ) {
+    attempt.count++;
+    return json({ error: 'invalid credentials' }, 401);
+  }
+  vaultLoginAttempts.delete(key);
+  const headers = new Headers();
+  setCookie(headers, 'rollcall_vault_session', auth.signSession(VAULT_SESSION_SECRET), {
+    httpOnly: true,
+  });
+  return json({ unlocked: true }, 200, headers);
+}
+
+function vaultLock() {
+  const headers = new Headers();
+  setCookie(headers, 'rollcall_vault_session', '', { httpOnly: true, maxAge: 0 });
+  return json({ unlocked: false }, 200, headers);
+}
+
 function createHandler() {
   const tiktok = createTiktokRoutes({ ...tiktokRouteOptions(), routerFactory: createBunRouter });
   const media =
@@ -161,13 +220,27 @@ function createHandler() {
         response = await login(request, server);
       else if (routePath === '/api/auth/logout' && request.method === 'POST') {
         response = guarded(request) || logout();
+      } else if (routePath === '/api/vault/status' && isGet) {
+        response =
+          guarded(request) ||
+          json({ configured: VAULT_CONFIGURED, unlocked: Boolean(vaultAuthMethod(request)) });
+      } else if (routePath === '/api/vault/unlock' && request.method === 'POST') {
+        response = guarded(request) || (await vaultUnlock(request, server));
+      } else if (routePath === '/api/vault/lock' && request.method === 'POST') {
+        response = guarded(request) || vaultLock();
       } else if (routePath === '/tiktok' || routePath.startsWith('/tiktok/')) {
         response = guarded(request) || (await tiktok.dispatch(request, server, '/tiktok'));
       } else if (MEDIA_DIR && (routePath === '/api/media' || routePath.startsWith('/api/media/'))) {
         response = guarded(request) || (await media.dispatch(request, server, '/api/media'));
       } else if (MEDIA_DIR && routePath.startsWith('/media-files/')) {
+        // Mirrors server.js's requireVaultFileAuth — the static mount below
+        // is the one place that serves a vaulted file's raw bytes, so it's
+        // the one place a locked vault actually has to gate, not just the
+        // API's listing of what's vaulted.
+        const vaultItem = VAULT_CONFIGURED ? vaultStore.findByRel(vaultStore.relFromUrl(pathname) || '') : null;
         response =
           guarded(request) ||
+          (vaultItem && !vaultAuthMethod(request) ? json({ error: 'vault locked' }, 403) : null) ||
           (await staticResponse(MEDIA_DIR, pathname.slice('/media-files'.length))) ||
           notFound(request);
       } else if (MEDIA_DIR && ['GET', 'HEAD'].includes(request.method)) {
