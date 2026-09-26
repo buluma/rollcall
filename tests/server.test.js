@@ -824,13 +824,9 @@ describe('standalone server', () => {
     expect(unfiltered.body.files).toEqual([]);
     expect(unfiltered.body.vaultCounts).toEqual({ vaulted: 0, unvaulted: 0 });
 
-    expect(
-      (
-        await request(app)
-          .post('/api/vault/unlock')
-          .send({ password: 'wrong' })
-      ).status,
-    ).toBe(401);
+    expect((await request(app).post('/api/vault/unlock').send({ password: 'wrong' })).status).toBe(
+      401,
+    );
 
     const agent = request.agent(app);
     const unlock = await agent.post('/api/vault/unlock').send({ password: 'vault secret' });
