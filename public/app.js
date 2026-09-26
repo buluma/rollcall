@@ -12,10 +12,11 @@
 /* exported savedCollectionSelect, saveCollectionBtn, deleteCollectionBtn */
 /* exported mediaEmptyState, mediaTagListEl, mediaTagFilterEl */
 /* exported mediaCoverageFilterEl, mediaVaultFilterEl, mediaVaultSummaryEl, mediaDateIndicatorEl, mediaLoadMoreBtn */
+/* exported mediaTypeFilterEl, mediaTypeSummaryEl */
 /* exported mediaSelectToggle, mediaBulkBarEl, mediaBulkCountEl */
 /* exported lightboxFavoriteOptions, deleteMediaFile */
 /* exported photoSearchTerm, mediaView, mediaSort, mediaDensity */
-/* exported mediaTagFilter, mediaCoverageFilter, mediaVaultFilter */
+/* exported mediaTagFilter, mediaCoverageFilter, mediaVaultFilter, mediaTypeFilter */
 /* exported uploadMedia */
 /* exported toggleVaultTrash, restoreVaultItem */
 /* exported vaultTrashToggle */
@@ -101,6 +102,8 @@ const mediaTagFilterEl = document.getElementById('media-tag-filter');
 const mediaCoverageFilterEl = document.getElementById('media-coverage-filter');
 const mediaVaultFilterEl = document.getElementById('media-vault-filter');
 const mediaVaultSummaryEl = document.getElementById('media-vault-summary');
+const mediaTypeFilterEl = document.getElementById('media-type-filter');
+const mediaTypeSummaryEl = document.getElementById('media-type-summary');
 const mediaDateIndicatorEl = document.getElementById('media-date-indicator');
 const personsLoadMoreBtn = document.getElementById('persons-load-more');
 const mediaLoadMoreBtn = document.getElementById('media-load-more');
@@ -189,6 +192,7 @@ let mediaDensity = 'standard';
 let mediaTagFilter = null;
 let mediaCoverageFilter = null; // null | "faces" | "no-faces" | "unscanned" — see photos-tab.js's renderMediaCoverageFilterBar
 let mediaVaultFilter = null; // null | "vaulted" | "unvaulted" — see photos-tab.js
+let mediaTypeFilter = null; // null | "image" | "video" — see photos-tab.js
 let favoriteMediaFiles = [];
 let favSort = 'date-desc'; // "date-desc" | "date-asc" | "person"
 let favTypeFilter = null; // null | "image" | "video"
@@ -315,6 +319,7 @@ function saveBrowseState() {
     mediaTagFilter,
     mediaCoverageFilter,
     mediaVaultFilter,
+    mediaTypeFilter,
     mediaView,
     mediaSort,
     mediaDensity,
@@ -348,6 +353,9 @@ function restoreBrowseState() {
     : null;
   mediaVaultFilter = ['vaulted', 'unvaulted'].includes(state.mediaVaultFilter)
     ? state.mediaVaultFilter
+    : null;
+  mediaTypeFilter = ['image', 'video'].includes(state.mediaTypeFilter)
+    ? state.mediaTypeFilter
     : null;
   mediaView = ['date', 'grid'].includes(state.mediaView) ? state.mediaView : 'date';
   mediaViewSelect.value = mediaView;
