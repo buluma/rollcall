@@ -2,7 +2,7 @@
 
 /* global refreshUnknownPersons */
 
-/* global mediaLoadMoreBtn, photoSearchInput, mediaSortSelect, mediaDensitySelect */
+/* global mediaLoadMoreBtn, photoSearchInput, mediaViewSelect, mediaSortSelect, mediaDensitySelect */
 /* global savedCollectionSelect, saveCollectionBtn, deleteCollectionBtn */
 /* global mediaGrid, mediaEmptyState, mediaTagListEl, mediaTagFilterEl */
 /* global mediaCoverageFilterEl, mediaVaultFilterEl, mediaVaultSummaryEl, mediaDateIndicatorEl */
@@ -13,7 +13,7 @@
 /* global PAGE_SIZE, activeTab, saveBrowseState */
 /* global refreshCoverage, refreshFavMedia, refreshPersons */
 /* global toggleFav, favoriteUrls, lightboxFavoriteOptions, deleteMediaFile */
-/* global photoSearchTerm: writable, mediaSort: writable, mediaDensity: writable */
+/* global photoSearchTerm: writable, mediaView: writable, mediaSort: writable, mediaDensity: writable */
 /* global mediaTagFilter: writable, mediaCoverageFilter: writable, mediaVaultFilter: writable */
 /* exported setTagFilterTo, renderMediaVaultFilterBar, renderMediaVaultSummary */
 // setTagFilterTo has no caller inside this file — it exists only for
@@ -441,7 +441,7 @@ function buildMediaRows() {
     }
   };
   for (const file of mediaFiles) {
-    if (mediaSort !== 'name') {
+    if (mediaView !== 'grid' && mediaSort !== 'name') {
       const dayKey = mediaDayKey(file.createdAt);
       if (dayKey !== null && dayKey !== lastDayKey) {
         flush();
@@ -830,7 +830,7 @@ async function bulkFavoriteSelectedMedia() {
 // section), so scanning real elements the way this used to would go
 // stale mid-scroll.
 function updateMediaDateIndicator() {
-  if (activeTab !== 'photos' || mediaSort === 'name' || !mediaRows.length) {
+  if (activeTab !== 'photos' || mediaView === 'grid' || mediaSort === 'name' || !mediaRows.length) {
     mediaDateIndicatorEl.hidden = true;
     return;
   }
@@ -925,6 +925,13 @@ photoSearchInput.addEventListener('input', (e) => {
   saveBrowseState();
   clearTimeout(photoSearchDebounce);
   photoSearchDebounce = setTimeout(() => refreshMedia(true), 300);
+});
+mediaViewSelect.addEventListener('change', () => {
+  mediaView = mediaViewSelect.value;
+  mediaRowHeights = [];
+  mediaRowKeys = [];
+  saveBrowseState();
+  renderMedia();
 });
 mediaSortSelect.addEventListener('change', () => {
   mediaSort = mediaSortSelect.value;

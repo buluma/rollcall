@@ -136,6 +136,21 @@ function makeElement(id, tagName) {
       });
       el.children.push(...nodes);
     },
+    // Real Node.insertBefore semantics: a falsy referenceNode appends at
+    // the end, same as passing null in a real DOM — photos-tab.js's
+    // virtualized grid relies on that fallback (mountMediaRow's
+    // insertBefore defaults to the bottom spacer, but a row with no
+    // higher-indexed mounted neighbor yet resolves to `undefined` there).
+    insertBefore(node, referenceNode) {
+      node.parentNode = el;
+      if (!referenceNode) {
+        el.children.push(node);
+        return node;
+      }
+      const index = el.children.indexOf(referenceNode);
+      el.children.splice(index === -1 ? el.children.length : index, 0, node);
+      return node;
+    },
     prepend(...nodes) {
       nodes.forEach((node) => {
         if (node && typeof node === 'object') node.parentNode = el;
@@ -193,6 +208,18 @@ function makeElement(id, tagName) {
     },
     focus() {},
     scrollIntoView() {},
+    // Zero-rect is enough for photos-tab.js's virtualized grid — its scroll
+    // math only needs `top` to exist (added to window.scrollY, which stays
+    // 0 unless a test sets it), not a real measured layout.
+    getBoundingClientRect() {
+      return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 };
+    },
+    // Direct-child membership only (this stub tree never nests deeper than
+    // one level in practice) — enough for ensureMediaSpacers()'s
+    // already-attached check.
+    contains(node) {
+      return el.children.includes(node);
+    },
   };
   // Just enough <video> surface for lightbox.js's play/pause dispatch
   // (Space/k) and its 'ended'-driven auto-advance — not a real media
