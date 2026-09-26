@@ -624,6 +624,52 @@ describe('GET /api/media/media-list ?coverage= filter', () => {
   });
 });
 
+describe('GET /api/media/media-list ?type= filter', () => {
+  let tmpDir;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-media-type-'));
+  });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  function buildTypeApp() {
+    return buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => {
+        out.push({ url: '/media-files/photo1.jpg', type: 'image' });
+        out.push({ url: '/media-files/photo2.jpg', type: 'image' });
+        out.push({ url: '/media-files/clip.mp4', type: 'video' });
+      },
+    });
+  }
+
+  test.each([
+    ['image', ['/media-files/photo1.jpg', '/media-files/photo2.jpg']],
+    ['video', ['/media-files/clip.mp4']],
+  ])('type=%s matches exactly the expected files', async (type, expected) => {
+    const res = await request(buildTypeApp()).get(`/api/media/media-list?type=${type}`);
+    expect(res.status).toBe(200);
+    expect(res.body.files.map((f) => f.url)).toEqual(expected);
+  });
+
+  test('typeCounts reflects the full result set regardless of the active type filter', async () => {
+    const res = await request(buildTypeApp()).get('/api/media/media-list?type=video');
+    expect(res.status).toBe(200);
+    expect(res.body.typeCounts).toEqual({ image: 2, video: 1 });
+  });
+
+  test('400s on an unrecognized type value', async () => {
+    const res = await request(buildTypeApp()).get('/api/media/media-list?type=bogus');
+    expect(res.status).toBe(400);
+  });
+
+  test('400s when type is repeated as an array', async () => {
+    const res = await request(buildTypeApp()).get('/api/media/media-list?type=image&type=video');
+    expect(res.status).toBe(400);
+  });
+});
+
 describe('GET /api/media/media-faces', () => {
   function buildFacesApp() {
     return buildApp(jest.fn(), {

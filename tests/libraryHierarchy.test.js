@@ -142,4 +142,36 @@ describe('Library hierarchy (P1)', () => {
     expect(elements['media-vault-filter'].children[1].getAttribute('aria-pressed')).toBe('true');
     expect(elements['media-vault-filter'].children[0].getAttribute('aria-pressed')).toBe('false');
   });
+
+  test('shows photo/video counts and filters the Library by type', async () => {
+    const urls = [];
+    const { sandbox, elements } = buildDomSandbox('index.html', {
+      fetch: (url) => {
+        urls.push(url);
+        let body = {};
+        if (url.startsWith('/api/media/media-list')) {
+          body = {
+            files: [],
+            total: 0,
+            typeCounts: { image: 5, video: 3 },
+          };
+        } else if (url === '/api/media/tags') body = { tags: [] };
+        else if (url === '/api/media/face-coverage') body = { indexed: [], detected: [] };
+        return Promise.resolve({ ok: true, status: 200, json: async () => body });
+      },
+    });
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
+
+    sandbox.renderMediaTypeSummary({ image: 5, video: 3 });
+    sandbox.renderMediaTypeFilterBar();
+    expect(elements['media-type-summary'].textContent).toBe('5 photos · 3 videos');
+    expect(elements['media-type-filter'].children).toHaveLength(3);
+    expect(elements['media-type-filter'].children[0].getAttribute('aria-pressed')).toBe('true');
+
+    elements['media-type-filter'].children[1].onclick();
+    await flush();
+    expect(urls.some((url) => url.includes('type=image'))).toBe(true);
+    expect(elements['media-type-filter'].children[1].getAttribute('aria-pressed')).toBe('true');
+    expect(elements['media-type-filter'].children[0].getAttribute('aria-pressed')).toBe('false');
+  });
 });

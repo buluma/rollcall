@@ -6,6 +6,7 @@
 /* global savedCollectionSelect, saveCollectionBtn, deleteCollectionBtn */
 /* global mediaGrid, mediaEmptyState, mediaTagListEl, mediaTagFilterEl */
 /* global mediaCoverageFilterEl, mediaVaultFilterEl, mediaVaultSummaryEl, mediaDateIndicatorEl */
+/* global mediaTypeFilterEl, mediaTypeSummaryEl */
 /* global mediaSelectToggle, mediaBulkBarEl, mediaBulkCountEl */
 /* global mediaBulkFavoriteBtn, mediaBulkVaultBtn, mediaBulkDeleteBtn */
 /* global fetchJson, showToast, renderGridSkeleton, clearGridSkeleton */
@@ -15,7 +16,9 @@
 /* global toggleFav, favoriteUrls, lightboxFavoriteOptions, deleteMediaFile */
 /* global photoSearchTerm: writable, mediaView: writable, mediaSort: writable, mediaDensity: writable */
 /* global mediaTagFilter: writable, mediaCoverageFilter: writable, mediaVaultFilter: writable */
+/* global mediaTypeFilter: writable */
 /* exported setTagFilterTo, renderMediaVaultFilterBar, renderMediaVaultSummary */
+/* exported renderMediaTypeFilterBar, renderMediaTypeSummary */
 // setTagFilterTo has no caller inside this file — it exists only for
 // command-palette.js's window.setTagFilterTo(), unlike switchTab/
 // setTagFilter above it (also consumed externally, but not exclusively —
@@ -41,6 +44,7 @@ function collectionFilters() {
     tag: mediaTagFilter,
     coverage: mediaCoverageFilter,
     vault: mediaVaultFilter,
+    type: mediaTypeFilter,
     sort: mediaSort,
   };
 }
@@ -116,6 +120,7 @@ function applySavedCollection() {
   mediaTagFilter = filters.tag || null;
   mediaCoverageFilter = filters.coverage || null;
   mediaVaultFilter = ['vaulted', 'unvaulted'].includes(filters.vault) ? filters.vault : null;
+  mediaTypeFilter = ['image', 'video'].includes(filters.type) ? filters.type : null;
   mediaSort = ['date-desc', 'date-asc', 'name'].includes(filters.sort) ? filters.sort : 'date-desc';
   mediaSortSelect.value = mediaSort;
   saveBrowseState();
@@ -134,15 +139,17 @@ async function refreshMedia(reset = true) {
       ? `&coverage=${encodeURIComponent(mediaCoverageFilter)}`
       : '';
     const vaultParam = mediaVaultFilter ? `&vault=${encodeURIComponent(mediaVaultFilter)}` : '';
+    const typeParam = mediaTypeFilter ? `&type=${encodeURIComponent(mediaTypeFilter)}` : '';
     const sortParam = mediaSort === 'date-desc' ? '' : `&sort=${encodeURIComponent(mediaSort)}`;
     const data = await fetchJson(
-      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${tagParam}${coverageParam}${vaultParam}${sortParam}`,
+      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${tagParam}${coverageParam}${vaultParam}${typeParam}${sortParam}`,
     );
     if (requestId !== mediaRequestId) return;
     mediaFiles = reset ? data.files || [] : mediaFiles.concat(data.files || []);
     mediaOffset = offset + (data.files || []).length;
     mediaTotal = typeof data.total === 'number' ? data.total : mediaFiles.length;
     renderMediaVaultSummary(data.vaultCounts);
+    renderMediaTypeSummary(data.typeCounts);
     if (reset) await refreshMediaTags();
     renderMedia();
   } catch (err) {
@@ -659,9 +666,11 @@ function renderMedia() {
     ? `No media matches ${mediaTagFilter}.`
     : mediaVaultFilter
       ? `No ${mediaVaultFilter} media matches the current filters.`
-      : mediaCoverageFilter
-        ? 'No media matches the selected coverage filter.'
-        : 'No media files yet — download something or drop files into ROLLCALL_MEDIA_DIR.';
+      : mediaTypeFilter
+        ? `No ${mediaTypeFilter === 'image' ? 'photos' : 'videos'} match the current filters.`
+        : mediaCoverageFilter
+          ? 'No media matches the selected coverage filter.'
+          : 'No media files yet — download something or drop files into ROLLCALL_MEDIA_DIR.';
 
   buildMediaRows();
   renderVisibleMediaRows(true);
@@ -672,6 +681,7 @@ function renderMedia() {
   renderMediaTagFilterBar();
   renderMediaCoverageFilterBar();
   renderMediaVaultFilterBar();
+  renderMediaTypeFilterBar();
   updateMediaBulkBar();
 }
 
@@ -703,6 +713,37 @@ function renderMediaVaultFilterBar() {
       refreshMedia(true);
     };
     mediaVaultFilterEl.appendChild(chip);
+  }
+}
+
+const MEDIA_TYPE_OPTIONS = [
+  { value: null, label: 'All types' },
+  { value: 'image', label: 'Photos' },
+  { value: 'video', label: 'Videos' },
+];
+
+function renderMediaTypeSummary(counts = {}) {
+  const image = Number.isFinite(counts.image) ? counts.image : 0;
+  const video = Number.isFinite(counts.video) ? counts.video : 0;
+  mediaTypeSummaryEl.textContent = `${image} photos · ${video} videos`;
+}
+
+function renderMediaTypeFilterBar() {
+  mediaTypeFilterEl.innerHTML = '';
+  for (const { value, label } of MEDIA_TYPE_OPTIONS) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'tag-chip' + (value === mediaTypeFilter ? ' active' : '');
+    chip.setAttribute('aria-pressed', String(value === mediaTypeFilter));
+    chip.textContent = label;
+    chip.onclick = () => {
+      if (mediaTypeFilter === value) return;
+      mediaTypeFilter = value;
+      saveBrowseState();
+      renderMediaTypeFilterBar();
+      refreshMedia(true);
+    };
+    mediaTypeFilterEl.appendChild(chip);
   }
 }
 
