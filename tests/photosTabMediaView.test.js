@@ -43,7 +43,11 @@ describe('Library tab media-view layout (Date vs Grid)', () => {
     const dayA = 1790000000; // two files, same day
     const dayB = 1789900000; // one file, an earlier day
     resolveFetch(MEDIA_LIST_URL, {
-      files: [file('/media-files/a1.jpg', dayA), file('/media-files/a2.jpg', dayA), file('/media-files/b1.jpg', dayB)],
+      files: [
+        file('/media-files/a1.jpg', dayA),
+        file('/media-files/a2.jpg', dayA),
+        file('/media-files/b1.jpg', dayB),
+      ],
       total: 3,
       vaultCounts: { vaulted: 0, unvaulted: 3 },
     });
