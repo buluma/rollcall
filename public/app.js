@@ -14,7 +14,7 @@
 /* exported mediaCoverageFilterEl, mediaVaultFilterEl, mediaVaultSummaryEl, mediaDateIndicatorEl, mediaLoadMoreBtn */
 /* exported mediaSelectToggle, mediaBulkBarEl, mediaBulkCountEl */
 /* exported lightboxFavoriteOptions, deleteMediaFile */
-/* exported photoSearchTerm, mediaSort, mediaDensity */
+/* exported photoSearchTerm, mediaView, mediaSort, mediaDensity */
 /* exported mediaTagFilter, mediaCoverageFilter, mediaVaultFilter */
 /* exported uploadMedia */
 /* exported toggleVaultTrash, restoreVaultItem */
@@ -105,6 +105,7 @@ const mediaDateIndicatorEl = document.getElementById('media-date-indicator');
 const personsLoadMoreBtn = document.getElementById('persons-load-more');
 const mediaLoadMoreBtn = document.getElementById('media-load-more');
 const photoSearchInput = document.getElementById('photo-search');
+const mediaViewSelect = document.getElementById('media-view');
 const mediaSortSelect = document.getElementById('media-sort');
 const mediaDensitySelect = document.getElementById('media-density');
 const savedCollectionSelect = document.getElementById('saved-collection');
@@ -174,7 +175,7 @@ let allPersonNames = [];
 let searchTerm = '';
 let searchDebounce = null;
 let favoriteUrls = new Set();
-// photoSearchTerm/mediaSort/mediaDensity/mediaTagFilter/mediaCoverageFilter
+// photoSearchTerm/mediaView/mediaSort/mediaDensity/mediaTagFilter/mediaCoverageFilter
 // stay declared here rather than in photos-tab.js (which owns the rest of
 // the Photos/Library tab's state and rendering) because restoreBrowseState()
 // below writes to them synchronously during init()'s pre-first-await
@@ -182,6 +183,7 @@ let favoriteUrls = new Set();
 // this script tag so far, not photos-tab.js's (script tags execute in
 // document order), so a declaration living there wouldn't exist yet.
 let photoSearchTerm = '';
+let mediaView = 'date';
 let mediaSort = 'date-desc';
 let mediaDensity = 'standard';
 let mediaTagFilter = null;
@@ -313,6 +315,7 @@ function saveBrowseState() {
     mediaTagFilter,
     mediaCoverageFilter,
     mediaVaultFilter,
+    mediaView,
     mediaSort,
     mediaDensity,
     favSort,
@@ -346,6 +349,8 @@ function restoreBrowseState() {
   mediaVaultFilter = ['vaulted', 'unvaulted'].includes(state.mediaVaultFilter)
     ? state.mediaVaultFilter
     : null;
+  mediaView = ['date', 'grid'].includes(state.mediaView) ? state.mediaView : 'date';
+  mediaViewSelect.value = mediaView;
   mediaSort = ['date-desc', 'date-asc', 'name'].includes(state.mediaSort)
     ? state.mediaSort
     : 'date-desc';
