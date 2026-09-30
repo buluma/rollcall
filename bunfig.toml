@@ -4,6 +4,8 @@ coverageThreshold = { functions = 0.6, lines = 0.6 }
 coveragePathIgnorePatterns = [
   "scripts/bun-jest-compat.js",
   "lib/bunRouter.js",
+  # Extracted runtime adapter: its contracts are exercised in child servers.
+  "lib/httpTransport.js",
   "lib/dedupScanner.js",
   "lib/faceIndexer.js",
   "lib/faceRoutes.js",
