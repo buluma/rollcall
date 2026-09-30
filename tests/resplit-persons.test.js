@@ -134,10 +134,21 @@ describe('scripts/resplit-persons.js', () => {
     const Database = isBun ? require('bun:sqlite').Database : require('better-sqlite3');
     const db = new Database(path.join(dataDir, 'rollcall.sqlite'), { readonly: true });
     try {
-      const row = db
-        .prepare('SELECT value FROM json_store WHERE namespace = ? AND key = ?')
-        .get('face-index', 'default');
-      return JSON.parse(row.value);
+      const metadata = db.prepare('SELECT value FROM rollcall_index_metadata WHERE id = 1').get();
+      const index = JSON.parse(metadata.value);
+      for (const field of [
+        'faces',
+        'persons',
+        'favorites',
+        'favoritePersons',
+        'savedCollections',
+      ]) {
+        index[field] = db
+          .prepare(`SELECT value FROM rollcall_index_${field} ORDER BY ordinal`)
+          .all()
+          .map((row) => JSON.parse(row.value));
+      }
+      return index;
     } finally {
       db.close();
     }

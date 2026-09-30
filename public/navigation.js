@@ -1,17 +1,7 @@
 'use strict';
 
-/* global sidebarItems, switchTab, closeMobileSidebarDrawer */
 /* global searchInput, photoSearchInput, albumSearchInput, addMediaDialog */
 /* global closeAddMediaDialog, isTypingTarget, activeTab */
-
-sidebarItems.forEach((item) => {
-  item.addEventListener('click', () => {
-    switchTab(item.dataset.tab);
-    // On mobile the sidebar is a drawer, not an in-flow column. Close it
-    // after navigation so it does not cover the newly selected content.
-    closeMobileSidebarDrawer();
-  });
-});
 
 const tabSearchInputs = {
   people: searchInput,

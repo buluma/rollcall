@@ -2,7 +2,7 @@
   "name": "@buluma/rollcall",
   "version": "0.1.0",
   "packageManager": "bun@1.4.2",
-  "description": "Rollcall — face detection, embedding, and person-clustering library backed by an external ArcFace sidecar (tgdl-faces contract). Extracted from MessageForge's people-grouping feature.",
+  "description": "Rollcall \u2014 face detection, embedding, and person-clustering library backed by an external ArcFace sidecar (tgdl-faces contract). Extracted from MessageForge's people-grouping feature.",
   "main": "index.js",
   "scripts": {
     "start": "bun server.js",
@@ -14,7 +14,10 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "prepare": "if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then lefthook install; fi"
+    "prepare": "if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then lefthook install; fi",
+    "sidebar:sync": "bun scripts/sync-sidebar.js",
+    "sidebar:check": "bun scripts/sync-sidebar.js --check",
+    "test:node": "node --test scripts/node-server.test.js"
   },
   "engines": {
     "node": ">=20.9.0"

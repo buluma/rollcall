@@ -75,3 +75,37 @@ curl -i -H 'X-Indexer-Token: replace-me' \
 The first response should be `200` once the media directory and sidecar are
 available. With token auth enabled, the second should be `401` and the third
 should be `200`.
+
+## Face-index table migration and recovery
+
+The face index keeps its existing snapshot API, but faces, people, media
+favorites, person favorites, and saved collections now live in separate
+`rollcall_index_*` tables. A transaction migrates an existing SQLite JSON
+snapshot on its first read. The original `json_store` row is retained as a
+pre-migration recovery copy; older JSON imports retain their `.migrated` file.
+Only changed entity rows are updated, and failed writes roll back together.
+
+Back up `rollcall.sqlite` with SQLite's backup API before deploying this storage
+change. Include the media and crop directories as described above. The retained
+snapshot is a recovery aid, not a live mirror: do not downgrade the server and
+expect it to see changes made after migration. Restore a consistent pre-migration
+backup to roll back, or export the current snapshot through
+`sqliteStore.get('face-index')` before planning a downgrade.
+
+Unreadable or corrupt storage raises `StorageError` instead of returning an empty
+library. A failed read blocks subsequent writes and removals for that namespace
+for the lifetime of the process. `/health` reports `checks.storage: false` after
+such a failure. Stop the writer, back up the affected database, repair or restore
+it, then restart and verify health. Do not clear storage to dismiss the error.
+
+## Shared sidebar changes
+
+Edit `public/sidebar.html` and `public/auth-dialog.html`, then run
+`bun run sidebar:sync` to update both standalone pages. `bun run sidebar:check`
+fails if the generated sections drift. `public/sidebar.js` owns navigation,
+authentication controls, queue counts, status polling, and polling cleanup.
+
+CI runs the Node/Express HTTP contract under Node 20, 22, and 24. A separate Bun
+job runs the full suite, cross-runtime parity checks, and coverage; browser smoke
+checks exercise badges, authentication controls, status, and navigation on both
+pages.

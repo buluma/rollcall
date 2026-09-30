@@ -28,7 +28,6 @@ const sharedBrowserGlobals = {
   isTypingTarget: 'readonly',
   showToast: 'readonly',
   updateSidebarJobsIndicator: 'readonly',
-  startSidebarJobsPolling: 'readonly',
   closeMobileSidebarDrawer: 'readonly',
   partitionBatchDeleteResult: 'readonly',
 };
