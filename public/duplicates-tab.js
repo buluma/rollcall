@@ -1,6 +1,6 @@
 'use strict';
 
-/* global refreshUnknownPersons */
+/* global refreshUnknownPersons, formatBytes */
 
 /* global dupScanBtn, dupScanStatusEl, dupBulkDeleteBtn */
 /* global wireHoverPlay, fetchJson, partitionBatchDeleteResult, showToast */
@@ -34,6 +34,9 @@ function renderDuplicateScanSummary(data) {
   const skipped = Number(data.skipped) || 0;
   const skippedCopy = skipped ? ` ${skipped} could not be checked.` : '';
   dupScanStatusEl.textContent = `Checked ${data.total} files, found ${dupGroups.length} possible duplicate group${dupGroups.length === 1 ? '' : 's'}.${skippedCopy}`;
+  if (typeof data.cached === 'number') {
+    dupScanStatusEl.textContent += ` ${data.cached} cached, ${data.newlyHashed || 0} newly hashed. ${formatBytes(data.recoverableBytes || 0)} recoverable.`;
+  }
   dupScanStatusEl.title =
     skipped && Array.isArray(data.failedUrls) ? data.failedUrls.join('\n') : '';
 }
@@ -170,7 +173,11 @@ function updateDupBulkBar() {
   }
   const n = dupSelectedUrls.size;
   dupBulkBarEl.hidden = n === 0;
-  dupBulkCountEl.textContent = `${n} selected`;
+  const selectedBytes = dupGroups
+    .flatMap((group) => group.files)
+    .filter((file) => dupSelectedUrls.has(file.url))
+    .reduce((bytes, file) => bytes + (file.size || 0), 0);
+  dupBulkCountEl.textContent = `${n} selected${selectedBytes ? ` · ${formatBytes(selectedBytes)}` : ''}`;
 }
 
 function applyDuplicateScanState(data) {
@@ -183,6 +190,9 @@ function applyDuplicateScanState(data) {
     const processed = Number(data.processed) || 0;
     const total = Number(data.total) || 0;
     dupScanStatusEl.textContent = `Scanning ${processed}/${total}…`;
+    if (typeof data.cached === 'number') {
+      dupScanStatusEl.textContent += ` ${data.cached} cached, ${data.newlyHashed || 0} newly hashed, ${data.failed || 0} failed.`;
+    }
     renderDuplicates();
     dupPollTimer = setTimeout(loadDuplicateScanStatus, 750);
     return;

@@ -461,6 +461,7 @@ button:disabled {
   color: var(--text);
 }
 
+#media-date-filter,
 #download-quality,
 #persons-sort,
 #fav-sort,
