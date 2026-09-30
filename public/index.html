@@ -395,6 +395,31 @@
             </div>
             <button id="maintenance-refresh-btn" type="button">Refresh status</button>
           </section>
+          <section class="maintenance-tools">
+            <h3>Library reconciliation</h3>
+            <p>
+              Compare files on disk with indexed records. Repair removes references to missing
+              files; media files and import metadata are preserved.
+            </p>
+            <button id="reconcile-inspect" type="button">Inspect library</button>
+            <button id="reconcile-repair" type="button" disabled>Repair missing references</button>
+            <button id="reconcile-index" type="button" disabled>Index unindexed files</button>
+            <div id="reconcile-report" aria-live="polite"></div>
+            <h3>Similar shots</h3>
+            <p>
+              Visual suggestions for manual comparison. Videos use one representative frame. These
+              are not exact duplicates.
+            </p>
+            <label for="similar-threshold">Similarity tolerance</label>
+            <select id="similar-threshold">
+              <option value="3">Strict</option>
+              <option value="6" selected>Balanced</option>
+              <option value="10">Loose</option>
+            </select>
+            <button id="similar-scan" type="button">Scan similar shots</button>
+            <p id="similar-status" role="status"></p>
+            <div id="similar-groups"></div>
+          </section>
           <section id="maintenance-jobs" class="duplicate-suggestions" aria-live="polite"></section>
           <section class="review-unknown-section">
             <h3>Suggested external schedule</h3>
