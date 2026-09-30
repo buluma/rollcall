@@ -1,6 +1,7 @@
 'use strict';
 
 /* global searchInput, hideSinglesCheckbox, favoritesOnlyCheckbox, personsSortSelect */
+/* global personsDateFilterSelect */
 /* global personsLoadMoreBtn, saveBrowseState, refreshPersons */
 /* global searchTerm: writable, searchDebounce: writable */
 /* exported searchTerm, searchDebounce */
@@ -37,3 +38,8 @@ const personsLoadMoreObserver = new IntersectionObserver(
   { rootMargin: '400px' },
 );
 personsLoadMoreObserver.observe(personsLoadMoreBtn);
+
+personsDateFilterSelect.addEventListener('change', () => {
+  saveBrowseState();
+  refreshPersons(true);
+});

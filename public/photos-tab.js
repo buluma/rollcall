@@ -1,6 +1,6 @@
 'use strict';
 
-/* global refreshUnknownPersons */
+/* global refreshUnknownPersons, mediaDateFilterSelect */
 
 /* global mediaLoadMoreBtn, photoSearchInput, mediaViewSelect, mediaSortSelect, mediaDensitySelect */
 /* global savedCollectionSelect, saveCollectionBtn, deleteCollectionBtn */
@@ -92,6 +92,7 @@ function collectionFilters() {
     vault: mediaVaultFilter,
     type: mediaTypeFilter,
     sort: mediaSort,
+    date: mediaDateFilterSelect.value,
   };
 }
 
@@ -169,6 +170,9 @@ function applySavedCollection() {
   mediaTypeFilter = ['image', 'video'].includes(filters.type) ? filters.type : null;
   mediaSort = ['date-desc', 'date-asc', 'name'].includes(filters.sort) ? filters.sort : 'date-desc';
   mediaSortSelect.value = mediaSort;
+  mediaDateFilterSelect.value = ['today', 'week', 'month', 'older'].includes(filters.date)
+    ? filters.date
+    : '';
   saveBrowseState();
   refreshMedia(true);
 }
@@ -201,11 +205,14 @@ async function refreshMedia(reset = true) {
     const coverageParam = mediaCoverageFilter
       ? `&coverage=${encodeURIComponent(mediaCoverageFilter)}`
       : '';
+    const dateParam = mediaDateFilterSelect.value
+      ? `&date=${mediaDateFilterSelect.value}${mediaDateFilterSelect.value === 'today' ? `&dateOffset=${new Date().getTimezoneOffset()}` : ''}`
+      : '';
     const vaultParam = mediaVaultFilter ? `&vault=${encodeURIComponent(mediaVaultFilter)}` : '';
     const typeParam = mediaTypeFilter ? `&type=${encodeURIComponent(mediaTypeFilter)}` : '';
     const sortParam = mediaSort === 'date-desc' ? '' : `&sort=${encodeURIComponent(mediaSort)}`;
     const data = await fetchJson(
-      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${tagParam}${coverageParam}${vaultParam}${typeParam}${sortParam}`,
+      `/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${tagParam}${coverageParam}${vaultParam}${typeParam}${sortParam}${dateParam}`,
     );
     if (requestId !== mediaRequestId) return;
     mediaFiles = reset ? data.files || [] : mediaFiles.concat(data.files || []);
@@ -1048,3 +1055,8 @@ vaultLockBtn.addEventListener('click', async () => {
 });
 
 loadSavedCollections();
+
+mediaDateFilterSelect.addEventListener('change', () => {
+  saveBrowseState();
+  refreshMedia(true);
+});

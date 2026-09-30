@@ -266,6 +266,13 @@
               <option value="latest">Sort: latest media</option>
               <option value="">Sort: default</option>
             </select>
+            <select id="persons-date-filter" aria-label="Filter persons by date">
+              <option value="" selected>Any date</option>
+              <option value="today">Today</option>
+              <option value="week">Last 7 days</option>
+              <option value="month">Last 30 days</option>
+              <option value="older">Older</option>
+            </select>
           </section>
           <section id="persons-grid" class="persons-grid"></section>
           <p id="empty-state" class="empty-state" hidden>
@@ -392,6 +399,13 @@
                   <option value="date-desc" selected>Newest first</option>
                   <option value="date-asc">Oldest first</option>
                   <option value="name">Filename A–Z</option>
+                </select>
+                <select id="media-date-filter" aria-label="Filter media by date">
+                  <option value="" selected>Any date</option>
+                  <option value="today">Today</option>
+                  <option value="week">Last 7 days</option>
+                  <option value="month">Last 30 days</option>
+                  <option value="older">Older</option>
                 </select>
                 <select id="media-density" aria-label="Library grid density">
                   <option value="compact">Compact</option>
