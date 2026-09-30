@@ -212,3 +212,18 @@ recoverable bytes assuming one copy is kept per exact duplicate group, and
 the selection bar shows the bytes selected for deletion. Legacy caches are
 upgraded once to add size and change-time signatures; older completed reports
 are invalidated and replaced by a new scan. Scans remain user-triggered.
+
+## Import provenance
+
+New uploads and downloads record arrival time separately from the original
+media creation date, plus import method and a shared batch ID. Downloads retain
+the source URL/account; uploads retain the original filename. Profile and
+favorites runs include the batch ID in their history. Metadata refreshes and
+repeat import hooks preserve the original import event.
+
+The first complete filesystem scan establishes a baseline with unknown arrival
+dates for legacy media. Later filesystem additions record first discovery time,
+which is explicitly labeled in media details and is not a claim about when the
+file was copied. Partial or unreadable directory scans do not establish a
+baseline. Import details appear in the lightbox metadata panel on both pages.
+The media-meta discovery-state key persists baseline initialization in SQLite.

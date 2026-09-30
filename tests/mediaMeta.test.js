@@ -206,4 +206,50 @@ describe('mediaMeta writes the SQLite store durably', () => {
     mediaMeta.setMediaMeta('clip.mp4', { author: 'Alice' });
     expect(mediaMeta.getAllMediaMeta()).toEqual({ 'clip.mp4': { author: 'Alice' } });
   });
+  test('records arrival independently of the media date and preserves it through refresh', () => {
+    const meta = require('../lib/mediaMeta');
+    meta.setMediaMeta('new.mp4', { createdAt: 100 });
+    const original = meta.recordImport('new.mp4', {
+      method: 'download',
+      arrivedAt: 200,
+      importJobId: 'batch-1',
+      sourceUrl: 'https://www.tiktok.com/@alice/video/123',
+      sourceAccount: '@alice',
+    });
+    meta.setMediaMeta('new.mp4', { description: 'refreshed' });
+    meta.recordImport('new.mp4', { method: 'download', arrivedAt: 300, importJobId: 'batch-2' });
+    expect(meta.getMediaMeta('new.mp4').createdAt).toBe(100);
+    expect(meta.getMediaMeta('new.mp4').provenance).toEqual(original);
+    expect(meta.applyMediaMeta({}, meta.getMediaMeta('new.mp4')).provenance).toEqual(original);
+  });
+
+  test('establishes an unknown legacy baseline and timestamps only subsequent discovery', () => {
+    const meta = require('../lib/mediaMeta');
+    meta.setMediaMeta('legacy.mp4', { createdAt: 100, sourceUrl: 'https://example.test/post' });
+    const baseline = meta.recordDiscoveredMedia(['legacy.mp4']);
+    expect(baseline['legacy.mp4'].provenance).toMatchObject({
+      arrivedAt: null,
+      arrivalBasis: 'unknown',
+      method: 'download',
+    });
+    const discovered = meta.recordDiscoveredMedia(['legacy.mp4', 'new.jpg']);
+    expect(discovered['legacy.mp4'].provenance.arrivedAt).toBeNull();
+    expect(discovered['new.jpg'].provenance).toMatchObject({
+      method: 'filesystem',
+      arrivalBasis: 'discovered',
+    });
+    expect(discovered['new.jpg'].provenance.arrivedAt).toBeGreaterThan(0);
+    const imported = meta.recordImport('new.jpg', {
+      method: 'upload',
+      arrivedAt: 400,
+      importJobId: 'upload-1',
+      originalName: 'Photo.jpg',
+    });
+    expect(imported).toMatchObject({
+      method: 'upload',
+      arrivedAt: 400,
+      arrivalBasis: 'imported',
+      originalName: 'Photo.jpg',
+    });
+  });
 });

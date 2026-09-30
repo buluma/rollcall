@@ -668,6 +668,41 @@
       metaPanel.appendChild(link);
     }
 
+    const provenance = file.provenance || {};
+    const origin = document.createElement('section');
+    origin.className = 'lightbox-meta-provenance';
+    const originHeading = document.createElement('div');
+    originHeading.className = 'lightbox-meta-heading';
+    originHeading.textContent = 'Import details';
+    origin.appendChild(originHeading);
+    const rows = [
+      [
+        'Arrival',
+        provenance.arrivedAt
+          ? `${new Date(provenance.arrivedAt * 1000).toLocaleString()}${provenance.arrivalBasis === 'discovered' ? ' (first discovered)' : ''}`
+          : 'Arrival date unknown',
+      ],
+      [
+        'Method',
+        { upload: 'Upload', download: 'Download', filesystem: 'Filesystem discovery' }[
+          provenance.method
+        ] || 'Unknown',
+      ],
+      ['Source account', provenance.sourceAccount],
+      ['Original filename', provenance.originalName || file.originalName],
+      ['Import ID', provenance.importJobId],
+    ];
+    for (const [label, value] of rows) {
+      if (!value) continue;
+      const row = document.createElement('div');
+      row.textContent =
+        label === 'Arrival' && !provenance.arrivedAt
+          ? 'Arrival date unknown'
+          : `${label}: ${value}`;
+      origin.appendChild(row);
+    }
+    metaPanel.appendChild(origin);
+
     const facesWrap = document.createElement('div');
     facesWrap.className = 'lightbox-meta-faces';
     metaPanel.appendChild(facesWrap);

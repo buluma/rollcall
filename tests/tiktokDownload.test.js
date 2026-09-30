@@ -17,6 +17,7 @@ jest.mock('../lib/resilientDownloader', () => ({ downloadToFile: jest.fn() }));
 jest.mock('../lib/mediaMeta', () => ({
   downloadThumb: jest.fn(async () => null),
   setMediaMeta: jest.fn(),
+  recordImport: jest.fn(),
 }));
 
 const tiktokClient = require('../lib/tiktokClient');

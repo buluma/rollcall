@@ -15,6 +15,7 @@ jest.mock('../lib/tiktokProfileScraper', () => ({}));
 jest.mock('../lib/mediaMeta', () => ({
   downloadThumb: jest.fn(async () => null),
   setMediaMeta: jest.fn(),
+  recordImport: jest.fn(),
 }));
 const { createBunRouter } = require('../lib/bunRouter');
 const { createTiktokRoutes } = require('../lib/tiktokRoutes');
