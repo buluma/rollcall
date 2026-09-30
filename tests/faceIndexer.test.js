@@ -1116,7 +1116,8 @@ describe('rebuildPersons respects a pinned face across a real rescan', () => {
     // fPinned's pin followed it to personTarget — it never reached the
     // clusterer at all, same as before the merge.
     expect(clusterFacesCallArg.some((f) => f.id === 'fPinned')).toBe(false);
-    expect(clusterFacesCallArg).toHaveLength(2); // fTarget + the new face
+    expect(clusterFacesCallArg.some((f) => f.id === 'fTarget')).toBe(false);
+    expect(clusterFacesCallArg).toHaveLength(1); // only the new face; both merged clusters are pinned
 
     const target = faceIndexer.getPersons().find((p) => p.id === 'personTarget');
     expect(target).toBeDefined();
