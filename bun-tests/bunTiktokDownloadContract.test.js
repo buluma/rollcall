@@ -21,6 +21,7 @@ const clientMock = {
 const mediaMetaMock = {
   downloadThumb: mock(async () => null),
   setMediaMeta: mock(),
+  recordImport: mock(),
 };
 mock.module(require.resolve('../lib/tiktokClient'), () => clientMock);
 mock.module(require.resolve('../lib/tiktokProfileScraper'), () => ({}));

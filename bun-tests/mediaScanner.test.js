@@ -6,19 +6,42 @@ import process from 'node:process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { scanMediaDir, MEDIA_EXTS } from '../lib/mediaScanner.js';
+import { MEDIA_EXTS } from '../lib/mediaScanner.js';
+let scanMediaDir;
 
 const require = createRequire(import.meta.url);
 
 describe('mediaScanner.scanMediaDir', () => {
   let dir;
+  let dataDir;
+  let origEnv;
 
   beforeEach(() => {
+    origEnv = { ...process.env };
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-scanner-'));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-scanner-data-'));
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    for (const modulePath of [
+      '../lib/mediaScanner',
+      '../lib/mediaMeta',
+      '../lib/sqliteStore',
+      '../lib/config',
+    ])
+      delete require.cache[require.resolve(modulePath)];
+    ({ scanMediaDir } = require('../lib/mediaScanner'));
   });
 
   afterEach(() => {
+    process.env = origEnv;
     fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    for (const modulePath of [
+      '../lib/mediaScanner',
+      '../lib/mediaMeta',
+      '../lib/sqliteStore',
+      '../lib/config',
+    ])
+      delete require.cache[require.resolve(modulePath)];
   });
 
   function touch(name, mtime) {
@@ -60,11 +83,17 @@ describe('mediaScanner.scanMediaDir', () => {
     ]);
   });
 
-  test('only returns {url, type}, without leaked internal fields', () => {
+  test('returns public media fields and provenance, without leaked internal fields', () => {
     touch('photo.jpg', Date.now() / 1000);
     const results = [];
     scanMediaDir(dir, dir, results);
-    expect(results).toEqual([{ url: '/media-files/photo.jpg', type: 'image' }]);
+    expect(results).toEqual([
+      {
+        url: '/media-files/photo.jpg',
+        type: 'image',
+        provenance: expect.objectContaining({ arrivedAt: null, arrivalBasis: 'unknown' }),
+      },
+    ]);
   });
 
   test('filters by known extension and skips dot-directories', () => {
@@ -155,6 +184,7 @@ describe('mediaScanner metadata merge', () => {
     expect(results.find((result) => result.url.endsWith('fresh-nometa.jpg'))).toEqual({
       url: '/media-files/fresh-nometa.jpg',
       type: 'image',
+      provenance: expect.objectContaining({ arrivedAt: null, arrivalBasis: 'unknown' }),
     });
   });
 });

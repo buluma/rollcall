@@ -1841,6 +1841,13 @@ button.tag-chip:hover {
   text-decoration: underline;
 }
 
+.lightbox-meta-provenance {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .lightbox-meta-heading {
   font-size: 11px;
   font-weight: 600;

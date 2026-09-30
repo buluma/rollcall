@@ -153,6 +153,13 @@ describe('standalone server', () => {
     const beforeUpload = Math.floor(Date.now() / 1000) - 5;
     const uploadedList = await request(app).get('/api/media/media-list?vault=vaulted');
     expect(uploadedList.body.files[0].createdAt).toBeGreaterThanOrEqual(beforeUpload);
+    expect(uploadedList.body.files[0].provenance).toMatchObject({
+      method: 'upload',
+      arrivalBasis: 'imported',
+      originalName: 'holiday photo.png',
+      importJobId: expect.any(String),
+    });
+    expect(uploadedList.body.files[0].provenance.arrivedAt).toBeGreaterThanOrEqual(beforeUpload);
 
     const vault = await request(app).get('/api/media/vault/items');
     expect(vault.status).toBe(200);
@@ -218,7 +225,9 @@ describe('standalone server', () => {
     const res = await request(app).get('/api/media/media-list');
 
     expect(res.status).toBe(200);
-    expect(res.body.files).toEqual([{ url: '/media-files/a%20photo%20%231.jpg', type: 'image' }]);
+    expect(res.body.files).toMatchObject([
+      { url: '/media-files/a%20photo%20%231.jpg', type: 'image' },
+    ]);
     expect(res.body).toMatchObject({ total: 1, offset: 0, limit: 60 });
   });
 
@@ -239,7 +248,7 @@ describe('standalone server', () => {
     expect(fs.existsSync(path.join(mediaDir, 'b.jpg'))).toBe(true);
 
     const list = await request(app).get('/api/media/media-list');
-    expect(list.body.files).toEqual([{ url: '/media-files/b.jpg', type: 'image' }]);
+    expect(list.body.files).toMatchObject([{ url: '/media-files/b.jpg', type: 'image' }]);
   });
 
   // Regression: server.js's createFaceRoutes() call wired deleteMediaFile
@@ -267,7 +276,7 @@ describe('standalone server', () => {
     expect(fs.existsSync(path.join(mediaDir, 'c.jpg'))).toBe(true);
 
     const list = await request(app).get('/api/media/media-list');
-    expect(list.body.files).toEqual([{ url: '/media-files/c.jpg', type: 'image' }]);
+    expect(list.body.files).toMatchObject([{ url: '/media-files/c.jpg', type: 'image' }]);
   });
 
   it('DELETE /api/media/media 400s without a url, and for a path escaping the media dir', async () => {
@@ -702,7 +711,7 @@ describe('standalone server', () => {
     expect(person.body.files).toEqual([expectedFile]);
 
     const list = await request(app).get('/api/media/media-list');
-    expect(list.body.files).toEqual([expectedFile]);
+    expect(list.body.files).toMatchObject([expectedFile]);
   });
 
   it('serves cover/avatar thumbnails at /api/media/media-thumbs/*', async () => {

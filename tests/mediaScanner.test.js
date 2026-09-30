@@ -3,17 +3,28 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { scanMediaDir, MEDIA_EXTS } = require('../lib/mediaScanner');
+const { MEDIA_EXTS } = require('../lib/mediaScanner');
+let scanMediaDir;
 
 describe('mediaScanner.scanMediaDir', () => {
   let dir;
+  let dataDir;
+  let origEnv;
 
   beforeEach(() => {
+    origEnv = { ...process.env };
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-scanner-'));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-scanner-data-'));
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    jest.resetModules();
+    ({ scanMediaDir } = require('../lib/mediaScanner'));
   });
 
   afterEach(() => {
+    process.env = origEnv;
     fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    jest.resetModules();
   });
 
   function touch(name, mtime) {
@@ -61,11 +72,17 @@ describe('mediaScanner.scanMediaDir', () => {
     ]);
   });
 
-  test('only returns {url, type} — no leaked internal fields (e.g. mtimeMs)', () => {
+  test('returns public media fields and provenance — no leaked internal fields (e.g. mtimeMs)', () => {
     touch('photo.jpg', Date.now() / 1000);
     const results = [];
     scanMediaDir(dir, dir, results);
-    expect(results).toEqual([{ url: '/media-files/photo.jpg', type: 'image' }]);
+    expect(results).toEqual([
+      {
+        url: '/media-files/photo.jpg',
+        type: 'image',
+        provenance: expect.objectContaining({ arrivedAt: null, arrivalBasis: 'unknown' }),
+      },
+    ]);
   });
 
   test('filters by known extension and skips dot-directories (e.g. .git)', () => {
@@ -161,6 +178,10 @@ describe('mediaScanner.scanMediaDir merges in mediaMeta.js metadata', () => {
     });
 
     const noMeta = results.find((r) => r.url === '/media-files/fresh-nometa.jpg');
-    expect(noMeta).toEqual({ url: '/media-files/fresh-nometa.jpg', type: 'image' });
+    expect(noMeta).toMatchObject({
+      url: '/media-files/fresh-nometa.jpg',
+      type: 'image',
+      provenance: { arrivedAt: null, arrivalBasis: 'unknown' },
+    });
   });
 });

@@ -650,7 +650,7 @@ describe('tiktokRoutes', () => {
       expect(tiktokDownload.downloadMedia).toHaveBeenCalledWith(
         'https://www.tiktok.com/@someuser/video/222',
         '/tmp/media',
-        { quality: undefined },
+        expect.objectContaining({ quality: undefined }),
       );
       expect(onDownloaded).toHaveBeenCalledWith([
         { url: '/media-files/tiktok-2.mp4', type: 'video' },
@@ -680,7 +680,7 @@ describe('tiktokRoutes', () => {
       expect(tiktokDownload.downloadMedia).toHaveBeenCalledWith(
         'https://www.tiktok.com/@someuser/video/222',
         '/tmp/media',
-        { quality: undefined },
+        expect.objectContaining({ quality: undefined }),
       );
     }, 10000);
 
@@ -711,7 +711,7 @@ describe('tiktokRoutes', () => {
       expect(tiktokDownload.downloadMedia).toHaveBeenCalledWith(
         'https://www.tiktok.com/@someuser/video/111',
         '/tmp/media',
-        { quality: undefined },
+        expect.objectContaining({ quality: undefined }),
       );
     }, 10000);
 

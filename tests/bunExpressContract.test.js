@@ -268,6 +268,8 @@ async function waitForDuplicateScan(server) {
 }
 
 function normalize(value, key = '') {
+  if (key === 'importJobId' && typeof value === 'string') return '<import-id>';
+  if (key === 'arrivedAt' && typeof value === 'number') return '<arrival-time>';
   if (
     (key === 'id' || key === 'vaultId') &&
     typeof value === 'string' &&
