@@ -391,6 +391,7 @@ describe('Bun and Express standalone route contracts', () => {
       { path: '/API/MEDIA/PERSONS', token: true },
       { path: '/api/media/persons-names', token: true },
       { path: '/api/media/collections', token: true },
+      { path: '/api/media/collections?withCounts=1', token: true },
       { path: '/api/media/media-faces?url=%2Fmedia-files%2Fcontract.jpg', token: true },
       { path: '/api/media/media-faces?url=a&url=b', token: true },
       { path: '/api/media/duplicate-persons', token: true },
@@ -454,6 +455,7 @@ describe('Bun and Express standalone route contracts', () => {
       { path: '/tiktok/download-profile', method: 'POST', token: true, json: {} },
       { path: '/tiktok/download-favorites', method: 'POST', token: true, json: {} },
       { path: '/api/media/collections', method: 'POST', token: true, json: {} },
+      { path: '/api/media/collections/missing', method: 'PUT', token: true, json: {} },
       { path: '/api/media/collections/missing', method: 'DELETE', token: true },
       {
         path: '/api/media/duplicate-persons/dismiss',

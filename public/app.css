@@ -451,14 +451,22 @@ button:disabled {
 }
 
 #download-url,
-#download-profile-username {
-  flex: 1;
+#download-profile-username,
+#review-merge-target,
+.smart-album-fields input {
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg);
   color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+}
+#download-url,
+#download-profile-username,
+#review-merge-target {
+  flex: 1;
 }
 
 #media-date-filter,
@@ -477,6 +485,8 @@ button:disabled {
 #saved-collection,
 #overview-person-filter,
 #overview-type-filter,
+#review-person-filter,
+.smart-album-fields select,
 #person-media-view,
 #person-media-sort,
 #person-type-filter,
@@ -486,6 +496,8 @@ button:disabled {
   border-radius: 6px;
   background: var(--bg);
   color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
 }
 
 .download-status {
@@ -2780,6 +2792,10 @@ button.tag-chip:hover {
   cursor: pointer;
   overflow: hidden;
 }
+.album-card:not(.smart-album-card) {
+  width: 100%;
+  text-align: left;
+}
 /* Same reasoning as .tag-chip above — an album is titled by the hashtag
    itself, so an absurdly long one needs the same truncation. */
 .album-card h3 {
@@ -2789,6 +2805,82 @@ button.tag-chip:hover {
 }
 .album-card:hover {
   border-color: var(--accent);
+}
+.album-section {
+  margin-bottom: 28px;
+}
+.album-section h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+}
+.album-section-intro,
+.smart-album-criteria {
+  color: var(--muted);
+  font-size: 13px;
+}
+.album-section-intro {
+  margin: 0 0 14px;
+}
+.smart-album-card {
+  cursor: default;
+  display: flex;
+  flex-direction: column;
+}
+.smart-album-card h3,
+.smart-album-card p {
+  margin: 0 0 12px;
+}
+.smart-album-criteria {
+  overflow-wrap: anywhere;
+}
+.smart-album-count {
+  font-weight: 600;
+}
+.smart-album-card-actions,
+.smart-album-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.smart-album-card-actions {
+  margin-top: auto;
+}
+.smart-album-form {
+  padding: 16px;
+  margin-bottom: 24px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+}
+.smart-album-form[hidden] {
+  display: none;
+}
+.smart-album-form h3 {
+  margin: 0 0 16px;
+}
+.smart-album-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.smart-album-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.smart-album-fields input,
+.smart-album-fields select {
+  width: 100%;
+  min-width: 0;
+  font-size: 14px;
+}
+#smart-album-status {
+  color: var(--muted);
+  font-size: 13px;
 }
 
 /* ── Overview tab — rolling media player (public/app.js overview*) ── */

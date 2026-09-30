@@ -65,6 +65,18 @@ describe('faceIndexer under bun:test', () => {
 
     expect(collection).toMatchObject({ name: 'Trip faces', filters: { tag: '#travel' } });
     expect(indexer.getSavedCollections()).toEqual([collection]);
+    const updated = indexer.updateSavedCollection(collection.id, 'Recent videos', {
+      search: 'coast',
+      vault: 'vaulted',
+      type: 'video',
+      date: 'month',
+    });
+    expect(updated).toMatchObject({
+      id: collection.id,
+      name: 'Recent videos',
+      filters: { vault: 'vaulted', type: 'video', date: 'month' },
+    });
+    expect(indexer.getSavedCollections()).toEqual([updated]);
     expect(indexer.deleteSavedCollection(collection.id)).toBe(true);
     expect(indexer.getSavedCollections()).toEqual([]);
   });
