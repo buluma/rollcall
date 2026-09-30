@@ -13,6 +13,7 @@ const os = require('os');
 const path = require('path');
 const request = require('./helpers/nativeFetchRequest');
 const { createFaceRoutes } = require('../lib/faceRoutes');
+const mergeLogger = require('../lib/logger');
 
 function buildApp(facesBuildIndex, overrides = {}) {
   const app = express();
@@ -1444,5 +1445,47 @@ describe('Library reconciliation actions', () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('merge operation logging', () => {
+  for (const ok of [true, false]) {
+    test(`logs source, target, body and outcome when merge returns ${ok}`, async () => {
+      const logger = mergeLogger;
+      logger.info.mockClear();
+      const body = { mergeInto: 'target' };
+      const app = buildApp(async () => ({}), { mergePerson: () => ok });
+      const response = await request(app).patch('/api/media/persons/source').send(body);
+      expect(response.status).toBe(ok ? 200 : 404);
+      const entries = logger.info.mock.calls.map(([message]) => JSON.parse(message));
+      expect(entries).toContainEqual({
+        event: 'person_merge',
+        sourceId: 'source',
+        targetId: 'target',
+        body,
+        status: ok ? 200 : 404,
+        outcome: ok ? 'merged' : 'not_found',
+      });
+    });
+  }
+  test('logs a failed merge with its target and body before propagating the error', async () => {
+    const logger = mergeLogger;
+    logger.error.mockClear();
+    const app = buildApp(async () => ({}), {
+      mergePerson: () => {
+        throw new Error('Storage unavailable');
+      },
+    });
+    app.use((error, _req, res, _next) => res.status(500).json({ error: error.message }));
+    const body = { mergeInto: 'target' };
+    expect((await request(app).patch('/api/media/persons/source').send(body)).status).toBe(500);
+    expect(logger.error.mock.calls.map(([message]) => JSON.parse(message))).toContainEqual({
+      event: 'person_merge',
+      sourceId: 'source',
+      targetId: 'target',
+      body,
+      status: 500,
+      outcome: 'failed',
+    });
   });
 });
