@@ -525,9 +525,83 @@
               class="search-input"
               placeholder="Search albums&#8230;"
             />
+            <button id="smart-album-new" type="button" class="primary-action">
+              New smart album
+            </button>
           </div>
-          <div class="albums-grid" id="albums-grid"></div>
-          <p id="albums-empty-state" class="empty-state" hidden>No albums to display yet.</p>
+          <form id="smart-album-form" class="smart-album-form" hidden>
+            <h3 id="smart-album-form-title">New smart album</h3>
+            <div class="smart-album-fields">
+              <label
+                >Name<input
+                  id="smart-album-name"
+                  type="text"
+                  maxlength="80"
+                  required
+                  placeholder="e.g. Recent videos"
+              /></label>
+              <label
+                >Search<input
+                  id="smart-album-search"
+                  type="search"
+                  placeholder="Filename, creator, caption"
+              /></label>
+              <label>Hashtag<input id="smart-album-tag" type="text" placeholder="#tag" /></label>
+              <label
+                >Media type<select id="smart-album-type">
+                  <option value="">All media</option>
+                  <option value="image">Photos</option>
+                  <option value="video">Videos</option>
+                </select></label
+              >
+              <label
+                >Face status<select id="smart-album-coverage">
+                  <option value="">Any status</option>
+                  <option value="faces">Faces detected</option>
+                  <option value="no-faces">No faces</option>
+                  <option value="unscanned">Unscanned</option>
+                </select></label
+              >
+              <label
+                >Date<select id="smart-album-date">
+                  <option value="">Any date</option>
+                  <option value="today">Today</option>
+                  <option value="week">Last 7 days</option>
+                  <option value="month">Last 30 days</option>
+                  <option value="older">Older</option>
+                </select></label
+              >
+              <label
+                >Location<select id="smart-album-vault">
+                  <option value="unvaulted">Library</option>
+                  <option value="vaulted">Vault</option>
+                </select></label
+              >
+              <label
+                >Sort<select id="smart-album-sort">
+                  <option value="date-desc">Newest first</option>
+                  <option value="date-asc">Oldest first</option>
+                  <option value="name">Filename A–Z</option>
+                </select></label
+              >
+            </div>
+            <div class="smart-album-actions">
+              <button id="smart-album-save" type="submit" class="primary-action">Save album</button>
+              <button id="smart-album-cancel" type="button">Cancel</button>
+              <span id="smart-album-status" role="status"></span>
+            </div>
+          </form>
+          <section class="album-section" aria-labelledby="smart-albums-heading">
+            <h2 id="smart-albums-heading">Smart albums</h2>
+            <p class="album-section-intro">Saved filters update as your media changes.</p>
+            <div class="albums-grid" id="smart-albums-grid"></div>
+            <p id="smart-albums-empty" class="empty-state" hidden>No smart albums yet.</p>
+          </section>
+          <section class="album-section" aria-labelledby="hashtag-albums-heading">
+            <h2 id="hashtag-albums-heading">Hashtag albums</h2>
+            <div class="albums-grid" id="albums-grid"></div>
+            <p id="albums-empty-state" class="empty-state" hidden>No albums to display yet.</p>
+          </section>
         </div>
 
         <div class="tab-content" id="tab-favorites">

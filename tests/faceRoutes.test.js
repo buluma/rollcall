@@ -159,13 +159,19 @@ describe('GET /persons unknown-people filter', () => {
 });
 
 describe('saved collections routes', () => {
-  test('lists, saves, and deletes query-based collections', async () => {
+  test('lists, saves, edits, and deletes query-based collections', async () => {
     let collections = [];
     const app = buildApp(jest.fn(), {
       getSavedCollections: () => collections,
       saveCollection: (name, filters) => {
         const collection = { id: 'collection_1', name, filters };
         collections = [...collections, collection];
+        return collection;
+      },
+      updateSavedCollection: (id, name, filters) => {
+        const collection = collections.find((item) => item.id === id);
+        if (!collection) return false;
+        Object.assign(collection, { name, filters });
         return collection;
       },
       deleteSavedCollection: (id) => {
@@ -185,9 +191,44 @@ describe('saved collections routes', () => {
     expect(created.status).toBe(201);
     expect(created.body.collection.name).toBe('Recent trips');
     expect((await request(app).get('/api/media/collections')).body.collections).toHaveLength(1);
+    const edited = await request(app)
+      .put('/api/media/collections/collection_1')
+      .send({ name: 'Recent videos', filters: { type: 'video' } });
+    expect(edited.body.collection).toMatchObject({
+      name: 'Recent videos',
+      filters: { type: 'video' },
+    });
+    expect(
+      (await request(app).put('/api/media/collections/missing').send({ name: 'X' })).status,
+    ).toBe(404);
     expect((await request(app).delete('/api/media/collections/collection_1')).body).toEqual({
       ok: true,
     });
+  });
+
+  test('counts current media using the same saved filters as Library', async () => {
+    const mediaDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-albums-'));
+    try {
+      const app = buildApp(jest.fn(), {
+        mediaDataDir,
+        scanMediaDir: (dir, base, out) => {
+          out.push({ url: '/media-files/coast.jpg', type: 'image', description: '#travel' });
+          out.push({ url: '/media-files/other.mp4', type: 'video', description: '#travel' });
+        },
+        getSavedCollections: () => [
+          {
+            id: 'travel-photos',
+            name: 'Travel photos',
+            filters: { tag: '#travel', type: 'image', vault: 'unvaulted' },
+          },
+        ],
+      });
+      const res = await request(app).get('/api/media/collections?withCounts=1');
+      expect(res.status).toBe(200);
+      expect(res.body.counts).toEqual({ 'travel-photos': 1 });
+    } finally {
+      fs.rmSync(mediaDataDir, { recursive: true, force: true });
+    }
   });
 });
 

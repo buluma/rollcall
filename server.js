@@ -96,6 +96,7 @@ function faceRouteOptions() {
     toggleFavoritePerson: faceIndexer.toggleFavoritePerson,
     getSavedCollections: faceIndexer.getSavedCollections,
     saveCollection: faceIndexer.saveCollection,
+    updateSavedCollection: faceIndexer.updateSavedCollection,
     deleteSavedCollection: faceIndexer.deleteSavedCollection,
     onInboxReviewed: () => {
       cachedSidebarCounts = null;
