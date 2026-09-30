@@ -1391,3 +1391,58 @@ describe('Favorites-style date ranges', () => {
     }
   });
 });
+
+describe('Maintenance inventory gates', () => {
+  test('locked Vault blocks reports, repairs and visual scans', async () => {
+    const reconcile = jest.fn();
+    const app = buildApp(async () => ({}), {
+      vaultConfigured: true,
+      vaultSessionSecret: 'test',
+      reconcileLibrary: reconcile,
+    });
+    expect((await request(app).get('/api/media/reconciliation')).status).toBe(409);
+    expect((await request(app).post('/api/media/reconciliation/repair').send({})).status).toBe(409);
+    expect(
+      (await request(app).post('/api/media/reconciliation/index-unindexed').send({})).status,
+    ).toBe(409);
+    expect((await request(app).get('/api/media/similar-shots')).status).toBe(403);
+    expect((await request(app).post('/api/media/similar-shots/scan').send({})).status).toBe(409);
+    expect(reconcile).not.toHaveBeenCalled();
+  });
+  test('invalid visual tolerance cannot start a scan', async () => {
+    const app = buildApp(async () => ({}));
+    expect(
+      (await request(app).post('/api/media/similar-shots/scan').send({ threshold: 64 })).status,
+    ).toBe(400);
+  });
+});
+
+describe('Library reconciliation actions', () => {
+  test('queues only files reported as unindexed and repair uses its explicit callback', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-reconciliation-route-'));
+    const build = jest.fn().mockResolvedValue({ ok: true });
+    const reconcile = jest
+      .fn()
+      .mockReturnValue({ missing: [], unindexed: ['/media-files/new.jpg'] });
+    const app = buildApp(build, {
+      mediaDataDir: root,
+      reconcileLibrary: reconcile,
+      scanMediaDir: (_dir, _base, files) =>
+        files.push(
+          { url: '/media-files/old.jpg', type: 'image' },
+          { url: '/media-files/new.jpg', type: 'image' },
+        ),
+    });
+    try {
+      const queued = await request(app).post('/api/media/reconciliation/index-unindexed').send({});
+      expect(queued.status).toBe(200);
+      expect(queued.body.total).toBe(1);
+      expect(build).toHaveBeenCalledWith([{ url: '/media-files/new.jpg', type: 'image' }]);
+      const repair = await request(app).post('/api/media/reconciliation/repair').send({});
+      expect(repair.status).toBe(200);
+      expect(reconcile.mock.calls.some((call) => call[1] === true)).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
