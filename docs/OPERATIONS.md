@@ -171,6 +171,13 @@ job runs the full suite, cross-runtime parity checks, and coverage; browser smok
 checks exercise badges, authentication controls, status, and navigation on both
 pages.
 
+The browser suite also checks mobile drawers (outside taps and navigation),
+desktop collapse persistence, viewport changes, and real Back/Forward navigation.
+Outage cases intercept status/count requests with HTTP 503 and network failures,
+then verify recovery and retention of the last successful counts. A controlled
+browser clock checks polling across persisted `pagehide`/`pageshow` events,
+including refresh on restoration and prevention of duplicate polling timers.
+
 ## Standalone HTTP policy
 
 `lib/serverRoutes.js` defines the standalone health, authentication, vault, and
