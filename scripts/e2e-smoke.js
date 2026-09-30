@@ -133,7 +133,18 @@ function makeFixture() {
     path.join(dataDir, 'media-meta.json'),
     JSON.stringify({
       'first.jpg': { createdAt: 1735689600 },
-      'second.jpg': { createdAt: 1733011200 },
+      'second.jpg': {
+        createdAt: 1733011200,
+        provenance: {
+          method: 'download',
+          arrivedAt: Math.floor(Date.now() / 1000),
+          arrivalBasis: 'imported',
+          importJobId: 'smoke-batch',
+          sourceUrl: null,
+          sourceAccount: null,
+          originalName: null,
+        },
+      },
     }),
   );
 
@@ -282,6 +293,34 @@ async function run() {
       'A fresh browser session should start in Grid',
     );
     await freshContext.close();
+
+    const inboxContext = await browser.newContext();
+    await inboxContext.addInitScript(
+      (token) => globalThis.localStorage.setItem('indexerToken', token),
+      AUTH_TOKEN,
+    );
+    const inboxPage = await inboxContext.newPage();
+    await inboxPage.goto(`${baseUrl}/?tab=inbox`, { waitUntil: 'networkidle' });
+    await inboxPage.locator('#inbox-grid .media-card').first().waitFor();
+    assert.strictEqual(await inboxPage.locator('#inbox-grid .media-card').count(), 1);
+    assert.strictEqual(await inboxPage.locator('#inbox-count').textContent(), '1');
+    await inboxPage.locator('#inbox-grid .media-card .media-thumb').first().click();
+    await inboxPage.locator('.lightbox-info').click();
+    await inboxPage.locator('.lightbox-meta-provenance').waitFor({ state: 'visible' });
+    await inboxPage.keyboard.press('Escape');
+    assert.strictEqual(
+      await inboxPage.locator('#inbox-grid .media-card').count(),
+      1,
+      'opening media must not review it',
+    );
+    await inboxPage.locator('#inbox-review-page').click();
+    await inboxPage.locator('#inbox-grid .media-card').waitFor({ state: 'detached' });
+    await inboxPage.locator('#inbox-filter').selectOption('reviewed');
+    await inboxPage.locator('#inbox-grid .media-card').first().waitFor();
+    assert.strictEqual(await inboxPage.locator('#inbox-grid .media-card').count(), 1);
+    await inboxPage.reload({ waitUntil: 'networkidle' });
+    assert.strictEqual(await inboxPage.locator('#inbox-filter').inputValue(), 'reviewed');
+    await inboxContext.close();
 
     await runSidebarScenarios(browser, baseUrl, AUTH_TOKEN);
 

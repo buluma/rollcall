@@ -1531,6 +1531,20 @@ button.tag-chip:hover {
   align-self: flex-end;
 }
 
+.inbox-review-btn {
+  align-self: flex-end;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.inbox-review-btn:hover {
+  border-color: var(--accent);
+}
+
 /* Shared full-media surface used by the modal lightbox and Overview. */
 .media-viewer-stage,
 .lightbox-stage {

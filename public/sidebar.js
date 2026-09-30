@@ -111,9 +111,10 @@
       for (const [name, label] of [
         ['unknown', 'unknown people'],
         ['review', 'quality-review items'],
+        ['inbox', 'unreviewed Library items'],
       ]) {
         const badge = document.getElementById(`${name}-count`);
-        if (!badge) continue;
+        if (!badge || !Number.isFinite(counts[name])) continue;
         badge.textContent = String(counts[name]);
         badge.hidden = counts[name] === 0;
         badge.setAttribute('aria-label', `${counts[name]} ${label}`);
@@ -122,6 +123,8 @@
       /* Keep the last successful count during a transient failure. */
     }
   }
+
+  window.addEventListener('inbox-reviewed', refreshCounts);
 
   let statusRequest = null;
   function refreshStatus() {

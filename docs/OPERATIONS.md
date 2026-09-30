@@ -56,6 +56,15 @@ failed check in `checks`.
 | Profile downloads or Following fail    | Verify `TIKWM_API_KEY`, quota, and provider response.                 | Restore a valid key/quota or defer the scheduled refresh; per-video URL resolution does not use this paid listing API.       |
 | Index is already running               | Poll `/api/media/index-status`.                                       | Let the active scan finish; download-triggered files are queued by the standalone server.                                    |
 
+## New-media Inbox
+
+The Inbox shows media with a known arrival time. Older media without arrival
+provenance stays in Library or Vault until a later import records it. Opening an
+Inbox item does not mark it reviewed; use the card action or **Mark displayed
+items reviewed**. The Inbox has separate Library and Vault scopes. Vault items
+require an unlocked Vault and are excluded from the public sidebar badge.
+Review state persists in the media metadata store.
+
 ## Deployment checks
 
 For a remote bind, set both `HOST` and `INDEXER_AUTH_TOKEN`; Rollcall refuses

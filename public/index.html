@@ -52,6 +52,23 @@
           ></span>
           <span class="sidebar-label">People</span>
         </button>
+        <button class="sidebar-item" data-tab="inbox" title="Unreviewed Library media">
+          <span class="sidebar-icon" aria-hidden="true"
+            ><svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M4 4h16v16H4z" />
+              <path d="M4 14h5l2 3h2l2-3h5" /></svg
+          ></span>
+          <span class="sidebar-label"
+            >Inbox <span id="inbox-count" class="sidebar-count" aria-live="polite" hidden></span
+          ></span>
+        </button>
         <button class="sidebar-item" data-tab="unknown" title="Name or merge auto-labelled people">
           <span class="sidebar-icon" aria-hidden="true"
             ><svg
@@ -279,6 +296,32 @@
             No persons indexed yet. Add media from the Library tab.
           </p>
           <button id="persons-load-more" class="load-more" hidden>Load more persons</button>
+        </div>
+
+        <div class="tab-content" id="tab-inbox">
+          <section class="toolbar">
+            <h2>New media inbox</h2>
+            <select id="inbox-scope" aria-label="Inbox media scope">
+              <option value="unvaulted">Library</option>
+              <option value="vaulted">Vault</option>
+            </select>
+            <select id="inbox-filter" aria-label="Inbox review status">
+              <option value="unreviewed">Unreviewed</option>
+              <option value="reviewed">Reviewed</option>
+              <option value="all">All arrivals</option>
+            </select>
+            <button id="inbox-refresh" type="button">Refresh</button>
+            <button id="inbox-review-page" type="button" disabled>
+              Mark displayed items reviewed
+            </button>
+          </section>
+          <p>
+            Newest arrivals first. Opening media does not mark it reviewed. Legacy files with
+            unknown arrival dates stay in Library and Vault.
+          </p>
+          <p id="inbox-status" role="status" aria-live="polite"></p>
+          <section id="inbox-grid" class="media-grid" data-density="standard"></section>
+          <button id="inbox-load-more" class="load-more" hidden>Load more arrivals</button>
         </div>
 
         <div class="tab-content" id="tab-unknown">
@@ -765,6 +808,7 @@
     <script src="/add-media.js"></script>
     <script src="/people-tab.js"></script>
     <script src="/photos-tab.js"></script>
+    <script src="/inbox-tab.js"></script>
     <script src="/review-tab.js"></script>
     <script src="/maintenance-tab.js"></script>
     <script src="/duplicates-tab.js"></script>

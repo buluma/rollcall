@@ -231,6 +231,56 @@ describe('standalone server', () => {
     expect(res.body).toMatchObject({ total: 1, offset: 0, limit: 60 });
   });
 
+  it('paginates new arrivals and explicitly changes durable review state', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    fs.writeFileSync(path.join(mediaDir, 'legacy.jpg'), 'legacy');
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const app = createApp();
+    expect((await request(app).get('/api/media/media-list?inbox=all')).body.total).toBe(0);
+    fs.writeFileSync(path.join(mediaDir, 'first.jpg'), 'one');
+    fs.writeFileSync(path.join(mediaDir, 'second.jpg'), 'two');
+    const first = await request(app).get(
+      '/api/media/media-list?inbox=unreviewed&vault=unvaulted&limit=1',
+    );
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ total: 2, limit: 1, offset: 0 });
+    expect(first.body.files[0].provenance.arrivalBasis).toBe('discovered');
+    const next = await request(app).get(
+      '/api/media/media-list?inbox=unreviewed&vault=unvaulted&limit=1&offset=1',
+    );
+    expect(next.body.files).toHaveLength(1);
+    const url = first.body.files[0].url;
+    const marked = await request(app)
+      .post('/api/media/inbox/review')
+      .send({ urls: [url] });
+    expect(marked.body).toEqual({ updated: 1, reviewed: true });
+    expect((await request(app).get('/api/media/media-list?inbox=unreviewed')).body.total).toBe(1);
+    expect((await request(app).get('/api/media/media-list?inbox=reviewed')).body.total).toBe(1);
+    expect((await request(app).get('/api/sidebar-counts')).body.inbox).toBe(1);
+    const again = await request(app)
+      .post('/api/media/inbox/review')
+      .send({ urls: [url], reviewed: false });
+    expect(again.body).toEqual({ updated: 1, reviewed: false });
+    expect((await request(app).get('/api/media/media-list?inbox=unreviewed')).body.total).toBe(2);
+    expect(
+      (
+        await request(app)
+          .post('/api/media/inbox/review')
+          .send({ urls: ['/media-files/legacy.jpg'] })
+      ).status,
+    ).toBe(400);
+    expect((await request(app).get('/api/media/media-list?inbox=bogus')).status).toBe(400);
+    expect(
+      (
+        await request(app)
+          .post('/api/media/inbox/review')
+          .send({ urls: ['x'], reviewed: 'yes' })
+      ).status,
+    ).toBe(400);
+  });
+
   it('DELETE /api/media/media removes the file from disk and out of media-list', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
@@ -815,6 +865,17 @@ describe('standalone server', () => {
       .post('/api/media/upload')
       .attach('files', tinyPng, 'secret.png');
     const fileUrl = uploaded.body.uploaded[0].url;
+    expect(
+      (await request(app).get('/api/media/media-list?inbox=unreviewed&vault=vaulted')).status,
+    ).toBe(403);
+    expect(
+      (
+        await request(app)
+          .post('/api/media/inbox/review')
+          .send({ urls: [fileUrl] })
+      ).status,
+    ).toBe(403);
+    expect((await request(app).get('/api/sidebar-counts')).body.inbox).toBe(0);
 
     expect((await request(app).get('/api/vault/status')).body).toEqual({
       configured: true,
