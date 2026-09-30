@@ -348,10 +348,30 @@
               </p>
             </div>
             <button id="review-refresh-btn" type="button">Refresh suggestions</button>
+            <select id="review-person-filter" aria-label="Unknown person review status">
+              <option value="unreviewed">Unreviewed people</option>
+              <option value="reviewed">Reviewed people</option>
+              <option value="all">All unknown people</option>
+            </select>
           </section>
           <section id="review-unknown-section" class="review-unknown-section" hidden>
             <h3 id="review-unknown-heading">Unknown people</h3>
-            <p>Give a cluster a name or merge it into someone you already know.</p>
+            <p>
+              Give a cluster a name, mark it reviewed, or merge it into someone you know. Delete
+              removes the person record; a future rescan can recreate it from the same media.
+            </p>
+            <div class="review-bulk-actions">
+              <label><input id="review-select-all" type="checkbox" /> Select displayed</label>
+              <span id="review-selected-count">0 selected</span>
+              <input
+                id="review-merge-target"
+                list="person-merge-options"
+                placeholder="Merge into person"
+                aria-label="Bulk merge target"
+              />
+              <button id="review-bulk-merge" type="button" disabled>Merge selected</button>
+              <button id="review-bulk-delete" type="button" disabled>Delete selected</button>
+            </div>
             <div id="review-unknown-grid" class="persons-grid"></div>
             <button id="review-unknown-load-more" class="load-more" hidden>
               Load more unknown people

@@ -324,8 +324,31 @@ async function run() {
 
     await runSidebarScenarios(browser, baseUrl, AUTH_TOKEN);
 
+    const reviewContext = await browser.newContext();
+    await reviewContext.addInitScript(
+      (token) => globalThis.localStorage.setItem('indexerToken', token),
+      AUTH_TOKEN,
+    );
+    const reviewPage = await reviewContext.newPage();
+    await reviewPage.goto(`${baseUrl}/?tab=review`, { waitUntil: 'networkidle' });
+    await reviewPage.locator('#review-unknown-grid .review-person-action').waitFor();
+    await reviewPage.locator('#review-unknown-grid .review-person-action').click();
+    await reviewPage.locator('#review-unknown-grid .person-card').waitFor({ state: 'detached' });
+    await reviewPage.waitForFunction(
+      () => document.getElementById('review-count').textContent === '0',
+    );
+    await reviewPage.reload({ waitUntil: 'networkidle' });
+    assert.strictEqual(await reviewPage.locator('#review-unknown-grid .person-card').count(), 0);
+    await reviewPage.locator('#review-person-filter').selectOption('reviewed');
+    await reviewPage.locator('#review-unknown-grid .review-person-action').waitFor();
+    await reviewPage.locator('#review-unknown-grid .review-person-action').click();
+    await reviewPage.waitForFunction(
+      () => document.getElementById('review-count').textContent === '1',
+    );
+    await reviewContext.close();
+
     console.log(
-      'E2E smoke passed: auth, media layouts, mobile/collapsed sidebars, outages/recovery, and back/forward navigation.',
+      'E2E smoke passed: auth, Inbox, quality review, media layouts, mobile/collapsed sidebars, outages/recovery, and back/forward navigation.',
     );
   } finally {
     await browser?.close();

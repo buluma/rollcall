@@ -74,6 +74,7 @@ function faceRouteOptions() {
     facesBuildIndex: faceIndexer.buildIndex,
     facesStatus: faceIndexer.getStatus,
     getPersons: faceIndexer.getPersons,
+    setPersonQualityReviewed: faceIndexer.setPersonQualityReviewed,
     getFaceCoverage: faceIndexer.getFaceCoverage,
     getDuplicatePersonSuggestions: faceIndexer.getDuplicatePersonSuggestions,
     dismissDuplicatePersonSuggestion: faceIndexer.dismissDuplicatePersonSuggestion,
@@ -111,7 +112,9 @@ function getSidebarCounts() {
   if (cachedSidebarCounts && cachedSidebarCounts.expiresAt > Date.now()) {
     return cachedSidebarCounts.value;
   }
-  const unknown = faceIndexer.getPersons().filter((person) => person.isUnidentified).length;
+  const unknownPersons = faceIndexer.getPersons().filter((person) => person.isUnidentified);
+  const unknown = unknownPersons.length;
+  const qualityReview = unknownPersons.filter((person) => !person.qualityReviewedAt).length;
   const duplicateSuggestions = faceIndexer.getDuplicatePersonSuggestions().suggestions || [];
   const files = [];
   fs.accessSync(ROLLCALL_MEDIA_DIR, fs.constants.R_OK);
@@ -122,7 +125,7 @@ function getSidebarCounts() {
     .filter(
       (file) => !file.vaultId && file.provenance?.arrivedAt > 0 && !file.inboxReviewedAt,
     ).length;
-  const value = { unknown, review: unknown + duplicateSuggestions.length, inbox };
+  const value = { unknown, review: qualityReview + duplicateSuggestions.length, inbox };
   cachedSidebarCounts = { value, expiresAt: Date.now() + SIDEBAR_COUNTS_CACHE_MS };
   return value;
 }

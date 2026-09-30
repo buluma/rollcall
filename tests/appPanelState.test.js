@@ -6,8 +6,8 @@
 //
 // Covers the two task surfaces in the Library/Review UI:
 //
-// - The dedicated Review queue (renderDuplicateSuggestions) shows its
-//   current count in navigation, supports a clear "Keep separate" decision,
+// - The dedicated Review queue (renderDuplicateSuggestions) supports a clear
+//   "Keep separate" decision,
 //   and refreshes after a merge. Dismissal persists through localStorage.
 // - The "Recent runs" download-history toggle only fetches on the
 //   opening transition, never on close, and refetches fresh each time
@@ -46,7 +46,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 const person = (id, name, faceCount) => ({ id, name, faceUrl: null, faceCount });
 
 describe('duplicate-suggestions review queue', () => {
-  it('renders a review item and exposes its count in navigation', async () => {
+  it('renders a duplicate suggestion in the review queue', async () => {
     const { elements, resolveFetch } = setUpAppPage([DUPLICATE_PERSONS_URL]);
     await flush();
 
@@ -65,8 +65,6 @@ describe('duplicate-suggestions review queue', () => {
     expect(elements['duplicate-suggestions'].hidden).toBe(false);
     expect(elements['duplicate-suggestions-list'].hidden).toBe(false);
     expect(elements['duplicate-suggestions-list'].children).toHaveLength(1);
-    expect(elements['review-count'].hidden).toBe(false);
-    expect(elements['review-count'].textContent).toBe('1');
   });
 
   it('removes a kept-separate pair from the queue and persists the decision', async () => {
@@ -141,12 +139,11 @@ describe('duplicate-suggestions review queue', () => {
 
     expect(elements['duplicate-suggestions'].hidden).toBe(true);
     expect(elements['review-empty-state'].hidden).toBe(false);
-    expect(elements['review-count'].hidden).toBe(true);
   });
 });
 
 describe('unknown people inbox', () => {
-  it('renders generated-name people in its own queue and exposes the count in navigation', async () => {
+  it('renders generated-name people in Unknown and Review queues', async () => {
     const { sandbox, elements } = buildDomSandbox('index.html', {
       fetch: (url) => {
         if (String(url).startsWith('/api/media/persons?')) {
@@ -187,6 +184,7 @@ describe('unknown people inbox', () => {
     await flush();
     await flush();
     await flush();
+    await sandbox.refreshReviewUnknownPersons(true);
 
     expect(elements['unknown-persons-grid'].children).toHaveLength(1);
     expect(elements['unknown-count'].hidden).toBe(false);
@@ -199,21 +197,31 @@ describe('unknown people inbox', () => {
 
 const unknownPersonsUrl = (offset) =>
   `/api/media/persons?limit=60&offset=${offset}&unidentified=true&sort=count`;
+const reviewUnknownUrl = (offset) =>
+  `/api/media/persons?limit=60&offset=${offset}&unidentified=true&qualityReview=unreviewed&sort=count`;
 
 describe('unknown people pagination and refresh ordering', () => {
   it('lets the Review tab load further pages and disables load-more while one is pending', async () => {
-    const { elements, resolveFetch } = setUpAppPage([unknownPersonsUrl(0), unknownPersonsUrl(1)]);
+    const { sandbox, elements, resolveFetch } = setUpAppPage([
+      unknownPersonsUrl(0),
+      reviewUnknownUrl(0),
+      reviewUnknownUrl(1),
+    ]);
     await flush();
     resolveFetch(unknownPersonsUrl(0), { persons: [person('p1', 'Person 1', 3)], total: 2 });
     await flush();
     await flush();
+    const review = sandbox.refreshReviewUnknownPersons(true);
+    await flush();
+    resolveFetch(reviewUnknownUrl(0), { persons: [person('p1', 'Person 1', 3)], total: 2 });
+    await review;
 
     expect(elements['review-unknown-load-more'].hidden).toBe(false);
     elements['review-unknown-load-more'].fireEvent('click');
     expect(elements['review-unknown-load-more'].disabled).toBe(true);
-    expect(elements['unknown-load-more'].disabled).toBe(true);
+    expect(elements['unknown-load-more'].disabled).toBe(false);
 
-    resolveFetch(unknownPersonsUrl(1), { persons: [person('p2', 'Person 2', 2)], total: 2 });
+    resolveFetch(reviewUnknownUrl(1), { persons: [person('p2', 'Person 2', 2)], total: 2 });
     await flush();
     await flush();
 
@@ -238,6 +246,63 @@ describe('unknown people pagination and refresh ordering', () => {
     expect(elements['unknown-persons-grid'].children).toHaveLength(1);
     expect(elements['unknown-count'].textContent).toBe('1');
   });
+});
+
+describe('Review page bulk actions', () => {
+  for (const action of ['merge', 'delete']) {
+    it(`${action}s selected unknown people`, async () => {
+      const calls = [];
+      const { sandbox, elements } = buildDomSandbox('index.html', {
+        confirm: () => true,
+        fetch: async (url, options) => {
+          calls.push({ url: String(url), method: options?.method || 'GET' });
+          let body = {};
+          if (String(url) === '/api/media/persons-names') {
+            body = { persons: [{ id: 'target', name: 'Target' }] };
+          } else if (String(url).includes('unidentified=true')) {
+            body = {
+              persons: [person('p1', 'Person 1', 3), person('p2', 'Person 2', 2)],
+              total: 2,
+            };
+          } else if (String(url).startsWith('/api/media/persons?')) {
+            body = { persons: [], total: 0 };
+          }
+          return { ok: true, status: 200, json: async () => body };
+        },
+      });
+      loadScripts(
+        sandbox,
+        'common.js',
+        'lightbox.js',
+        'app.js',
+        'photos-tab.js',
+        'add-media.js',
+        'people-tab.js',
+        'review-tab.js',
+      );
+      for (let i = 0; i < 5; i++) await flush();
+      await sandbox.refreshReviewUnknownPersons(true);
+      elements['review-select-all'].checked = true;
+      elements['review-select-all'].fireEvent('change');
+      if (action === 'merge') elements['review-merge-target'].value = 'Target';
+      elements[`review-bulk-${action}`].fireEvent('click');
+      for (let i = 0; i < 5; i++) await flush();
+      expect(
+        calls.filter(
+          (call) =>
+            call.url === '/api/media/persons/p1' &&
+            call.method === (action === 'merge' ? 'PATCH' : 'DELETE'),
+        ),
+      ).toHaveLength(1);
+      expect(
+        calls.filter(
+          (call) =>
+            call.url === '/api/media/persons/p2' &&
+            call.method === (action === 'merge' ? 'PATCH' : 'DELETE'),
+        ),
+      ).toHaveLength(1);
+    });
+  }
 });
 
 describe('download-history toggle', () => {

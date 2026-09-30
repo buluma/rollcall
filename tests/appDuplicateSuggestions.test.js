@@ -62,7 +62,7 @@ describe('app.js loadDuplicateSuggestions stale-request guard', () => {
     await flush();
 
     expect(elements['duplicate-suggestions'].hidden).toBe(false);
-    expect(elements['review-count'].textContent).toBe('1');
+    expect(elements['duplicate-suggestions-list'].children).toHaveLength(1);
 
     // #1 (stale — superseded before it resolved) resolves after, with
     // different data. It must not overwrite what #2 already rendered.
@@ -83,7 +83,7 @@ describe('app.js loadDuplicateSuggestions stale-request guard', () => {
     await flush();
     await flush();
 
-    expect(elements['review-count'].textContent).toBe('1');
+    expect(elements['duplicate-suggestions-list'].children).toHaveLength(1);
   });
 
   it('does not let a stale failure blank out a newer call’s successful render', async () => {
@@ -114,6 +114,6 @@ describe('app.js loadDuplicateSuggestions stale-request guard', () => {
     await flush();
 
     expect(elements['duplicate-suggestions'].hidden).toBe(false);
-    expect(elements['review-count'].textContent).toBe('1');
+    expect(elements['duplicate-suggestions-list'].children).toHaveLength(1);
   });
 });

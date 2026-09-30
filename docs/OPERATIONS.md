@@ -65,6 +65,19 @@ items reviewed**. The Inbox has separate Library and Vault scopes. Vault items
 require an unlocked Vault and are excluded from the public sidebar badge.
 Review state persists in the media metadata store.
 
+## Quality review
+
+Quality review has a separate reviewed gate for unnamed person clusters. Marking
+one reviewed removes it from the Review queue, but it remains in Unknown and
+can be restored with the Review filter. The decision follows the matched
+person through rescans. A newly formed cluster remains unreviewed. The Review
+page also supports selecting displayed clusters for bulk merge into one person
+or bulk deletion; these actions run one person at a time and stop on the first
+error, reporting how many completed.
+Deleting a person leaves the source media in place, so a later rescan can
+recreate its cluster. Use **Mark reviewed** when the intent is to clear the
+review queue without changing face data.
+
 ## Deployment checks
 
 For a remote bind, set both `HOST` and `INDEXER_AUTH_TOKEN`; Rollcall refuses

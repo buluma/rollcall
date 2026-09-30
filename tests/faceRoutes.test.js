@@ -114,6 +114,48 @@ describe('GET /persons unknown-people filter', () => {
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/unidentified/);
   });
+
+  test('filters reviewed unknown people and validates review updates', async () => {
+    const persons = [
+      { id: 'p1', name: 'Person 1', isUnidentified: true, qualityReviewedAt: null },
+      { id: 'p2', name: 'Person 2', isUnidentified: true, qualityReviewedAt: 123 },
+    ];
+    const setPersonQualityReviewed = jest.fn((id, reviewed) => {
+      const person = persons.find((item) => item.id === id);
+      if (!person) return false;
+      person.qualityReviewedAt = reviewed ? 456 : null;
+      return true;
+    });
+    const app = buildApp(jest.fn(), { getPersons: () => persons, setPersonQualityReviewed });
+    expect(
+      (await request(app).get('/api/media/persons?unidentified=true&qualityReview=unreviewed')).body
+        .total,
+    ).toBe(1);
+    expect(
+      (await request(app).get('/api/media/persons?unidentified=true&qualityReview=reviewed')).body
+        .persons[0].id,
+    ).toBe('p2');
+    expect((await request(app).get('/api/media/persons?qualityReview=bad')).status).toBe(400);
+    expect(
+      (await request(app).post('/api/media/persons/p1/quality-review').send({ reviewed: 'yes' }))
+        .status,
+    ).toBe(400);
+    expect(
+      (
+        await request(app)
+          .post('/api/media/persons/missing/quality-review')
+          .send({ reviewed: true })
+      ).status,
+    ).toBe(404);
+    expect(
+      (await request(app).post('/api/media/persons/p1/quality-review').send({ reviewed: true }))
+        .status,
+    ).toBe(200);
+    expect(
+      (await request(app).get('/api/media/persons?unidentified=true&qualityReview=unreviewed')).body
+        .total,
+    ).toBe(0);
+  });
 });
 
 describe('saved collections routes', () => {
