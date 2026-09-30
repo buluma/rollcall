@@ -107,6 +107,58 @@ for the lifetime of the process. `/health` reports `checks.storage: false` after
 such a failure. Stop the writer, back up the affected database, repair or restore
 it, then restart and verify health. Do not clear storage to dismiss the error.
 
+### Storage recovery CLI
+
+Run `bun run storage:recovery --help` for the available commands. The tool opens
+the source database read-only without loading the application storage module,
+creating schema, or importing legacy files. It also works with Node when the
+matching `better-sqlite3` addon is installed. Reports contain record locations
+and counts, not stored JSON values. All outputs require a new filename and are
+created with owner-only permissions.
+
+```bash
+bun run storage:recovery inspect --database ./data/rollcall.sqlite
+bun run storage:recovery backup --database ./data/rollcall.sqlite --output ./rollcall-backup.sqlite
+bun run storage:recovery export --database ./data/rollcall.sqlite --output ./face-index-export.json
+```
+
+Inspection checks SQLite integrity, JSON parsing, normalized table structure,
+entity identifiers/order, and index vectors. Invalid active records cause a
+nonzero exit. An invalid retained pre-migration face-index copy is reported as a
+warning when normalized state is active. Backups use `VACUUM INTO` to include
+committed WAL state in a standalone snapshot. Logical errors are preserved in a
+backup for investigation; physical SQLite integrity failures stop the operation.
+Export writes the current face-index snapshot only after inspection succeeds.
+
+To correct logical corruption, provide a reviewed replacement JSON value for
+the affected namespace. The tool copies the source, applies the replacement in
+a transaction, and validates the complete candidate. It does not guess missing
+records or discard corrupt entries automatically. Failed candidates are removed
+while the source remains unchanged.
+
+```bash
+bun run storage:recovery repair --database ./data/rollcall.sqlite --namespace face-index --input ./reviewed-index.json --output ./rollcall-repaired.sqlite
+bun run storage:recovery restore --database ./rollcall-backup.sqlite --output ./rollcall-restored.sqlite
+bun run storage:recovery inspect --database ./rollcall-repaired.sqlite
+```
+
+`repair` replaces the `default` key unless `--key` is supplied. A face-index
+replacement updates the normalized entity tables and retains the original
+pre-migration copy. It must include all five entity arrays, including empty
+favorites and collections, so missing sections cannot silently erase records.
+`restore` requires a backup without active inspection errors
+and produces a new candidate; it never overwrites the live database. Physical
+SQLite damage requires a known-good backup or external SQLite salvage tooling.
+
+Before installing a candidate, stop every writer and retain the current
+database **together with its matching `-wal`, `-shm`, and `-journal` files**.
+Move those old files aside as one recovery set so an old WAL cannot be replayed
+against the replacement. Install the candidate as `rollcall.sqlite` with the
+server user's ownership and write permission. Keep media, crops, thumbnails,
+and vault trash consistent with the backup: these commands only handle metadata.
+Restart the server to clear blocked namespaces, verify `/health`, and check the
+affected API. Keep the original recovery set until the restored state is accepted.
+
 ## Shared sidebar changes
 
 Edit `public/sidebar.html` and `public/auth-dialog.html`, then run
