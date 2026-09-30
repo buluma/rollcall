@@ -25,6 +25,7 @@ function setUpAppPage(controlledUrls, { confirmResult = true } = {}) {
     fetch: fetchStub,
     confirm: () => confirmResult,
   });
+  sandbox.confirmPersonMerge = async () => confirmResult;
   loadScripts(
     sandbox,
     'common.js',
@@ -270,6 +271,7 @@ describe('Review page bulk actions', () => {
           return { ok: true, status: 200, json: async () => body };
         },
       });
+      sandbox.confirmPersonMerge = async () => true;
       loadScripts(
         sandbox,
         'common.js',
