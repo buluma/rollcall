@@ -10,12 +10,14 @@
 // createFaceRoutes() themselves via index.js instead of running this server.
 
 const path = require('path');
+const fs = require('fs');
 const { createTiktokRoutes } = require('./lib/tiktokRoutes');
 const { createFaceRoutes } = require('./lib/faceRoutes');
 const faceIndexer = require('./lib/faceIndexer');
 const { createServerRoutes, serverMounts, authorizeRequest } = require('./lib/serverRoutes');
 const { expressJson, sendResult } = require('./lib/httpTransport');
 const mediaMeta = require('./lib/mediaMeta');
+const vaultStore = require('./lib/vaultStore');
 const { createHttpAuth } = require('./lib/httpAuth');
 const { scanMediaDir, MEDIA_EXTS } = require('./lib/mediaScanner');
 const logger = require('./lib/logger');
@@ -94,6 +96,9 @@ function faceRouteOptions() {
     getSavedCollections: faceIndexer.getSavedCollections,
     saveCollection: faceIndexer.saveCollection,
     deleteSavedCollection: faceIndexer.deleteSavedCollection,
+    onInboxReviewed: () => {
+      cachedSidebarCounts = null;
+    },
     vaultConfigured: VAULT_CONFIGURED,
     vaultSessionSecret: VAULT_SESSION_SECRET,
   };
@@ -108,7 +113,16 @@ function getSidebarCounts() {
   }
   const unknown = faceIndexer.getPersons().filter((person) => person.isUnidentified).length;
   const duplicateSuggestions = faceIndexer.getDuplicatePersonSuggestions().suggestions || [];
-  const value = { unknown, review: unknown + duplicateSuggestions.length };
+  const files = [];
+  fs.accessSync(ROLLCALL_MEDIA_DIR, fs.constants.R_OK);
+  scanMediaDir(ROLLCALL_MEDIA_DIR, ROLLCALL_MEDIA_DIR, files);
+  // Public aggregate covers only unvaulted Library media; never reveal Vault counts.
+  const inbox = vaultStore
+    .decorate(files)
+    .filter(
+      (file) => !file.vaultId && file.provenance?.arrivedAt > 0 && !file.inboxReviewedAt,
+    ).length;
+  const value = { unknown, review: unknown + duplicateSuggestions.length, inbox };
   cachedSidebarCounts = { value, expiresAt: Date.now() + SIDEBAR_COUNTS_CACHE_MS };
   return value;
 }

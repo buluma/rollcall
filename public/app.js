@@ -1,7 +1,7 @@
 'use strict';
 /* global readBrowseContext, writeBrowseContext, renderGridSkeleton */
 /* global loadAlbums */
-/* global refreshFavMedia */
+/* global refreshFavMedia, loadInbox */
 /* global loadDuplicateScanStatus */
 /* global loadFollowingIfNeeded */
 /* global refreshMedia, setTagFilter, updateMediaDateIndicator */
@@ -1382,6 +1382,8 @@ function switchTab(tab) {
   let loader = Promise.resolve();
   if (tab === 'people') {
     loader = Promise.all([refreshPersons(true), loadDuplicateSuggestions()]);
+  } else if (tab === 'inbox') {
+    loader = loadInbox(true);
   } else if (tab === 'unknown') {
     loader = refreshUnknownPersons(true);
   } else if (tab === 'review') {
@@ -1431,6 +1433,7 @@ function switchTab(tab) {
   if (
     [
       'people',
+      'inbox',
       'unknown',
       'review',
       'photos',
