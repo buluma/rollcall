@@ -74,6 +74,12 @@ person through rescans. A newly formed cluster remains unreviewed. The Review
 page also supports selecting displayed clusters for bulk merge into one person
 or bulk deletion; these actions run one person at a time and stop on the first
 error, reporting how many completed.
+Manual merges pin the faces of both people to the retained person, including
+people without source handles. If assignments change while clustering is
+running, the scan retries clustering against the latest saved assignments
+without repeating detection. This protects future merges; it cannot infer the
+intended targets of merges already lost before this fix.
+
 Deleting a person leaves the source media in place, so a later rescan can
 recreate its cluster. Use **Mark reviewed** when the intent is to clear the
 review queue without changing face data.

@@ -294,6 +294,100 @@ describe('faceIndexer CommonJS module mocks under bun:test', () => {
     expect(localIndexer._private.loadIndex().ignoredDuplicatePairs).toContain('personA:personB');
   });
 
+  for (const handle of [null, '@target']) {
+    it(`keeps a manual merge into ${handle || 'a handle-less person'} across rescans`, async () => {
+      for (const name of ['a.jpg', 'b.jpg', 'c.jpg'])
+        fs.writeFileSync(path.join(dataDir, name), 'bytes');
+      const fixture = raceFixture('a.jpg');
+      fixture.faces.push({
+        ...fixture.faces[0],
+        id: 'faceB',
+        personId: 'personB',
+        mediaUrl: '/media-files/b.jpg',
+        embedding: new Array(512).fill(0.8),
+      });
+      fixture.persons[0].identityHandle = handle;
+      fixture.faces[0].sourceHandle = handle;
+      fixture.persons.push({
+        id: 'personB',
+        name: 'Person 2',
+        nameSource: 'default',
+        mediaUrls: ['/media-files/b.jpg'],
+        centroid: new Array(512).fill(0.8),
+        faceCount: 1,
+      });
+      fixture.indexed.push(createHash('sha1').update('b.jpg').digest('hex'));
+      fixture.indexedUrls.push('/media-files/b.jpg');
+      const localIndexer = seedRaceIndex(fixture);
+      expect(localIndexer.mergePerson('personB', 'personA')).toBe(true);
+      useOneClusterPerFace();
+      expect(
+        (await localIndexer.buildIndex([{ url: '/media-files/c.jpg', type: 'image' }])).ok,
+      ).toBe(true);
+      const saved = localIndexer._private.loadIndex();
+      expect(saved.faces.find((face) => face.id === 'faceB')).toMatchObject({
+        personId: 'personA',
+        pinnedPersonId: 'personA',
+      });
+      expect(saved.persons.some((person) => person.id === 'personB')).toBe(false);
+      expect(localIndexer.getPersonWithFaces('personA').faces.map((face) => face.id)).toContain(
+        'faceB',
+      );
+    });
+  }
+
+  it('retries clustering when a manual merge commits while the sidecar is running', async () => {
+    for (const name of ['a.jpg', 'b.jpg', 'c.jpg'])
+      fs.writeFileSync(path.join(dataDir, name), 'bytes');
+    const fixture = raceFixture('a.jpg');
+    fixture.faces.push({
+      ...fixture.faces[0],
+      id: 'faceB',
+      personId: 'personB',
+      mediaUrl: '/media-files/b.jpg',
+      embedding: new Array(512).fill(0.8),
+    });
+    fixture.persons.push({
+      id: 'personB',
+      name: 'Person 2',
+      nameSource: 'default',
+      mediaUrls: ['/media-files/b.jpg'],
+      centroid: new Array(512).fill(0.8),
+      faceCount: 1,
+    });
+    fixture.indexed.push(createHash('sha1').update('b.jpg').digest('hex'));
+    fixture.indexedUrls.push('/media-files/b.jpg');
+    const localIndexer = seedRaceIndex(fixture);
+    let merged = false;
+    sidecar.clusterFaces.mockImplementation(async (faces) => {
+      if (!merged) {
+        expect(localIndexer.mergePerson('personB', 'personA')).toBe(true);
+        merged = true;
+      }
+      return {
+        ok: true,
+        clusters: faces.map((face, i) => ({
+          memberIdxs: [i],
+          faceCount: 1,
+          centroid: Array.from(face.embedding),
+        })),
+        noise: [],
+      };
+    });
+    expect((await localIndexer.buildIndex([{ url: '/media-files/c.jpg', type: 'image' }])).ok).toBe(
+      true,
+    );
+    expect(sidecar.clusterFaces).toHaveBeenCalledTimes(2);
+    expect(sidecar.detectFaces).toHaveBeenCalledTimes(1);
+    const saved = localIndexer._private.loadIndex();
+    expect(saved.persons.some((person) => person.id === 'personB')).toBe(false);
+    expect(saved.faces.find((face) => face.id === 'faceB')).toMatchObject({
+      personId: 'personA',
+      pinnedPersonId: 'personA',
+    });
+    expect(saved.indexedUrls).toContain('/media-files/c.jpg');
+  });
+
   it('keeps an unknown person reviewed across rescans and mid-cluster review clicks', async () => {
     fs.writeFileSync(path.join(dataDir, 'a.jpg'), 'bytes-a');
     fs.writeFileSync(path.join(dataDir, 'b.jpg'), 'bytes-b');
