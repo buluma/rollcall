@@ -71,7 +71,7 @@ test(
       assert.equal((await request('/api/media/persons')).status, 401);
       const counts = await request('/api/sidebar-counts');
       assert.equal(counts.status, 200);
-      assert.deepEqual(await counts.json(), { unknown: 1, review: 1 });
+      assert.deepEqual(await counts.json(), { unknown: 1, review: 1, inbox: 0 });
       assert.equal((await request('/api/sidebar-counts', { method: 'HEAD' })).status, 200);
       const tokenHeaders = { 'X-Indexer-Token': 'node-contract-token' };
       assert.equal((await request('/api/media/persons', { headers: tokenHeaders })).status, 200);
