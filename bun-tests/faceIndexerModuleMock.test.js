@@ -320,6 +320,17 @@ describe('faceIndexer CommonJS module mocks under bun:test', () => {
       fixture.indexedUrls.push('/media-files/b.jpg');
       const localIndexer = seedRaceIndex(fixture);
       expect(localIndexer.mergePerson('personB', 'personA')).toBe(true);
+      const history = require('../lib/sqliteStore').list('operation-history');
+      const operation = history.find(
+        (entry) => entry.sourceId === 'personB' && entry.targetId === 'personA',
+      );
+      expect(operation.before.persons).toHaveLength(2);
+      expect(operation.after.persons).toHaveLength(1);
+      expect(operation.before.faces.find((face) => face.id === 'faceB').personId).toBe('personB');
+      expect(operation.after.faces.find((face) => face.id === 'faceB').pinnedPersonId).toBe(
+        'personA',
+      );
+      expect(localIndexer.getOperationHistory()[0].before).toBeUndefined();
       useOneClusterPerFace();
       expect(
         (await localIndexer.buildIndex([{ url: '/media-files/c.jpg', type: 'image' }])).ok,
@@ -386,6 +397,27 @@ describe('faceIndexer CommonJS module mocks under bun:test', () => {
       pinnedPersonId: 'personA',
     });
     expect(saved.indexedUrls).toContain('/media-files/c.jpg');
+  });
+
+  it('stops retrying clustering without overwriting continuously edited names', async () => {
+    fs.writeFileSync(path.join(dataDir, 'a.jpg'), 'a');
+    fs.writeFileSync(path.join(dataDir, 'b.jpg'), 'b');
+    const localIndexer = seedRaceIndex(raceFixture('a.jpg'));
+    let edits = 0;
+    sidecar.clusterFaces.mockImplementation(async (faces) => {
+      localIndexer.renamePerson('personA', `Editing ${++edits}`);
+      return {
+        ok: true,
+        clusters: faces.map((_face, i) => ({ memberIdxs: [i], faceCount: 1, centroid: null })),
+        noise: [],
+      };
+    });
+    const result = await localIndexer.buildIndex([{ url: '/media-files/b.jpg', type: 'image' }]);
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('Assignments kept changing');
+    expect(sidecar.clusterFaces).toHaveBeenCalledTimes(4);
+    expect(localIndexer.getPersonWithFaces('personA').name).toBe('Editing 4');
+    expect(localIndexer._private.loadIndex().indexedUrls).not.toContain('/media-files/b.jpg');
   });
 
   it('keeps an unknown person reviewed across rescans and mid-cluster review clicks', async () => {

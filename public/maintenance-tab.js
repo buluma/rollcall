@@ -33,7 +33,9 @@ function addMaintenanceResult(title, result, describe) {
 function describeIndexStatus(index) {
   if (index.error) return { detail: `Failed: ${index.error}`, state: 'error' };
   return {
-    detail: index.running ? `${index.phase}: ${index.done}/${index.total}` : 'Idle',
+    detail: index.running
+      ? `${index.phase}: ${index.done}/${index.total}${index.clusterRetries ? ` · ${index.clusterRetries} clustering retries` : ''}`
+      : 'Idle',
     state: 'ok',
   };
 }
@@ -77,6 +79,7 @@ function describeLatestDownload(history) {
 
 async function loadMaintenanceStatus() {
   refreshSimilarShots();
+  loadOperationHistory();
   maintenanceRefreshBtn.disabled = true;
   maintenanceJobsEl.innerHTML = '';
   try {
@@ -102,6 +105,7 @@ const reconcileRepair = document.getElementById('reconcile-repair');
 const reconcileIndex = document.getElementById('reconcile-index');
 const reconcileReport = document.getElementById('reconcile-report');
 let reconciliationReady = false;
+let reconciliationPreview;
 async function inspectLibrary(repair = false) {
   if (
     repair &&
@@ -116,8 +120,27 @@ async function inspectLibrary(repair = false) {
   reconciliationReady = false;
   reconcileIndex.disabled = true;
   try {
-    if (repair) await fetchJson('/api/media/reconciliation/repair', { method: 'POST' });
+    if (repair) {
+      const confirmLargeRepair =
+        reconciliationPreview.largeRepair &&
+        window.confirm(
+          'This removes references to at least 25% of tracked media. Verify the mount and affected people before proceeding. A database backup will be saved.',
+        );
+      if (reconciliationPreview.largeRepair && !confirmLargeRepair) {
+        reconciliationReady = true;
+        return;
+      }
+      await fetchJson('/api/media/reconciliation/repair', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          previewDigest: reconciliationPreview.previewDigest,
+          confirmLargeRepair: Boolean(confirmLargeRepair),
+        }),
+      });
+    }
     const report = await fetchJson('/api/media/reconciliation');
+    reconciliationPreview = report;
     reconcileReport.replaceChildren();
     const summary = document.createElement('p');
     summary.textContent = `${report.diskCount} files on disk · ${report.indexedCount} indexed records`;
@@ -139,7 +162,23 @@ async function inspectLibrary(repair = false) {
       if (urls.length > 100) details.append('Showing the first 100 entries.');
       reconcileReport.appendChild(details);
     }
-    reconciliationReady = report.missing.length > 0;
+    const people = document.createElement('details');
+    const title = document.createElement('summary');
+    title.textContent = `Affected people: ${(report.affectedPeople || []).length}`;
+    people.appendChild(title);
+    for (const person of report.affectedPeople || []) {
+      const row = document.createElement('p');
+      row.textContent = `${person.name || person.id}: ${person.removed ? 'person will be removed' : 'missing media references will be removed'}`;
+      people.appendChild(row);
+    }
+    reconcileReport.appendChild(people);
+    if (report.blockedReason) {
+      const warning = document.createElement('p');
+      warning.textContent = report.blockedReason;
+      warning.className = 'maintenance-error';
+      reconcileReport.appendChild(warning);
+    }
+    reconciliationReady = report.missing.length > 0 && !report.blockedReason;
     reconcileIndex.disabled = report.unindexed.length === 0;
   } catch (error) {
     reconcileReport.textContent = error.message;
@@ -155,18 +194,34 @@ const similarScan = document.getElementById('similar-scan');
 const similarStatus = document.getElementById('similar-status');
 const similarGroups = document.getElementById('similar-groups');
 let similarTimer;
-async function refreshSimilarShots() {
+let similarOffset = 0;
+let similarRequestId = 0;
+const similarCancel = document.getElementById('similar-cancel');
+const similarLoadMore = document.getElementById('similar-load-more');
+async function refreshSimilarShots(append = false) {
+  const requestId = ++similarRequestId;
+  similarLoadMore.disabled = true;
   clearTimeout(similarTimer);
   try {
-    const report = await fetchJson('/api/media/similar-shots');
+    const report = await fetchJson(
+      `/api/media/similar-shots?offset=${append ? similarOffset : 0}&limit=20`,
+    );
+    if (requestId !== similarRequestId) return;
+    similarCancel.hidden = report.state !== 'running';
     similarScan.disabled = report.state === 'running';
     similarStatus.textContent =
       report.state === 'failed'
         ? report.error
-        : `${report.state}: ${report.done || 0}/${report.total || 0} · ${report.reused || 0} cached · ${report.failed || 0} unreadable`;
+        : `${report.state}${report.phase ? ` (${report.phase})` : ''}: ${report.done || 0}/${report.total || 0} · ${report.reused || 0} cached · ${report.failed || 0} unreadable${report.completedAt ? ` · ${new Date(report.completedAt).toLocaleString()}` : ''}`;
     if (report.state === 'running') similarTimer = setTimeout(refreshSimilarShots, 1500);
-    if (report.state !== 'complete') return;
-    similarGroups.replaceChildren();
+    if (report.state !== 'complete') {
+      similarLoadMore.hidden = true;
+      similarGroups.replaceChildren();
+      return;
+    }
+    if (!append) similarGroups.replaceChildren();
+    similarOffset = report.offset + report.groups.length;
+    similarLoadMore.hidden = similarOffset >= report.groupCount;
     if (!report.groups.length)
       similarGroups.textContent = 'No similar shots found at this tolerance.';
     for (const group of report.groups) {
@@ -190,8 +245,13 @@ async function refreshSimilarShots() {
       similarGroups.appendChild(row);
     }
   } catch (error) {
+    if (requestId !== similarRequestId) return;
     similarScan.disabled = false;
+    similarGroups.replaceChildren();
+    similarLoadMore.hidden = true;
     similarStatus.textContent = error.message;
+  } finally {
+    if (requestId === similarRequestId) similarLoadMore.disabled = false;
   }
 }
 similarScan.addEventListener('click', async () => {
@@ -222,5 +282,37 @@ reconcileIndex.addEventListener('click', async () => {
     await loadMaintenanceStatus();
   } catch (error) {
     reconcileReport.textContent = error.message;
+  }
+});
+
+async function loadOperationHistory() {
+  const history = document.getElementById('operation-history');
+  try {
+    const data = await fetchJson('/api/media/operation-history');
+    history.replaceChildren();
+    if (!data.operations.length) history.textContent = 'No recorded operations yet.';
+    for (const operation of data.operations) {
+      const row = document.createElement('p');
+      row.textContent =
+        operation.type === 'person_merge'
+          ? `${new Date(operation.createdAt).toLocaleString()}: ${operation.sourceName || operation.sourceId} → ${operation.targetName || operation.targetId} (${operation.faceCount} faces)`
+          : `${new Date(operation.createdAt).toLocaleString()}: repaired ${operation.missingCount} missing references. Backup: ${operation.backup}`;
+      history.appendChild(row);
+    }
+  } catch (error) {
+    history.textContent = `History unavailable: ${error.message}`;
+  }
+}
+
+similarLoadMore.addEventListener('click', () => refreshSimilarShots(true));
+similarCancel.addEventListener('click', async () => {
+  similarCancel.disabled = true;
+  try {
+    await fetchJson('/api/media/similar-shots/cancel', { method: 'POST' });
+    await refreshSimilarShots();
+  } catch (error) {
+    similarStatus.textContent = error.message;
+  } finally {
+    similarCancel.disabled = false;
   }
 });
