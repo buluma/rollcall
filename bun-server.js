@@ -13,7 +13,7 @@ const {
   json,
   readJson,
 } = require('./lib/bunRouter');
-const { faceRouteOptions, tiktokRouteOptions } = require('./server');
+const { faceRouteOptions, getSidebarCounts, tiktokRouteOptions } = require('./server');
 const faceSidecar = require('./lib/faceSidecarClient');
 const auth = require('./lib/auth');
 const vaultStore = require('./lib/vaultStore');
@@ -228,6 +228,12 @@ function createHandler() {
         response = guarded(request) || (await vaultUnlock(request, server));
       } else if (routePath === '/api/vault/lock' && request.method === 'POST') {
         response = guarded(request) || vaultLock();
+      } else if (routePath === '/api/sidebar-counts' && isGet) {
+        try {
+          response = json(getSidebarCounts());
+        } catch {
+          response = json({ error: 'internal server error' }, 500);
+        }
       } else if (routePath === '/tiktok' || routePath.startsWith('/tiktok/')) {
         response = guarded(request) || (await tiktok.dispatch(request, server, '/tiktok'));
       } else if (MEDIA_DIR && (routePath === '/api/media' || routePath.startsWith('/api/media/'))) {
