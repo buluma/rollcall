@@ -36,7 +36,7 @@
       </button>
       <div id="sidebar-jobs" class="sidebar-jobs" role="status" hidden></div>
       <div class="sidebar-nav">
-        <a class="sidebar-item active" href="/" aria-current="page">
+        <button class="sidebar-item active" data-tab="people" aria-current="page">
           <span class="sidebar-icon" aria-hidden="true"
             ><svg
               viewBox="0 0 24 24"
@@ -50,8 +50,26 @@
               <path d="M4 20c0-4 4-6 8-6s8 2 8 6" /></svg
           ></span>
           <span class="sidebar-label">People</span>
-        </a>
-        <a class="sidebar-item" href="/?tab=review" title="Review possible duplicate people">
+        </button>
+        <button class="sidebar-item" data-tab="unknown" title="Name or merge auto-labelled people">
+          <span class="sidebar-icon" aria-hidden="true"
+            ><svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 20c0-4 4-6 8-6s8 2 8 6" />
+              <path d="M19 4v4M17 6h4" /></svg
+          ></span>
+          <span class="sidebar-label"
+            >Unknown <span id="unknown-count" class="sidebar-count" aria-live="polite" hidden></span
+          ></span>
+        </button>
+        <button class="sidebar-item" data-tab="review" title="Review possible duplicate people">
           <span class="sidebar-icon" aria-hidden="true"
             ><svg
               viewBox="0 0 24 24"
@@ -64,9 +82,11 @@
               <path d="M9 11l2 2 4-4" />
               <circle cx="12" cy="12" r="9" /></svg
           ></span>
-          <span class="sidebar-label">Review</span>
-        </a>
-        <a class="sidebar-item" href="/?tab=photos">
+          <span class="sidebar-label"
+            >Review <span id="review-count" class="sidebar-count" aria-live="polite" hidden></span
+          ></span>
+        </button>
+        <button class="sidebar-item" data-tab="photos">
           <span class="sidebar-icon" aria-hidden="true"
             ><svg
               viewBox="0 0 24 24"
@@ -82,8 +102,23 @@
               <circle cx="12" cy="12.5" r="3.2" /></svg
           ></span>
           <span class="sidebar-label">Library</span>
-        </a>
-        <a class="sidebar-item" href="/?tab=albums">
+        </button>
+        <button class="sidebar-item" data-tab="vault" title="Browse vaulted media">
+          <span class="sidebar-icon" aria-hidden="true"
+            ><svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M5 7h14v12H5z" />
+              <path d="M8 7V5h8v2M9 12h6M9 15h4" /></svg
+          ></span>
+          <span class="sidebar-label">Vault</span>
+        </button>
+        <button class="sidebar-item" data-tab="albums">
           <span class="sidebar-icon" aria-hidden="true"
             ><svg
               viewBox="0 0 24 24"
@@ -98,8 +133,8 @@
               /></svg
           ></span>
           <span class="sidebar-label">Albums</span>
-        </a>
-        <a class="sidebar-item" href="/?tab=favorites">
+        </button>
+        <button class="sidebar-item" data-tab="favorites">
           <span class="sidebar-icon" aria-hidden="true"
             ><svg
               viewBox="0 0 24 24"
@@ -114,8 +149,8 @@
               /></svg
           ></span>
           <span class="sidebar-label">Favorites</span>
-        </a>
-        <a class="sidebar-item" href="/?tab=duplicates" title="Find duplicate media files">
+        </button>
+        <button class="sidebar-item" data-tab="duplicates" title="Find duplicate media files">
           <span class="sidebar-icon" aria-hidden="true"
             ><svg
               viewBox="0 0 24 24"
@@ -129,10 +164,18 @@
               <path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg
           ></span>
           <span class="sidebar-label">Duplicates</span>
-        </a>
-        <a
+        </button>
+        <button class="sidebar-item" data-tab="maintenance" title="View maintenance job status">
+          <span class="sidebar-icon" aria-hidden="true"
+            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
+              <circle cx="12" cy="12" r="4" /></svg
+          ></span>
+          <span class="sidebar-label">Maintenance</span>
+        </button>
+        <button
           class="sidebar-item"
-          href="/?tab=following"
+          data-tab="following"
           title="Browse accounts followed by a TikTok profile"
         >
           <span class="sidebar-icon" aria-hidden="true"
@@ -150,10 +193,10 @@
               <path d="M15 19c.2-2.6 1.8-4 3.8-4.4" /></svg
           ></span>
           <span class="sidebar-label">Following</span>
-        </a>
-        <a
+        </button>
+        <button
           class="sidebar-item"
-          href="/?tab=overview"
+          data-tab="overview"
           title="Play a hands-off slideshow of your library"
         >
           <span class="sidebar-icon" aria-hidden="true"
@@ -169,8 +212,16 @@
               <path d="M10 8.5l6 3.5-6 3.5v-7z" /></svg
           ></span>
           <span class="sidebar-label">Overview</span>
-        </a>
+        </button>
       </div>
+      <details class="system-status" id="system-status-details" data-state="loading">
+        <summary title="Show system diagnostics">
+          <span class="system-status-dot" aria-hidden="true"></span>
+          <span class="sidebar-label">System status</span>
+          <span id="system-status-text" class="sr-only"></span>
+        </summary>
+        <div id="status-bar" class="status-bar">Loading status&#8230;</div>
+      </details>
       <div class="sidebar-footer" id="sidebar-footer">
         <div class="sidebar-storage-row">
           <span class="sidebar-icon" aria-hidden="true"
@@ -188,6 +239,9 @@
           ></span>
           <span class="sidebar-label" id="sidebar-storage">Media: &#8230;</span>
         </div>
+        <button id="auth-action-btn" type="button" class="sidebar-auth-action" hidden>
+          <span class="sidebar-label">Sign in</span>
+        </button>
       </div>
     </nav>
     <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
