@@ -1238,3 +1238,73 @@ describe('GET /api/media/thumb/*', () => {
     }
   });
 });
+
+// Date filtering must precede pagination for both media scopes and People.
+describe('Favorites-style date ranges', () => {
+  let tmpDir;
+  let app;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-dates-'));
+    const now = Date.now() / 1000;
+    const dates = [now - 60, now - 3 * 86400, now - 20 * 86400, now - 40 * 86400];
+    const files = dates.map((createdAt, i) => {
+      const name = `date-${i}.jpg`;
+      fs.writeFileSync(path.join(tmpDir, name), 'fixture');
+      fs.utimesSync(path.join(tmpDir, name), createdAt, createdAt);
+      return { url: `/media-files/${name}`, type: 'image', createdAt };
+    });
+    app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (_dir, _base, out) => out.push(...files),
+      getPersons: () => files.map((file, i) => ({ id: `p${i}`, mediaUrls: [file.url] })),
+    });
+  });
+  afterEach(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  test.each([
+    ['week', 2],
+    ['month', 3],
+    ['older', 1],
+    ['', 4],
+  ])('%s filters before pagination and reports matching totals', async (date, total) => {
+    for (const route of ['persons', 'media-list']) {
+      const res = await request(app).get(`/api/media/${route}?date=${date}&limit=1`);
+      expect(res.status).toBe(200);
+      expect(res.body.total).toBe(total);
+      expect((res.body.persons || res.body.files).length).toBe(1);
+    }
+  });
+
+  test('today uses the local start of day', async () => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const res = await request(app).get('/api/media/media-list?date=today');
+    expect(res.status).toBe(200);
+    expect(res.body.files.every((file) => file.createdAt * 1000 >= start.getTime())).toBe(true);
+    expect(res.body.total).toBeLessThanOrEqual(1);
+  });
+
+  test('today follows the browser timezone rather than the server timezone', async () => {
+    const now = Date.now();
+    for (const offset of [-720, 720]) {
+      const day = 86400000;
+      const start = Math.floor((now - offset * 60000) / day) * day + offset * 60000;
+      const res = await request(app).get(`/api/media/media-list?date=today&dateOffset=${offset}`);
+      expect(res.status).toBe(200);
+      expect(res.body.files.every((file) => file.createdAt * 1000 >= start)).toBe(true);
+      expect(res.body.total).toBe(now - 60000 >= start ? 1 : 0);
+    }
+  });
+
+  test.each([
+    'date=invalid',
+    'date=week&date=month',
+    'date=today&dateOffset=invalid',
+    'date=today&dateOffset=9999',
+  ])('rejects %s', async (query) => {
+    for (const route of ['persons', 'media-list']) {
+      const res = await request(app).get(`/api/media/${route}?${query}`);
+      expect(res.status).toBe(400);
+    }
+  });
+});

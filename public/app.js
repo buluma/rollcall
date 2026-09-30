@@ -56,6 +56,9 @@ const unknownCount = document.getElementById('unknown-count');
 const searchInput = document.getElementById('search');
 const hideSinglesCheckbox = document.getElementById('hide-singles');
 const favoritesOnlyCheckbox = document.getElementById('favorites-only');
+/* exported personsDateFilterSelect, mediaDateFilterSelect */
+const personsDateFilterSelect = document.getElementById('persons-date-filter');
+const mediaDateFilterSelect = document.getElementById('media-date-filter');
 const personsSortSelect = document.getElementById('persons-sort');
 const addMediaBtn = document.getElementById('add-media-btn');
 const addMediaDialog = document.getElementById('add-media-dialog');
@@ -216,6 +219,8 @@ function saveBrowseState() {
     hideSingles: hideSinglesCheckbox.checked,
     favoritesOnly: favoritesOnlyCheckbox.checked,
     personsSort: personsSortSelect.value,
+    personsDateFilter: personsDateFilterSelect.value,
+    mediaDateFilter: mediaDateFilterSelect.value,
     photoSearchTerm,
     mediaTagFilter,
     mediaCoverageFilter,
@@ -245,6 +250,12 @@ function restoreBrowseState() {
   if (typeof state.favoritesOnly === 'boolean') favoritesOnlyCheckbox.checked = state.favoritesOnly;
   if (['', 'count', 'latest'].includes(state.personsSort)) {
     personsSortSelect.value = state.personsSort;
+  }
+  for (const [select, value] of [
+    [personsDateFilterSelect, state.personsDateFilter],
+    [mediaDateFilterSelect, state.mediaDateFilter],
+  ]) {
+    select.value = ['today', 'week', 'month', 'older'].includes(value) ? value : '';
   }
   photoSearchTerm = typeof state.photoSearchTerm === 'string' ? state.photoSearchTerm : '';
   photoSearchInput.value = photoSearchTerm;
@@ -383,10 +394,13 @@ async function refreshPersons(reset = true) {
     const term = encodeURIComponent(searchTerm.trim());
     const minCount = hideSinglesCheckbox.checked ? '&minCount=2' : '';
     const favoritesOnly = favoritesOnlyCheckbox.checked ? '&favoritesOnly=true' : '';
+    const date = personsDateFilterSelect.value
+      ? `&date=${personsDateFilterSelect.value}${personsDateFilterSelect.value === 'today' ? `&dateOffset=${new Date().getTimezoneOffset()}` : ''}`
+      : '';
     const sort = personsSortSelect.value ? `&sort=${personsSortSelect.value}` : '';
     const [data] = await Promise.all([
       fetchJson(
-        `/api/media/persons?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${minCount}${favoritesOnly}${sort}`,
+        `/api/media/persons?limit=${PAGE_SIZE}&offset=${offset}&search=${term}${minCount}${favoritesOnly}${sort}${date}`,
       ),
       reset ? refreshAllPersonNames() : Promise.resolve(),
     ]);
@@ -630,7 +644,10 @@ function renderPersons() {
   emptyState.hidden = persons.length > 0;
   emptyState.textContent =
     personsTotal === 0
-      ? searchTerm.trim() || hideSinglesCheckbox.checked || favoritesOnlyCheckbox.checked
+      ? searchTerm.trim() ||
+        hideSinglesCheckbox.checked ||
+        favoritesOnlyCheckbox.checked ||
+        personsDateFilterSelect.value
         ? 'No persons match the current filters.'
         : 'No persons indexed yet. Add media from the Library tab.'
       : 'No persons match your search.';
