@@ -1336,12 +1336,9 @@ async function refreshSidebarQueueCounts() {
   if (!unknownCount || !reviewCount) return;
 
   try {
-    const [unknownData, reviewData] = await Promise.all([
-      fetchJson('/api/media/persons?limit=1&offset=0&unidentified=true&sort=count'),
-      fetchJson('/api/media/duplicate-persons'),
-    ]);
-    const unknownTotal = Number.isFinite(unknownData.total) ? unknownData.total : 0;
-    const reviewTotal = unknownTotal + (reviewData.suggestions || []).length;
+    const counts = await fetchJson('/api/sidebar-counts');
+    const unknownTotal = Number.isFinite(counts.unknown) ? counts.unknown : 0;
+    const reviewTotal = Number.isFinite(counts.review) ? counts.review : 0;
 
     unknownCount.textContent = String(unknownTotal);
     unknownCount.hidden = unknownTotal === 0;

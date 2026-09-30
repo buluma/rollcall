@@ -242,6 +242,20 @@ function faceRouteOptions() {
   };
 }
 
+const SIDEBAR_COUNTS_CACHE_MS = 15_000;
+let cachedSidebarCounts = null;
+
+function getSidebarCounts() {
+  if (cachedSidebarCounts && cachedSidebarCounts.expiresAt > Date.now()) {
+    return cachedSidebarCounts.value;
+  }
+  const unknown = faceIndexer.getPersons().filter((person) => person.isUnidentified).length;
+  const duplicateSuggestions = faceIndexer.getDuplicatePersonSuggestions().suggestions || [];
+  const value = { unknown, review: unknown + duplicateSuggestions.length };
+  cachedSidebarCounts = { value, expiresAt: Date.now() + SIDEBAR_COUNTS_CACHE_MS };
+  return value;
+}
+
 // faceIndexer.buildIndex() catches its own errors internally (sidecar
 // unreachable, detect/cluster failures) and resolves rather than rejecting —
 // so treating a resolved call as "done, move on" silently drops the batch on
@@ -429,6 +443,17 @@ function createApp() {
     // the API calls it makes are what's gated below.
     app.use(express.static(path.join(__dirname, 'public')));
 
+    // The sidebar only needs aggregate queue sizes. Keep this count-only
+    // endpoint public so the standalone person page can render its badges;
+    // person records and duplicate suggestions remain behind authentication.
+    app.get('/api/sidebar-counts', (req, res) => {
+      try {
+        res.json(getSidebarCounts());
+      } catch {
+        res.status(500).json({ error: 'internal server error' });
+      }
+    });
+
     // faceIndexer.js bakes person face-crop URLs in as "/api/media/face/..."
     // (MessageForge's historical mount point) — mount here to match rather
     // than touch that hardcoded path.
@@ -439,7 +464,7 @@ function createApp() {
   return app;
 }
 
-module.exports = { createApp, faceRouteOptions, tiktokRouteOptions };
+module.exports = { createApp, faceRouteOptions, tiktokRouteOptions, getSidebarCounts };
 
 if (require.main === module) {
   if (typeof Bun !== 'undefined') {
