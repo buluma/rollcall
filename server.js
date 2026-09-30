@@ -77,6 +77,7 @@ function faceRouteOptions() {
     setPersonQualityReviewed: faceIndexer.setPersonQualityReviewed,
     getFaceCoverage: faceIndexer.getFaceCoverage,
     reconcileLibrary: faceIndexer.reconcileLibrary,
+    getOperationHistory: faceIndexer.getOperationHistory,
     getDuplicatePersonSuggestions: faceIndexer.getDuplicatePersonSuggestions,
     dismissDuplicatePersonSuggestion: faceIndexer.dismissDuplicatePersonSuggestion,
     renamePerson: faceIndexer.renamePerson,

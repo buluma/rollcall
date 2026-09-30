@@ -255,3 +255,28 @@ which is explicitly labeled in media details and is not a claim about when the
 file was copied. Partial or unreadable directory scans do not establish a
 baseline. Import details appear in the lightbox metadata panel on both pages.
 The media-meta discovery-state key persists baseline initialization in SQLite.
+
+## Reconciliation and operation history
+
+Inspect the library in Maintenance before applying repairs. The preview lists
+affected people, refuses an empty library, and must still match the current
+files and assignments when applied. Repairs covering at least 25 percent of
+tracked media require an additional confirmation. Each repair creates a
+validated SQLite backup under `reconciliation-backups/` in the data directory
+before removing missing references. Backups are retained for manual recovery.
+
+Merges update only the two people and their faces. Their before/after snapshots
+and favorite state are committed atomically with the merge in the
+`operation-history` namespace. Maintenance shows the latest 50 operations;
+stored history is retained across restarts. Undo controls and automatic
+backup/history retention are still future work.
+
+Similar shots compares fingerprints in a worker thread using a metric tree.
+Only changed fingerprints are checkpointed; the latest completed results
+persist across restarts. Results load in pages of 20 groups. Cancel stops
+between media files or terminates the comparison worker; extracting an
+in-flight video frame finishes before cancellation is observed.
+
+Face clustering retries at most three times after concurrent edits. Further
+changes stop the scan without overwriting those edits and leave new detections
+eligible for the next run. The indexing status reports retry counts.
