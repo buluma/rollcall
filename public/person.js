@@ -1330,7 +1330,37 @@ document.querySelectorAll('.sidebar-nav [data-tab]').forEach((item) => {
     window.location.href = tab === 'people' ? '/' : `/?tab=${encodeURIComponent(tab)}`;
   });
 });
+async function refreshSidebarQueueCounts() {
+  const unknownCount = document.getElementById('unknown-count');
+  const reviewCount = document.getElementById('review-count');
+  if (!unknownCount || !reviewCount) return;
+
+  try {
+    const [unknownData, reviewData] = await Promise.all([
+      fetchJson('/api/media/persons?limit=1&offset=0&unidentified=true&sort=count'),
+      fetchJson('/api/media/duplicate-persons'),
+    ]);
+    const unknownTotal = Number.isFinite(unknownData.total) ? unknownData.total : 0;
+    const reviewTotal = unknownTotal + (reviewData.suggestions || []).length;
+
+    unknownCount.textContent = String(unknownTotal);
+    unknownCount.hidden = unknownTotal === 0;
+    unknownCount.setAttribute(
+      'aria-label',
+      `${unknownTotal} unknown ${unknownTotal === 1 ? 'person' : 'people'}`,
+    );
+    reviewCount.textContent = String(reviewTotal);
+    reviewCount.hidden = reviewTotal === 0;
+    reviewCount.setAttribute(
+      'aria-label',
+      `${reviewTotal} quality-review ${reviewTotal === 1 ? 'item' : 'items'}`,
+    );
+  } catch {
+    // Sidebar counts are helpful but should not block opening a person page.
+  }
+}
 startSidebarJobsPolling();
 refreshStorageStats();
+refreshSidebarQueueCounts();
 wireStickyProfileCollapse();
 loadPerson();
