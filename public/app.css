@@ -2279,6 +2279,9 @@ button.tag-chip:hover {
   font-size: 10px;
   line-height: 1;
 }
+.sidebar-count[hidden] {
+  display: none;
+}
 .sidebar.collapsed .sidebar-label {
   display: none;
 }
