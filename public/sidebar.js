@@ -194,10 +194,27 @@
   refreshCounts();
   refreshStatus();
   refreshStorageStats();
-  const timer = setInterval(() => {
-    if (document.hidden) return;
+  let timer = null;
+  function startPolling() {
+    if (timer !== null) return;
+    timer = setInterval(() => {
+      if (document.hidden) return;
+      refreshCounts();
+      refreshStatus();
+    }, 15000);
+  }
+  startPolling();
+  window.addEventListener('pagehide', () => {
+    clearInterval(timer);
+    timer = null;
+  });
+  window.addEventListener('pageshow', (event) => {
+    startPolling();
+    if (!event.persisted) return;
+    resyncStoredToken();
+    fetchAuthStatus().catch(() => {});
     refreshCounts();
     refreshStatus();
-  }, 15000);
-  window.addEventListener('pagehide', () => clearInterval(timer), { once: true });
+    refreshStorageStats();
+  });
 })();

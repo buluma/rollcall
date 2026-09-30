@@ -11,6 +11,7 @@ const { Readable } = require('stream');
 const { chromium } = require('playwright');
 const dns = require('dns').promises;
 const { downloadToFile } = require('../lib/resilientDownloader');
+const { runSidebarScenarios } = require('./e2e-sidebar');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const AUTH_TOKEN = 'rollcall-e2e-smoke-token';
@@ -282,7 +283,11 @@ async function run() {
     );
     await freshContext.close();
 
-    console.log('E2E smoke passed: auth, People page, Grid default, and Timeline persistence.');
+    await runSidebarScenarios(browser, baseUrl, AUTH_TOKEN);
+
+    console.log(
+      'E2E smoke passed: auth, media layouts, mobile/collapsed sidebars, outages/recovery, and back/forward navigation.',
+    );
   } finally {
     await browser?.close();
     child.kill('SIGTERM');
