@@ -192,3 +192,23 @@ servers return JSON errors for malformed bodies (400), oversized decoded bodies
 JSON accepts gzip, deflate, and Brotli; multipart uploads retain Formidable's
 existing streaming path and upload limits. Native request streams, listeners,
 and static file delivery stay in the Express and Bun adapters.
+
+## Incremental duplicate scans
+
+Duplicate scans reuse SHA-256 hashes when a file's size, modification time,
+and change time match the saved signature. Only new or changed content is
+read, and new hashes are compared against the entire current library.
+Exact matching does not decode images or extract video frames.
+
+Hashes are checkpointed after 25 attempted files or two seconds of hashing,
+whichever comes first, and at completion. Restarting an interrupted scan reuses
+checkpointed hashes. A single file must finish hashing before a checkpoint;
+up to the current batch can require reprocessing after an interruption.
+Deleted files are removed from the cache. Files that change during hashing are
+reported as failed and retried on a later scan.
+
+Progress distinguishes cached, newly hashed, and failed files. Results show
+recoverable bytes assuming one copy is kept per exact duplicate group, and
+the selection bar shows the bytes selected for deletion. Legacy caches are
+upgraded once to add size and change-time signatures; older completed reports
+are invalidated and replaced by a new scan. Scans remain user-triggered.

@@ -108,7 +108,8 @@ describe('dedupScanner', () => {
 
     expect(groups.length).toBe(1);
     expect(after['a.jpg'].mtimeMs).toBe(before['a.jpg'].mtimeMs);
-    expect(after['a.jpg'].phash).toBe(before['a.jpg'].phash);
+    expect(after['a.jpg'].sha256).toBe(before['a.jpg'].sha256);
+    expect(after['a.jpg'].size).toBe(before['a.jpg'].size);
   });
 
   test('drops cache entries for files no longer present in the scan', async () => {
@@ -122,11 +123,8 @@ describe('dedupScanner', () => {
   });
 
   test('does not cache a failed hash, so a transient failure is retried next scan', async () => {
-    // A file scanMediaDir() saw but that fails to hash (corrupt, unreadable,
-    // missing ffmpeg for a video) must not poison the cache with a null
-    // entry keyed to its current mtime — that would look "fresh" forever
-    // and the file would never be retried once whatever broke is fixed.
-    fs.writeFileSync(path.join(mediaDir, 'broken.jpg'), 'not a real jpeg');
+    // A file that disappears after enumeration must not poison the cache.
+    // Exact matching requires readable bytes, not a decodable image/video.
     const files = [{ url: '/media-files/broken.jpg', type: 'image' }];
 
     const groups = await dedupScanner.scanAndGroup(mediaDir, files);
@@ -137,7 +135,6 @@ describe('dedupScanner', () => {
   });
 
   test('reports skipped files and scan progress accurately', async () => {
-    fs.writeFileSync(path.join(mediaDir, 'broken.jpg'), 'not a real jpeg');
     const progress = [];
     const report = await dedupScanner.scanWithReport(
       mediaDir,
@@ -151,7 +148,15 @@ describe('dedupScanner', () => {
 
     expect(report).toMatchObject({ total: 2, hashed: 1, skipped: 1 });
     expect(report.failedUrls).toEqual(['/media-files/broken.jpg']);
-    expect(progress.at(-1)).toEqual({ processed: 2, total: 2, hashed: 1, skipped: 1 });
+    expect(progress.at(-1)).toMatchObject({
+      processed: 2,
+      total: 2,
+      hashed: 1,
+      skipped: 1,
+      cached: 0,
+      newlyHashed: 1,
+      failed: 1,
+    });
   });
 
   test('persists a completed report until the media set changes', async () => {
@@ -177,6 +182,64 @@ describe('dedupScanner', () => {
     const changedAt = new Date(Date.now() + 5000);
     fs.utimesSync(path.join(mediaDir, 'a.jpg'), changedAt, changedAt);
     expect(dedupScanner.loadScanReport(mediaDir, files)).toBeNull();
+  });
+
+  test('compares a new file against cached content and reports recoverable bytes', async () => {
+    const first = [{ url: '/media-files/a.jpg', type: 'image' }];
+    await dedupScanner.scanWithReport(mediaDir, first);
+    const report = await dedupScanner.scanWithReport(mediaDir, [
+      ...first,
+      { url: '/media-files/b.jpg', type: 'image' },
+    ]);
+    expect(report).toMatchObject({ cached: 1, newlyHashed: 1, failed: 0 });
+    expect(report.groups).toHaveLength(1);
+    expect(report.recoverableBytes).toBe(fs.statSync(path.join(mediaDir, 'b.jpg')).size);
+  });
+
+  test('rehashes replaced content even when its modification time is restored', async () => {
+    const files = [{ url: '/media-files/a.jpg', type: 'image' }];
+    await dedupScanner.scanWithReport(mediaDir, files);
+    const filename = path.join(mediaDir, 'a.jpg');
+    const before = fs.statSync(filename);
+    fs.writeFileSync(filename, 'different-sized replacement');
+    fs.utimesSync(filename, before.atime, before.mtime);
+    const report = await dedupScanner.scanWithReport(mediaDir, files);
+    expect(report).toMatchObject({ cached: 0, newlyHashed: 1, failed: 0 });
+  });
+
+  test('exact matching works for readable video bytes without decoding', async () => {
+    fs.writeFileSync(path.join(mediaDir, 'one.mp4'), 'identical video bytes');
+    fs.copyFileSync(path.join(mediaDir, 'one.mp4'), path.join(mediaDir, 'two.mp4'));
+    const report = await dedupScanner.scanWithReport(mediaDir, [
+      { url: '/media-files/one.mp4', type: 'video' },
+      { url: '/media-files/two.mp4', type: 'video' },
+    ]);
+    expect(report).toMatchObject({ newlyHashed: 2, failed: 0 });
+    expect(report.groups).toHaveLength(1);
+  });
+
+  test('resumes from checkpointed hashes after an interrupted batch', async () => {
+    const files = Array.from({ length: 27 }, (_, i) => {
+      const name = `checkpoint-${i}.jpg`;
+      fs.copyFileSync(path.join(mediaDir, 'a.jpg'), path.join(mediaDir, name));
+      return { url: `/media-files/${name}`, type: 'image' };
+    });
+    const createReadStream = fs.createReadStream;
+    let reads = 0;
+    const spy = jest.spyOn(fs, 'createReadStream').mockImplementation((...args) => {
+      if (++reads === 26) throw new Error('simulated interruption');
+      return createReadStream(...args);
+    });
+    try {
+      await expect(dedupScanner.scanWithReport(mediaDir, files)).rejects.toThrow(
+        'simulated interruption',
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    const report = await dedupScanner.scanWithReport(mediaDir, files);
+    expect(report).toMatchObject({ cached: 25, newlyHashed: 2, failed: 0 });
+    expect(report.groups[0].files).toHaveLength(27);
   });
 
   test('returns no groups when nothing matches', async () => {
