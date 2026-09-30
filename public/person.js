@@ -1324,6 +1324,12 @@ document.addEventListener('keydown', (e) => {
 restorePersonBrowseState();
 resyncStoredToken();
 wireSidebarToggle();
+document.querySelectorAll('.sidebar-nav [data-tab]').forEach((item) => {
+  item.addEventListener('click', () => {
+    const tab = item.dataset.tab;
+    window.location.href = tab === 'people' ? '/' : `/?tab=${encodeURIComponent(tab)}`;
+  });
+});
 startSidebarJobsPolling();
 refreshStorageStats();
 wireStickyProfileCollapse();
