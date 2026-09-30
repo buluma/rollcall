@@ -203,7 +203,9 @@ const reviewUnknownUrl = (offset) =>
 describe('unknown people pagination and refresh ordering', () => {
   it('lets the Review tab load further pages and disables load-more while one is pending', async () => {
     const { sandbox, elements, resolveFetch } = setUpAppPage([
-      unknownPersonsUrl(0), reviewUnknownUrl(0), reviewUnknownUrl(1),
+      unknownPersonsUrl(0),
+      reviewUnknownUrl(0),
+      reviewUnknownUrl(1),
     ]);
     await flush();
     resolveFetch(unknownPersonsUrl(0), { persons: [person('p1', 'Person 1', 3)], total: 2 });
@@ -258,14 +260,26 @@ describe('Review page bulk actions', () => {
           if (String(url) === '/api/media/persons-names') {
             body = { persons: [{ id: 'target', name: 'Target' }] };
           } else if (String(url).includes('unidentified=true')) {
-            body = { persons: [person('p1', 'Person 1', 3), person('p2', 'Person 2', 2)], total: 2 };
+            body = {
+              persons: [person('p1', 'Person 1', 3), person('p2', 'Person 2', 2)],
+              total: 2,
+            };
           } else if (String(url).startsWith('/api/media/persons?')) {
             body = { persons: [], total: 0 };
           }
           return { ok: true, status: 200, json: async () => body };
         },
       });
-      loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'add-media.js', 'people-tab.js', 'review-tab.js');
+      loadScripts(
+        sandbox,
+        'common.js',
+        'lightbox.js',
+        'app.js',
+        'photos-tab.js',
+        'add-media.js',
+        'people-tab.js',
+        'review-tab.js',
+      );
       for (let i = 0; i < 5; i++) await flush();
       await sandbox.refreshReviewUnknownPersons(true);
       elements['review-select-all'].checked = true;
@@ -273,8 +287,20 @@ describe('Review page bulk actions', () => {
       if (action === 'merge') elements['review-merge-target'].value = 'Target';
       elements[`review-bulk-${action}`].fireEvent('click');
       for (let i = 0; i < 5; i++) await flush();
-      expect(calls.filter((call) => call.url === '/api/media/persons/p1' && call.method === (action === 'merge' ? 'PATCH' : 'DELETE'))).toHaveLength(1);
-      expect(calls.filter((call) => call.url === '/api/media/persons/p2' && call.method === (action === 'merge' ? 'PATCH' : 'DELETE'))).toHaveLength(1);
+      expect(
+        calls.filter(
+          (call) =>
+            call.url === '/api/media/persons/p1' &&
+            call.method === (action === 'merge' ? 'PATCH' : 'DELETE'),
+        ),
+      ).toHaveLength(1);
+      expect(
+        calls.filter(
+          (call) =>
+            call.url === '/api/media/persons/p2' &&
+            call.method === (action === 'merge' ? 'PATCH' : 'DELETE'),
+        ),
+      ).toHaveLength(1);
     });
   }
 });

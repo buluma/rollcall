@@ -299,19 +299,27 @@ describe('faceIndexer CommonJS module mocks under bun:test', () => {
     fs.writeFileSync(path.join(dataDir, 'b.jpg'), 'bytes-b');
     const localIndexer = seedRaceIndex(raceFixture('a.jpg'));
     expect(localIndexer.setPersonQualityReviewed('personA', true)).toBe(true);
-    expect(localIndexer.getPersons().find((person) => person.id === 'personA').qualityReviewedAt).toBeGreaterThan(0);
+    expect(
+      localIndexer.getPersons().find((person) => person.id === 'personA').qualityReviewedAt,
+    ).toBeGreaterThan(0);
     useOneClusterPerFace();
     const first = await localIndexer.buildIndex([
       { url: '/media-files/a.jpg', type: 'image' },
       { url: '/media-files/b.jpg', type: 'image' },
     ]);
     expect(first.ok).toBe(true);
-    expect(localIndexer.getPersons().find((person) => person.id === 'personA').qualityReviewedAt).toBeGreaterThan(0);
+    expect(
+      localIndexer.getPersons().find((person) => person.id === 'personA').qualityReviewedAt,
+    ).toBeGreaterThan(0);
 
     fs.writeFileSync(path.join(dataDir, 'c.jpg'), 'bytes-c');
     sidecar.clusterFaces.mockImplementation(async (faces) => {
       expect(localIndexer.setPersonQualityReviewed('personA', false)).toBe(true);
-      return { ok: true, clusters: faces.map((_face, i) => ({ memberIdxs: [i], faceCount: 1, centroid: null })), noise: [] };
+      return {
+        ok: true,
+        clusters: faces.map((_face, i) => ({ memberIdxs: [i], faceCount: 1, centroid: null })),
+        noise: [],
+      };
     });
     const outcome = await localIndexer.buildIndex([
       { url: '/media-files/a.jpg', type: 'image' },
@@ -319,9 +327,13 @@ describe('faceIndexer CommonJS module mocks under bun:test', () => {
       { url: '/media-files/c.jpg', type: 'image' },
     ]);
     expect(outcome.ok).toBe(true);
-    expect(localIndexer.getPersons().find((person) => person.id === 'personA').qualityReviewedAt).toBeNull();
+    expect(
+      localIndexer.getPersons().find((person) => person.id === 'personA').qualityReviewedAt,
+    ).toBeNull();
     expect(localIndexer.setPersonQualityReviewed('personA', true)).toBe(true);
-    expect(localIndexer.getPersons().find((person) => person.id === 'personA').qualityReviewedAt).toBeGreaterThan(0);
+    expect(
+      localIndexer.getPersons().find((person) => person.id === 'personA').qualityReviewedAt,
+    ).toBeGreaterThan(0);
   });
 
   it('does not resurrect a media file deleted during another file detection', async () => {

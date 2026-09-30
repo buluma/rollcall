@@ -492,7 +492,9 @@ async function refreshReviewUnknownPersons(reset = true) {
       `/api/media/persons?limit=${PAGE_SIZE}&offset=${offset}&unidentified=true&qualityReview=${reviewPersonFilter.value}&sort=count`,
     );
     if (requestId !== reviewUnknownRequestId) return;
-    reviewUnknownPersons = reset ? data.persons || [] : reviewUnknownPersons.concat(data.persons || []);
+    reviewUnknownPersons = reset
+      ? data.persons || []
+      : reviewUnknownPersons.concat(data.persons || []);
     reviewUnknownOffset = offset + (data.persons || []).length;
     reviewUnknownTotal = typeof data.total === 'number' ? data.total : reviewUnknownPersons.length;
     renderReviewUnknownPeople();
@@ -558,7 +560,8 @@ function renderReviewSelection() {
   const selected = reviewUnknownPersons.filter((person) => reviewSelectedIds.has(person.id));
   reviewSelectedCount.textContent = `${selected.length} selected`;
   reviewSelectAll.checked = selected.length > 0 && selected.length === reviewUnknownPersons.length;
-  reviewSelectAll.indeterminate = selected.length > 0 && selected.length < reviewUnknownPersons.length;
+  reviewSelectAll.indeterminate =
+    selected.length > 0 && selected.length < reviewUnknownPersons.length;
   reviewSelectAll.disabled = reviewBulkBusy || reviewUnknownPersons.length === 0;
   reviewMergeTarget.disabled = reviewBulkBusy;
   reviewPersonFilter.disabled = reviewBulkBusy;
@@ -578,9 +581,10 @@ async function runReviewBulk(action) {
     return;
   }
   const targetName = action === 'merge' ? reviewMergeTarget.value.trim() : '';
-  const prompt = action === 'merge'
-    ? `Merge ${selected.length} selected people into ${targetName}? This cannot be undone.`
-    : `Delete ${selected.length} selected people? This cannot be undone.`;
+  const prompt =
+    action === 'merge'
+      ? `Merge ${selected.length} selected people into ${targetName}? This cannot be undone.`
+      : `Delete ${selected.length} selected people? This cannot be undone.`;
   if (!window.confirm(prompt)) return;
   reviewBulkBusy = true;
   renderReviewUnknownPeople();
@@ -594,7 +598,9 @@ async function runReviewBulk(action) {
           body: JSON.stringify({ mergeInto: targetId }),
         });
       } else {
-        await fetchJson(`/api/media/persons/${encodeURIComponent(person.id)}`, { method: 'DELETE' });
+        await fetchJson(`/api/media/persons/${encodeURIComponent(person.id)}`, {
+          method: 'DELETE',
+        });
       }
       completed++;
     }

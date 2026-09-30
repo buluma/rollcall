@@ -334,13 +334,17 @@ async function run() {
     await reviewPage.locator('#review-unknown-grid .review-person-action').waitFor();
     await reviewPage.locator('#review-unknown-grid .review-person-action').click();
     await reviewPage.locator('#review-unknown-grid .person-card').waitFor({ state: 'detached' });
-    await reviewPage.waitForFunction(() => document.getElementById('review-count').textContent === '0');
+    await reviewPage.waitForFunction(
+      () => document.getElementById('review-count').textContent === '0',
+    );
     await reviewPage.reload({ waitUntil: 'networkidle' });
     assert.strictEqual(await reviewPage.locator('#review-unknown-grid .person-card').count(), 0);
     await reviewPage.locator('#review-person-filter').selectOption('reviewed');
     await reviewPage.locator('#review-unknown-grid .review-person-action').waitFor();
     await reviewPage.locator('#review-unknown-grid .review-person-action').click();
-    await reviewPage.waitForFunction(() => document.getElementById('review-count').textContent === '1');
+    await reviewPage.waitForFunction(
+      () => document.getElementById('review-count').textContent === '1',
+    );
     await reviewContext.close();
 
     console.log(

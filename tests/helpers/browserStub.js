@@ -354,7 +354,9 @@ function buildDomSandbox(htmlFileName, overrides = {}) {
     fetch: () => Promise.reject(new Error('fetch not stubbed for this test')),
     URLSearchParams,
     Event: class {
-      constructor(type) { this.type = type; }
+      constructor(type) {
+        this.type = type;
+      }
     },
     navigator: { platform: '', userAgent: '' },
     // app.js's "load more" infinite-scroll trigger — never fires here
