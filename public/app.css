@@ -2127,7 +2127,7 @@ button.tag-chip:hover {
 }
 
 /* Indexing progress, visible regardless of which tab/page is active — see
-   common.js's updateSidebarJobsIndicator()/startSidebarJobsPolling(). Only
+   the shared sidebar controller. Only
    shown while a scan is actually running (hidden the rest of the time),
    same "no icon-only form, just hide it" treatment as the search trigger
    above when the sidebar is collapsed. */

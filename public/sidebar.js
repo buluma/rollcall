@@ -1,0 +1,203 @@
+/* global getCookieValue, fetchJson, getStoredToken, updateSidebarJobsIndicator, resyncStoredToken, refreshStorageStats, wireSidebarToggle, closeMobileSidebarDrawer */
+'use strict';
+
+// Shared by every standalone page. Page-specific data loading stays in app.js/person.js.
+(function () {
+  const authActionBtn = document.getElementById('auth-action-btn');
+  const authDialog = document.getElementById('auth-dialog');
+  const authForm = document.getElementById('auth-form');
+  const authPasswordInput = document.getElementById('auth-password');
+  const authStatusEl = document.getElementById('auth-status');
+  const authLoginBtn = document.getElementById('auth-login-btn');
+  const authCancelBtn = document.getElementById('auth-cancel-btn');
+  let authDialogPromise = null;
+  let browserAuthConfigured = false;
+  let browserAuthenticated = false;
+
+  function setAuthActionLabel(label) {
+    const labelEl = authActionBtn?.querySelector('.sidebar-label');
+    if (labelEl) labelEl.textContent = label;
+  }
+
+  async function fetchAuthStatus() {
+    if (!authActionBtn) return { configured: false, authenticated: false };
+    const response = await fetch('/api/auth/status', { credentials: 'same-origin' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const status = await response.json();
+    browserAuthConfigured = status.configured === true;
+    browserAuthenticated = status.authenticated === true;
+    authActionBtn.hidden = !browserAuthConfigured;
+    setAuthActionLabel(browserAuthenticated ? 'Sign out' : 'Sign in');
+    return status;
+  }
+
+  function showAuthDialog() {
+    if (!authDialog || !authForm) return Promise.resolve(null);
+    if (authDialogPromise) return authDialogPromise;
+    authDialogPromise = fetchAuthStatus()
+      .then((status) => {
+        if (status.authenticated) return true;
+        if (!status.configured) return null;
+        authDialog.hidden = false;
+        authStatusEl.textContent = '';
+        authPasswordInput.value = '';
+        authPasswordInput.focus();
+        return new Promise((resolve) => {
+          const finish = (result) => {
+            authDialog.hidden = true;
+            authForm.onsubmit = null;
+            authCancelBtn.onclick = null;
+            resolve(result);
+          };
+          authCancelBtn.onclick = () => finish(false);
+          authForm.onsubmit = async (event) => {
+            event.preventDefault();
+            authLoginBtn.disabled = true;
+            authStatusEl.textContent = 'Signing in…';
+            try {
+              const response = await fetch('/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password: authPasswordInput.value }),
+                credentials: 'same-origin',
+              });
+              const body = await response.json().catch(() => ({}));
+              if (!response.ok) throw new Error(body.error || 'Sign-in failed');
+              browserAuthenticated = true;
+              setAuthActionLabel('Sign out');
+              finish(true);
+            } catch (error) {
+              authStatusEl.textContent = error.message || 'Sign-in failed';
+            } finally {
+              authLoginBtn.disabled = false;
+            }
+          };
+        });
+      })
+      .catch(() => null)
+      .finally(() => {
+        authDialogPromise = null;
+      });
+    return authDialogPromise;
+  }
+
+  window.showAuthDialog = showAuthDialog;
+
+  authActionBtn?.addEventListener('click', async () => {
+    try {
+      const status = await fetchAuthStatus();
+      if (!status.authenticated) {
+        await showAuthDialog();
+        return;
+      }
+      const csrf = getCookieValue('rollcall_csrf');
+      const response = await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: csrf ? { 'X-Rollcall-CSRF': csrf } : {},
+        credentials: 'same-origin',
+      });
+      if (!response.ok) throw new Error('Sign-out failed');
+      browserAuthenticated = false;
+      setAuthActionLabel('Sign in');
+      window.location.reload();
+    } catch (error) {
+      if (authStatusEl) authStatusEl.textContent = error.message || 'Authentication failed';
+    }
+  });
+
+  async function refreshCounts() {
+    try {
+      const counts = await fetchJson('/api/sidebar-counts');
+      for (const [name, label] of [
+        ['unknown', 'unknown people'],
+        ['review', 'quality-review items'],
+      ]) {
+        const badge = document.getElementById(`${name}-count`);
+        if (!badge) continue;
+        badge.textContent = String(counts[name]);
+        badge.hidden = counts[name] === 0;
+        badge.setAttribute('aria-label', `${counts[name]} ${label}`);
+      }
+    } catch {
+      /* Keep the last successful count during a transient failure. */
+    }
+  }
+
+  let statusRequest = null;
+  function refreshStatus() {
+    if (!statusRequest)
+      statusRequest = readStatus().finally(() => {
+        statusRequest = null;
+      });
+    return statusRequest;
+  }
+
+  async function readStatus() {
+    const details = document.getElementById('system-status-details');
+    const text = document.getElementById('system-status-text');
+    const bar = document.getElementById('status-bar');
+    if (!details || !bar) return null;
+    try {
+      // Background polling must not open a sign-in dialog on a signed-out page.
+      const headers = getStoredToken() ? { 'X-Indexer-Token': getStoredToken() } : {};
+      const response = await fetch('/api/media/index-status', {
+        headers,
+        credentials: 'same-origin',
+      });
+      if (response.status === 401) {
+        const health = await fetch('/health').then((response) => response.json());
+        details.dataset.state = health.ok ? 'healthy' : 'error';
+        if (text) text.textContent = details.dataset.state;
+        bar.classList.toggle('error', !health.ok);
+        bar.textContent = health.ok
+          ? 'Service healthy · Sign in for indexing details'
+          : 'Service unavailable';
+        updateSidebarJobsIndicator(null);
+        return null;
+      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const status = await response.json();
+      details.dataset.state = status.error ? 'warning' : 'healthy';
+      if (text) text.textContent = details.dataset.state;
+      bar.classList.remove('error');
+      bar.textContent = [
+        `sidecar: ${status.sidecar}`,
+        `model: ${status.model}`,
+        status.running ? `indexing: ${status.done}/${status.total} (${status.phase})` : 'idle',
+        ...(status.error ? [`last error: ${status.error}`] : []),
+      ].join(' · ');
+      updateSidebarJobsIndicator(status);
+      return status;
+    } catch (error) {
+      details.dataset.state = 'error';
+      if (text) text.textContent = 'error';
+      bar.classList.add('error');
+      bar.textContent = `Status unavailable: ${error.message}`;
+      updateSidebarJobsIndicator(null);
+      return null;
+    }
+  }
+
+  document.querySelectorAll('.sidebar-nav [data-tab]').forEach((item) => {
+    item.addEventListener('click', () => {
+      closeMobileSidebarDrawer();
+      if (typeof window.switchTab === 'function') window.switchTab(item.dataset.tab);
+      else
+        window.location.href =
+          item.dataset.tab === 'people' ? '/' : `/?tab=${encodeURIComponent(item.dataset.tab)}`;
+    });
+  });
+  window.rollcallSidebar = { fetchAuthStatus, refreshStatus, refreshCounts };
+  wireSidebarToggle();
+  resyncStoredToken();
+  fetchAuthStatus().catch(() => {});
+  refreshCounts();
+  refreshStatus();
+  refreshStorageStats();
+  const timer = setInterval(() => {
+    if (document.hidden) return;
+    refreshCounts();
+    refreshStatus();
+  }, 15000);
+  window.addEventListener('pagehide', () => clearInterval(timer), { once: true });
+})();

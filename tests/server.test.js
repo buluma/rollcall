@@ -867,6 +867,7 @@ describe('standalone server', () => {
       checks: {
         server: true,
         mediaDir: true,
+        storage: true,
         sidecar: false,
         sidecarError: 'sidecar unreachable',
       },
@@ -888,7 +889,7 @@ describe('standalone server', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       ok: true,
-      checks: { server: true, mediaDir: true, sidecar: true },
+      checks: { server: true, mediaDir: true, storage: true, sidecar: true },
     });
   });
 

@@ -391,6 +391,13 @@ function buildDomSandbox(htmlFileName, overrides = {}) {
  * global scope.
  */
 function loadScripts(sandbox, ...relativePaths) {
+  if (
+    !relativePaths.includes('sidebar.js') &&
+    relativePaths.some((file) => ['app.js', 'person.js'].includes(file))
+  ) {
+    const position = relativePaths.indexOf('common.js');
+    if (position >= 0) relativePaths.splice(position + 1, 0, 'sidebar.js');
+  }
   for (const relPath of relativePaths) {
     const src = fs.readFileSync(path.join(PUBLIC_DIR, relPath), 'utf8');
     vm.runInContext(src, sandbox, { filename: relPath });

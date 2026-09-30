@@ -1323,41 +1323,5 @@ document.addEventListener('keydown', (e) => {
 
 restorePersonBrowseState();
 resyncStoredToken();
-wireSidebarToggle();
-document.querySelectorAll('.sidebar-nav [data-tab]').forEach((item) => {
-  item.addEventListener('click', () => {
-    const tab = item.dataset.tab;
-    window.location.href = tab === 'people' ? '/' : `/?tab=${encodeURIComponent(tab)}`;
-  });
-});
-async function refreshSidebarQueueCounts() {
-  const unknownCount = document.getElementById('unknown-count');
-  const reviewCount = document.getElementById('review-count');
-  if (!unknownCount || !reviewCount) return;
-
-  try {
-    const counts = await fetchJson('/api/sidebar-counts');
-    const unknownTotal = Number.isFinite(counts.unknown) ? counts.unknown : 0;
-    const reviewTotal = Number.isFinite(counts.review) ? counts.review : 0;
-
-    unknownCount.textContent = String(unknownTotal);
-    unknownCount.hidden = unknownTotal === 0;
-    unknownCount.setAttribute(
-      'aria-label',
-      `${unknownTotal} unknown ${unknownTotal === 1 ? 'person' : 'people'}`,
-    );
-    reviewCount.textContent = String(reviewTotal);
-    reviewCount.hidden = reviewTotal === 0;
-    reviewCount.setAttribute(
-      'aria-label',
-      `${reviewTotal} quality-review ${reviewTotal === 1 ? 'item' : 'items'}`,
-    );
-  } catch {
-    // Sidebar counts are helpful but should not block opening a person page.
-  }
-}
-startSidebarJobsPolling();
-refreshStorageStats();
-refreshSidebarQueueCounts();
 wireStickyProfileCollapse();
 loadPerson();

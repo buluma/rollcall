@@ -1,4 +1,5 @@
 'use strict';
+/* global document */
 
 const assert = require('assert');
 const fs = require('fs');
@@ -116,6 +117,7 @@ function makeFixture() {
       indexedUrls: [],
       faces: [],
       persons: [
+        { id: 'unknown-fixture', name: 'Person 2', nameSource: 'default', mediaUrls: [] },
         {
           id: 'p1',
           name: 'Smoke Person',
@@ -145,6 +147,9 @@ function startServer(fixture, port) {
       HOST: '127.0.0.1',
       PORT: String(port),
       INDEXER_AUTH_TOKEN: AUTH_TOKEN,
+      ROLLCALL_AUTH_PASSWORD_HASH:
+        'scrypt$131072$8$1$AQEBAQEBAQEBAQEBAQEBAQ$6bHynk0Kfuo1B8ocxCLEgrE144x6-SiXACNcjijD3dk',
+      ROLLCALL_SESSION_SECRET: 'sidebar-smoke-session-secret',
       ROLLCALL_DATA_DIR: fixture.dataDir,
       ROLLCALL_MEDIA_DIR: fixture.mediaDir,
       ROLLCALL_SIDECAR_URL: 'http://127.0.0.1:9',
@@ -203,6 +208,51 @@ async function run() {
       'Smoke Person',
     );
 
+    const sidebarLabels = await page.locator('.sidebar-nav .sidebar-label').allTextContents();
+    async function assertSidebar() {
+      await page.waitForFunction(
+        () => document.getElementById('unknown-count').textContent === '1',
+      );
+      assert.strictEqual(await page.locator('#review-count').textContent(), '1');
+      await page.waitForFunction(
+        () => document.getElementById('system-status-details').dataset.state !== 'loading',
+      );
+      assert.strictEqual(await page.locator('#auth-action-btn').isVisible(), true);
+      await page.locator('#auth-action-btn').click();
+      await page.locator('#auth-dialog').waitFor({ state: 'visible' });
+      assert.strictEqual(await page.locator('#auth-dialog').isVisible(), true);
+      await page.locator('#auth-cancel-btn').click();
+      assert.strictEqual(await page.locator('#auth-dialog').isVisible(), false);
+      await page.locator('#auth-action-btn').click();
+      await page.locator('#auth-dialog').waitFor({ state: 'visible' });
+      await page.locator('#auth-password').fill('fixture-password');
+      await page.locator('#auth-login-btn').click();
+      await page.waitForFunction(
+        () => document.getElementById('auth-action-btn').textContent.trim() === 'Sign out',
+      );
+      assert.strictEqual(await page.locator('#auth-dialog').isVisible(), false);
+      await page.locator('#auth-action-btn').click();
+      await page.waitForFunction(
+        () => document.getElementById('auth-action-btn').textContent.trim() === 'Sign in',
+      );
+      await page.waitForFunction(
+        () => document.getElementById('unknown-count').textContent === '1',
+      );
+    }
+    await assertSidebar();
+    await page.goto(`${baseUrl}/person.html?id=p1`, { waitUntil: 'networkidle' });
+    await assertSidebar();
+    assert.deepStrictEqual(
+      await page.locator('.sidebar-nav .sidebar-label').allTextContents(),
+      sidebarLabels,
+    );
+    await page.locator('.sidebar-item[data-tab="unknown"]').click();
+    await page.waitForURL(/tab=unknown/);
+    await page.locator('.sidebar-item[data-tab="unknown"][aria-current="page"]').waitFor();
+    assert.strictEqual(
+      await page.locator('.sidebar-item[data-tab="unknown"]').getAttribute('aria-current'),
+      'page',
+    );
     await page.goto(`${baseUrl}/person.html?id=p1`, { waitUntil: 'networkidle' });
     const viewSelect = page.locator('#person-media-view');
     await viewSelect.waitFor();

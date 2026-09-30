@@ -8,12 +8,11 @@
     <link rel="stylesheet" href="/app.css" />
   </head>
   <body>
+    <!-- shared-sidebar:start -->
     <nav class="sidebar" id="sidebar">
       <div class="sidebar-header">
         <h1>Rollcall</h1>
-        <button class="sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar">
-          &#9664;
-        </button>
+        <button class="sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar">&#9664;</button>
       </div>
       <button
         class="sidebar-search-trigger"
@@ -244,6 +243,7 @@
         </button>
       </div>
     </nav>
+    <!-- shared-sidebar:end -->
     <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
 
     <div class="main-content" id="main-content">
@@ -620,6 +620,7 @@
       </svg>
     </button>
 
+    <!-- shared-auth:start -->
     <div
       id="auth-dialog"
       class="app-dialog"
@@ -646,7 +647,7 @@
         </form>
       </div>
     </div>
-
+    <!-- shared-auth:end -->
     <div
       id="add-media-dialog"
       class="app-dialog"
@@ -741,6 +742,7 @@
     </div>
 
     <script src="/common.js"></script>
+    <script src="/sidebar.js"></script>
     <script src="/lightbox.js"></script>
     <script src="/app.js"></script>
     <script src="/navigation.js"></script>
