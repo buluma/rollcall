@@ -1,4 +1,5 @@
 'use strict';
+/* global confirmPersonMerge */
 /* global readBrowseContext, writeBrowseContext, renderGridSkeleton */
 /* global loadAlbums */
 /* global refreshFavMedia, loadInbox */
@@ -580,12 +581,17 @@ async function runReviewBulk(action) {
     showToast('Choose a different existing person as the merge target.', 'error');
     return;
   }
-  const targetName = action === 'merge' ? reviewMergeTarget.value.trim() : '';
-  const prompt =
-    action === 'merge'
-      ? `Merge ${selected.length} selected people into ${targetName}? This cannot be undone.`
-      : `Delete ${selected.length} selected people? This cannot be undone.`;
-  if (!window.confirm(prompt)) return;
+  if (action === 'merge') {
+    if (
+      !(await confirmPersonMerge(
+        selected.map((person) => person.id),
+        targetId,
+      ))
+    )
+      return;
+  } else if (!window.confirm(`Delete ${selected.length} selected people? This cannot be undone.`)) {
+    return;
+  }
   reviewBulkBusy = true;
   renderReviewUnknownPeople();
   let completed = 0;
@@ -1040,7 +1046,7 @@ async function togglePersonFavorite(id, onDone) {
 }
 
 async function mergePerson(sourceId, targetId) {
-  if (!window.confirm('Merge this person into the selected one? This cannot be undone.')) {
+  if (!(await confirmPersonMerge([sourceId], targetId))) {
     renderPersons();
     return;
   }

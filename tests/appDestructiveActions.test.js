@@ -58,6 +58,7 @@ function setUpAppPage({ confirmResult, responses = {} }) {
     fetch: fetchStub,
     confirm: () => confirmResult,
   });
+  sandbox.confirmPersonMerge = async () => confirmResult;
   loadScripts(
     sandbox,
     'common.js',

@@ -1,4 +1,5 @@
 'use strict';
+/* global confirmPersonMerge */
 /* global readBrowseContext, writeBrowseContext, renderGridSkeleton */
 
 const titleEl = document.getElementById('person-title');
@@ -197,7 +198,7 @@ function buildHeaderMergeDatalist() {
 }
 
 async function mergeCurrentPerson(targetId) {
-  if (!window.confirm('Merge this person into the selected one? This cannot be undone.')) {
+  if (!(await confirmPersonMerge([currentPersonId], targetId))) {
     mergeInput.value = '';
     return;
   }
