@@ -13,10 +13,10 @@ const path = require('path');
 const { createTiktokRoutes } = require('./lib/tiktokRoutes');
 const { createFaceRoutes } = require('./lib/faceRoutes');
 const faceIndexer = require('./lib/faceIndexer');
-const { getServerHealth } = require('./lib/serverHealth');
+const { createServerRoutes, serverMounts, authorizeRequest } = require('./lib/serverRoutes');
+const { expressJson, sendResult } = require('./lib/httpTransport');
 const mediaMeta = require('./lib/mediaMeta');
 const { createHttpAuth } = require('./lib/httpAuth');
-const vaultStore = require('./lib/vaultStore');
 const { scanMediaDir, MEDIA_EXTS } = require('./lib/mediaScanner');
 const logger = require('./lib/logger');
 
@@ -37,40 +37,6 @@ const AUTH_CONFIGURED = httpAuth.configured;
 const VAULT_CONFIGURED = httpAuth.vaultConfigured;
 const VAULT_SESSION_SECRET = httpAuth.vaultSecret;
 const requestHeaders = (req) => ({ get: (name) => req.get(name) });
-function authMethod(req) {
-  return httpAuth.authenticate(requestHeaders(req));
-}
-function vaultAuthMethod(req) {
-  return httpAuth.vaultAuthenticate(requestHeaders(req));
-}
-function requireAuth(req, res, next) {
-  if (!AUTH_TOKEN && !AUTH_CONFIGURED) return next();
-  req.authMethod = httpAuth.authenticate(requestHeaders(req), true);
-  if (req.authMethod) return next();
-  res.status(401).json({ error: 'unauthorized' });
-}
-function requireCsrf(req, res, next) {
-  if (httpAuth.csrfValid(requestHeaders(req), req.method, req.authMethod)) return next();
-  res.status(403).json({ error: 'csrf validation failed' });
-}
-function sendAuthResult(res, result) {
-  for (const cookie of result.cookies || []) res.append('Set-Cookie', cookie);
-  for (const [name, value] of Object.entries(result.headers || {})) res.set(name, value);
-  res.status(result.status).json(result.body);
-}
-
-// /media-files serves every media file, vaulted or not, by the same static
-// mount — this is the one place that can gate the raw bytes themselves, not
-// just the API's listing of them. Without it, a vaulted file's URL (from a
-// cached thumbnail, browser history, or a shared link) would keep working
-// even while the vault is locked, making the rest of this gate cosmetic.
-function requireVaultFileAuth(req, res, next) {
-  if (!VAULT_CONFIGURED) return next();
-  const item = vaultStore.findByRel(vaultStore.relFromUrl(`/media-files${req.path}`) || '');
-  if (!item || vaultAuthMethod(req)) return next();
-  res.status(403).json({ error: 'vault locked' });
-}
-
 // faceIndexer.buildIndex() no-ops if a run is already in progress (e.g. the
 // UI's "Scan & index" button), silently dropping whatever files a
 // concurrent download tried to index — nothing else would ever retry them.
@@ -224,7 +190,7 @@ function createApp() {
   const app = express();
 
   // Request logging middleware — logs method, URL, status, and response time.
-  // Placed before express.json() so malformed JSON requests are also logged.
+  // Placed before JSON parsing so malformed requests are also logged.
   app.use((req, res, next) => {
     const start = process.hrtime.bigint();
     res.on('finish', () => {
@@ -234,61 +200,40 @@ function createApp() {
     next();
   });
 
-  app.use(express.json({ limit: '1mb' }));
-
-  // Reports whether this process can actually do its job, not just that
-  // Express is up — a bare `{ok:true}` here would've hidden the sidecar
-  // being down (the "whats up with sidecar" incident) behind a green check.
-  app.get('/health', async (req, res) => {
-    const health = await getServerHealth(ROLLCALL_MEDIA_DIR);
-    res.status(health.ok ? 200 : 503).json(health);
-  });
-
-  app.get('/api/auth/status', (req, res) => {
-    res.json({ configured: AUTH_CONFIGURED, authenticated: Boolean(authMethod(req)) });
-  });
-
-  app.post('/api/auth/login', (req, res) => {
-    sendAuthResult(res, httpAuth.login(req.body?.password, req.ip));
-  });
-  app.post('/api/auth/logout', requireAuth, requireCsrf, (req, res) => {
-    sendAuthResult(res, httpAuth.logout());
-  });
-  app.get('/api/vault/status', requireAuth, (req, res) => {
-    res.json({ configured: VAULT_CONFIGURED, unlocked: Boolean(vaultAuthMethod(req)) });
-  });
-  app.post('/api/vault/unlock', requireAuth, requireCsrf, (req, res) => {
-    sendAuthResult(res, httpAuth.login(req.body?.password, req.ip, true));
-  });
-  app.post('/api/vault/lock', requireAuth, requireCsrf, (req, res) => {
-    sendAuthResult(res, httpAuth.logout(true));
-  });
-
-  app.use('/tiktok', requireAuth, requireCsrf, createTiktokRoutes(tiktokRouteOptions()));
-
-  if (ROLLCALL_MEDIA_DIR) {
-    // Static UI shell is unauthenticated (it's just HTML/CSS/JS, and a
-    // plain browser navigation can't attach a custom header anyway) —
-    // the API calls it makes are what's gated below.
-    app.use(express.static(path.join(__dirname, 'public')));
-
-    // The sidebar only needs aggregate queue sizes. Keep this count-only
-    // endpoint public so the standalone person page can render its badges;
-    // person records and duplicate suggestions remain behind authentication.
-    app.get('/api/sidebar-counts', (req, res) => {
-      try {
-        res.json(getSidebarCounts());
-      } catch {
-        res.status(500).json({ error: 'internal server error' });
-      }
-    });
-
-    // faceIndexer.js bakes person face-crop URLs in as "/api/media/face/..."
-    // (MessageForge's historical mount point) — mount here to match rather
-    // than touch that hardcoded path.
-    app.use('/api/media', requireAuth, requireCsrf, createFaceRoutes(faceRouteOptions()));
-    app.use('/media-files', requireAuth, requireVaultFileAuth, express.static(ROLLCALL_MEDIA_DIR));
+  app.use(expressJson(express));
+  app.use(
+    createServerRoutes({
+      routerFactory: () => express.Router(),
+      auth: httpAuth,
+      mediaDir: ROLLCALL_MEDIA_DIR,
+      getSidebarCounts,
+    }),
+  );
+  for (const mount of serverMounts(ROLLCALL_MEDIA_DIR, path.join(__dirname, 'public'))) {
+    const handlers = [];
+    if (mount.protected)
+      handlers.push((req, res, next) => {
+        const denied = authorizeRequest(httpAuth, requestHeaders(req), req.method, {
+          csrf: mount.csrf !== false,
+          vaultPath: mount.vault ? `${mount.prefix}${req.path}` : undefined,
+        });
+        if (denied) return sendResult(res, denied);
+        next();
+      });
+    handlers.push(
+      mount.kind === 'tiktok'
+        ? createTiktokRoutes(tiktokRouteOptions())
+        : mount.kind === 'media'
+          ? createFaceRoutes(faceRouteOptions())
+          : express.static(mount.root),
+    );
+    app.use(mount.prefix, ...handlers);
   }
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    logger.error(`request failed: ${error.stack || error.message}`);
+    return sendResult(res, { status: 500, body: { error: 'internal server error' } });
+  });
 
   return app;
 }

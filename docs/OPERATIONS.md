@@ -118,3 +118,18 @@ CI runs the Node/Express HTTP contract under Node 20, 22, and 24. A separate Bun
 job runs the full suite, cross-runtime parity checks, and coverage; browser smoke
 checks exercise badges, authentication controls, status, and navigation on both
 pages.
+
+## Standalone HTTP policy
+
+`lib/serverRoutes.js` defines the standalone health, authentication, vault, and
+sidebar endpoints and the protected API/file mounts for both runtimes. Keep new
+standalone endpoints there. Media and TikTok callbacks remain shared through
+their existing router factories; embedded Express consumers retain those APIs.
+
+`lib/httpTransport.js` owns JSON decoding, the 1 MiB JSON limit, and the common
+result/cookie response contract. JSON bodies must be objects or arrays. Both
+servers return JSON errors for malformed bodies (400), oversized decoded bodies
+(413), and unsupported encoding (415), before route authentication. Compressed
+JSON accepts gzip, deflate, and Brotli; multipart uploads retain Formidable's
+existing streaming path and upload limits. Native request streams, listeners,
+and static file delivery stay in the Express and Bun adapters.
