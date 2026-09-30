@@ -85,6 +85,15 @@ snapshot on its first read. The original `json_store` row is retained as a
 pre-migration recovery copy; older JSON imports retain their `.migrated` file.
 Only changed entity rows are updated, and failed writes roll back together.
 
+Routine reads select only the required tables. Person detail uses the
+`rollcall_faces_person` expression index to fetch that person's detections;
+this index is created automatically without changing the stored records.
+Renames and JID links update one person row. Favorites, collections, and ignored
+review pairs update only their own table or metadata, without reading or writing
+face embeddings. Rebuilds, merges, and deletions that span people and faces still
+use the complete snapshot. Selected reads use a transaction so their tables
+come from one consistent database view.
+
 Back up `rollcall.sqlite` with SQLite's backup API before deploying this storage
 change. Include the media and crop directories as described above. The retained
 snapshot is a recovery aid, not a live mirror: do not downgrade the server and
