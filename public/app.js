@@ -84,11 +84,17 @@ const duplicateSuggestionsSection = document.getElementById('duplicate-suggestio
 const duplicateSuggestionsList = document.getElementById('duplicate-suggestions-list');
 const reviewEmptyState = document.getElementById('review-empty-state');
 const reviewRefreshBtn = document.getElementById('review-refresh-btn');
-const reviewCount = document.getElementById('review-count');
 const reviewUnknownSection = document.getElementById('review-unknown-section');
 const reviewUnknownHeading = document.getElementById('review-unknown-heading');
 const reviewUnknownGrid = document.getElementById('review-unknown-grid');
 const reviewUnknownLoadMoreBtn = document.getElementById('review-unknown-load-more');
+const reviewPersonFilter = document.getElementById('review-person-filter');
+reviewPersonFilter.value ||= 'unreviewed';
+const reviewSelectAll = document.getElementById('review-select-all');
+const reviewSelectedCount = document.getElementById('review-selected-count');
+const reviewMergeTarget = document.getElementById('review-merge-target');
+const reviewBulkMerge = document.getElementById('review-bulk-merge');
+const reviewBulkDelete = document.getElementById('review-bulk-delete');
 const mediaGrid = document.getElementById('media-grid');
 const mediaEmptyState = document.getElementById('media-empty-state');
 const mediaScopeLabel = document.getElementById('media-scope-label');
@@ -172,6 +178,12 @@ let unknownPersons = [];
 let unknownPersonsOffset = 0;
 let unknownPersonsTotal = 0;
 let unknownPersonsRequestId = 0;
+let reviewUnknownPersons = [];
+let reviewUnknownOffset = 0;
+let reviewUnknownTotal = 0;
+let reviewUnknownRequestId = 0;
+const reviewSelectedIds = new Set();
+let reviewBulkBusy = false;
 let duplicateSuggestions = [];
 let allPersonNames = [];
 let searchTerm = '';
@@ -426,7 +438,6 @@ async function refreshUnknownPersons(reset = true) {
   const offset = reset ? 0 : unknownPersonsOffset;
   const requestId = ++unknownPersonsRequestId;
   unknownLoadMoreBtn.disabled = true;
-  reviewUnknownLoadMoreBtn.disabled = true;
   try {
     const data = await fetchJson(
       `/api/media/persons?limit=${PAGE_SIZE}&offset=${offset}&unidentified=true&sort=count`,
@@ -438,6 +449,7 @@ async function refreshUnknownPersons(reset = true) {
     unknownPersonsOffset = offset + (data.persons || []).length;
     unknownPersonsTotal = typeof data.total === 'number' ? data.total : unknownPersons.length;
     renderUnknownPersons();
+    if (activeTab === 'review') await refreshReviewUnknownPersons(true);
   } catch (err) {
     if (requestId !== unknownPersonsRequestId) return;
     // A failed inbox refresh must not erase a previously rendered queue.
@@ -449,7 +461,6 @@ async function refreshUnknownPersons(reset = true) {
   } finally {
     if (requestId === unknownPersonsRequestId) {
       unknownLoadMoreBtn.disabled = false;
-      reviewUnknownLoadMoreBtn.disabled = false;
     }
   }
 }
@@ -469,20 +480,148 @@ function renderUnknownPersons() {
     'aria-label',
     `${unknownPersonsTotal} unknown ${unknownPersonsTotal === 1 ? 'person' : 'people'}`,
   );
-  renderReviewUnknownPeople();
+}
+
+async function refreshReviewUnknownPersons(reset = true) {
+  if (reset) reviewSelectedIds.clear();
+  const offset = reset ? 0 : reviewUnknownOffset;
+  const requestId = ++reviewUnknownRequestId;
+  reviewUnknownLoadMoreBtn.disabled = true;
+  try {
+    const data = await fetchJson(
+      `/api/media/persons?limit=${PAGE_SIZE}&offset=${offset}&unidentified=true&qualityReview=${reviewPersonFilter.value}&sort=count`,
+    );
+    if (requestId !== reviewUnknownRequestId) return;
+    reviewUnknownPersons = reset ? data.persons || [] : reviewUnknownPersons.concat(data.persons || []);
+    reviewUnknownOffset = offset + (data.persons || []).length;
+    reviewUnknownTotal = typeof data.total === 'number' ? data.total : reviewUnknownPersons.length;
+    renderReviewUnknownPeople();
+  } catch (err) {
+    if (requestId === reviewUnknownRequestId)
+      showToast(`Could not load quality review: ${err.message}`, 'error');
+  } finally {
+    if (requestId === reviewUnknownRequestId) reviewUnknownLoadMoreBtn.disabled = false;
+  }
 }
 
 function renderReviewUnknownPeople() {
   reviewUnknownGrid.innerHTML = '';
-  reviewUnknownSection.hidden = unknownPersons.length === 0;
-  reviewUnknownHeading.textContent = `Unknown people (${unknownPersonsTotal})`;
-  unknownPersons.forEach((person) => reviewUnknownGrid.appendChild(renderPersonCard(person)));
-  reviewUnknownLoadMoreBtn.hidden = unknownPersonsOffset >= unknownPersonsTotal;
+  reviewUnknownSection.hidden = reviewUnknownPersons.length === 0;
+  reviewUnknownHeading.textContent = `Unknown people (${reviewUnknownTotal})`;
+  for (const person of reviewUnknownPersons) {
+    const card = renderPersonCard(person);
+    const selection = document.createElement('label');
+    selection.className = 'review-person-select';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = reviewSelectedIds.has(person.id);
+    checkbox.disabled = reviewBulkBusy;
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) reviewSelectedIds.add(person.id);
+      else reviewSelectedIds.delete(person.id);
+      renderReviewSelection();
+    });
+    const selectionLabel = document.createElement('span');
+    selectionLabel.textContent = 'Select';
+    selection.append(checkbox, selectionLabel);
+    card.appendChild(selection);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'review-person-action';
+    button.textContent = person.qualityReviewedAt ? 'Mark unreviewed' : 'Mark reviewed';
+    button.disabled = reviewBulkBusy;
+    button.addEventListener('click', async () => {
+      if (reviewBulkBusy) return;
+      button.disabled = true;
+      try {
+        await fetchJson(`/api/media/persons/${encodeURIComponent(person.id)}/quality-review`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reviewed: !person.qualityReviewedAt }),
+        });
+        window.dispatchEvent(new Event('inbox-reviewed'));
+        await refreshReviewUnknownPersons(true);
+      } catch (err) {
+        showToast(`Could not update quality review: ${err.message}`, 'error');
+        button.disabled = false;
+      }
+    });
+    card.appendChild(button);
+    reviewUnknownGrid.appendChild(card);
+  }
+  reviewUnknownLoadMoreBtn.hidden = reviewUnknownOffset >= reviewUnknownTotal;
+  renderReviewSelection();
   renderReviewQueueState();
 }
 
+function renderReviewSelection() {
+  const selected = reviewUnknownPersons.filter((person) => reviewSelectedIds.has(person.id));
+  reviewSelectedCount.textContent = `${selected.length} selected`;
+  reviewSelectAll.checked = selected.length > 0 && selected.length === reviewUnknownPersons.length;
+  reviewSelectAll.indeterminate = selected.length > 0 && selected.length < reviewUnknownPersons.length;
+  reviewSelectAll.disabled = reviewBulkBusy || reviewUnknownPersons.length === 0;
+  reviewMergeTarget.disabled = reviewBulkBusy;
+  reviewPersonFilter.disabled = reviewBulkBusy;
+  reviewRefreshBtn.disabled = reviewBulkBusy;
+  reviewUnknownLoadMoreBtn.disabled = reviewBulkBusy || reviewUnknownOffset >= reviewUnknownTotal;
+  reviewBulkMerge.disabled = reviewBulkBusy || selected.length === 0;
+  reviewBulkDelete.disabled = reviewBulkBusy || selected.length === 0;
+}
+
+async function runReviewBulk(action) {
+  if (reviewBulkBusy) return;
+  const selected = reviewUnknownPersons.filter((person) => reviewSelectedIds.has(person.id));
+  if (!selected.length) return;
+  const targetId = action === 'merge' ? mergeNameToId.get(reviewMergeTarget.value.trim()) : null;
+  if (action === 'merge' && (!targetId || selected.some((person) => person.id === targetId))) {
+    showToast('Choose a different existing person as the merge target.', 'error');
+    return;
+  }
+  const targetName = action === 'merge' ? reviewMergeTarget.value.trim() : '';
+  const prompt = action === 'merge'
+    ? `Merge ${selected.length} selected people into ${targetName}? This cannot be undone.`
+    : `Delete ${selected.length} selected people? This cannot be undone.`;
+  if (!window.confirm(prompt)) return;
+  reviewBulkBusy = true;
+  renderReviewUnknownPeople();
+  let completed = 0;
+  try {
+    for (const person of selected) {
+      if (action === 'merge') {
+        await fetchJson(`/api/media/persons/${encodeURIComponent(person.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mergeInto: targetId }),
+        });
+      } else {
+        await fetchJson(`/api/media/persons/${encodeURIComponent(person.id)}`, { method: 'DELETE' });
+      }
+      completed++;
+    }
+    showToast(`${action === 'merge' ? 'Merged' : 'Deleted'} ${completed} people.`);
+  } catch (err) {
+    showToast(`${completed} of ${selected.length} completed. ${err.message}`, 'error');
+  } finally {
+    reviewBulkBusy = false;
+    reviewSelectedIds.clear();
+    await refreshPersons();
+    await refreshUnknownPersons();
+    window.dispatchEvent(new Event('inbox-reviewed'));
+  }
+}
+
 unknownLoadMoreBtn.addEventListener('click', () => refreshUnknownPersons(false));
-reviewUnknownLoadMoreBtn.addEventListener('click', () => refreshUnknownPersons(false));
+reviewUnknownLoadMoreBtn.addEventListener('click', () => refreshReviewUnknownPersons(false));
+reviewPersonFilter.addEventListener('change', () => refreshReviewUnknownPersons(true));
+reviewSelectAll.addEventListener('change', () => {
+  for (const person of reviewUnknownPersons) {
+    if (reviewSelectAll.checked) reviewSelectedIds.add(person.id);
+    else reviewSelectedIds.delete(person.id);
+  }
+  renderReviewUnknownPeople();
+});
+reviewBulkMerge.addEventListener('click', () => runReviewBulk('merge'));
+reviewBulkDelete.addEventListener('click', () => runReviewBulk('delete'));
 
 let personNamesRequestId = 0;
 
@@ -627,14 +766,8 @@ function renderDuplicateSuggestions(suggestions) {
 }
 
 function renderReviewQueueState() {
-  const total = unknownPersonsTotal + duplicateSuggestions.length;
+  const total = reviewUnknownTotal + duplicateSuggestions.length;
   reviewEmptyState.hidden = total !== 0;
-  reviewCount.hidden = total === 0;
-  reviewCount.textContent = String(total);
-  reviewCount.setAttribute(
-    'aria-label',
-    `${total} quality-review ${total === 1 ? 'item' : 'items'}`,
-  );
 }
 
 function renderPersons() {

@@ -300,6 +300,10 @@ function buildDomSandbox(htmlFileName, overrides = {}) {
     removeEventListener(type, handler) {
       windowListeners[type] = (windowListeners[type] || []).filter((h) => h !== handler);
     },
+    dispatchEvent(event) {
+      for (const handler of windowListeners[event.type] || []) handler(event);
+      return true;
+    },
     fireEvent(type, eventProps = {}) {
       const event = { type, preventDefault() {}, stopPropagation() {}, ...eventProps };
       for (const handler of windowListeners[type] || []) handler(event);
@@ -349,6 +353,9 @@ function buildDomSandbox(htmlFileName, overrides = {}) {
     sessionStorage: makeStorage(),
     fetch: () => Promise.reject(new Error('fetch not stubbed for this test')),
     URLSearchParams,
+    Event: class {
+      constructor(type) { this.type = type; }
+    },
     navigator: { platform: '', userAgent: '' },
     // app.js's "load more" infinite-scroll trigger — never fires here
     // (nothing to observe against without a real layout), but the
