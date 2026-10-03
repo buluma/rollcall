@@ -37,200 +37,180 @@
       </button>
       <div id="sidebar-jobs" class="sidebar-jobs" role="status" hidden></div>
       <div class="sidebar-nav">
-        <button class="sidebar-item active" data-tab="people" aria-current="page">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <circle cx="12" cy="8" r="4" />
-              <path d="M4 20c0-4 4-6 8-6s8 2 8 6" /></svg
-          ></span>
-          <span class="sidebar-label">People</span>
-        </button>
-        <button class="sidebar-item" data-tab="inbox" title="Unreviewed Library media">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M4 4h16v16H4z" />
-              <path d="M4 14h5l2 3h2l2-3h5" /></svg
-          ></span>
-          <span class="sidebar-label"
-            >Inbox <span id="inbox-count" class="sidebar-count" aria-live="polite" hidden></span
-          ></span>
-        </button>
-        <button class="sidebar-item" data-tab="unknown" title="Name or merge auto-labelled people">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <circle cx="12" cy="8" r="4" />
-              <path d="M4 20c0-4 4-6 8-6s8 2 8 6" />
-              <path d="M19 4v4M17 6h4" /></svg
-          ></span>
-          <span class="sidebar-label"
-            >Unknown <span id="unknown-count" class="sidebar-count" aria-live="polite" hidden></span
-          ></span>
-        </button>
-        <button class="sidebar-item" data-tab="review" title="Review possible duplicate people">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M9 11l2 2 4-4" />
-              <circle cx="12" cy="12" r="9" /></svg
-          ></span>
-          <span class="sidebar-label"
-            >Review <span id="review-count" class="sidebar-count" aria-live="polite" hidden></span
-          ></span>
-        </button>
-        <button class="sidebar-item" data-tab="photos">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path
-                d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z"
-              />
-              <circle cx="12" cy="12.5" r="3.2" /></svg
-          ></span>
-          <span class="sidebar-label">Library</span>
-        </button>
-        <button class="sidebar-item" data-tab="vault" title="Browse vaulted media">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M5 7h14v12H5z" />
-              <path d="M8 7V5h8v2M9 12h6M9 15h4" /></svg
-          ></span>
-          <span class="sidebar-label">Vault</span>
-        </button>
-        <button class="sidebar-item" data-tab="albums">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path
-                d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6z"
-              /></svg
-          ></span>
-          <span class="sidebar-label">Albums</span>
-        </button>
-        <button class="sidebar-item" data-tab="favorites">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path
-                d="M12 3l2.6 5.9 6.4.6-4.8 4.3 1.4 6.3L12 16.9 6.4 20.1l1.4-6.3-4.8-4.3 6.4-.6L12 3z"
-              /></svg
-          ></span>
-          <span class="sidebar-label">Favorites</span>
-        </button>
-        <button class="sidebar-item" data-tab="duplicates" title="Find duplicate media files">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <rect x="7" y="7" width="12" height="12" rx="2" />
-              <path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg
-          ></span>
-          <span class="sidebar-label">Duplicates</span>
-        </button>
-        <button class="sidebar-item" data-tab="maintenance" title="View maintenance job status">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
-              <circle cx="12" cy="12" r="4" /></svg
-          ></span>
-          <span class="sidebar-label">Maintenance</span>
-        </button>
-        <button
-          class="sidebar-item"
-          data-tab="following"
-          title="Browse accounts followed by a TikTok profile"
-        >
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <circle cx="9" cy="8" r="3.2" />
-              <path d="M3 19c0-3.2 2.7-5 6-5s6 1.8 6 5" />
-              <circle cx="17.5" cy="9" r="2.6" />
-              <path d="M15 19c.2-2.6 1.8-4 3.8-4.4" /></svg
-          ></span>
-          <span class="sidebar-label">Following</span>
-        </button>
-        <button
-          class="sidebar-item"
-          data-tab="overview"
-          title="Play a hands-off slideshow of your library"
-        >
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <path d="M10 8.5l6 3.5-6 3.5v-7z" /></svg
-          ></span>
-          <span class="sidebar-label">Overview</span>
-        </button>
+        <div class="sidebar-group">
+          <p class="sidebar-group-label">Browse</p>
+          <button class="sidebar-item active" data-tab="people" aria-current="page">
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="12" cy="8" r="4" />
+                <path d="M4 20c0-4 4-6 8-6s8 2 8 6" /></svg
+            ></span>
+            <span class="sidebar-label">People</span>
+          </button>
+          <button class="sidebar-item" data-tab="photos">
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z"
+                />
+                <circle cx="12" cy="12.5" r="3.2" /></svg
+            ></span>
+            <span class="sidebar-label">Library</span>
+          </button>
+          <button class="sidebar-item" data-tab="vault" title="Browse vaulted media">
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M5 7h14v12H5z" />
+                <path d="M8 7V5h8v2M9 12h6M9 15h4" /></svg
+            ></span>
+            <span class="sidebar-label">Vault</span>
+          </button>
+          <button class="sidebar-item" data-tab="albums">
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6z"
+                /></svg
+            ></span>
+            <span class="sidebar-label">Albums</span>
+          </button>
+          <button class="sidebar-item" data-tab="favorites">
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M12 3l2.6 5.9 6.4.6-4.8 4.3 1.4 6.3L12 16.9 6.4 20.1l1.4-6.3-4.8-4.3 6.4-.6L12 3z"
+                /></svg
+            ></span>
+            <span class="sidebar-label">Favorites</span>
+          </button>
+          <button
+            class="sidebar-item"
+            data-tab="overview"
+            title="Play a hands-off slideshow of your library"
+          >
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <path d="M10 8.5l6 3.5-6 3.5v-7z" /></svg
+            ></span>
+            <span class="sidebar-label">Slideshow</span>
+          </button>
+        </div>
+        <div class="sidebar-group">
+          <p class="sidebar-group-label">Review</p>
+          <button
+            class="sidebar-item"
+            data-tab="review"
+            title="Review new media, unknown people, and possible matches"
+          >
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M9 11l2 2 4-4" />
+                <circle cx="12" cy="12" r="9" /></svg
+            ></span>
+            <span class="sidebar-label"
+              >Review <span id="inbox-count" class="sr-only" aria-live="polite" hidden></span
+              ><span id="unknown-count" class="sr-only" aria-live="polite" hidden></span
+              ><span id="review-count" class="sidebar-count" aria-live="polite" hidden></span
+            ></span>
+          </button>
+          <button class="sidebar-item" data-tab="duplicates" title="Find duplicate media files">
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="7" y="7" width="12" height="12" rx="2" />
+                <path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg
+            ></span>
+            <span class="sidebar-label">Duplicates</span>
+          </button>
+        </div>
+        <div class="sidebar-group">
+          <p class="sidebar-group-label">Manage</p>
+          <button
+            class="sidebar-item"
+            data-tab="following"
+            title="Browse accounts followed by a TikTok profile"
+          >
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="9" cy="8" r="3.2" />
+                <path d="M3 19c0-3.2 2.7-5 6-5s6 1.8 6 5" />
+                <circle cx="17.5" cy="9" r="2.6" />
+                <path d="M15 19c.2-2.6 1.8-4 3.8-4.4" /></svg
+            ></span>
+            <span class="sidebar-label">Following</span>
+          </button>
+          <button class="sidebar-item" data-tab="maintenance" title="View maintenance job status">
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
+                <circle cx="12" cy="12" r="4" /></svg
+            ></span>
+            <span class="sidebar-label">Maintenance</span>
+          </button>
+        </div>
       </div>
       <details class="system-status" id="system-status-details" data-state="loading">
         <summary title="Show system diagnostics">
@@ -307,12 +287,32 @@
             <span class="title-sep" id="title-sep" aria-hidden="true" hidden>&middot;</span>
             <div id="person-meta" class="status-bar"></div>
             <div class="person-header-actions">
-              <button id="person-autoname-btn" class="autoname-btn" type="button" hidden>
-                Use @handle
-              </button>
-              <button id="person-download-profile-btn" class="autoname-btn" type="button" hidden>
-                Download profile media
-              </button>
+              <details class="person-actions-menu">
+                <summary>More actions</summary>
+                <div class="control-panel-content">
+                  <button id="person-autoname-btn" class="autoname-btn" type="button" hidden>
+                    Use @handle</button
+                  ><button
+                    id="person-download-profile-btn"
+                    class="autoname-btn"
+                    type="button"
+                    hidden
+                  >
+                    Download profile media</button
+                  ><label
+                    >Merge into another person<input
+                      id="person-merge-input"
+                      type="text"
+                      class="header-merge-input"
+                      placeholder="Merge into…"
+                      list="person-merge-options"
+                      aria-label="Merge this person into another person"
+                      disabled
+                      title="No other people to merge into yet"
+                  /></label>
+                </div>
+              </details>
+
               <button
                 id="person-favorite-btn"
                 class="autoname-btn favorite-btn"
@@ -322,16 +322,7 @@
               >
                 &#9734; Favorite
               </button>
-              <input
-                id="person-merge-input"
-                type="text"
-                class="header-merge-input"
-                placeholder="Merge into…"
-                list="person-merge-options"
-                aria-label="Merge this person into another person"
-                disabled
-                title="No other people to merge into yet"
-              />
+
               <button id="person-select-toggle" class="select-toggle" aria-pressed="false">
                 Select
               </button>

@@ -37,200 +37,180 @@
       </button>
       <div id="sidebar-jobs" class="sidebar-jobs" role="status" hidden></div>
       <div class="sidebar-nav">
-        <button class="sidebar-item active" data-tab="people" aria-current="page">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <circle cx="12" cy="8" r="4" />
-              <path d="M4 20c0-4 4-6 8-6s8 2 8 6" /></svg
-          ></span>
-          <span class="sidebar-label">People</span>
-        </button>
-        <button class="sidebar-item" data-tab="inbox" title="Unreviewed Library media">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M4 4h16v16H4z" />
-              <path d="M4 14h5l2 3h2l2-3h5" /></svg
-          ></span>
-          <span class="sidebar-label"
-            >Inbox <span id="inbox-count" class="sidebar-count" aria-live="polite" hidden></span
-          ></span>
-        </button>
-        <button class="sidebar-item" data-tab="unknown" title="Name or merge auto-labelled people">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <circle cx="12" cy="8" r="4" />
-              <path d="M4 20c0-4 4-6 8-6s8 2 8 6" />
-              <path d="M19 4v4M17 6h4" /></svg
-          ></span>
-          <span class="sidebar-label"
-            >Unknown <span id="unknown-count" class="sidebar-count" aria-live="polite" hidden></span
-          ></span>
-        </button>
-        <button class="sidebar-item" data-tab="review" title="Review possible duplicate people">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M9 11l2 2 4-4" />
-              <circle cx="12" cy="12" r="9" /></svg
-          ></span>
-          <span class="sidebar-label"
-            >Review <span id="review-count" class="sidebar-count" aria-live="polite" hidden></span
-          ></span>
-        </button>
-        <button class="sidebar-item" data-tab="photos">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path
-                d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z"
-              />
-              <circle cx="12" cy="12.5" r="3.2" /></svg
-          ></span>
-          <span class="sidebar-label">Library</span>
-        </button>
-        <button class="sidebar-item" data-tab="vault" title="Browse vaulted media">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M5 7h14v12H5z" />
-              <path d="M8 7V5h8v2M9 12h6M9 15h4" /></svg
-          ></span>
-          <span class="sidebar-label">Vault</span>
-        </button>
-        <button class="sidebar-item" data-tab="albums">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path
-                d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6z"
-              /></svg
-          ></span>
-          <span class="sidebar-label">Albums</span>
-        </button>
-        <button class="sidebar-item" data-tab="favorites">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path
-                d="M12 3l2.6 5.9 6.4.6-4.8 4.3 1.4 6.3L12 16.9 6.4 20.1l1.4-6.3-4.8-4.3 6.4-.6L12 3z"
-              /></svg
-          ></span>
-          <span class="sidebar-label">Favorites</span>
-        </button>
-        <button class="sidebar-item" data-tab="duplicates" title="Find duplicate media files">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <rect x="7" y="7" width="12" height="12" rx="2" />
-              <path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg
-          ></span>
-          <span class="sidebar-label">Duplicates</span>
-        </button>
-        <button class="sidebar-item" data-tab="maintenance" title="View maintenance job status">
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
-              <circle cx="12" cy="12" r="4" /></svg
-          ></span>
-          <span class="sidebar-label">Maintenance</span>
-        </button>
-        <button
-          class="sidebar-item"
-          data-tab="following"
-          title="Browse accounts followed by a TikTok profile"
-        >
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <circle cx="9" cy="8" r="3.2" />
-              <path d="M3 19c0-3.2 2.7-5 6-5s6 1.8 6 5" />
-              <circle cx="17.5" cy="9" r="2.6" />
-              <path d="M15 19c.2-2.6 1.8-4 3.8-4.4" /></svg
-          ></span>
-          <span class="sidebar-label">Following</span>
-        </button>
-        <button
-          class="sidebar-item"
-          data-tab="overview"
-          title="Play a hands-off slideshow of your library"
-        >
-          <span class="sidebar-icon" aria-hidden="true"
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <path d="M10 8.5l6 3.5-6 3.5v-7z" /></svg
-          ></span>
-          <span class="sidebar-label">Overview</span>
-        </button>
+        <div class="sidebar-group">
+          <p class="sidebar-group-label">Browse</p>
+          <button class="sidebar-item active" data-tab="people" aria-current="page">
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="12" cy="8" r="4" />
+                <path d="M4 20c0-4 4-6 8-6s8 2 8 6" /></svg
+            ></span>
+            <span class="sidebar-label">People</span>
+          </button>
+          <button class="sidebar-item" data-tab="photos">
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z"
+                />
+                <circle cx="12" cy="12.5" r="3.2" /></svg
+            ></span>
+            <span class="sidebar-label">Library</span>
+          </button>
+          <button class="sidebar-item" data-tab="vault" title="Browse vaulted media">
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M5 7h14v12H5z" />
+                <path d="M8 7V5h8v2M9 12h6M9 15h4" /></svg
+            ></span>
+            <span class="sidebar-label">Vault</span>
+          </button>
+          <button class="sidebar-item" data-tab="albums">
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6z"
+                /></svg
+            ></span>
+            <span class="sidebar-label">Albums</span>
+          </button>
+          <button class="sidebar-item" data-tab="favorites">
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M12 3l2.6 5.9 6.4.6-4.8 4.3 1.4 6.3L12 16.9 6.4 20.1l1.4-6.3-4.8-4.3 6.4-.6L12 3z"
+                /></svg
+            ></span>
+            <span class="sidebar-label">Favorites</span>
+          </button>
+          <button
+            class="sidebar-item"
+            data-tab="overview"
+            title="Play a hands-off slideshow of your library"
+          >
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <path d="M10 8.5l6 3.5-6 3.5v-7z" /></svg
+            ></span>
+            <span class="sidebar-label">Slideshow</span>
+          </button>
+        </div>
+        <div class="sidebar-group">
+          <p class="sidebar-group-label">Review</p>
+          <button
+            class="sidebar-item"
+            data-tab="review"
+            title="Review new media, unknown people, and possible matches"
+          >
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M9 11l2 2 4-4" />
+                <circle cx="12" cy="12" r="9" /></svg
+            ></span>
+            <span class="sidebar-label"
+              >Review <span id="inbox-count" class="sr-only" aria-live="polite" hidden></span
+              ><span id="unknown-count" class="sr-only" aria-live="polite" hidden></span
+              ><span id="review-count" class="sidebar-count" aria-live="polite" hidden></span
+            ></span>
+          </button>
+          <button class="sidebar-item" data-tab="duplicates" title="Find duplicate media files">
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="7" y="7" width="12" height="12" rx="2" />
+                <path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg
+            ></span>
+            <span class="sidebar-label">Duplicates</span>
+          </button>
+        </div>
+        <div class="sidebar-group">
+          <p class="sidebar-group-label">Manage</p>
+          <button
+            class="sidebar-item"
+            data-tab="following"
+            title="Browse accounts followed by a TikTok profile"
+          >
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="9" cy="8" r="3.2" />
+                <path d="M3 19c0-3.2 2.7-5 6-5s6 1.8 6 5" />
+                <circle cx="17.5" cy="9" r="2.6" />
+                <path d="M15 19c.2-2.6 1.8-4 3.8-4.4" /></svg
+            ></span>
+            <span class="sidebar-label">Following</span>
+          </button>
+          <button class="sidebar-item" data-tab="maintenance" title="View maintenance job status">
+            <span class="sidebar-icon" aria-hidden="true"
+              ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
+                <circle cx="12" cy="12" r="4" /></svg
+            ></span>
+            <span class="sidebar-label">Maintenance</span>
+          </button>
+        </div>
       </div>
       <details class="system-status" id="system-status-details" data-state="loading">
         <summary title="Show system diagnostics">
@@ -267,34 +247,58 @@
 
     <div class="main-content" id="main-content">
       <main>
+        <section id="review-workspace" class="workspace-heading" hidden>
+          <h1>Review</h1>
+          <p>Work through new arrivals, name people, and resolve possible matches.</p>
+          <nav class="review-subnav" aria-label="Review queues">
+            <button type="button" data-review-queue="inbox">New media</button>
+            <button type="button" data-review-queue="unknown">Unknown people</button>
+            <button type="button" data-review-queue="matches">Possible matches</button>
+          </nav>
+        </section>
         <div class="tab-content active" id="tab-people">
-          <section class="toolbar">
+          <header class="workspace-heading">
+            <h1>People</h1>
+            <p>Find familiar faces and explore their photos and videos.</p>
+          </header>
+          <section class="toolbar people-toolbar">
             <input id="search" type="search" placeholder="Search persons&#8230;" />
-            <label class="checkbox-label">
-              <input id="hide-singles" type="checkbox" checked />
-              Hide people with only one match
-            </label>
-            <label class="checkbox-label">
-              <input id="favorites-only" type="checkbox" />
-              Favorites only
-            </label>
-            <select id="persons-sort" aria-label="Sort persons by">
-              <option value="count" selected>Sort: most faces</option>
-              <option value="latest">Sort: latest media</option>
-              <option value="">Sort: default</option>
-            </select>
-            <select id="persons-date-filter" aria-label="Filter persons by date">
-              <option value="" selected>Any date</option>
-              <option value="today">Today</option>
-              <option value="week">Last 7 days</option>
-              <option value="month">Last 30 days</option>
-              <option value="older">Older</option>
-            </select>
+            <details class="control-panel people-filters">
+              <summary>Filters and sorting</summary>
+              <div class="control-panel-content">
+                <label class="checkbox-label">
+                  <input id="hide-singles" type="checkbox" checked />
+                  Hide people with only one match
+                </label>
+                <label class="checkbox-label">
+                  <input id="favorites-only" type="checkbox" />
+                  Favorites only
+                </label>
+                <select id="persons-sort" aria-label="Sort persons by">
+                  <option value="count" selected>Sort: most faces</option>
+                  <option value="latest">Sort: latest media</option>
+                  <option value="">Sort: default</option>
+                </select>
+                <select id="persons-date-filter" aria-label="Filter persons by date">
+                  <option value="" selected>Any date</option>
+                  <option value="today">Today</option>
+                  <option value="week">Last 7 days</option>
+                  <option value="month">Last 30 days</option>
+                  <option value="older">Older</option>
+                </select>
+              </div>
+            </details>
           </section>
           <section id="persons-grid" class="persons-grid"></section>
           <p id="empty-state" class="empty-state" hidden>
             No persons indexed yet. Add media from the Library tab.
           </p>
+          <div id="people-empty-actions" class="empty-state-actions" hidden>
+            <button id="people-open-library" type="button" class="primary-action">
+              Open Library
+            </button>
+            <button id="people-clear-filters" type="button">Clear filters</button>
+          </div>
           <button id="persons-load-more" class="load-more" hidden>Load more persons</button>
         </div>
 
@@ -341,10 +345,9 @@
         <div class="tab-content" id="tab-review">
           <section class="review-header">
             <div>
-              <h2>Quality review</h2>
-              <p>
-                Resolve unnamed clusters and likely duplicate people before they become harder to
-                untangle.
+              <h2 id="review-queue-title">Unknown people</h2>
+              <p id="review-queue-description">
+                Name people, mark them reviewed, or merge them into someone you know.
               </p>
             </div>
             <button id="review-refresh-btn" type="button">Refresh suggestions</button>
@@ -474,52 +477,20 @@
             </div>
           </div>
           <div id="media-library-content">
-            <div id="media-date-indicator" class="date-sticky-indicator" hidden></div>
-            <div class="tab-toolbar">
-              <div class="tab-toolbar-left">
-                <span id="media-scope-label" class="media-scope-label">Library · Unvaulted</span>
-                <input
-                  id="photo-search"
-                  type="search"
-                  class="search-input"
-                  placeholder="Search media&#8230;"
-                />
-                <button id="fav-pill" class="favorite-pill" title="Open the Favorites tab">
-                  &#9733; Favorites
-                </button>
-                <select id="media-view" aria-label="Library media layout">
-                  <option value="date" selected>Date</option>
-                  <option value="grid">Grid</option>
-                </select>
-                <select id="media-sort" aria-label="Sort library media">
-                  <option value="date-desc" selected>Newest first</option>
-                  <option value="date-asc">Oldest first</option>
-                  <option value="name">Filename A–Z</option>
-                </select>
-                <select id="media-date-filter" aria-label="Filter media by date">
-                  <option value="" selected>Any date</option>
-                  <option value="today">Today</option>
-                  <option value="week">Last 7 days</option>
-                  <option value="month">Last 30 days</option>
-                  <option value="older">Older</option>
-                </select>
-                <select id="media-density" aria-label="Library grid density">
-                  <option value="compact">Compact</option>
-                  <option value="standard" selected>Standard</option>
-                  <option value="comfortable">Comfortable</option>
-                </select>
-                <select id="saved-collection" aria-label="Open a saved collection">
-                  <option value="">Saved collections</option>
-                </select>
-                <button
-                  id="save-collection-btn"
-                  type="button"
-                  title="Save the current Library filters"
-                >
-                  Save collection
-                </button>
-                <button id="delete-collection-btn" type="button" hidden>Delete collection</button>
-              </div>
+            <header class="workspace-heading">
+              <h1 id="library-heading">Library</h1>
+              <span id="media-scope-label" class="sr-only">Library · Unvaulted</span>
+              <p id="library-description">
+                Your photos and videos, organized around the people in them.
+              </p>
+            </header>
+            <div class="tab-toolbar library-primary-toolbar">
+              <input
+                id="photo-search"
+                type="search"
+                class="search-input"
+                placeholder="Search media&#8230;"
+              />
               <div class="tab-toolbar-right">
                 <button id="vault-lock-btn" type="button" hidden>Lock vault</button>
                 <button id="media-select-toggle" class="select-toggle" aria-pressed="false">
@@ -528,13 +499,70 @@
                 <button id="add-media-btn" type="button" class="primary-action">Add media</button>
               </div>
             </div>
+            <div class="library-options">
+              <details class="control-panel" data-panel="library-panel-0">
+                <summary aria-controls="library-panel-0">
+                  Filters <span id="library-filter-count"></span>
+                </summary>
+              </details>
+              <details class="control-panel" data-panel="library-panel-1">
+                <summary aria-controls="library-panel-1">Display</summary>
+              </details>
+              <details class="control-panel" data-panel="library-panel-2">
+                <summary aria-controls="library-panel-2">Collections</summary>
+              </details>
+              <div class="control-panel-content" id="library-panel-0" hidden>
+                <select id="media-date-filter" aria-label="Filter media by date">
+                  <option value="" selected>Any date</option>
+                  <option value="today">Today</option>
+                  <option value="week">Last 7 days</option>
+                  <option value="month">Last 30 days</option>
+                  <option value="older">Older</option>
+                </select>
+                <div id="media-type-filter" class="tag-list-bar"></div>
+                <div id="media-coverage-filter" class="tag-list-bar"></div>
+                <div id="media-tag-list" class="tag-list-bar" hidden></div>
+              </div>
+              <div class="control-panel-content" id="library-panel-1" hidden>
+                <select id="media-view" aria-label="Library media layout">
+                  <option value="date" selected>Date</option>
+                  <option value="grid">Grid</option></select
+                ><select id="media-sort" aria-label="Sort library media">
+                  <option value="date-desc" selected>Newest first</option>
+                  <option value="date-asc">Oldest first</option>
+                  <option value="name">Filename A–Z</option></select
+                ><select id="media-density" aria-label="Library grid density">
+                  <option value="compact">Compact</option>
+                  <option value="standard" selected>Standard</option>
+                  <option value="comfortable">Comfortable</option>
+                </select>
+              </div>
+              <div class="control-panel-content" id="library-panel-2" hidden>
+                <button id="fav-pill" class="favorite-pill" title="Open the Favorites tab">
+                  &#9733; Favorites</button
+                ><select id="saved-collection" aria-label="Open a saved collection">
+                  <option value="">Saved collections</option></select
+                ><button
+                  id="save-collection-btn"
+                  type="button"
+                  title="Save the current Library filters"
+                >
+                  Save collection</button
+                ><button id="delete-collection-btn" type="button" hidden>Delete collection</button>
+              </div>
+            </div>
+            <div class="active-filter-summary">
+              <span id="library-active-filters" role="status"></span
+              ><button id="library-clear-filters" type="button" hidden>Clear filters</button>
+            </div>
+            <div id="media-date-indicator" class="date-sticky-indicator" hidden></div>
+
             <section class="toolbar">
               <span id="coverage" class="coverage"></span>
             </section>
-            <div id="media-type-filter" class="tag-list-bar"></div>
+
             <p id="media-type-summary" class="vault-summary" aria-live="polite"></p>
-            <div id="media-coverage-filter" class="tag-list-bar"></div>
-            <div id="media-tag-list" class="tag-list-bar" hidden></div>
+
             <div id="media-tag-filter" class="tag-filter-bar" hidden></div>
             <div id="media-bulk-bar" class="bulk-bar" hidden>
               <span id="media-bulk-count"></span>
@@ -544,9 +572,18 @@
             </div>
             <section id="media-grid" class="media-grid"></section>
             <p id="media-empty-state" class="empty-state" hidden>
-              No media files yet &#8212; download something or drop files into ROLLCALL_MEDIA_DIR.
+              Your library is empty. Use Add media to upload photos or videos.
             </p>
             <button id="media-load-more" class="load-more" hidden>Load more media</button>
+            <section id="vault-recovery" class="vault-recovery" hidden>
+              <details class="add-media-section">
+                <summary>Recently deleted</summary>
+                <p>Uploaded vault items can be restored from their recovery copy.</p>
+                <button id="vault-trash-toggle" type="button">Show recently deleted</button>
+                <ul id="vault-trash-list" class="vault-trash-list" hidden></ul>
+                <span id="vault-trash-status" class="download-status" role="status"></span>
+              </details>
+            </section>
           </div>
         </div>
 
@@ -699,11 +736,11 @@
             A hands-off slideshow of your whole library &#8212; sit back and watch, or use the
             controls below to pause, skip, or shuffle.
           </p>
-          <div class="overview-filters" aria-label="Overview filters">
-            <select id="overview-person-filter" aria-label="Filter Overview by person">
+          <div class="overview-filters" aria-label="Slideshow filters">
+            <select id="overview-person-filter" aria-label="Filter slideshow by person">
               <option value="" selected>All people</option>
             </select>
-            <select id="overview-type-filter" aria-label="Filter Overview by media type">
+            <select id="overview-type-filter" aria-label="Filter slideshow by media type">
               <option value="" selected>Photos and videos</option>
               <option value="image">Photos</option>
               <option value="video">Videos</option>
@@ -846,7 +883,7 @@
         <div class="app-dialog-header">
           <div>
             <h2 id="add-media-title">Add media</h2>
-            <p>Import from TikTok or scan files already in your media folder.</p>
+            <p>Upload photos and videos, or choose another import source.</p>
           </div>
           <button
             id="add-media-close-btn"
@@ -857,41 +894,6 @@
             ×
           </button>
         </div>
-        <section class="add-media-section">
-          <h3>TikTok link</h3>
-          <div class="download-bar">
-            <input
-              id="download-url"
-              type="url"
-              placeholder="Paste a TikTok video or photo link…"
-              aria-label="TikTok video or photo link"
-            />
-            <select id="download-quality" aria-label="Download quality">
-              <option value="">Standard quality</option>
-              <option value="hd">HD quality</option>
-            </select>
-            <button id="download-btn" type="button">Download</button>
-          </div>
-          <span id="download-status" class="download-status" role="status"></span>
-        </section>
-        <section class="add-media-section">
-          <h3>TikTok profile</h3>
-          <div class="download-bar">
-            <input
-              id="download-profile-username"
-              type="text"
-              placeholder="Username, without @"
-              aria-label="TikTok username"
-            />
-            <button id="download-profile-btn" type="button">Download profile</button>
-          </div>
-          <div class="download-status-row">
-            <span id="download-profile-status" class="download-status" role="status"></span>
-            <progress id="download-profile-progress" class="download-progress" hidden></progress>
-            <button id="download-history-toggle" type="button" class="link-btn">Recent runs</button>
-          </div>
-          <ul id="download-history-list" class="download-history-list" hidden></ul>
-        </section>
         <section class="add-media-section">
           <h3>Upload from this device</h3>
           <p>
@@ -910,20 +912,51 @@
           </div>
           <span id="media-upload-status" class="download-status" role="status"></span>
         </section>
-        <section class="add-media-section add-media-scan">
+        <details class="add-media-section">
+          <summary>TikTok link</summary>
+
+          <div class="download-bar">
+            <input
+              id="download-url"
+              type="url"
+              placeholder="Paste a TikTok video or photo link…"
+              aria-label="TikTok video or photo link"
+            />
+            <select id="download-quality" aria-label="Download quality">
+              <option value="">Standard quality</option>
+              <option value="hd">HD quality</option>
+            </select>
+            <button id="download-btn" type="button">Download</button>
+          </div>
+          <span id="download-status" class="download-status" role="status"></span>
+        </details>
+        <details class="add-media-section">
+          <summary>TikTok profile</summary>
+
+          <div class="download-bar">
+            <input
+              id="download-profile-username"
+              type="text"
+              placeholder="Username, without @"
+              aria-label="TikTok username"
+            />
+            <button id="download-profile-btn" type="button">Download profile</button>
+          </div>
+          <div class="download-status-row">
+            <span id="download-profile-status" class="download-status" role="status"></span>
+            <progress id="download-profile-progress" class="download-progress" hidden></progress>
+            <button id="download-history-toggle" type="button" class="link-btn">Recent runs</button>
+          </div>
+          <ul id="download-history-list" class="download-history-list" hidden></ul>
+        </details>
+
+        <details class="add-media-section">
+          <summary>Media folder</summary>
           <div>
-            <h3>Media folder</h3>
-            <p>Scan files already in <code>ROLLCALL_MEDIA_DIR</code>.</p>
+            <p>Find and index files already in your configured media folder.</p>
           </div>
           <button id="scan-btn" type="button">Scan &amp; index media</button>
-        </section>
-        <section class="add-media-section">
-          <h3>Recently deleted</h3>
-          <p>Uploaded vault items can be restored from their recovery copy.</p>
-          <button id="vault-trash-toggle" type="button">Show recently deleted</button>
-          <ul id="vault-trash-list" class="vault-trash-list" hidden></ul>
-          <span id="vault-trash-status" class="download-status" role="status"></span>
-        </section>
+        </details>
       </div>
     </div>
 

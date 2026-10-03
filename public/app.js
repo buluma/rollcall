@@ -228,6 +228,7 @@ let mediaCoverage = { indexed: [], detected: [] };
 function saveBrowseState() {
   writeBrowseContext({
     activeTab,
+    reviewQueue,
     searchTerm,
     hideSingles: hideSinglesCheckbox.checked,
     favoritesOnly: favoritesOnlyCheckbox.checked,
@@ -257,6 +258,7 @@ function saveBrowseState() {
 
 function restoreBrowseState() {
   const state = readBrowseContext();
+  reviewQueue = state.reviewQueue === 'matches' ? 'matches' : 'unknown';
   searchTerm = typeof state.searchTerm === 'string' ? state.searchTerm : '';
   searchInput.value = searchTerm;
   if (typeof state.hideSingles === 'boolean') hideSinglesCheckbox.checked = state.hideSingles;
@@ -778,7 +780,11 @@ function renderDuplicateSuggestions(suggestions) {
 }
 
 function renderReviewQueueState() {
-  const total = reviewUnknownTotal + duplicateSuggestions.length;
+  const total = reviewQueue === 'matches' ? duplicateSuggestions.length : reviewUnknownTotal;
+  reviewEmptyState.textContent =
+    reviewQueue === 'matches'
+      ? 'No possible matches need review. New suggestions appear after indexing.'
+      : 'No people match this review filter. Try All unknown people to see the full queue.';
   reviewEmptyState.hidden = total !== 0;
 }
 
@@ -787,6 +793,16 @@ function renderPersons() {
   grid.innerHTML = '';
   grid.setAttribute('aria-busy', 'false');
   emptyState.hidden = persons.length > 0;
+  const emptyActions = document.getElementById('people-empty-actions');
+  if (emptyActions) emptyActions.hidden = persons.length > 0;
+  const clearFilters = document.getElementById('people-clear-filters');
+  if (clearFilters)
+    clearFilters.hidden = !(
+      searchTerm.trim() ||
+      hideSinglesCheckbox.checked ||
+      favoritesOnlyCheckbox.checked ||
+      personsDateFilterSelect.value
+    );
   emptyState.textContent =
     personsTotal === 0
       ? searchTerm.trim() ||
@@ -794,7 +810,7 @@ function renderPersons() {
         favoritesOnlyCheckbox.checked ||
         personsDateFilterSelect.value
         ? 'No persons match the current filters.'
-        : 'No persons indexed yet. Add media from the Library tab.'
+        : 'No people yet. Add media to your Library to get started.'
       : 'No persons match your search.';
 
   for (const person of persons) {
@@ -1231,9 +1247,16 @@ function trapAddMediaDialogFocus(event) {
   if (event.key !== 'Tab') return;
   const focusable = [
     ...addMediaDialog.querySelectorAll(
-      'button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, [tabindex]:not([tabindex="-1"])',
     ),
-  ].filter((element) => !element.hidden && element.getAttribute('aria-hidden') !== 'true');
+  ].filter((element) => {
+    if (element.hidden || element.closest('[hidden]')) return false;
+    const disclosure = element.closest('details:not([open])');
+    return (
+      (!disclosure || disclosure.querySelector('summary') === element) &&
+      element.getAttribute('aria-hidden') !== 'true'
+    );
+  });
   if (!focusable.length) {
     event.preventDefault();
     return;
@@ -1254,9 +1277,7 @@ function openAddMediaDialog() {
   addMediaPreviouslyFocused = document.activeElement;
   addMediaDialog.hidden = false;
   setAddMediaBackgroundInert(true);
-  // A pasted link is the quickest common path; focus it without requiring a
-  // mouse trip into the dialog.
-  downloadUrlInput.focus();
+  document.getElementById('media-upload-input').focus();
 }
 
 function closeAddMediaDialog() {
@@ -1497,16 +1518,61 @@ function nextTabRenderBoundary() {
   });
 }
 
+let reviewQueue = 'unknown';
+
+function updateReviewWorkspace() {
+  const workspace = document.getElementById('review-workspace');
+  if (!workspace) return;
+  workspace.hidden = !['review', 'inbox'].includes(activeTab);
+  document.getElementById('tab-review').dataset.queue = reviewQueue;
+  const title = document.getElementById('review-queue-title');
+  const description = document.getElementById('review-queue-description');
+  if (title) title.textContent = reviewQueue === 'matches' ? 'Possible matches' : 'Unknown people';
+  if (description)
+    description.textContent =
+      reviewQueue === 'matches'
+        ? 'Compare possible duplicate people, then merge them or keep them separate.'
+        : 'Name people, mark them reviewed, or merge them into someone you know.';
+  renderReviewQueueState();
+  document.querySelectorAll('[data-review-queue]').forEach((button) => {
+    const selected =
+      activeTab === 'inbox'
+        ? button.dataset.reviewQueue === 'inbox'
+        : button.dataset.reviewQueue === reviewQueue;
+    button.setAttribute('aria-pressed', String(selected));
+  });
+}
+
+window.setReviewQueue = (queue) => {
+  reviewQueue = queue === 'matches' ? 'matches' : 'unknown';
+  return switchTab(queue === 'inbox' ? 'inbox' : 'review');
+};
+
 function switchTab(tab) {
+  if (tab === 'unknown') {
+    reviewQueue = 'unknown';
+    tab = 'review';
+  }
   activeTab = tab;
+  updateReviewWorkspace();
   const isMediaTab = tab === 'photos' || tab === 'vault';
   if (isMediaTab) {
     mediaVaultFilter = tab === 'vault' ? 'vaulted' : 'unvaulted';
     mediaScopeLabel.textContent = tab === 'vault' ? 'Vault · Vaulted' : 'Library · Unvaulted';
+    const heading = document.getElementById('library-heading');
+    if (heading) heading.textContent = tab === 'vault' ? 'Vault' : 'Library';
+    const description = document.getElementById('library-description');
+    if (description)
+      description.textContent =
+        tab === 'vault'
+          ? 'Media you have moved out of your main library.'
+          : 'Your photos and videos, organized around the people in them.';
+    const recovery = document.getElementById('vault-recovery');
+    if (recovery) recovery.hidden = tab !== 'vault';
   }
   saveBrowseState();
   sidebarItems.forEach((item) => {
-    const isActive = item.dataset.tab === tab;
+    const isActive = item.dataset.tab === tab || (tab === 'inbox' && item.dataset.tab === 'review');
     item.classList.toggle('active', isActive);
     // aria-current="page" is the current-page semantic screen readers
     // expect from a nav — .active alone is purely visual. Set (not just

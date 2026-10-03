@@ -731,15 +731,26 @@ function renderMedia() {
   clearGridSkeleton(mediaGrid);
   mediaGrid.setAttribute('aria-busy', 'false');
   mediaEmptyState.hidden = mediaFiles.length > 0;
-  mediaEmptyState.textContent = mediaTagFilter
-    ? `No media matches ${mediaTagFilter}.`
-    : mediaVaultFilter
-      ? `No ${mediaVaultFilter} media matches the current filters.`
-      : mediaTypeFilter
-        ? `No ${mediaTypeFilter === 'image' ? 'photos' : 'videos'} match the current filters.`
-        : mediaCoverageFilter
-          ? 'No media matches the selected coverage filter.'
-          : 'No media files yet — download something or drop files into ROLLCALL_MEDIA_DIR.';
+  const filters = [
+    photoSearchTerm.trim() ? `Search: ${photoSearchTerm.trim()}` : null,
+    mediaDateFilterSelect.value
+      ? `Date: ${mediaDateFilterSelect.selectedOptions?.[0]?.textContent || mediaDateFilterSelect.value}`
+      : null,
+    mediaTagFilter ? `Tag: ${mediaTagFilter}` : null,
+    mediaTypeFilter ? (mediaTypeFilter === 'image' ? 'Photos' : 'Videos') : null,
+    mediaCoverageFilter ? `Face status: ${mediaCoverageFilter}` : null,
+  ].filter(Boolean);
+  mediaEmptyState.textContent = filters.length
+    ? 'No matching media. Clear filters or try another search.'
+    : activeTab === 'vault'
+      ? 'Your vault is empty. Select media in Library and choose Add to vault.'
+      : 'Your library is empty. Use Add media to upload photos or videos.';
+  const summary = document.getElementById('library-active-filters');
+  if (summary) summary.textContent = filters.length ? filters.join(' · ') : '';
+  const count = document.getElementById('library-filter-count');
+  if (count) count.textContent = filters.length ? `(${filters.length})` : '';
+  const clear = document.getElementById('library-clear-filters');
+  if (clear) clear.hidden = filters.length === 0;
 
   buildMediaRows();
   renderVisibleMediaRows(true);
@@ -762,7 +773,7 @@ const MEDIA_TYPE_OPTIONS = [
 function renderMediaTypeSummary(counts = {}) {
   const image = Number.isFinite(counts.image) ? counts.image : 0;
   const video = Number.isFinite(counts.video) ? counts.video : 0;
-  mediaTypeSummaryEl.textContent = `${image} photos · ${video} videos`;
+  mediaTypeSummaryEl.textContent = `${image} ${image === 1 ? 'photo' : 'photos'} · ${video} ${video === 1 ? 'video' : 'videos'}`;
 }
 
 function renderMediaTypeFilterBar() {
@@ -1059,4 +1070,20 @@ loadSavedCollections();
 mediaDateFilterSelect.addEventListener('change', () => {
   saveBrowseState();
   refreshMedia(true);
+});
+
+const libraryClearFilters = document.getElementById('library-clear-filters');
+libraryClearFilters?.addEventListener('click', () => {
+  clearTimeout(photoSearchDebounce);
+  photoSearchTerm = '';
+  photoSearchInput.value = '';
+  mediaDateFilterSelect.value = '';
+  mediaTagFilter = null;
+  mediaTypeFilter = null;
+  mediaCoverageFilter = null;
+  savedCollectionSelect.value = '';
+  deleteCollectionBtn.hidden = true;
+  saveBrowseState();
+  refreshMedia(true);
+  photoSearchInput.focus();
 });

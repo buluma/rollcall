@@ -22,3 +22,25 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   input.focus();
 });
+
+// All review work shares one workspace; legacy unknown links still open it.
+document.querySelectorAll('[data-review-queue]').forEach((button) => {
+  button.addEventListener('click', () => window.setReviewQueue(button.dataset.reviewQueue));
+});
+
+// Library tools share a single expansion area, keeping media within reach.
+const libraryPanels = [...document.querySelectorAll('.library-options > details')];
+libraryPanels.forEach((panel) => {
+  panel.addEventListener('toggle', () => {
+    const content = document.getElementById(panel.dataset.panel);
+    if (content) content.hidden = !panel.open;
+    if (!panel.open) return;
+    libraryPanels.forEach((other) => {
+      if (other !== panel) {
+        other.open = false;
+        const otherContent = document.getElementById(other.dataset.panel);
+        if (otherContent) otherContent.hidden = true;
+      }
+    });
+  });
+});

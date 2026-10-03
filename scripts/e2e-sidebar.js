@@ -102,10 +102,10 @@ async function runSidebarScenarios(browser, baseUrl, token) {
       await drawer(page, false);
       await page.locator('#sidebar-toggle').tap();
       await drawer(page, true);
-      await page.locator('.sidebar-item[data-tab="unknown"]').tap();
-      await page.locator('.sidebar-item[data-tab="unknown"][aria-current="page"]').waitFor();
+      await page.locator('.sidebar-item[data-tab="review"]').tap();
+      await page.locator('.sidebar-item[data-tab="review"][aria-current="page"]').waitFor();
       await drawer(page, false);
-      if (url !== '/') assert.equal(new URL(page.url()).searchParams.get('tab'), 'unknown');
+      if (url !== '/') assert.equal(new URL(page.url()).searchParams.get('tab'), 'review');
       await page.reload();
       await ready(page);
       await drawer(page, false);
@@ -228,9 +228,9 @@ async function runSidebarScenarios(browser, baseUrl, token) {
     await page.locator('.person-card').first().click();
     await page.waitForURL(/person\.html/);
     await ready(page);
-    await page.locator('.sidebar-item[data-tab="unknown"]').click();
-    await page.waitForURL(/tab=unknown/);
-    await page.locator('.sidebar-item[data-tab="unknown"][aria-current="page"]').waitFor();
+    await page.locator('.sidebar-item[data-tab="review"]').click();
+    await page.waitForURL(/tab=review/);
+    await page.locator('.sidebar-item[data-tab="review"][aria-current="page"]').waitFor();
     await page.goBack();
     await page.waitForURL(/person\.html/);
     await ready(page);
@@ -241,8 +241,8 @@ async function runSidebarScenarios(browser, baseUrl, token) {
     await page.waitForURL(/person\.html/);
     await ready(page);
     await page.goForward();
-    await page.waitForURL(/tab=unknown/);
-    await page.locator('.sidebar-item[data-tab="unknown"][aria-current="page"]').waitFor();
+    await page.waitForURL(/tab=review/);
+    await page.locator('.sidebar-item[data-tab="review"][aria-current="page"]').waitFor();
     await ready(page);
   } finally {
     await history.close();
