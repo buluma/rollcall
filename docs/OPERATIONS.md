@@ -1,17 +1,12 @@
 # Operations
 
-This guide covers the standalone server. Applications that embed Rollcall's
-routes own their process lifecycle, but the data-directory rules still apply.
+This guide covers the standalone server. Applications that embed Rollcall's routes own their process lifecycle, but the data-directory rules still apply.
 
-See the [user guide](USER_GUIDE.md) for media workflows and
-[contributing](CONTRIBUTING.md) for development details.
+See the [user guide](USER_GUIDE.md) for media workflows and [contributing](CONTRIBUTING.md) for development details.
 
 ## Data ownership and backups
 
-Run only one Rollcall process that can write a given `ROLLCALL_DATA_DIR`.
-Rollcall stores durable metadata in `rollcall.sqlite` using SQLite transactions.
-It does not coordinate multiple processes sharing the same directory; run only
-one writer for a data directory.
+Run only one Rollcall process that can write a given `ROLLCALL_DATA_DIR`. Rollcall stores durable metadata in `rollcall.sqlite` using SQLite transactions. It does not coordinate multiple processes sharing the same directory; run only one writer for a data directory.
 
 Back up the complete data directory, including:
 
@@ -21,35 +16,21 @@ Back up the complete data directory, including:
 - `.vault-trash/` for uploaded-item metadata's recovery files;
 - the media directory itself when it sits beneath `ROLLCALL_DATA_DIR`.
 
-Stop the writer before taking a filesystem-level backup, or use SQLite's
-backup API / a snapshot-capable volume. Restore `rollcall.sqlite` and the
-matching filesystem assets to a writable data directory, then start one server
-and confirm `/health`.
+Stop the writer before taking a filesystem-level backup, or use SQLite's backup API / a snapshot-capable volume. Restore `rollcall.sqlite` and the matching filesystem assets to a writable data directory, then start one server and confirm `/health`.
 
-Vault uploads are private API resources: `/api/media/*` and `/media-files/*`
-require a valid token or browser session when app authentication is configured.
-Do not expose `ROLLCALL_MEDIA_DIR` through another unauthenticated static server.
-The vault's current soft-delete behavior keeps a recovery copy in
-`.vault-trash/`; include it in backups and remove it only under an explicit
-retention policy.
+Vault uploads are private API resources: `/api/media/*` and `/media-files/*` require a valid token or browser session when app authentication is configured. Do not expose `ROLLCALL_MEDIA_DIR` through another unauthenticated static server. The vault's current soft-delete behavior keeps a recovery copy in `.vault-trash/`; include it in backups and remove it only under an explicit retention policy.
 
-To review deleted items older than 30 days without changing anything, run this
-from the same environment as Rollcall:
+To review deleted items older than 30 days without changing anything, run this from the same environment as Rollcall:
 
 ```bash
 bun scripts/prune-vault-trash.js --older-than-days 30
 ```
 
-After confirming the report and taking a backup, add `--apply` to permanently
-remove eligible recovery copies and their metadata. Items whose recovery copy
-is missing are reported and retained.
+After confirming the report and taking a backup, add `--apply` to permanently remove eligible recovery copies and their metadata. Items whose recovery copy is missing are reported and retained.
 
 ## Health and recovery
 
-`GET /health` returns `200` only when the server is usable. When
-`ROLLCALL_MEDIA_DIR` is configured, it also checks that directory and the
-ArcFace sidecar; an unavailable dependency yields `503` and identifies the
-failed check in `checks`.
+`GET /health` returns `200` only when the server is usable. When `ROLLCALL_MEDIA_DIR` is configured, it also checks that directory and the ArcFace sidecar; an unavailable dependency yields `503` and identifies the failed check in `checks`.
 
 | Symptom                                | Check                                                                 | Recovery                                                                                                                     |
 | -------------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -61,12 +42,7 @@ failed check in `checks`.
 
 ## Deployment checks
 
-For a remote bind, set `HOST` and configure either `INDEXER_AUTH_TOKEN` or
-browser password auth (`ROLLCALL_AUTH_PASSWORD_HASH` plus
-`ROLLCALL_SESSION_SECRET`). The server refuses an unauthenticated non-loopback
-bind. Protected API and media routes accept a valid token or browser session;
-session mutations also require CSRF validation. The supplied Compose file
-requires `INDEXER_AUTH_TOKEN` even if browser auth is enabled.
+For a remote bind, set `HOST` and configure either `INDEXER_AUTH_TOKEN` or browser password auth (`ROLLCALL_AUTH_PASSWORD_HASH` plus `ROLLCALL_SESSION_SECRET`). The server refuses an unauthenticated non-loopback bind. Protected API and media routes accept a valid token or browser session; session mutations also require CSRF validation. The supplied Compose file requires `INDEXER_AUTH_TOKEN` even if browser auth is enabled.
 
 After deployment with token auth configured, check all of the following:
 
@@ -77,49 +53,21 @@ curl -i -H 'X-Indexer-Token: replace-me' \
   http://127.0.0.1:8012/api/media/index-status
 ```
 
-The first response should be `200` once the media directory and sidecar are
-available and storage is healthy. With token auth enabled, the second should be `401` and the third
-should be `200`.
+The first response should be `200` once the media directory and sidecar are available and storage is healthy. With token auth enabled, the second should be `401` and the third should be `200`.
 
 ## Face-index table migration and recovery
 
-The face index keeps its existing snapshot API, but faces, people, media
-favorites, person favorites, and saved collections now live in separate
-`rollcall_index_*` tables. A transaction migrates an existing SQLite JSON
-snapshot on its first read. The original `json_store` row is retained as a
-pre-migration recovery copy; older JSON imports retain their `.migrated` file.
-Only changed entity rows are updated, and failed writes roll back together.
+The face index keeps its existing snapshot API, but faces, people, media favorites, person favorites, and saved collections now live in separate `rollcall_index_*` tables. A transaction migrates an existing SQLite JSON snapshot on its first read. The original `json_store` row is retained as a pre-migration recovery copy; older JSON imports retain their `.migrated` file. Only changed entity rows are updated, and failed writes roll back together.
 
-Routine reads select only the required tables. Person detail uses the
-`rollcall_faces_person` expression index to fetch that person's detections;
-this index is created automatically without changing the stored records.
-Renames and JID links update one person row. Favorites, collections, and ignored
-review pairs update only their own table or metadata, without reading or writing
-face embeddings. Rebuilds, merges, and deletions that span people and faces still
-use the complete snapshot. Selected reads use a transaction so their tables
-come from one consistent database view.
+Routine reads select only the required tables. Person detail uses the `rollcall_faces_person` expression index to fetch that person's detections; this index is created automatically without changing the stored records. Renames and JID links update one person row. Favorites, collections, and ignored review pairs update only their own table or metadata, without reading or writing face embeddings. Rebuilds, merges, and deletions that span people and faces still use the complete snapshot. Selected reads use a transaction so their tables come from one consistent database view.
 
-Back up `rollcall.sqlite` with SQLite's backup API before deploying this storage
-change. Include the media and crop directories as described above. The retained
-snapshot is a recovery aid, not a live mirror: do not downgrade the server and
-expect it to see changes made after migration. Restore a consistent pre-migration
-backup to roll back, or export the current snapshot through
-`sqliteStore.get('face-index')` before planning a downgrade.
+Back up `rollcall.sqlite` with SQLite's backup API before deploying this storage change. Include the media and crop directories as described above. The retained snapshot is a recovery aid, not a live mirror: do not downgrade the server and expect it to see changes made after migration. Restore a consistent pre-migration backup to roll back, or export the current snapshot through `sqliteStore.get('face-index')` before planning a downgrade.
 
-Unreadable or corrupt storage raises `StorageError` instead of returning an empty
-library. A failed read blocks subsequent writes and removals for that namespace
-for the lifetime of the process. `/health` reports `checks.storage: false` after
-such a failure. Stop the writer, back up the affected database, repair or restore
-it, then restart and verify health. Do not clear storage to dismiss the error.
+Unreadable or corrupt storage raises `StorageError` instead of returning an empty library. A failed read blocks subsequent writes and removals for that namespace for the lifetime of the process. `/health` reports `checks.storage: false` after such a failure. Stop the writer, back up the affected database, repair or restore it, then restart and verify health. Do not clear storage to dismiss the error.
 
 ### Storage recovery CLI
 
-Run `bun run storage:recovery --help` for the available commands. The tool opens
-the source database read-only without loading the application storage module,
-creating schema, or importing legacy files. It also works with Node when the
-matching `better-sqlite3` addon is installed. Reports contain record locations
-and counts, not stored JSON values. All outputs require a new filename and are
-created with owner-only permissions.
+Run `bun run storage:recovery --help` for the available commands. The tool opens the source database read-only without loading the application storage module, creating schema, or importing legacy files. It also works with Node when the matching `better-sqlite3` addon is installed. Reports contain record locations and counts, not stored JSON values. All outputs require a new filename and are created with owner-only permissions.
 
 ```bash
 bun run storage:recovery inspect --database ./data/rollcall.sqlite
@@ -127,19 +75,9 @@ bun run storage:recovery backup --database ./data/rollcall.sqlite --output ./rol
 bun run storage:recovery export --database ./data/rollcall.sqlite --output ./face-index-export.json
 ```
 
-Inspection checks SQLite integrity, JSON parsing, normalized table structure,
-entity identifiers/order, and index vectors. Invalid active records cause a
-nonzero exit. An invalid retained pre-migration face-index copy is reported as a
-warning when normalized state is active. Backups use `VACUUM INTO` to include
-committed WAL state in a standalone snapshot. Logical errors are preserved in a
-backup for investigation; physical SQLite integrity failures stop the operation.
-Export writes the current face-index snapshot only after inspection succeeds.
+Inspection checks SQLite integrity, JSON parsing, normalized table structure, entity identifiers/order, and index vectors. Invalid active records cause a nonzero exit. An invalid retained pre-migration face-index copy is reported as a warning when normalized state is active. Backups use `VACUUM INTO` to include committed WAL state in a standalone snapshot. Logical errors are preserved in a backup for investigation; physical SQLite integrity failures stop the operation. Export writes the current face-index snapshot only after inspection succeeds.
 
-To correct logical corruption, provide a reviewed replacement JSON value for
-the affected namespace. The tool copies the source, applies the replacement in
-a transaction, and validates the complete candidate. It does not guess missing
-records or discard corrupt entries automatically. Failed candidates are removed
-while the source remains unchanged.
+To correct logical corruption, provide a reviewed replacement JSON value for the affected namespace. The tool copies the source, applies the replacement in a transaction, and validates the complete candidate. It does not guess missing records or discard corrupt entries automatically. Failed candidates are removed while the source remains unchanged.
 
 ```bash
 bun run storage:recovery repair --database ./data/rollcall.sqlite --namespace face-index --input ./reviewed-index.json --output ./rollcall-repaired.sqlite
@@ -147,44 +85,16 @@ bun run storage:recovery restore --database ./rollcall-backup.sqlite --output ./
 bun run storage:recovery inspect --database ./rollcall-repaired.sqlite
 ```
 
-`repair` replaces the `default` key unless `--key` is supplied. A face-index
-replacement updates the normalized entity tables and retains the original
-pre-migration copy. It must include all five entity arrays, including empty
-favorites and collections, so missing sections cannot silently erase records.
-`restore` requires a backup without active inspection errors
-and produces a new candidate; it never overwrites the live database. Physical
-SQLite damage requires a known-good backup or external SQLite salvage tooling.
+`repair` replaces the `default` key unless `--key` is supplied. A face-index replacement updates the normalized entity tables and retains the original pre-migration copy. It must include all five entity arrays, including empty favorites and collections, so missing sections cannot silently erase records. `restore` requires a backup without active inspection errors and produces a new candidate; it never overwrites the live database. Physical SQLite damage requires a known-good backup or external SQLite salvage tooling.
 
-Before installing a candidate, stop every writer and retain the current
-database **together with its matching `-wal`, `-shm`, and `-journal` files**.
-Move those old files aside as one recovery set so an old WAL cannot be replayed
-against the replacement. Install the candidate as `rollcall.sqlite` with the
-server user's ownership and write permission. Keep media, crops, thumbnails,
-and vault trash consistent with the backup: these commands only handle metadata.
-Restart the server to clear blocked namespaces, verify `/health`, and check the
-affected API. Keep the original recovery set until the restored state is accepted.
+Before installing a candidate, stop every writer and retain the current database **together with its matching `-wal`, `-shm`, and `-journal` files**. Move those old files aside as one recovery set so an old WAL cannot be replayed against the replacement. Install the candidate as `rollcall.sqlite` with the server user's ownership and write permission. Keep media, crops, thumbnails, and vault trash consistent with the backup: these commands only handle metadata. Restart the server to clear blocked namespaces, verify `/health`, and check the affected API. Keep the original recovery set until the restored state is accepted.
 
 ## Reconciliation and operation history
 
-Inspect the library in Maintenance before applying repairs. The preview lists
-affected people, refuses an empty library, and must still match the current
-files and assignments when applied. Repairs covering at least 25 percent of
-tracked media require an additional confirmation. Each repair creates a
-validated SQLite backup under `reconciliation-backups/` in the data directory
-before removing missing references. Backups are retained for manual recovery.
+Inspect the library in Maintenance before applying repairs. The preview lists affected people, refuses an empty library, and must still match the current files and assignments when applied. Repairs covering at least 25 percent of tracked media require an additional confirmation. Each repair creates a validated SQLite backup under `reconciliation-backups/` in the data directory before removing missing references. Backups are retained for manual recovery.
 
-Merges update only the two people and their faces. Their before/after snapshots
-and favorite state are committed atomically with the merge in the
-`operation-history` namespace. Maintenance shows the latest 50 operations;
-stored history is retained across restarts. Undo controls and automatic
-backup/history retention are still future work.
+Merges update only the two people and their faces. Their before/after snapshots and favorite state are committed atomically with the merge in the `operation-history` namespace. Maintenance shows the latest 50 operations; stored history is retained across restarts. Undo controls and automatic backup/history retention are still future work.
 
-Similar shots compares fingerprints in a worker thread using a metric tree.
-Only changed fingerprints are checkpointed; the latest completed results
-persist across restarts. Results load in pages of 20 groups. Cancel stops
-between media files or terminates the comparison worker; extracting an
-in-flight video frame finishes before cancellation is observed.
+Similar shots compares fingerprints in a worker thread using a metric tree. Only changed fingerprints are checkpointed; the latest completed results persist across restarts. Results load in pages of 20 groups. Cancel stops between media files or terminates the comparison worker; extracting an in-flight video frame finishes before cancellation is observed.
 
-Face clustering retries at most three times after concurrent edits. Further
-changes stop the scan without overwriting those edits and leave new detections
-eligible for the next run. The indexing status reports retry counts.
+Face clustering retries at most three times after concurrent edits. Further changes stop the scan without overwriting those edits and leave new detections eligible for the next run. The indexing status reports retry counts.

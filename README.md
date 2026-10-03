@@ -1,17 +1,8 @@
 # Rollcall
 
-Face detection, embedding, and person-clustering — every file that comes in
-gets checked against who's already known, clustering recurring faces into a
-roster of people instead of a pile of loose media. Extracted from
-[MessageForge](https://github.com/buluma/messageforge)'s media people-grouping
-feature so it can be reused across host apps (MessageForge, a future
-WhatsApp-alternative bot, `telegram-media-downloader`) without duplicating it
-in each one.
+Face detection, embedding, and person-clustering — every file that comes in gets checked against who's already known, clustering recurring faces into a roster of people instead of a pile of loose media. Extracted from [MessageForge](https://github.com/buluma/messageforge)'s media people-grouping feature so it can be reused across host apps (MessageForge, a future WhatsApp-alternative bot, `telegram-media-downloader`) without duplicating it in each one.
 
-This package does **not** run face detection itself. It talks HTTP to an
-externally managed ArcFace sidecar using the `tgdl-faces` contract
-(`GET /health`, `POST /detect`, `POST /cluster` — InsightFace `buffalo_l`,
-512-dim embeddings). Bring your own sidecar; this library only consumes one.
+This package does **not** run face detection itself. It talks HTTP to an externally managed ArcFace sidecar using the `tgdl-faces` contract (`GET /health`, `POST /detect`, `POST /cluster` — InsightFace `buffalo_l`, 512-dim embeddings). Bring your own sidecar; this library only consumes one.
 
 ## Documentation
 
@@ -21,16 +12,11 @@ externally managed ArcFace sidecar using the `tgdl-faces` contract
 
 ## How people are identified
 
-Media with a known TikTok author handle belongs to that handle's person.
-Face clustering identifies people only for media without a known handle;
-within a handle it helps choose a representative face crop. Combining two
-handles into one person requires a manual merge.
+Media with a known TikTok author handle belongs to that handle's person. Face clustering identifies people only for media without a known handle; within a handle it helps choose a representative face crop. Combining two handles into one person requires a manual merge.
 
 ## Install
 
-Install Bun 1.4.2 and put `ffmpeg` and `ffprobe` on `PATH` for video frame
-sampling and thumbnails. The Docker image includes these video tools and
-Chromium. A reachable ArcFace sidecar is a separate prerequisite in either mode.
+Install Bun 1.4.2 and put `ffmpeg` and `ffprobe` on `PATH` for video frame sampling and thumbnails. The Docker image includes these video tools and Chromium. A reachable ArcFace sidecar is a separate prerequisite in either mode.
 
 ```bash
 bun install
@@ -38,17 +24,11 @@ bunx playwright install chromium   # profile scraping and the browser smoke suit
 cp .env.example .env   # review paths, sidecar URL, and authentication before starting
 ```
 
-Bun is the package manager, standalone server runtime, and test runner for this
-repository (`bun@1.4.2`). The full suite runs through `bun run test` with
-per-file isolation and coverage thresholds. `bun install` also
-installs the Lefthook pre-commit hook, which formats staged files with Prettier
-and runs the existing ESLint check on staged JavaScript files.
+Bun is the package manager, standalone server runtime, and test runner for this repository (`bun@1.4.2`). The full suite runs through `bun run test` with per-file isolation and coverage thresholds. `bun install` also installs the Lefthook pre-commit hook, which formats staged files with Prettier and runs the existing ESLint check on staged JavaScript files.
 
 ## Quick start (standalone server)
 
-The standalone server needs a writable media directory and a reachable
-`tgdl-faces` sidecar. This creates a local data layout, starts Rollcall on
-loopback, and serves the People UI at <http://127.0.0.1:8012>:
+The standalone server needs a writable media directory and a reachable `tgdl-faces` sidecar. This creates a local data layout, starts Rollcall on loopback, and serves the People UI at <http://127.0.0.1:8012>:
 
 ```bash
 mkdir -p data/media
@@ -57,20 +37,14 @@ ROLLCALL_MEDIA_DIR="$PWD/data/media" \
 bun run start
 ```
 
-Set `HOST` to a non-loopback address only together with `INDEXER_AUTH_TOKEN` or
-browser password auth; the server rejects an exposed, unauthenticated bind.
-See [Config](#config-env-vars) for the sidecar and storage settings.
+Set `HOST` to a non-loopback address only together with `INDEXER_AUTH_TOKEN` or browser password auth; the server rejects an exposed, unauthenticated bind. See [Config](#config-env-vars) for the sidecar and storage settings.
 
 ## Docker setup
 
-The supplied Compose file mounts host `./data` at `/data`, with media in
-`/data/media`. It requires `INDEXER_AUTH_TOKEN`, even when browser password
-authentication is configured.
+The supplied Compose file mounts host `./data` at `/data`, with media in `/data/media`. It requires `INDEXER_AUTH_TOKEN`, even when browser password authentication is configured.
 
 1. Copy `.env.example` to `.env` if needed. Set a long random `INDEXER_AUTH_TOKEN`.
-2. Set `ROLLCALL_SIDECAR_URL` to a URL reachable **from the container**. For a
-   sidecar on the host, use `http://host.docker.internal:8011`; the copied
-   example's loopback URL points inside the container and must be changed.
+2. Set `ROLLCALL_SIDECAR_URL` to a URL reachable **from the container**. For a sidecar on the host, use `http://host.docker.internal:8011`; the copied example's loopback URL points inside the container and must be changed.
 3. Create the data directory and give the container user (UID/GID 1001) write access:
 
    ```bash
@@ -85,12 +59,7 @@ authentication is configured.
    curl -i http://127.0.0.1:8012/health
    ```
 
-Open <http://127.0.0.1:8012> and sign in using the configured token or browser
-password. Compose publishes port 8012 on host interfaces by default. It reads
-`.env` for interpolation, but only forwards variables listed in
-`docker-compose.yml`; add other overrides to its `environment` section.
-For browser access over plain local HTTP, set `ROLLCALL_COOKIE_SECURE=false`;
-use `true` behind HTTPS. See [operations](docs/OPERATIONS.md) before upgrades.
+Open <http://127.0.0.1:8012> and sign in using the configured token or browser password. Compose publishes port 8012 on host interfaces by default. It reads `.env` for interpolation, but only forwards variables listed in `docker-compose.yml`; add other overrides to its `environment` section. For browser access over plain local HTTP, set `ROLLCALL_COOKIE_SECURE=false`; use `true` behind HTTPS. See [operations](docs/OPERATIONS.md) before upgrades.
 
 ## Usage
 
@@ -133,14 +102,9 @@ app.use(
 await faceIndexer.buildIndex(allMediaFiles); // [{ url: '/media-files/...', type: 'image' | 'video' }]
 ```
 
-The example includes the required callbacks and optional crop/thumbnail paths.
-`createFaceRoutes()` validates required options when mounted. The host supplies
-`app`, `scanMediaDir`, `mediaExts`, and `allMediaFiles`, and owns authentication
-for its API and media-file mounts. See `server.js` for the complete standalone
-wiring, including optional favorites, collections, and maintenance callbacks.
+The example includes the required callbacks and optional crop/thumbnail paths. `createFaceRoutes()` validates required options when mounted. The host supplies `app`, `scanMediaDir`, `mediaExts`, and `allMediaFiles`, and owns authentication for its API and media-file mounts. See `server.js` for the complete standalone wiring, including optional favorites, collections, and maintenance callbacks.
 
-`buildIndex()` resolves with an outcome rather than throwing, so a caller
-driving its own retry loop doesn't have to infer one from `getStatus()`:
+`buildIndex()` resolves with an outcome rather than throwing, so a caller driving its own retry loop doesn't have to infer one from `getStatus()`:
 
 | Result                                      | Meaning                                                                                                                                                                                                                                        |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -186,26 +150,19 @@ Standalone-server-only (`bun run start`, see below — ignored when a host app e
 - `lib/faceRoutes.js` — Express router: `/persons`, `/face-coverage`, `/index-status`, `/index-faces`, `/persons/:id` (rename/merge/link/delete), `/face/:file` (crop static serve).
 - `lib/faceSidecarClient.js` — HTTP client for the `tgdl-faces` sidecar contract.
 
-The original sidecar migration is documented in `docs/FACE-SIDECAR-MIGRATION.md` in the MessageForge repo
-for the sidecar contract this package implements against.
+The original sidecar migration is documented in `docs/FACE-SIDECAR-MIGRATION.md` in the MessageForge repo for the sidecar contract this package implements against.
 
 ## Standalone server (TikTok bridge + persons UI)
 
-For clients that talk to this package directly over the network (e.g.
-`clipboard-vault-android` over Tailscale, with no WhatsApp/MessageForge hop),
-run it as its own HTTP server:
+For clients that talk to this package directly over the network (e.g. `clipboard-vault-android` over Tailscale, with no WhatsApp/MessageForge hop), run it as its own HTTP server:
 
 ```bash
 HOST=100.x.y.z PORT=8012 INDEXER_AUTH_TOKEN=some-shared-secret bun run start
 ```
 
-By default it binds to `127.0.0.1` only (a bare `bun run start` never accidentally
-exposes an unauthenticated API). Set `HOST` to your Tailscale address (or
-`0.0.0.0`) to actually serve remote clients — the process refuses to start
-on a non-loopback `HOST` unless token or browser password auth is also set.
+By default it binds to `127.0.0.1` only (a bare `bun run start` never accidentally exposes an unauthenticated API). Set `HOST` to your Tailscale address (or `0.0.0.0`) to actually serve remote clients — the process refuses to start on a non-loopback `HOST` unless token or browser password auth is also set.
 
-For browser-only access, generate a password hash and configure it alongside a
-separate session-signing secret:
+For browser-only access, generate a password hash and configure it alongside a separate session-signing secret:
 
 ```bash
 bun scripts/create-auth-hash.js
@@ -214,12 +171,9 @@ export ROLLCALL_SESSION_SECRET="$(openssl rand -base64 48)"
 export ROLLCALL_COOKIE_SECURE=true # when HTTPS terminates at Caddy or another proxy
 ```
 
-The UI signs in with an HttpOnly, SameSite session cookie. Automation clients
-can continue using `X-Indexer-Token`; browser state-changing requests include a
-CSRF token automatically.
+The UI signs in with an HttpOnly, SameSite session cookie. Automation clients can continue using `X-Indexer-Token`; browser state-changing requests include a CSRF token automatically.
 
-The standalone server always mounts TikTok routes. Media routes require
-`ROLLCALL_MEDIA_DIR`; the table below covers commonly used endpoints:
+The standalone server always mounts TikTok routes. Media routes require `ROLLCALL_MEDIA_DIR`; the table below covers commonly used endpoints:
 
 | Route                                | Method | Body/Params                                                | Response                                                                                                                                                                                                                                                                                                                            |
 | ------------------------------------ | ------ | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -239,108 +193,47 @@ The standalone server always mounts TikTok routes. Media routes require
 | `/api/media/vault/items`             | GET    | `?deleted=true\|false`                                     | Lists durable vault records and their upload/index lifecycle state                                                                                                                                                                                                                                                                  |
 | `/api/media/vault/items/:id/restore` | POST   | —                                                          | Restores a soft-deleted vault item and queues it for indexing                                                                                                                                                                                                                                                                       |
 
-If `INDEXER_AUTH_TOKEN` is set, `/tiktok/*` and `/api/media/*` require an
-`X-Indexer-Token` header matching it.
+If `INDEXER_AUTH_TOKEN` is set, `/tiktok/*` and `/api/media/*` require an `X-Indexer-Token` header matching it.
 
-Deleting a media file (`DELETE /api/media/media` or `/media/batch`) moves
-uploaded vault items into the data directory's `.vault-trash/` recovery area
-and records them in SQLite; legacy files retain their existing permanent
-delete behavior. It also permanently excludes a deleted item's TikTok video/photo id in SQLite — without
-this, `/download-profile`/`/download-favorites` only dedup against what's
-_currently_ stored in SQLite, so a deleted file's post would just
-look new again on the next run and get re-downloaded.
+Deleting a media file (`DELETE /api/media/media` or `/media/batch`) moves uploaded vault items into the data directory's `.vault-trash/` recovery area and records them in SQLite; legacy files retain their existing permanent delete behavior. It also permanently excludes a deleted item's TikTok video/photo id in SQLite — without this, `/download-profile`/`/download-favorites` only dedup against what's _currently_ stored in SQLite, so a deleted file's post would just look new again on the next run and get re-downloaded.
 
-The Library shows only unvaulted media, while the dedicated Vault section shows only vaulted media.
-The underlying filters use `GET /api/media/media-list?vault=vaulted` or `vault=unvaulted`; each
-response also includes `vaultCounts` for the current search/tag/coverage scope. Files without a
-`vaultId` are legacy or externally downloaded media that has not been registered in the vault.
+The Library shows only unvaulted media, while the dedicated Vault section shows only vaulted media. The underlying filters use `GET /api/media/media-list?vault=vaulted` or `vault=unvaulted`; each response also includes `vaultCounts` for the current search/tag/coverage scope. Files without a `vaultId` are legacy or externally downloaded media that has not been registered in the vault.
 
-`lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` are ported from
-MessageForge's `plugins/tiktok.js` / `lib/tiktokProfileScraper.js`, stripped
-of the WhatsApp-send / Telegram-relay / local-download bits — those two
-modules (and the `/tiktok/resolve` / `/tiktok/profile` routes built on them)
-never write to disk, they only resolve URLs. `lib/tiktokDownload.js` and
-`/tiktok/download` are the one exception: they deliberately do download and
-save into `ROLLCALL_MEDIA_DIR`, see "Face-indexing UI" below.
+`lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` are ported from MessageForge's `plugins/tiktok.js` / `lib/tiktokProfileScraper.js`, stripped of the WhatsApp-send / Telegram-relay / local-download bits — those two modules (and the `/tiktok/resolve` / `/tiktok/profile` routes built on them) never write to disk, they only resolve URLs. `lib/tiktokDownload.js` and `/tiktok/download` are the one exception: they deliberately do download and save into `ROLLCALL_MEDIA_DIR`, see "Face-indexing UI" below.
 
 ### Face-indexing UI
 
-Set `ROLLCALL_MEDIA_DIR` to a directory of photos/videos to also mount the face
-routes (under `/api/media`, matching `faceIndexer.js`'s baked-in crop-URL
-prefix) plus a small built-in persons management page at `/`:
+Set `ROLLCALL_MEDIA_DIR` to a directory of photos/videos to also mount the face routes (under `/api/media`, matching `faceIndexer.js`'s baked-in crop-URL prefix) plus a small built-in persons management page at `/`:
 
 ```bash
 ROLLCALL_MEDIA_DIR=/path/to/media ROLLCALL_DATA_DIR=/path/to/data bun run start
 ```
 
-The page (`public/`, plain HTML/CSS/JS, no build step) lets you trigger a
-scan, browse detected persons as a grid of face crops, rename/merge/delete
-them, and search by name. The static HTML/JS shell is public; API and media
-requests require authentication when configured. Browser password login uses
-an HttpOnly session cookie and CSRF protection. Token login stores the token in
-`localStorage` and a same-origin cookie for media requests. An optional separate
-Vault password controls access to registered vault items.
+The page (`public/`, plain HTML/CSS/JS, no build step) lets you trigger a scan, browse detected persons as a grid of face crops, rename/merge/delete them, and search by name. The static HTML/JS shell is public; API and media requests require authentication when configured. Browser password login uses an HttpOnly session cookie and CSRF protection. Token login stores the token in `localStorage` and a same-origin cookie for media requests. An optional separate Vault password controls access to registered vault items.
 
-It also has a "paste a TikTok link" bar wired to `/tiktok/download`: submitting
-it downloads the resolved video (or photo-post images) into `ROLLCALL_MEDIA_DIR`
-and automatically kicks off indexing on the new file(s), same as clicking
-"Scan & index media".
+It also has a "paste a TikTok link" bar wired to `/tiktok/download`: submitting it downloads the resolved video (or photo-post images) into `ROLLCALL_MEDIA_DIR` and automatically kicks off indexing on the new file(s), same as clicking "Scan & index media".
 
-The Add media dialog also supports direct browser uploads. Uploads are checked
-against their file contents (Sharp for images and container signatures for
-videos), assigned opaque collision-safe storage names, hashed for
-deduplication, and indexed asynchronously. Uploading remains successful when
-the face sidecar is unavailable; the vault record reports `queued`, `indexing`,
-`indexed`, or `failed` separately from the upload itself.
+The Add media dialog also supports direct browser uploads. Uploads are checked against their file contents (Sharp for images and container signatures for videos), assigned opaque collision-safe storage names, hashed for deduplication, and indexed asynchronously. Uploading remains successful when the face sidecar is unavailable; the vault record reports `queued`, `indexing`, `indexed`, or `failed` separately from the upload itself.
 
-`lib/mediaScanner.js` is a minimal image/video directory walker for this
-standalone mode — host apps that embed `createFaceRoutes()` directly
-typically already have their own scanner (e.g. MessageForge's
-`lib/mediaRoutes.js`) and should keep using that instead.
+`lib/mediaScanner.js` is a minimal image/video directory walker for this standalone mode — host apps that embed `createFaceRoutes()` directly typically already have their own scanner (e.g. MessageForge's `lib/mediaRoutes.js`) and should keep using that instead.
 
 ### Maintenance scripts
 
-`scripts/resplit-persons.js` — one-time migration for persons indexed before
-a TikTok handle became the primary identity key (`lib/faceIndexer.js`'s
-`rebuildPersons()` handle boundary): re-derives every person from the
-already-indexed faces alone (no new detection), splitting any person whose
-faces span more than one handle. Also backfills `sourceHandle` on any face
-record detected before that fix shipped — those permanently carry no
-handle at all, even though their media metadata entry has always
-had the correct one, which without this backfill lets them keep re-matching
-their old (jumbled) person by plain embedding similarity instead of
-consolidating into the correct handle-keyed person. A normal scan won't do
-either of these on its own —
-`buildIndex()` only reruns person-building when something new was actually
-detected, so an already-fully-scanned library with an old jumbled person
-stays jumbled without it. Needs the same `ROLLCALL_DATA_DIR`/
-`ROLLCALL_MEDIA_DIR`/`ROLLCALL_SIDECAR_URL` as the server itself:
+`scripts/resplit-persons.js` — one-time migration for persons indexed before a TikTok handle became the primary identity key (`lib/faceIndexer.js`'s `rebuildPersons()` handle boundary): re-derives every person from the already-indexed faces alone (no new detection), splitting any person whose faces span more than one handle. Also backfills `sourceHandle` on any face record detected before that fix shipped — those permanently carry no handle at all, even though their media metadata entry has always had the correct one, which without this backfill lets them keep re-matching their old (jumbled) person by plain embedding similarity instead of consolidating into the correct handle-keyed person. A normal scan won't do either of these on its own — `buildIndex()` only reruns person-building when something new was actually detected, so an already-fully-scanned library with an old jumbled person stays jumbled without it. Needs the same `ROLLCALL_DATA_DIR`/ `ROLLCALL_MEDIA_DIR`/`ROLLCALL_SIDECAR_URL` as the server itself:
 
 ```bash
 bun scripts/resplit-persons.js            # dry run: reports what would change
 bun scripts/resplit-persons.js --apply    # writes the split
 ```
 
-A dry run leaves the SQLite face index untouched, but the reclustering it
-runs to produce the report still calls the same crop-selection logic a real
-scan does — cover-crop images under `.rollcall/` can get rewritten either
-way, independent of `--apply`. Refuses to run against a stale/version-
-mismatched index (would otherwise `--apply` an empty result over the real
-one) — run a normal scan first if it reports that.
+A dry run leaves the SQLite face index untouched, but the reclustering it runs to produce the report still calls the same crop-selection logic a real scan does — cover-crop images under `.rollcall/` can get rewritten either way, independent of `--apply`. Refuses to run against a stale/version- mismatched index (would otherwise `--apply` an empty result over the real one) — run a normal scan first if it reports that.
 
 ## Logging
 
-Set `LOG_FORMAT=json` to make every log line (both this process's own
-request/queue logs and `faceIndexer.js`'s internal ones) a single JSON
-object, easier to grep/ship from a log file or container stdout than the
-default human-readable text. `GET /health` reports whether the sidecar and
-`ROLLCALL_MEDIA_DIR` are actually reachable (503 if not), not just that the
-process is up.
+Set `LOG_FORMAT=json` to make every log line (both this process's own request/queue logs and `faceIndexer.js`'s internal ones) a single JSON object, easier to grep/ship from a log file or container stdout than the default human-readable text. `GET /health` reports whether the sidecar and `ROLLCALL_MEDIA_DIR` are actually reachable (503 if not), not just that the process is up.
 
-For data ownership, backup/restore, and common degraded-health recovery,
-see [operations](docs/OPERATIONS.md).
+For data ownership, backup/restore, and common degraded-health recovery, see [operations](docs/OPERATIONS.md).
 
 ## Development checks
 
-See [contributing](docs/CONTRIBUTING.md) for test, lint, formatting, browser smoke,
-and sidebar validation commands.
+See [contributing](docs/CONTRIBUTING.md) for test, lint, formatting, browser smoke, and sidebar validation commands.
