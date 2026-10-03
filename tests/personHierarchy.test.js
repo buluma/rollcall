@@ -263,6 +263,20 @@ describe('person post browsing', () => {
     elements['person-select-toggle'].fireEvent('click');
     expect(mediaCards(elements)).toHaveLength(1);
   });
+  test('bulk delete confirmation names the files and posts hidden inside stacks', async () => {
+    const { elements, sandbox } = await groupedPage([
+      photo('a', source),
+      photo('b', source),
+      photo('c', null),
+    ]);
+    const confirm = jest.fn(() => false);
+    sandbox.window.confirm = confirm;
+    elements['person-select-toggle'].fireEvent('click');
+    for (const card of mediaCards(elements)) card.children[0].children[0].fireEvent('change');
+    elements['person-bulk-delete'].fireEvent('click');
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm.mock.calls[0][0]).toContain('Delete 3 files from 2 posts?');
+  });
   test('validates TikTok hosts and groups identical short links', async () => {
     const { elements } = await groupedPage([
       photo('a', source),

@@ -819,9 +819,18 @@ async function deleteCurrentPersonMediaFile(url) {
 async function bulkDeleteSelected() {
   const urls = Array.from(selectedUrls);
   if (!urls.length) return;
+  // A collapsed stack selects every file in its post, including ones the user
+  // never saw individually, so name the post count when it differs.
+  const selectedPosts = new Set(
+    currentFiles.filter((file) => selectedUrls.has(file.url)).map(personPostKey),
+  ).size;
+  const scope =
+    selectedPosts > 0 && selectedPosts < urls.length
+      ? ` from ${selectedPosts} post${selectedPosts === 1 ? '' : 's'}`
+      : '';
   if (
     !window.confirm(
-      `Delete ${urls.length} file${urls.length === 1 ? '' : 's'}? This removes them from disk and cannot be undone.`,
+      `Delete ${urls.length} file${urls.length === 1 ? '' : 's'}${scope}? This removes them from disk and cannot be undone.`,
     )
   )
     return;
