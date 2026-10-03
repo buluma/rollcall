@@ -89,7 +89,9 @@ describe('Library hierarchy (P1)', () => {
     await sandbox.refreshCoverage();
     await flush();
 
-    expect(elements['coverage'].textContent).toBe('All media: 2 indexed · 1 with faces · 1 without faces');
+    expect(elements['coverage'].textContent).toBe(
+      'All media: 2 indexed · 1 with faces · 1 without faces',
+    );
   });
 
   test('coverage summary blanks out when face-coverage itself fails', async () => {

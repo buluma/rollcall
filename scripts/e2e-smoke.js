@@ -258,11 +258,11 @@ async function run() {
       await page.locator('.sidebar-nav .sidebar-label').allTextContents(),
       sidebarLabels,
     );
-    await page.locator('.sidebar-item[data-tab="unknown"]').click();
-    await page.waitForURL(/tab=unknown/);
-    await page.locator('.sidebar-item[data-tab="unknown"][aria-current="page"]').waitFor();
+    await page.locator('.sidebar-item[data-tab="review"]').click();
+    await page.waitForURL(/tab=review/);
+    await page.locator('.sidebar-item[data-tab="review"][aria-current="page"]').waitFor();
     assert.strictEqual(
-      await page.locator('.sidebar-item[data-tab="unknown"]').getAttribute('aria-current'),
+      await page.locator('.sidebar-item[data-tab="review"]').getAttribute('aria-current'),
       'page',
     );
     await page.goto(`${baseUrl}/person.html?id=p1`, { waitUntil: 'networkidle' });

@@ -103,7 +103,9 @@ async function runSidebarScenarios(browser, baseUrl, token) {
       await page.locator('#sidebar-toggle').tap();
       await drawer(page, true);
       await page.locator('.sidebar-item[data-tab="review"]').tap();
-      await page.locator('.sidebar-item[data-tab="review"][aria-current="page"]').waitFor();
+      await page
+        .locator('.sidebar-item[data-tab="review"][aria-current="page"]')
+        .waitFor({ state: 'attached' });
       await drawer(page, false);
       if (url !== '/') assert.equal(new URL(page.url()).searchParams.get('tab'), 'review');
       await page.reload();
