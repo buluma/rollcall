@@ -330,17 +330,6 @@ h1 a:hover {
   color: var(--accent);
 }
 
-/* Collapses the profile card once .sticky-top is actually pinned to the
-   viewport top (scrolled past its natural position in the flow) — a scroll
-   through a person's media grid otherwise loses that much vertical space to
-   it for good. `.is-stuck` is toggled by an IntersectionObserver in
-   person.js watching #sticky-sentinel, a zero-height marker sitting in
-   normal flow immediately above .sticky-top; `position: sticky` alone gives
-   no "am I currently stuck" signal to hook a rule off of. */
-.sticky-top.is-stuck .tiktok-profile-card {
-  display: none;
-}
-
 main {
   padding: 16px 24px 40px;
 }
@@ -3737,11 +3726,8 @@ select,
   max-width: 560px;
 }
 .person-gallery-controls select {
-  appearance: none;
-  padding-right: 34px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23999' stroke-width='1.5'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
+  appearance: auto;
+  max-width: 100%;
 }
 .person-group-control {
   display: inline-flex;
@@ -3764,7 +3750,9 @@ select,
 }
 #person-media-grid .media-card-meta {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
   padding: 8px 2px 2px;
   min-height: 0;
   font-size: 12px;
@@ -3803,4 +3791,13 @@ select,
   #person-gallery-count {
     margin-left: 0;
   }
+}
+
+.person-card-details summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.person-selection-help {
+  font-size: 12px;
+  color: var(--muted);
 }

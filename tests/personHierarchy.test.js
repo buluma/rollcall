@@ -27,6 +27,7 @@ function setUpPersonPage(person, personNames) {
     window: { location: { search: '?id=p1' } },
     fetch: fetchFor(person, personNames),
   });
+  sandbox.URL = URL;
   loadScripts(sandbox, 'common.js', 'lightbox.js', 'person.js');
   return { sandbox, elements };
 }
@@ -177,5 +178,159 @@ describe('person detail hierarchy (P1)', () => {
     expect(children).toHaveLength(2);
     expect(children[0].className).not.toBe('media-date-header');
     expect(children[1].className).not.toBe('media-date-header');
+  });
+});
+
+const descendants = (node) => [node, ...(node.children || []).flatMap(descendants)];
+const stackToggle = (card) =>
+  descendants(card).find((node) => node.className === 'person-stack-toggle');
+const mediaCards = (elements) =>
+  elements['person-media-grid'].children.filter((node) => node.dataset.url);
+async function groupedPage(files) {
+  const person = {
+    id: 'p1',
+    name: 'Alex',
+    count: 0,
+    total: files.length,
+    confidence: 0.7,
+    tags: [],
+    faces: [],
+    files,
+  };
+  const page = setUpPersonPage(person, [{ id: 'p1', name: 'Alex' }]);
+  await flush();
+  await flush();
+  await flush();
+  return { ...page, person };
+}
+const photo = (name, sourceUrl, createdAt = 1735689600) => ({
+  url: `/media-files/${name}.jpg`,
+  type: 'image',
+  sourceUrl,
+  createdAt,
+});
+
+describe('person post browsing', () => {
+  const source = 'https://www.tiktok.com/@alex/photo/123';
+  test('expands interleaved files together and collapses again', async () => {
+    const { elements } = await groupedPage([
+      photo('a', source),
+      photo('b', null),
+      photo('c', source),
+    ]);
+    expect(mediaCards(elements).map((card) => card.dataset.url)).toEqual([
+      '/media-files/a.jpg',
+      '/media-files/b.jpg',
+    ]);
+    expect(elements['person-gallery-count'].textContent).toBe('3 media · 2 posts');
+    stackToggle(mediaCards(elements)[0]).onclick();
+    expect(mediaCards(elements).map((card) => card.dataset.url)).toEqual([
+      '/media-files/a.jpg',
+      '/media-files/c.jpg',
+      '/media-files/b.jpg',
+    ]);
+    stackToggle(mediaCards(elements)[0]).onclick();
+    expect(mediaCards(elements)).toHaveLength(2);
+  });
+  test('expanded post children remain under their representative timeline month', async () => {
+    const { elements } = await groupedPage([
+      photo('a', source),
+      photo('b', null, 1733011200),
+      photo('c', source, 1733011200),
+    ]);
+    elements['person-media-view'].value = 'timeline';
+    elements['person-media-view'].fireEvent('change');
+    stackToggle(mediaCards(elements)[0]).onclick();
+    expect(
+      elements['person-media-grid'].children.map((node) => node.dataset.url || node.className),
+    ).toEqual([
+      'media-date-header',
+      '/media-files/a.jpg',
+      '/media-files/c.jpg',
+      'media-date-header',
+      '/media-files/b.jpg',
+    ]);
+  });
+  test('keeps stacks and grouping enabled during selection and selects every collapsed member', async () => {
+    const { elements } = await groupedPage([photo('a', source), photo('b', source)]);
+    elements['person-select-toggle'].fireEvent('click');
+    expect(mediaCards(elements)).toHaveLength(1);
+    expect(elements['person-group-posts'].disabled).toBe(false);
+    const checkbox = mediaCards(elements)[0].children[0].children[0];
+    expect(checkbox.getAttribute('aria-label')).toBe('Select all 2 files in this post');
+    checkbox.fireEvent('change');
+    expect(elements['person-bulk-count'].textContent).toBe('2 selected');
+    elements['person-select-toggle'].fireEvent('click');
+    expect(mediaCards(elements)).toHaveLength(1);
+  });
+  test('validates TikTok hosts and groups identical short links', async () => {
+    const { elements } = await groupedPage([
+      photo('a', source),
+      photo('b', 'https://other.test/@alex/photo/123'),
+      photo('c', 'https://tiktok.com.evil.test/@alex/photo/123'),
+      photo('d', 'https://vm.tiktok.com/ABC/?x=1'),
+      photo('e', 'https://vm.tiktok.com/ABC/'),
+    ]);
+    expect(mediaCards(elements)).toHaveLength(4);
+    expect(elements['person-gallery-count'].textContent).toBe('5 media · 4 posts');
+    expect(stackToggle(mediaCards(elements)[3])).toBeDefined();
+  });
+  test('persists the all-files preference', async () => {
+    const { elements, sandbox } = await groupedPage([photo('a', source), photo('b', source)]);
+    elements['person-group-posts'].checked = false;
+    elements['person-group-posts'].fireEvent('change');
+    expect(mediaCards(elements)).toHaveLength(2);
+    expect(
+      JSON.parse(sandbox.sessionStorage.getItem('rollcall-browse-context-v1')).personGroupPosts,
+    ).toBe(false);
+    sandbox.restorePersonBrowseState();
+    sandbox.renderGrid();
+    expect(mediaCards(elements)).toHaveLength(2);
+  });
+  test('compact cards keep clickable hashtags and accept numeric-string dates', async () => {
+    const { elements } = await groupedPage([
+      { ...photo('a', source, '1735689600'), description: 'Hello #hello' },
+    ]);
+    const nodes = descendants(mediaCards(elements)[0]);
+    expect(
+      nodes.some(
+        (node) => node.textContent.startsWith('Photo ·') && !node.textContent.includes('Undated'),
+      ),
+    ).toBe(true);
+    expect(nodes.some((node) => node.textContent === 'Details & tags')).toBe(true);
+    const chip = nodes.find((node) => node.className === 'tag-chip');
+    expect(chip.textContent).toBe('#hello');
+    chip.fireEvent('click');
+    await flush();
+    await flush();
+    expect(elements['person-tag-filter'].hidden).toBe(false);
+  });
+  test('prunes expanded state when a post shrinks and later regains files', async () => {
+    const { elements, sandbox, person } = await groupedPage([
+      photo('a', source),
+      photo('b', source),
+    ]);
+    stackToggle(mediaCards(elements)[0]).onclick();
+    person.files = [photo('a', source)];
+    person.total = 1;
+    await sandbox.loadPerson();
+    person.files = [photo('a', source), photo('b', source)];
+    person.total = 2;
+    await sandbox.loadPerson();
+    expect(mediaCards(elements)).toHaveLength(1);
+    expect(stackToggle(mediaCards(elements)[0]).getAttribute('aria-expanded')).toBe('false');
+  });
+  test('preserves scroll position entering and cancelling selection', async () => {
+    const { elements, sandbox } = await groupedPage([photo('a', source), photo('b', source)]);
+    const positions = [];
+    sandbox.window.scrollY = 450;
+    sandbox.window.scrollTo = (options) => positions.push(options.top);
+    elements['person-select-toggle'].fireEvent('click');
+    elements['person-select-toggle'].fireEvent('click');
+    expect(positions).toEqual([450, 450]);
+  });
+  test('hides face similarity explanation without face detections', async () => {
+    const { elements } = await groupedPage([]);
+    expect(elements['person-confidence-help'].hidden).toBe(true);
   });
 });

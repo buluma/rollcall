@@ -343,7 +343,7 @@
         <div class="person-face-summary">
           <p id="person-error" class="empty-state" hidden></p>
           <button id="person-faces-toggle" class="tag-list-toggle" type="button" hidden></button>
-          <span class="person-confidence-help"
+          <span id="person-confidence-help" class="person-confidence-help" hidden
             >Face similarity measures how closely the detected faces match this group; it is not an
             identity verification.</span
           >
@@ -380,6 +380,9 @@
           </select>
           <label class="person-group-control"
             ><input id="person-group-posts" type="checkbox" checked /> Group by post</label
+          >
+          <span class="person-selection-help"
+            >Selecting a collapsed post selects all its files.</span
           >
           <span id="person-gallery-count" class="status-bar" role="status"></span>
         </div>

@@ -414,6 +414,7 @@ function buildMoveDatalist() {
 
 function renderFaces() {
   renderFacesToggle();
+  document.getElementById('person-confidence-help').hidden = currentFaces.length === 0;
   facesGridEl.hidden = !facesExpanded || currentFaces.length === 0;
   facesGridEl.innerHTML = '';
   faceCardEls = [];
@@ -683,21 +684,26 @@ function renderGrid() {
     posts.get(key).push(file);
   }
   galleryCountEl.textContent = `${visibleFiles.length} media · ${posts.size} ${posts.size === 1 ? 'post' : 'posts'}`;
-  groupPostsInput.disabled = selectMode;
-  const seenPosts = new Set();
-  let previousMonth = null;
-  for (const file of visibleFiles) {
+  // Prune against the complete loaded collection, not a temporary type filter.
+  const allPosts = new Map();
+  for (const file of currentFiles) {
     const key = personPostKey(file);
-    const files = posts.get(key);
-    const stacked = groupPosts && !selectMode && files.length > 1;
-    if (stacked && seenPosts.has(key) && !expandedPosts.has(key)) continue;
-    const firstInPost = !seenPosts.has(key);
-    seenPosts.add(key);
-    // A person timeline groups their existing chronological media without
-    // altering the underlying sort/filter semantics. Filename order has no
-    // meaningful temporal grouping, so it remains a plain grid.
+    allPosts.set(key, (allPosts.get(key) || 0) + 1);
+  }
+  for (const key of expandedPosts) {
+    if ((allPosts.get(key) || 0) < 2) expandedPosts.delete(key);
+  }
+  const entries = groupPosts
+    ? Array.from(posts.entries())
+    : visibleFiles.map((file) => [personPostKey(file), [file]]);
+  const stackToggles = new Map();
+  let previousMonth = null;
+  for (const [key, files] of entries) {
+    const stacked = groupPosts && files.length > 1;
+    const displayed = stacked && !expandedPosts.has(key) ? files.slice(0, 1) : files;
+    // A post uses its representative file's date; expanded children stay together.
     const month =
-      mediaView === 'timeline' && mediaSort !== 'name' ? timelineMonth(file.createdAt) : null;
+      mediaView === 'timeline' && mediaSort !== 'name' ? timelineMonth(files[0].createdAt) : null;
     if (month && month !== previousMonth) {
       const heading = document.createElement('div');
       heading.className = 'media-date-header';
@@ -705,37 +711,52 @@ function renderGrid() {
       gridEl.appendChild(heading);
       previousMonth = month;
     }
-    const card = renderMediaCard(file);
-    if (stacked && firstInPost) {
-      card.classList.add('person-post-stack');
-      const toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.className = 'person-stack-toggle';
-      toggle.textContent = expandedPosts.has(key)
-        ? `Collapse ${files.length} files`
-        : `Show all ${files.length} files`;
-      toggle.setAttribute('aria-expanded', String(expandedPosts.has(key)));
-      toggle.onclick = () => {
-        if (expandedPosts.has(key)) expandedPosts.delete(key);
-        else expandedPosts.add(key);
-        renderGrid();
-        const replacement = Array.from(gridEl.querySelectorAll('.media-card')).find(
-          (item) => item.dataset.url === file.url,
-        );
-        replacement?.querySelector('.person-stack-toggle')?.focus();
-      };
-      card.appendChild(toggle);
+    for (const [index, file] of displayed.entries()) {
+      const card = renderMediaCard(file, stacked && displayed.length === 1 ? files : [file]);
+      if (stacked && index === 0) {
+        card.classList.add('person-post-stack');
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'person-stack-toggle';
+        toggle.textContent = expandedPosts.has(key)
+          ? `Collapse ${files.length} files`
+          : `Show all ${files.length} files`;
+        toggle.setAttribute('aria-expanded', String(expandedPosts.has(key)));
+        toggle.onclick = () => {
+          if (expandedPosts.has(key)) expandedPosts.delete(key);
+          else expandedPosts.add(key);
+          const toggles = renderGrid();
+          toggles.get(key)?.focus({ preventScroll: true });
+        };
+        stackToggles.set(key, toggle);
+        card.appendChild(toggle);
+      }
+      gridEl.appendChild(card);
     }
-    gridEl.appendChild(card);
   }
   renderTagListBar();
   renderTagFilterBar();
   updateBulkBar();
+  return stackToggles;
 }
 
 function personPostKey(file) {
-  const match = /\/(?:video|photo)\/(\d+)/.exec(file.sourceUrl || '');
-  return match ? `tiktok:${match[1]}` : file.url;
+  try {
+    const source = new URL(file.sourceUrl);
+    if (!['http:', 'https:'].includes(source.protocol)) return file.url;
+    const host = source.hostname.toLowerCase();
+    if (host !== 'tiktok.com' && !host.endsWith('.tiktok.com')) return file.url;
+    const match = /^\/@[^/]+\/(?:video|photo)\/(\d+)\/?$/.exec(source.pathname);
+    if (match) return `tiktok:${match[1]}`;
+    // An identical short link identifies a post, but distinct aliases cannot
+    // be resolved synchronously without a network request.
+    if (['vm.tiktok.com', 'vt.tiktok.com'].includes(host) && /^\/[^/]+\/?$/.test(source.pathname)) {
+      return `tiktok-short:${host}${source.pathname.replace(/\/$/, '')}`;
+    }
+  } catch {
+    // Missing or malformed provenance remains an independent file.
+  }
+  return file.url;
 }
 
 function timelineMonth(createdAt) {
@@ -755,7 +776,9 @@ function setSelectMode(on) {
   selectToggleBtn.textContent = on ? 'Cancel' : 'Select';
   selectToggleBtn.classList.toggle('active', on);
   selectToggleBtn.setAttribute('aria-pressed', String(on));
+  const scrollY = window.scrollY;
   renderGrid();
+  window.scrollTo?.({ top: scrollY, behavior: 'instant' });
 }
 
 function updateBulkBar() {
@@ -846,7 +869,7 @@ async function bulkFavoriteSelected() {
   if (failed) showToast(`${failed} file(s) could not be favorited.`, 'error');
 }
 
-function renderMediaCard(file) {
+function renderMediaCard(file, selectionFiles = [file]) {
   emptyStateEl.hidden = true;
   const openThisFile = () => {
     const visibleFiles = typeFilter
@@ -862,10 +885,13 @@ function renderMediaCard(file) {
   // Select mode swaps the thumb's click from "open lightbox" to "toggle
   // selection" — same pattern as app.js's Library tab.
   const toggleSelected = () => {
-    if (selectedUrls.has(file.url)) selectedUrls.delete(file.url);
-    else selectedUrls.add(file.url);
+    const allSelected = selectionFiles.every((item) => selectedUrls.has(item.url));
+    for (const item of selectionFiles) {
+      if (allSelected) selectedUrls.delete(item.url);
+      else selectedUrls.add(item.url);
+    }
     updateBulkBar();
-    return selectedUrls.has(file.url);
+    return !allSelected;
   };
   const card = buildMediaCard(file, {
     compactMetadata: true,
@@ -873,7 +899,9 @@ function renderMediaCard(file) {
     onTagClick: setTagFilter,
     selection: {
       enabled: selectMode,
-      isSelected: () => selectedUrls.has(file.url),
+      label:
+        selectionFiles.length > 1 ? `Select all ${selectionFiles.length} files in this post` : null,
+      isSelected: () => selectionFiles.every((item) => selectedUrls.has(item.url)),
       onToggle: toggleSelected,
     },
     favorite: {
@@ -1159,13 +1187,13 @@ async function loadPerson() {
   }
 }
 
-// Collapses the TikTok profile card (see app.css's .sticky-top.is-stuck)
+// Compacts the person header (see app.css's .sticky-top.is-stuck)
 // once .sticky-top is actually pinned to the viewport top — position:sticky
 // gives no "am I stuck" signal on its own, so this watches a zero-height
 // sentinel sitting in normal flow immediately above .sticky-top: once
 // scrolling carries the sentinel out of view, the sticky group must be
 // pinned (it has nowhere left to sit but the viewport top).
-function wireStickyProfileCollapse() {
+function wireStickyHeader() {
   const sentinel = document.getElementById('sticky-sentinel');
   const stickyTop = document.getElementById('sticky-top');
   if (!sentinel || !stickyTop || typeof IntersectionObserver === 'undefined') return;
@@ -1381,5 +1409,5 @@ document.addEventListener('keydown', (e) => {
 
 restorePersonBrowseState();
 resyncStoredToken();
-wireStickyProfileCollapse();
+wireStickyHeader();
 loadPerson();
