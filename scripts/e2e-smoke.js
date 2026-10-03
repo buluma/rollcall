@@ -225,7 +225,7 @@ async function run() {
       await page.waitForFunction(
         () => document.getElementById('unknown-count').textContent === '1',
       );
-      assert.strictEqual(await page.locator('#review-count').textContent(), '1');
+      assert.strictEqual(await page.locator('#review-count').textContent(), '3');
       await page.waitForFunction(
         () => document.getElementById('system-status-details').dataset.state !== 'loading',
       );
@@ -335,7 +335,7 @@ async function run() {
     await reviewPage.locator('#review-unknown-grid .review-person-action').click();
     await reviewPage.locator('#review-unknown-grid .person-card').waitFor({ state: 'detached' });
     await reviewPage.waitForFunction(
-      () => document.getElementById('review-count').textContent === '0',
+      () => document.getElementById('review-count').textContent === '1',
     );
     await reviewPage.reload({ waitUntil: 'networkidle' });
     assert.strictEqual(await reviewPage.locator('#review-unknown-grid .person-card').count(), 0);
@@ -343,7 +343,7 @@ async function run() {
     await reviewPage.locator('#review-unknown-grid .review-person-action').waitFor();
     await reviewPage.locator('#review-unknown-grid .review-person-action').click();
     await reviewPage.waitForFunction(
-      () => document.getElementById('review-count').textContent === '1',
+      () => document.getElementById('review-count').textContent === '2',
     );
     await reviewContext.close();
 

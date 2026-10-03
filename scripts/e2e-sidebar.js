@@ -215,7 +215,8 @@ async function runSidebarScenarios(browser, baseUrl, token) {
       const resumedRequests = countRequests;
       count = 3;
       await page.clock.runFor(15_010);
-      await page.waitForFunction(() => document.getElementById('review-count').textContent === '3');
+      // The mock reports unknown and review as 3 each, and the badge sums them.
+      await page.waitForFunction(() => document.getElementById('review-count').textContent === '6');
       assert.equal(countRequests - resumedRequests, 1, 'pageshow must not duplicate polling');
     } finally {
       await outage.close();
