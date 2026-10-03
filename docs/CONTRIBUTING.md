@@ -29,7 +29,7 @@ bun run test:watch
 
 Edit `public/sidebar.html` and `public/auth-dialog.html`, then run `bun run sidebar:sync` to update both standalone pages. `bun run sidebar:check` fails if the generated sections drift. `public/sidebar.js` owns navigation, authentication controls, queue counts, status polling, and polling cleanup.
 
-CI runs the Node/Express HTTP contract under Node 20, 22, and 24. A separate Bun job runs the full suite, cross-runtime parity checks, and coverage; browser smoke checks exercise badges, authentication controls, status, and navigation on both pages.
+CI runs the Node/Express HTTP contract under Node 22, 24, and 26. A separate Bun job runs the full suite, cross-runtime parity checks, and coverage; browser smoke checks exercise badges, authentication controls, status, and navigation on both pages.
 
 The browser suite also checks mobile drawers (outside taps and navigation), desktop collapse persistence, viewport changes, and real Back/Forward navigation. Outage cases intercept status/count requests with HTTP 503 and network failures, then verify recovery and retention of the last successful counts. A controlled browser clock checks polling across persisted `pagehide`/`pageshow` events, including refresh on restoration and prevention of duplicate polling timers.
 
