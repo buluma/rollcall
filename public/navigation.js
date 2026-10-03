@@ -44,3 +44,8 @@ libraryPanels.forEach((panel) => {
     });
   });
 });
+
+const peopleDisclosure = document.querySelector('.people-filters');
+peopleDisclosure?.addEventListener('toggle', () => {
+  document.getElementById('people-filter-panel').hidden = !peopleDisclosure.open;
+});

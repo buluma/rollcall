@@ -773,7 +773,7 @@ const MEDIA_TYPE_OPTIONS = [
 function renderMediaTypeSummary(counts = {}) {
   const image = Number.isFinite(counts.image) ? counts.image : 0;
   const video = Number.isFinite(counts.video) ? counts.video : 0;
-  mediaTypeSummaryEl.textContent = `${image} ${image === 1 ? 'photo' : 'photos'} · ${video} ${video === 1 ? 'video' : 'videos'}`;
+  mediaTypeSummaryEl.textContent = `This view: ${image} ${image === 1 ? 'photo' : 'photos'} · ${video} ${video === 1 ? 'video' : 'videos'}`;
 }
 
 function renderMediaTypeFilterBar() {

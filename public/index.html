@@ -263,31 +263,31 @@
           </header>
           <section class="toolbar people-toolbar">
             <input id="search" type="search" placeholder="Search persons&#8230;" />
-            <details class="control-panel people-filters">
-              <summary>Filters and sorting</summary>
-              <div class="control-panel-content">
-                <label class="checkbox-label">
-                  <input id="hide-singles" type="checkbox" checked />
-                  Hide people with only one match
-                </label>
-                <label class="checkbox-label">
-                  <input id="favorites-only" type="checkbox" />
-                  Favorites only
-                </label>
-                <select id="persons-sort" aria-label="Sort persons by">
-                  <option value="count" selected>Sort: most faces</option>
-                  <option value="latest">Sort: latest media</option>
-                  <option value="">Sort: default</option>
-                </select>
-                <select id="persons-date-filter" aria-label="Filter persons by date">
-                  <option value="" selected>Any date</option>
-                  <option value="today">Today</option>
-                  <option value="week">Last 7 days</option>
-                  <option value="month">Last 30 days</option>
-                  <option value="older">Older</option>
-                </select>
-              </div>
+            <details class="control-panel people-filters" data-panel="people-filter-panel">
+              <summary aria-controls="people-filter-panel">Filters and sorting</summary>
             </details>
+            <div class="control-panel-content" id="people-filter-panel" hidden>
+              <label class="checkbox-label">
+                <input id="hide-singles" type="checkbox" checked />
+                Hide people with only one match
+              </label>
+              <label class="checkbox-label">
+                <input id="favorites-only" type="checkbox" />
+                Favorites only
+              </label>
+              <select id="persons-sort" aria-label="Sort persons by">
+                <option value="count" selected>Sort: most faces</option>
+                <option value="latest">Sort: latest media</option>
+                <option value="">Sort: default</option>
+              </select>
+              <select id="persons-date-filter" aria-label="Filter persons by date">
+                <option value="" selected>Any date</option>
+                <option value="today">Today</option>
+                <option value="week">Last 7 days</option>
+                <option value="month">Last 30 days</option>
+                <option value="older">Older</option>
+              </select>
+            </div>
           </section>
           <section id="persons-grid" class="persons-grid"></section>
           <p id="empty-state" class="empty-state" hidden>
@@ -388,6 +388,9 @@
             Nothing needs review right now. New unnamed clusters and likely matches will appear here
             after indexing.
           </p>
+          <div class="empty-state-actions" id="review-empty-actions" hidden>
+            <button id="review-show-all" type="button">Show all unknown people</button>
+          </div>
         </div>
 
         <div class="tab-content" id="tab-maintenance">
@@ -398,39 +401,47 @@
             </div>
             <button id="maintenance-refresh-btn" type="button">Refresh status</button>
           </section>
-          <section class="maintenance-tools">
-            <h3>Library reconciliation</h3>
-            <p>
-              Compare files on disk with indexed records. Repair removes references to missing
-              files; media files and import metadata are preserved.
-            </p>
-            <button id="reconcile-inspect" type="button">Inspect library</button>
-            <button id="reconcile-repair" type="button" disabled>Repair missing references</button>
-            <button id="reconcile-index" type="button" disabled>Index unindexed files</button>
-            <div id="reconcile-report" aria-live="polite"></div>
-            <h3>Recent operations</h3>
-            <p>
-              Recent merges and repairs are saved across restarts. Merge snapshots are retained for
-              recovery; Undo controls are not available yet.
-            </p>
-            <div id="operation-history" aria-live="polite"></div>
-            <h3>Similar shots</h3>
-            <p>
-              Visual suggestions for manual comparison. Videos use one representative frame. These
-              are not exact duplicates.
-            </p>
-            <label for="similar-threshold">Similarity tolerance</label>
-            <select id="similar-threshold">
-              <option value="3">Strict</option>
-              <option value="6" selected>Balanced</option>
-              <option value="10">Loose</option>
-            </select>
-            <button id="similar-scan" type="button">Scan similar shots</button>
-            <button id="similar-cancel" type="button" hidden>Cancel scan</button>
-            <p id="similar-status" role="status"></p>
-            <div id="similar-groups"></div>
-            <button id="similar-load-more" type="button" hidden>Load more groups</button>
-          </section>
+          <div class="maintenance-sections">
+            <section class="maintenance-tools">
+              <h3>Library reconciliation</h3>
+              <p>
+                Compare files on disk with indexed records. Repair removes references to missing
+                files; media files and import metadata are preserved.
+              </p>
+              <button id="reconcile-inspect" type="button">Inspect library</button>
+              <button id="reconcile-repair" type="button" disabled>
+                Repair missing references
+              </button>
+              <button id="reconcile-index" type="button" disabled>Index unindexed files</button>
+              <div id="reconcile-report" aria-live="polite"></div>
+            </section>
+            <section class="maintenance-tools">
+              <h3>Recent operations</h3>
+              <p>
+                Recent merges and repairs are saved across restarts. Merge snapshots are retained
+                for recovery; Undo controls are not available yet.
+              </p>
+              <div id="operation-history" aria-live="polite"></div>
+            </section>
+            <section class="maintenance-tools">
+              <h3>Similar shots</h3>
+              <p>
+                Visual suggestions for manual comparison. Videos use one representative frame. These
+                are not exact duplicates.
+              </p>
+              <label for="similar-threshold">Similarity tolerance</label>
+              <select id="similar-threshold">
+                <option value="3">Strict</option>
+                <option value="6" selected>Balanced</option>
+                <option value="10">Loose</option>
+              </select>
+              <button id="similar-scan" type="button">Scan similar shots</button>
+              <button id="similar-cancel" type="button" hidden>Cancel scan</button>
+              <p id="similar-status" role="status"></p>
+              <div id="similar-groups"></div>
+              <button id="similar-load-more" type="button" hidden>Load more groups</button>
+            </section>
+          </div>
           <section id="maintenance-jobs" class="duplicate-suggestions" aria-live="polite"></section>
           <section class="review-unknown-section">
             <h3>Suggested external schedule</h3>
@@ -675,6 +686,10 @@
         </div>
 
         <div class="tab-content" id="tab-favorites">
+          <header class="workspace-heading">
+            <h1>Favorites</h1>
+            <p>Your saved photos and videos, together in one place.</p>
+          </header>
           <div class="tab-toolbar">
             <select id="fav-sort" aria-label="Sort favorites by">
               <option value="date-desc" selected>Sort: newest first</option>

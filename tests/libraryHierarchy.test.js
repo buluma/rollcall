@@ -74,7 +74,7 @@ describe('Library hierarchy (P1)', () => {
     await flush();
 
     expect(elements['coverage'].textContent).toBe(
-      '10 total · 1 with faces · 2 without faces · 7 unscanned',
+      'All media: 10 total · 1 with faces · 2 without faces · 7 unscanned',
     );
   });
 
@@ -89,7 +89,7 @@ describe('Library hierarchy (P1)', () => {
     await sandbox.refreshCoverage();
     await flush();
 
-    expect(elements['coverage'].textContent).toBe('2 indexed · 1 with faces · 1 without faces');
+    expect(elements['coverage'].textContent).toBe('All media: 2 indexed · 1 with faces · 1 without faces');
   });
 
   test('coverage summary blanks out when face-coverage itself fails', async () => {
@@ -124,7 +124,7 @@ describe('Library hierarchy (P1)', () => {
 
     sandbox.renderMediaTypeSummary({ image: 5, video: 3 });
     sandbox.renderMediaTypeFilterBar();
-    expect(elements['media-type-summary'].textContent).toBe('5 photos · 3 videos');
+    expect(elements['media-type-summary'].textContent).toBe('This view: 5 photos · 3 videos');
     expect(elements['media-type-filter'].children).toHaveLength(3);
     expect(elements['media-type-filter'].children[0].getAttribute('aria-pressed')).toBe('true');
 

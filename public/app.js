@@ -357,7 +357,7 @@ async function refreshCoverage() {
   if (libraryTotal !== null) {
     parts.push(`${Math.max(0, libraryTotal - indexed)} unscanned`);
   }
-  coverageEl.textContent = parts.join(' · ');
+  coverageEl.textContent = `All media: ${parts.join(' · ')}`;
 }
 
 async function loadFavorites() {
@@ -786,6 +786,9 @@ function renderReviewQueueState() {
       ? 'No possible matches need review. New suggestions appear after indexing.'
       : 'No people match this review filter. Try All unknown people to see the full queue.';
   reviewEmptyState.hidden = total !== 0;
+  const actions = document.getElementById('review-empty-actions');
+  if (actions)
+    actions.hidden = total !== 0 || reviewQueue === 'matches' || reviewPersonFilter.value === 'all';
 }
 
 function renderPersons() {
@@ -1146,7 +1149,18 @@ async function uploadMedia() {
     const body = new FormData();
     for (const file of files) body.append('files', file, file.name);
     const result = await fetchJson('/api/media/upload', { method: 'POST', body });
-    mediaUploadStatus.textContent = `${result.total} file${result.total === 1 ? '' : 's'} uploaded. Indexing started…`;
+    const savedMessage = `${result.total} file${result.total === 1 ? '' : 's'} uploaded and saved.`;
+    mediaUploadStatus.textContent = `${savedMessage} Queued for face detection.`;
+    try {
+      const status = await fetchJson('/api/media/index-status');
+      if (status.sidecar !== 'ok') {
+        mediaUploadStatus.textContent = `${savedMessage} Waiting for the face detection service. Your media is available to browse.`;
+      } else if (status.running) {
+        mediaUploadStatus.textContent = `${savedMessage} Face detection is running. People will appear as indexing completes.`;
+      }
+    } catch {
+      mediaUploadStatus.textContent = `${savedMessage} Face detection status is unavailable. Your media is available to browse.`;
+    }
     mediaUploadInput.value = '';
     pollWhileIndexing();
     await refreshMedia();

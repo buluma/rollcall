@@ -3459,7 +3459,7 @@ button.tag-chip:hover {
   grid-column: 2;
   grid-row: 1;
 }
-.people-filters .control-panel-content {
+.people-toolbar > .control-panel-content {
   grid-column: 1 / -1;
   grid-row: 2;
   padding: 16px;
@@ -3467,7 +3467,7 @@ button.tag-chip:hover {
   border-radius: 10px;
   background: var(--card-bg);
 }
-.people-filters:not([open]) .control-panel-content {
+.people-toolbar > .control-panel-content[hidden] {
   display: none;
 }
 @media (max-width: 768px) {
@@ -3479,7 +3479,7 @@ button.tag-chip:hover {
     grid-row: 2;
     width: fit-content;
   }
-  .people-filters .control-panel-content {
+  .people-toolbar > .control-panel-content {
     grid-row: 3;
   }
 }
@@ -3645,5 +3645,46 @@ select,
   .overview-interval-label select {
     appearance: auto;
     background-image: none;
+  }
+}
+
+/* Consistent browsing and task layouts across the remaining workspaces. */
+.people-toolbar {
+  grid-template-columns: minmax(160px, 380px) max-content minmax(0, 1fr);
+}
+.people-toolbar > .control-panel-content {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+}
+#tab-favorites .tab-toolbar {
+  justify-content: flex-start;
+  gap: 12px;
+}
+#tab-favorites .tag-chip {
+  min-height: 32px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.maintenance-sections {
+  display: grid;
+  gap: 16px;
+}
+.maintenance-sections .maintenance-tools {
+  margin: 0;
+  padding: 20px;
+  background: var(--card-bg);
+}
+.maintenance-sections h3 {
+  margin-top: 0;
+}
+.maintenance-sections p {
+  line-height: 1.6;
+  color: var(--muted);
+  max-width: 900px;
+}
+@media (max-width: 768px) {
+  .people-toolbar {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
