@@ -452,7 +452,7 @@ function buildMediaCard(file, options = {}) {
   const openLabel = `Open ${file.type === 'video' ? 'video' : 'image'} ${filename}`;
   thumb.setAttribute(
     'aria-label',
-    selection && selection.enabled ? `Select ${filename}` : openLabel,
+    selection && selection.enabled ? selection.label || `Select ${filename}` : openLabel,
   );
 
   let checkbox = null;
@@ -475,7 +475,7 @@ function buildMediaCard(file, options = {}) {
     checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.className = 'media-select-checkbox';
-    checkbox.setAttribute('aria-label', `Select ${filename}`);
+    checkbox.setAttribute('aria-label', selection.label || `Select ${filename}`);
     checkbox.addEventListener('click', (event) => event.stopPropagation());
     checkbox.addEventListener('change', () => {
       syncSelection(Boolean(selection.onToggle(file)));
@@ -524,12 +524,26 @@ function buildMediaCard(file, options = {}) {
 
   const metaWrap = document.createElement('div');
   metaWrap.className = 'media-card-meta';
-  const metadata = renderMediaCardMeta(file, options.onTagClick || null);
-  if (metadata.children.length) {
-    metaWrap.appendChild(metadata);
+  if (options.compactMetadata) {
+    const summary = document.createElement('span');
+    summary.textContent = `${file.type === 'video' ? 'Video' : 'Photo'} · ${formatDate(file.createdAt == null || file.createdAt === '' ? NaN : Number(file.createdAt)) || 'Undated'}`;
+    metaWrap.appendChild(summary);
+    if (file.description || file.author || file.stats) {
+      const details = document.createElement('details');
+      details.className = 'person-card-details';
+      const toggle = document.createElement('summary');
+      toggle.textContent = 'Details & tags';
+      details.appendChild(toggle);
+      details.appendChild(renderMediaCardMeta(file, options.onTagClick || null));
+      metaWrap.appendChild(details);
+    }
   } else {
-    metaWrap.classList.add('is-empty');
-    metaWrap.textContent = file.type === 'video' ? 'Video' : 'Photo';
+    const metadata = renderMediaCardMeta(file, options.onTagClick || null);
+    if (metadata.children.length) metaWrap.appendChild(metadata);
+    else {
+      metaWrap.classList.add('is-empty');
+      metaWrap.textContent = file.type === 'video' ? 'Video' : 'Photo';
+    }
   }
   card.appendChild(metaWrap);
   return card;
