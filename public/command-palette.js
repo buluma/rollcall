@@ -23,7 +23,7 @@
     { label: 'Go to Favorites', tab: 'favorites' },
     { label: 'Go to Duplicates', tab: 'duplicates' },
     { label: 'Go to Following', tab: 'following' },
-    { label: 'Go to Overview', tab: 'overview' },
+    { label: 'Go to Slideshow', tab: 'overview' },
   ];
   const MAX_PER_SECTION = 8;
 

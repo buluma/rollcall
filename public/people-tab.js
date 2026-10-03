@@ -43,3 +43,16 @@ personsDateFilterSelect.addEventListener('change', () => {
   saveBrowseState();
   refreshPersons(true);
 });
+
+// Empty states offer a direct next step without hunting in the sidebar.
+document
+  .getElementById('people-open-library')
+  ?.addEventListener('click', () => window.switchTab('photos'));
+document.getElementById('people-clear-filters')?.addEventListener('click', () => {
+  searchInput.value = '';
+  searchInput.dispatchEvent(new Event('input'));
+  hideSinglesCheckbox.checked = false;
+  favoritesOnlyCheckbox.checked = false;
+  document.getElementById('persons-date-filter').value = '';
+  hideSinglesCheckbox.dispatchEvent(new Event('change'));
+});

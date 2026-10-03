@@ -578,7 +578,9 @@ function wireSidebarToggle() {
       mainContent.classList.remove('expanded');
       const open = sidebar.classList.contains('mobile-open');
       if (backdrop) backdrop.hidden = !open;
-      sidebarToggle.textContent = open ? '◀' : '▶';
+      sidebarToggle.textContent = open ? '×' : '☰';
+      sidebarToggle.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+      sidebarToggle.setAttribute('aria-expanded', String(open));
     } else {
       sidebar.classList.remove('mobile-open');
       if (backdrop) backdrop.hidden = true;
