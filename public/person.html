@@ -7,7 +7,7 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/app.css" />
   </head>
-  <body>
+  <body class="person-page">
     <!-- shared-sidebar:start -->
     <nav class="sidebar" id="sidebar">
       <div class="sidebar-header">
@@ -335,13 +335,19 @@
             <button id="person-rename-cancel" type="button">Cancel</button>
           </div>
         </header>
-        <div id="person-tiktok-profile" class="tiktok-profile-card" hidden></div>
-        <div id="person-tag-list" class="tag-list-bar" hidden></div>
       </div>
 
       <main>
-        <p id="person-error" class="empty-state" hidden></p>
-        <button id="person-faces-toggle" class="tag-list-toggle" type="button" hidden></button>
+        <div id="person-tiktok-profile" class="tiktok-profile-card" hidden></div>
+        <div id="person-tag-list" class="tag-list-bar" hidden></div>
+        <div class="person-face-summary">
+          <p id="person-error" class="empty-state" hidden></p>
+          <button id="person-faces-toggle" class="tag-list-toggle" type="button" hidden></button>
+          <span class="person-confidence-help"
+            >Face similarity measures how closely the detected faces match this group; it is not an
+            identity verification.</span
+          >
+        </div>
         <div id="person-faces-grid" class="face-review-grid" hidden></div>
         <div id="person-faces-pending-bar" class="bulk-bar" hidden>
           <span id="person-faces-pending-count"></span>
@@ -368,10 +374,14 @@
             <option value="video">Videos</option>
           </select>
           <select id="person-media-density" aria-label="Profile grid density">
-            <option value="compact">Compact</option>
-            <option value="standard" selected>Standard</option>
-            <option value="comfortable">Comfortable</option>
+            <option value="compact">Card size: Small</option>
+            <option value="standard" selected>Card size: Medium</option>
+            <option value="comfortable">Card size: Large</option>
           </select>
+          <label class="person-group-control"
+            ><input id="person-group-posts" type="checkbox" checked /> Group by post</label
+          >
+          <span id="person-gallery-count" class="status-bar" role="status"></span>
         </div>
         <div id="person-bulk-bar" class="bulk-bar" hidden>
           <span id="person-bulk-count"></span>

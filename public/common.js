@@ -524,8 +524,12 @@ function buildMediaCard(file, options = {}) {
 
   const metaWrap = document.createElement('div');
   metaWrap.className = 'media-card-meta';
-  const metadata = renderMediaCardMeta(file, options.onTagClick || null);
-  if (metadata.children.length) {
+  const metadata = options.compactMetadata
+    ? document.createDocumentFragment()
+    : renderMediaCardMeta(file, options.onTagClick || null);
+  if (options.compactMetadata) {
+    metaWrap.textContent = `${file.type === 'video' ? 'Video' : 'Photo'} · ${formatDate(file.createdAt) || 'Undated'}`;
+  } else if (metadata.children.length) {
     metaWrap.appendChild(metadata);
   } else {
     metaWrap.classList.add('is-empty');

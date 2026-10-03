@@ -50,7 +50,7 @@ describe('person detail hierarchy (P1)', () => {
     expect(elements['person-faces-toggle'].textContent).toBe('Review 2 detected faces');
   });
 
-  test('tag list collapses past 10 tags with a "Show all" toggle', async () => {
+  test('tag list collapses past four tags with a "Show all" toggle', async () => {
     const tags = Array.from({ length: 15 }, (_, i) => ({ tag: `#t${i}`, count: 15 - i }));
     const person = {
       id: 'p1',
@@ -67,7 +67,7 @@ describe('person detail hierarchy (P1)', () => {
     await flush();
 
     const chips = elements['person-tag-list'].children.filter((el) => el.className === 'tag-chip');
-    expect(chips).toHaveLength(10);
+    expect(chips).toHaveLength(4);
     const toggle = elements['person-tag-list'].children.find(
       (el) => el.className === 'tag-list-toggle',
     );

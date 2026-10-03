@@ -68,6 +68,10 @@ let mediaSort = 'date-desc';
 let typeFilter = null;
 let mediaDensity = 'standard';
 let mediaView = 'grid';
+let groupPosts = true;
+const expandedPosts = new Set();
+const groupPostsInput = document.getElementById('person-group-posts');
+const galleryCountEl = document.getElementById('person-gallery-count');
 
 function restorePersonBrowseState() {
   const state = readBrowseContext();
@@ -83,6 +87,8 @@ function restorePersonBrowseState() {
   mediaDensity = ['compact', 'standard', 'comfortable'].includes(state.personMediaDensity)
     ? state.personMediaDensity
     : 'standard';
+  groupPosts = state.personGroupPosts !== false;
+  groupPostsInput.checked = groupPosts;
   mediaSortSelect.value = mediaSort;
   typeFilterSelect.value = typeFilter || '';
   mediaDensitySelect.value = mediaDensity;
@@ -100,6 +106,7 @@ function savePersonBrowseState() {
     personTypeFilter: typeFilter,
     personMediaDensity: mediaDensity,
     personMediaView: mediaView,
+    personGroupPosts: groupPosts,
   });
 }
 
@@ -295,7 +302,7 @@ function renderTagFilterBar() {
 // past TAG_COLLAPSE_LIMIT behind a toggle instead; the currently active
 // filter tag is always kept visible even while collapsed, so clearing it
 // via the tag-filter bar's own "Clear" isn't the only way back.
-const TAG_COLLAPSE_LIMIT = 10;
+const TAG_COLLAPSE_LIMIT = 4;
 
 // All hashtags used anywhere in this person's captions, each a clickable
 // chip (server-aggregated across every file of theirs, not just the
@@ -330,6 +337,7 @@ function renderTagListBar() {
     toggle.type = 'button';
     toggle.className = 'tag-list-toggle';
     toggle.textContent = tagsExpanded ? 'Show fewer tags' : `Show all ${currentTags.length} tags`;
+    toggle.setAttribute('aria-expanded', String(tagsExpanded));
     toggle.onclick = () => {
       tagsExpanded = !tagsExpanded;
       renderTagListBar();
@@ -668,8 +676,23 @@ function renderGrid() {
     : typeFilter
       ? 'No media matches the selected type filter.'
       : 'No media found for this person.';
+  const posts = new Map();
+  for (const file of visibleFiles) {
+    const key = personPostKey(file);
+    if (!posts.has(key)) posts.set(key, []);
+    posts.get(key).push(file);
+  }
+  galleryCountEl.textContent = `${visibleFiles.length} media · ${posts.size} ${posts.size === 1 ? 'post' : 'posts'}`;
+  groupPostsInput.disabled = selectMode;
+  const seenPosts = new Set();
   let previousMonth = null;
   for (const file of visibleFiles) {
+    const key = personPostKey(file);
+    const files = posts.get(key);
+    const stacked = groupPosts && !selectMode && files.length > 1;
+    if (stacked && seenPosts.has(key) && !expandedPosts.has(key)) continue;
+    const firstInPost = !seenPosts.has(key);
+    seenPosts.add(key);
     // A person timeline groups their existing chronological media without
     // altering the underlying sort/filter semantics. Filename order has no
     // meaningful temporal grouping, so it remains a plain grid.
@@ -682,11 +705,37 @@ function renderGrid() {
       gridEl.appendChild(heading);
       previousMonth = month;
     }
-    gridEl.appendChild(renderMediaCard(file));
+    const card = renderMediaCard(file);
+    if (stacked && firstInPost) {
+      card.classList.add('person-post-stack');
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'person-stack-toggle';
+      toggle.textContent = expandedPosts.has(key)
+        ? `Collapse ${files.length} files`
+        : `Show all ${files.length} files`;
+      toggle.setAttribute('aria-expanded', String(expandedPosts.has(key)));
+      toggle.onclick = () => {
+        if (expandedPosts.has(key)) expandedPosts.delete(key);
+        else expandedPosts.add(key);
+        renderGrid();
+        const replacement = Array.from(gridEl.querySelectorAll('.media-card')).find(
+          (item) => item.dataset.url === file.url,
+        );
+        replacement?.querySelector('.person-stack-toggle')?.focus();
+      };
+      card.appendChild(toggle);
+    }
+    gridEl.appendChild(card);
   }
   renderTagListBar();
   renderTagFilterBar();
   updateBulkBar();
+}
+
+function personPostKey(file) {
+  const match = /\/(?:video|photo)\/(\d+)/.exec(file.sourceUrl || '');
+  return match ? `tiktok:${match[1]}` : file.url;
 }
 
 function timelineMonth(createdAt) {
@@ -818,7 +867,8 @@ function renderMediaCard(file) {
     updateBulkBar();
     return selectedUrls.has(file.url);
   };
-  return buildMediaCard(file, {
+  const card = buildMediaCard(file, {
+    compactMetadata: true,
     onOpen: openThisFile,
     onTagClick: setTagFilter,
     selection: {
@@ -831,6 +881,7 @@ function renderMediaCard(file) {
       onToggle: () => toggleFav(file),
     },
   });
+  return card;
 }
 
 // GET /tiktok/profile-summary/:username scrapes the live TikTok profile page
@@ -884,6 +935,7 @@ function renderTiktokProfile(profile) {
   body.className = 'tiktok-profile-body';
 
   const nameLine = document.createElement('div');
+  nameLine.className = 'person-profile-name';
   nameLine.textContent = profile.nickname || profile.uniqueId || '';
   if (profile.verified) {
     const badge = document.createElement('span');
@@ -1070,7 +1122,7 @@ async function loadPerson() {
     const confidence =
       typeof person.confidence === 'number' ? `${Math.round(person.confidence * 100)}%` : '—';
     metaEl.textContent =
-      `${person.count} face${person.count === 1 ? '' : 's'} · confidence ${confidence} · ` +
+      `${person.count} detected face${person.count === 1 ? '' : 's'} · face similarity ${confidence} · ` +
       `${person.total} media file${person.total === 1 ? '' : 's'}` +
       (tagFilter ? ` matching ${tagFilter}` : '');
     titleSepEl.hidden = false;
@@ -1258,6 +1310,11 @@ mediaDensitySelect.addEventListener('change', () => {
   mediaDensity = mediaDensitySelect.value;
   gridEl.dataset.density = mediaDensity;
   savePersonBrowseState();
+});
+groupPostsInput.addEventListener('change', () => {
+  groupPosts = groupPostsInput.checked;
+  savePersonBrowseState();
+  renderGrid();
 });
 mediaViewSelect.addEventListener('change', () => {
   mediaView = mediaViewSelect.value;
