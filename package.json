@@ -21,11 +21,11 @@
     "storage:recovery": "bun scripts/storage-recovery.js"
   },
   "engines": {
-    "node": ">=20.9.0"
+    "node": ">=22.0.0"
   },
   "license": "Apache-2.0",
   "dependencies": {
-    "better-sqlite3": "12.6.2",
+    "better-sqlite3": "12.11.1",
     "express": "^5.2.1",
     "formidable": "^3.5.4",
     "jsdom": "^29.0.2",
