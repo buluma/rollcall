@@ -562,6 +562,40 @@ describe('media sorting', () => {
     ]);
   });
 
+  test('orders person media by post date, not mediaUrls order', async () => {
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      getPersonWithFaces: () => ({
+        id: 'p1',
+        name: 'Alice',
+        mediaUrls: ['/media-files/mid.jpg', '/media-files/old.jpg', '/media-files/new.jpg'],
+        faces: [],
+      }),
+    });
+    const metaStore = require('../lib/mediaMeta');
+    const spy = jest.spyOn(metaStore, 'getAllMediaMeta').mockReturnValue({
+      'mid.jpg': { createdAt: 200 },
+      'old.jpg': { createdAt: 100 },
+      'new.jpg': { createdAt: 300 },
+    });
+    try {
+      const desc = await request(app).get('/api/media/persons/p1?sort=date-desc');
+      expect(desc.body.files.map((file) => file.url)).toEqual([
+        '/media-files/new.jpg',
+        '/media-files/mid.jpg',
+        '/media-files/old.jpg',
+      ]);
+      const asc = await request(app).get('/api/media/persons/p1?sort=date-asc');
+      expect(asc.body.files.map((file) => file.url)).toEqual([
+        '/media-files/old.jpg',
+        '/media-files/mid.jpg',
+        '/media-files/new.jpg',
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test('rejects unsupported sort values', async () => {
     const res = await request(sortedApp()).get('/api/media/media-list?sort=popular');
     expect(res.status).toBe(400);
