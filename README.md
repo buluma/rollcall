@@ -13,12 +13,29 @@ externally managed ArcFace sidecar using the `tgdl-faces` contract
 (`GET /health`, `POST /detect`, `POST /cluster` — InsightFace `buffalo_l`,
 512-dim embeddings). Bring your own sidecar; this library only consumes one.
 
+## Documentation
+
+- [User guide](docs/USER_GUIDE.md): Inbox, quality review, duplicates, and import history.
+- [Operations](docs/OPERATIONS.md): deployment checks, backups, migrations, and recovery.
+- [Contributing](docs/CONTRIBUTING.md): development commands, runtime boundaries, and frontend changes.
+
+## How people are identified
+
+Media with a known TikTok author handle belongs to that handle's person.
+Face clustering identifies people only for media without a known handle;
+within a handle it helps choose a representative face crop. Combining two
+handles into one person requires a manual merge.
+
 ## Install
+
+Install Bun 1.4.2 and put `ffmpeg` and `ffprobe` on `PATH` for video frame
+sampling and thumbnails. The Docker image includes these video tools and
+Chromium. A reachable ArcFace sidecar is a separate prerequisite in either mode.
 
 ```bash
 bun install
 bunx playwright install chromium   # profile scraping and the browser smoke suite need Chromium
-cp .env.example .env   # every var is optional; the file documents the defaults
+cp .env.example .env   # review paths, sidecar URL, and authentication before starting
 ```
 
 Bun is the package manager, standalone server runtime, and test runner for this
@@ -44,20 +61,52 @@ Set `HOST` to a non-loopback address only together with `INDEXER_AUTH_TOKEN` or
 browser password auth; the server rejects an exposed, unauthenticated bind.
 See [Config](#config-env-vars) for the sidecar and storage settings.
 
+## Docker setup
+
+The supplied Compose file mounts host `./data` at `/data`, with media in
+`/data/media`. It requires `INDEXER_AUTH_TOKEN`, even when browser password
+authentication is configured.
+
+1. Copy `.env.example` to `.env` if needed. Set a long random `INDEXER_AUTH_TOKEN`.
+2. Set `ROLLCALL_SIDECAR_URL` to a URL reachable **from the container**. For a
+   sidecar on the host, use `http://host.docker.internal:8011`; the copied
+   example's loopback URL points inside the container and must be changed.
+3. Create the data directory and give the container user (UID/GID 1001) write access:
+
+   ```bash
+   mkdir -p data/media
+   sudo chown -R 1001:1001 ./data
+   ```
+
+4. Start the service and check dependency health:
+
+   ```bash
+   docker compose up -d --build
+   curl -i http://127.0.0.1:8012/health
+   ```
+
+Open <http://127.0.0.1:8012> and sign in using the configured token or browser
+password. Compose publishes port 8012 on host interfaces by default. It reads
+`.env` for interpolation, but only forwards variables listed in
+`docker-compose.yml`; add other overrides to its `environment` section.
+For browser access over plain local HTTP, set `ROLLCALL_COOKIE_SECURE=false`;
+use `true` behind HTTPS. See [operations](docs/OPERATIONS.md) before upgrades.
+
 ## Usage
 
 ```js
-const { faceIndexer, mediaMeta, createFaceRoutes } = require('@buluma/rollcall');
-
-// Point at the sidecar and your media data dir.
+// Set configuration before requiring the package; modules capture it at load time.
 process.env.ROLLCALL_SIDECAR_URL = 'http://127.0.0.1:8011';
 process.env.ROLLCALL_DATA_DIR = '/path/to/your/data';
+process.env.ROLLCALL_MEDIA_DIR = '/path/to/your/media';
+
+const { faceIndexer, mediaMeta, createFaceRoutes } = require('@buluma/rollcall');
 
 // Mount the routes on your Express app, e.g. under /api/media:
 app.use(
   '/api/media',
   createFaceRoutes({
-    mediaDataDir: DATA_DIR,
+    mediaDataDir: process.env.ROLLCALL_MEDIA_DIR,
     scanMediaDir, // (dir, base, out[]) => void — your media file scanner
     mediaExts, // Map of extension -> 'image' | 'video'
     facesDir: faceIndexer.FACES_DIR,
@@ -66,6 +115,12 @@ app.use(
     facesStatus: faceIndexer.getStatus,
     getPersons: faceIndexer.getPersons,
     getFaceCoverage: faceIndexer.getFaceCoverage,
+    getDuplicatePersonSuggestions: faceIndexer.getDuplicatePersonSuggestions,
+    getPersonWithFaces: faceIndexer.getPersonWithFaces,
+    rejectFace: faceIndexer.rejectFace,
+    reassignFace: faceIndexer.reassignFace,
+    unpinFace: faceIndexer.unpinFace,
+    setFaceCover: faceIndexer.setFaceCover,
     renamePerson: faceIndexer.renamePerson,
     mergePerson: faceIndexer.mergePerson,
     deletePerson: faceIndexer.deletePerson,
@@ -78,8 +133,11 @@ app.use(
 await faceIndexer.buildIndex(allMediaFiles); // [{ url: '/media-files/...', type: 'image' | 'video' }]
 ```
 
-Every option above except `mediaThumbsDir` is required — `createFaceRoutes()`
-throws on a missing one rather than mounting a router that 500s later.
+The example includes the required callbacks and optional crop/thumbnail paths.
+`createFaceRoutes()` validates required options when mounted. The host supplies
+`app`, `scanMediaDir`, `mediaExts`, and `allMediaFiles`, and owns authentication
+for its API and media-file mounts. See `server.js` for the complete standalone
+wiring, including optional favorites, collections, and maintenance callbacks.
 
 `buildIndex()` resolves with an outcome rather than throwing, so a caller
 driving its own retry loop doesn't have to infer one from `getStatus()`:
@@ -112,24 +170,23 @@ driving its own retry loop doesn't have to infer one from `getStatus()`:
 
 Standalone-server-only (`bun run start`, see below — ignored when a host app embeds the library):
 
-| Var                           | Default     | Purpose                                                                          |
-| ----------------------------- | ----------- | -------------------------------------------------------------------------------- |
-| `HOST`                        | `127.0.0.1` | Bind address. A non-loopback value requires token or browser password auth       |
-| `PORT`                        | `8012`      | Listen port                                                                      |
-| `INDEXER_AUTH_TOKEN`          | unset       | Shared secret required on `/tiktok/*` and `/api/media/*` via `X-Indexer-Token`   |
-| `ROLLCALL_AUTH_PASSWORD_HASH` | unset       | scrypt hash for browser sign-in; generate with `bun scripts/create-auth-hash.js` |
-| `ROLLCALL_VAULT_PASSWORD_HASH` | unset      | Second, independent scrypt hash that locks the Vault tab only; requires `ROLLCALL_SESSION_SECRET` too. Same generator as above |
-| `ROLLCALL_SESSION_SECRET`     | unset       | Secret used to sign browser sessions; use a long random value                    |
-| `ROLLCALL_COOKIE_SECURE`      | `false`     | Set `true` when HTTPS terminates in front of Rollcall                            |
+| Var                            | Default     | Purpose                                                                                                                        |
+| ------------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `HOST`                         | `127.0.0.1` | Bind address. A non-loopback value requires token or browser password auth                                                     |
+| `PORT`                         | `8012`      | Listen port                                                                                                                    |
+| `INDEXER_AUTH_TOKEN`           | unset       | Shared secret required on `/tiktok/*` and `/api/media/*` via `X-Indexer-Token`                                                 |
+| `ROLLCALL_AUTH_PASSWORD_HASH`  | unset       | scrypt hash for browser sign-in; generate with `bun scripts/create-auth-hash.js`                                               |
+| `ROLLCALL_VAULT_PASSWORD_HASH` | unset       | Second, independent scrypt hash that locks the Vault tab only; requires `ROLLCALL_SESSION_SECRET` too. Same generator as above |
+| `ROLLCALL_SESSION_SECRET`      | unset       | Secret used to sign browser sessions; use a long random value                                                                  |
+| `ROLLCALL_COOKIE_SECURE`       | `false`     | Set `true` when HTTPS terminates in front of Rollcall                                                                          |
 
 ## What moved here from MessageForge
 
-- `lib/faceIndexer.js` — detection orchestration, JSON index read/write, person clustering/matching, face crop generation.
+- `lib/faceIndexer.js` — detection orchestration, SQLite-backed face-index access, person clustering/matching, face crop generation.
 - `lib/faceRoutes.js` — Express router: `/persons`, `/face-coverage`, `/index-status`, `/index-faces`, `/persons/:id` (rename/merge/link/delete), `/face/:file` (crop static serve).
 - `lib/faceSidecarClient.js` — HTTP client for the `tgdl-faces` sidecar contract.
 
-MessageForge itself is unchanged — it keeps its own in-tree copy of these
-files for now. See `docs/FACE-SIDECAR-MIGRATION.md` in the MessageForge repo
+The original sidecar migration is documented in `docs/FACE-SIDECAR-MIGRATION.md` in the MessageForge repo
 for the sidecar contract this package implements against.
 
 ## Standalone server (TikTok bridge + persons UI)
@@ -161,11 +218,12 @@ The UI signs in with an HttpOnly, SameSite session cookie. Automation clients
 can continue using `X-Indexer-Token`; browser state-changing requests include a
 CSRF token automatically.
 
-This always mounts the TikTok routes:
+The standalone server always mounts TikTok routes. Media routes require
+`ROLLCALL_MEDIA_DIR`; the table below covers commonly used endpoints:
 
 | Route                                | Method | Body/Params                                                | Response                                                                                                                                                                                                                                                                                                                            |
 | ------------------------------------ | ------ | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/health`                            | GET    | —                                                          | `{ ok, checks: { server, mediaDir?, sidecar?, sidecarError? } }` — 503 if `ROLLCALL_MEDIA_DIR` is set but unreadable, or the sidecar is unreachable                                                                                                                                                                                 |
+| `/health`                            | GET    | —                                                          | `{ ok, checks: { server, mediaDir?, storage?, sidecar?, sidecarError? } }` — 503 if `ROLLCALL_MEDIA_DIR` is set but unreadable, storage is unhealthy, or the sidecar is unreachable                                                                                                                                                 |
 | `/tiktok/resolve`                    | POST   | `{ url, quality?: 'hd' }`                                  | Resolved no-watermark video URL + candidates (no server-side download/storage)                                                                                                                                                                                                                                                      |
 | `/tiktok/download`                   | POST   | `{ url, quality?: 'hd' }`                                  | Downloads the resolved video/photos into `ROLLCALL_MEDIA_DIR` and kicks off face-indexing on them. 503s if `ROLLCALL_MEDIA_DIR` isn't set                                                                                                                                                                                           |
 | `/tiktok/refresh-meta`               | POST   | `{ limit?: 1-50, default 15 }`                             | Re-resolves already-downloaded files' `sourceUrl` and merges fresh stats, author and description into SQLite — oldest-refreshed first, one request every 1.5s. Meant for a periodic cron hit, not the UI                                                                                                                            |
@@ -217,10 +275,11 @@ ROLLCALL_MEDIA_DIR=/path/to/media ROLLCALL_DATA_DIR=/path/to/data bun run start
 
 The page (`public/`, plain HTML/CSS/JS, no build step) lets you trigger a
 scan, browse detected persons as a grid of face crops, rename/merge/delete
-them, and search by name. It's served unauthenticated (it's static
-HTML/JS with no data in it); its `fetch()` calls to `/api/media/*` and
-`/media-files/*` carry `INDEXER_AUTH_TOKEN` when set, prompting for it once
-and caching it in `localStorage`.
+them, and search by name. The static HTML/JS shell is public; API and media
+requests require authentication when configured. Browser password login uses
+an HttpOnly session cookie and CSRF protection. Token login stores the token in
+`localStorage` and a same-origin cookie for media requests. An optional separate
+Vault password controls access to registered vault items.
 
 It also has a "paste a TikTok link" bar wired to `/tiktok/download`: submitting
 it downloads the resolved video (or photo-post images) into `ROLLCALL_MEDIA_DIR`
@@ -281,20 +340,7 @@ process is up.
 For data ownership, backup/restore, and common degraded-health recovery,
 see [operations](docs/OPERATIONS.md).
 
-## Testing
+## Development checks
 
-```bash
-bun run test
-bun run lint
-bun run format:check
-```
-
-Run the test suite serially when sharing a constrained machine or diagnosing a
-timeout:
-
-```bash
-bun run test
-
-# Start the standalone server with a fixture and verify the live UI in Chromium.
-bun run e2e:smoke
-```
+See [contributing](docs/CONTRIBUTING.md) for test, lint, formatting, browser smoke,
+and sidebar validation commands.

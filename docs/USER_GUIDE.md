@@ -1,0 +1,68 @@
+# User guide
+
+Start with the [README](../README.md) for installation and sign-in. These
+workflows use the standalone UI. Backup and recovery instructions are in
+[operations](OPERATIONS.md).
+
+## New-media Inbox
+
+The Inbox shows media with a known arrival time. Older media without arrival
+provenance stays in Library or Vault until a later import records it. Opening an
+Inbox item does not mark it reviewed; use the card action or **Mark displayed
+items reviewed**. The Inbox has separate Library and Vault scopes. Vault items
+require an unlocked Vault and are excluded from the public sidebar badge.
+Review state persists in the media metadata store.
+
+## Quality review
+
+Quality review has a separate reviewed gate for unnamed person clusters. Marking
+one reviewed removes it from the Review queue, but it remains in Unknown and
+can be restored with the Review filter. The decision follows the matched
+person through rescans. A newly formed cluster remains unreviewed. The Review
+page also supports selecting displayed clusters for bulk merge into one person
+or bulk deletion; these actions run one person at a time and stop on the first
+error, reporting how many completed.
+Manual merges pin the faces of both people to the retained person, including
+people without source handles. If assignments change while clustering is
+running, the scan retries clustering against the latest saved assignments
+without repeating detection. This protects future merges; it cannot infer the
+intended targets of merges already lost before this fix.
+
+Deleting a person leaves the source media in place, so a later rescan can
+recreate its cluster. Use **Mark reviewed** when the intent is to clear the
+review queue without changing face data.
+
+## Incremental duplicate scans
+
+Duplicate scans reuse SHA-256 hashes when a file's size, modification time,
+and change time match the saved signature. Only new or changed content is
+read, and new hashes are compared against the entire current library.
+Exact matching does not decode images or extract video frames.
+
+Hashes are checkpointed after 25 attempted files or two seconds of hashing,
+whichever comes first, and at completion. Restarting an interrupted scan reuses
+checkpointed hashes. A single file must finish hashing before a checkpoint;
+up to the current batch can require reprocessing after an interruption.
+Deleted files are removed from the cache. Files that change during hashing are
+reported as failed and retried on a later scan.
+
+Progress distinguishes cached, newly hashed, and failed files. Results show
+recoverable bytes assuming one copy is kept per exact duplicate group, and
+the selection bar shows the bytes selected for deletion. Legacy caches are
+upgraded once to add size and change-time signatures; older completed reports
+are invalidated and replaced by a new scan. Scans remain user-triggered.
+
+## Import provenance
+
+New uploads and downloads record arrival time separately from the original
+media creation date, plus import method and a shared batch ID. Downloads retain
+the source URL/account; uploads retain the original filename. Profile and
+favorites runs include the batch ID in their history. Metadata refreshes and
+repeat import hooks preserve the original import event.
+
+The first complete filesystem scan establishes a baseline with unknown arrival
+dates for legacy media. Later filesystem additions record first discovery time,
+which is explicitly labeled in media details and is not a claim about when the
+file was copied. Partial or unreadable directory scans do not establish a
+baseline. Import details appear in the lightbox metadata panel on both pages.
+The media-meta discovery-state key persists baseline initialization in SQLite.

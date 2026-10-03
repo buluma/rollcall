@@ -2,6 +2,9 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+See [contributing](docs/CONTRIBUTING.md) for the development workflow and
+[operations](docs/OPERATIONS.md) for storage and deployment.
+
 ## Commands
 
 ```bash
@@ -35,9 +38,17 @@ The face-clustering fallback that's left (`matchExistingPerson()`'s mediaUrl-ove
 
 ## Data layout
 
-Everything lives under `ROLLCALL_DATA_DIR` (default `./data`): `rollcall-index.json` (persons + faces, the DBSCAN/handle state above), `media-meta.json` (per-file TikTok metadata — author, stats, caption, source URL), `.rollcall/` (face crop JPGs), `.media-thumbs/` (generated grid/cover/avatar thumbnails), `excluded-video-ids.json` (permanent delete tombstones — see below). `ROLLCALL_MEDIA_DIR` (falls back to `ROLLCALL_DATA_DIR`) is where `/media-files/<rel>` URLs actually resolve on disk, and setting it is what enables the standalone server's face API, UI and `/tiktok/download` at all.
+Durable metadata lives in `ROLLCALL_DATA_DIR/rollcall.sqlite`: face-index tables,
+media metadata, deletion tombstones, vault records, and operation history.
+`.rollcall/` holds face crops, `.media-thumbs/` holds thumbnails, and
+`.vault-trash/` holds soft-deleted vault files. Legacy JSON stores are imported
+once and retained as `.migrated` backups. They are not the active storage.
+`ROLLCALL_MEDIA_DIR` selects the source media directory and must be explicitly
+set to enable the standalone media API and UI.
 
-Deleting a media file permanently excludes its TikTok video/photo id — without this, `/tiktok/download-profile`/`/tiktok/download-favorites` only dedup against whatever's _currently_ stored in `media-meta.json`, so a deleted file's post would just look new again on the next run and get silently re-downloaded.
+Deleting media records its TikTok id as a durable exclusion so subsequent
+profile/favorites downloads do not silently fetch it again. See
+[operations](docs/OPERATIONS.md) for migration and recovery rules.
 
 ## Frontend: plain scripts, no bundler
 
@@ -49,7 +60,14 @@ Deleting a media file permanently excludes its TikTok video/photo id — without
 
 ## Auth
 
-`INDEXER_AUTH_TOKEN`, when set, gates `/tiktok/*` and `/api/media/*` via an `X-Indexer-Token` header. Plain `<img>`/`<video src>` requests can't carry a custom header, so the UI mirrors the token into a same-origin `indexer_token` cookie for those (`server.js`'s `requireAuth` checks both). The standalone server refuses to start on a non-loopback `HOST` unless this is also set.
+The standalone server accepts `INDEXER_AUTH_TOKEN` or browser password auth
+(`ROLLCALL_AUTH_PASSWORD_HASH` plus `ROLLCALL_SESSION_SECRET`). A non-loopback
+bind requires at least one of these. Browser sessions use HttpOnly cookies;
+state-changing session requests require CSRF validation. Token clients use
+`X-Indexer-Token`; media requests can use the same-origin `indexer_token` cookie.
+An optional independent Vault password adds a separate gate for vault items.
+Shared policy lives in `lib/httpAuth.js` and `lib/serverRoutes.js`.
+The supplied Compose file additionally requires a token through interpolation.
 
 ## TikTok integration split
 

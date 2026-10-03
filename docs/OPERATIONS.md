@@ -3,6 +3,9 @@
 This guide covers the standalone server. Applications that embed Rollcall's
 routes own their process lifecycle, but the data-directory rules still apply.
 
+See the [user guide](USER_GUIDE.md) for media workflows and
+[contributing](CONTRIBUTING.md) for development details.
+
 ## Data ownership and backups
 
 Run only one Rollcall process that can write a given `ROLLCALL_DATA_DIR`.
@@ -24,7 +27,7 @@ matching filesystem assets to a writable data directory, then start one server
 and confirm `/health`.
 
 Vault uploads are private API resources: `/api/media/*` and `/media-files/*`
-remain protected by `X-Indexer-Token` when `INDEXER_AUTH_TOKEN` is configured.
+require a valid token or browser session when app authentication is configured.
 Do not expose `ROLLCALL_MEDIA_DIR` through another unauthenticated static server.
 The vault's current soft-delete behavior keeps a recovery copy in
 `.vault-trash/`; include it in backups and remove it only under an explicit
@@ -56,42 +59,16 @@ failed check in `checks`.
 | Profile downloads or Following fail    | Verify `TIKWM_API_KEY`, quota, and provider response.                 | Restore a valid key/quota or defer the scheduled refresh; per-video URL resolution does not use this paid listing API.       |
 | Index is already running               | Poll `/api/media/index-status`.                                       | Let the active scan finish; download-triggered files are queued by the standalone server.                                    |
 
-## New-media Inbox
-
-The Inbox shows media with a known arrival time. Older media without arrival
-provenance stays in Library or Vault until a later import records it. Opening an
-Inbox item does not mark it reviewed; use the card action or **Mark displayed
-items reviewed**. The Inbox has separate Library and Vault scopes. Vault items
-require an unlocked Vault and are excluded from the public sidebar badge.
-Review state persists in the media metadata store.
-
-## Quality review
-
-Quality review has a separate reviewed gate for unnamed person clusters. Marking
-one reviewed removes it from the Review queue, but it remains in Unknown and
-can be restored with the Review filter. The decision follows the matched
-person through rescans. A newly formed cluster remains unreviewed. The Review
-page also supports selecting displayed clusters for bulk merge into one person
-or bulk deletion; these actions run one person at a time and stop on the first
-error, reporting how many completed.
-Manual merges pin the faces of both people to the retained person, including
-people without source handles. If assignments change while clustering is
-running, the scan retries clustering against the latest saved assignments
-without repeating detection. This protects future merges; it cannot infer the
-intended targets of merges already lost before this fix.
-
-Deleting a person leaves the source media in place, so a later rescan can
-recreate its cluster. Use **Mark reviewed** when the intent is to clear the
-review queue without changing face data.
-
 ## Deployment checks
 
-For a remote bind, set both `HOST` and `INDEXER_AUTH_TOKEN`; Rollcall refuses
-to start on a non-loopback address without the token. Requests to
-`/tiktok/*` and `/api/media/*` then need `X-Indexer-Token` (the browser UI
-also uses its same-origin cookie for media elements).
+For a remote bind, set `HOST` and configure either `INDEXER_AUTH_TOKEN` or
+browser password auth (`ROLLCALL_AUTH_PASSWORD_HASH` plus
+`ROLLCALL_SESSION_SECRET`). The server refuses an unauthenticated non-loopback
+bind. Protected API and media routes accept a valid token or browser session;
+session mutations also require CSRF validation. The supplied Compose file
+requires `INDEXER_AUTH_TOKEN` even if browser auth is enabled.
 
-After deployment, check all of the following:
+After deployment with token auth configured, check all of the following:
 
 ```bash
 curl -i http://127.0.0.1:8012/health
@@ -101,7 +78,7 @@ curl -i -H 'X-Indexer-Token: replace-me' \
 ```
 
 The first response should be `200` once the media directory and sidecar are
-available. With token auth enabled, the second should be `401` and the third
+available and storage is healthy. With token auth enabled, the second should be `401` and the third
 should be `200`.
 
 ## Face-index table migration and recovery
@@ -186,75 +163,6 @@ server user's ownership and write permission. Keep media, crops, thumbnails,
 and vault trash consistent with the backup: these commands only handle metadata.
 Restart the server to clear blocked namespaces, verify `/health`, and check the
 affected API. Keep the original recovery set until the restored state is accepted.
-
-## Shared sidebar changes
-
-Edit `public/sidebar.html` and `public/auth-dialog.html`, then run
-`bun run sidebar:sync` to update both standalone pages. `bun run sidebar:check`
-fails if the generated sections drift. `public/sidebar.js` owns navigation,
-authentication controls, queue counts, status polling, and polling cleanup.
-
-CI runs the Node/Express HTTP contract under Node 20, 22, and 24. A separate Bun
-job runs the full suite, cross-runtime parity checks, and coverage; browser smoke
-checks exercise badges, authentication controls, status, and navigation on both
-pages.
-
-The browser suite also checks mobile drawers (outside taps and navigation),
-desktop collapse persistence, viewport changes, and real Back/Forward navigation.
-Outage cases intercept status/count requests with HTTP 503 and network failures,
-then verify recovery and retention of the last successful counts. A controlled
-browser clock checks polling across persisted `pagehide`/`pageshow` events,
-including refresh on restoration and prevention of duplicate polling timers.
-
-## Standalone HTTP policy
-
-`lib/serverRoutes.js` defines the standalone health, authentication, vault, and
-sidebar endpoints and the protected API/file mounts for both runtimes. Keep new
-standalone endpoints there. Media and TikTok callbacks remain shared through
-their existing router factories; embedded Express consumers retain those APIs.
-
-`lib/httpTransport.js` owns JSON decoding, the 1 MiB JSON limit, and the common
-result/cookie response contract. JSON bodies must be objects or arrays. Both
-servers return JSON errors for malformed bodies (400), oversized decoded bodies
-(413), and unsupported encoding (415), before route authentication. Compressed
-JSON accepts gzip, deflate, and Brotli; multipart uploads retain Formidable's
-existing streaming path and upload limits. Native request streams, listeners,
-and static file delivery stay in the Express and Bun adapters.
-
-## Incremental duplicate scans
-
-Duplicate scans reuse SHA-256 hashes when a file's size, modification time,
-and change time match the saved signature. Only new or changed content is
-read, and new hashes are compared against the entire current library.
-Exact matching does not decode images or extract video frames.
-
-Hashes are checkpointed after 25 attempted files or two seconds of hashing,
-whichever comes first, and at completion. Restarting an interrupted scan reuses
-checkpointed hashes. A single file must finish hashing before a checkpoint;
-up to the current batch can require reprocessing after an interruption.
-Deleted files are removed from the cache. Files that change during hashing are
-reported as failed and retried on a later scan.
-
-Progress distinguishes cached, newly hashed, and failed files. Results show
-recoverable bytes assuming one copy is kept per exact duplicate group, and
-the selection bar shows the bytes selected for deletion. Legacy caches are
-upgraded once to add size and change-time signatures; older completed reports
-are invalidated and replaced by a new scan. Scans remain user-triggered.
-
-## Import provenance
-
-New uploads and downloads record arrival time separately from the original
-media creation date, plus import method and a shared batch ID. Downloads retain
-the source URL/account; uploads retain the original filename. Profile and
-favorites runs include the batch ID in their history. Metadata refreshes and
-repeat import hooks preserve the original import event.
-
-The first complete filesystem scan establishes a baseline with unknown arrival
-dates for legacy media. Later filesystem additions record first discovery time,
-which is explicitly labeled in media details and is not a claim about when the
-file was copied. Partial or unreadable directory scans do not establish a
-baseline. Import details appear in the lightbox metadata panel on both pages.
-The media-meta discovery-state key persists baseline initialization in SQLite.
 
 ## Reconciliation and operation history
 
