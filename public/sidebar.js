@@ -108,16 +108,27 @@
   async function refreshCounts() {
     try {
       const counts = await fetchJson('/api/sidebar-counts');
+      let total = 0;
       for (const [name, label] of [
         ['unknown', 'unknown people'],
         ['review', 'quality-review items'],
         ['inbox', 'unreviewed Library items'],
       ]) {
+        if (!Number.isFinite(counts[name])) continue;
+        total += counts[name];
+        // The visible #review-count badge is the combined total set below.
+        if (name === 'review') continue;
         const badge = document.getElementById(`${name}-count`);
-        if (!badge || !Number.isFinite(counts[name])) continue;
+        if (!badge) continue;
         badge.textContent = String(counts[name]);
         badge.hidden = counts[name] === 0;
         badge.setAttribute('aria-label', `${counts[name]} ${label}`);
+      }
+      const reviewBadge = document.getElementById('review-count');
+      if (reviewBadge) {
+        reviewBadge.textContent = String(total);
+        reviewBadge.hidden = total === 0;
+        reviewBadge.setAttribute('aria-label', `${total} items to review`);
       }
     } catch {
       /* Keep the last successful count during a transient failure. */
