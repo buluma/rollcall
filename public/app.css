@@ -3337,7 +3337,7 @@ button.tag-chip:hover {
 }
 .control-panel summary,
 .person-actions-menu summary {
-  padding: 10px 18px;
+  padding: 6px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   cursor: pointer;
@@ -3610,9 +3610,9 @@ button.tag-chip:hover {
 /* Library toggles occupy fixed tracks; their content shares a full-width row. */
 .library-options {
   display: grid;
-  grid-template-columns: 150px 130px 170px minmax(0, 1fr);
+  grid-template-columns: repeat(3, max-content) minmax(0, 1fr);
   align-items: start;
-  gap: 12px 10px;
+  gap: 10px 8px;
 }
 .library-options > .control-panel {
   display: contents;
@@ -3635,7 +3635,7 @@ button.tag-chip:hover {
   grid-column: 1 / -1;
   width: 100%;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--card-bg);
@@ -3651,12 +3651,12 @@ button.tag-chip:hover {
   border: 0;
 }
 .library-options .tag-chip {
-  min-height: 32px;
-  padding: 6px 10px;
+  min-height: 24px;
+  padding: 3px 8px;
   font-size: 10px;
 }
 .library-options .tag-list-bar button {
-  min-height: 32px;
+  min-height: 24px;
 }
 @media (max-width: 480px) {
   .library-options {
