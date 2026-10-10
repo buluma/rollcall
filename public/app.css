@@ -602,6 +602,27 @@ button:disabled {
   font-size: 13px;
 }
 
+.maintenance-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.maintenance-dashboard-link {
+  display: inline-block;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--text);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.maintenance-dashboard-link:hover {
+  border-color: var(--accent);
+}
+
 /* Add-media is intentionally a small task-focused dialog, so Library keeps
    its browsing/searching hierarchy rather than permanently carrying three
    import workflows. */
