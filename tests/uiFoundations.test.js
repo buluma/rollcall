@@ -145,8 +145,8 @@ describe('P0 UI foundations', () => {
   test('focus ring meets non-text contrast against the card background', () => {
     const css = fs.readFileSync(path.join(PUBLIC_DIR, 'app.css'), 'utf8');
     // #60a5fa was only 2.54:1 against --card-bg (#fff), below the 3:1
-    // WCAG non-text contrast minimum; #2563eb is 5.17:1.
-    expect(css).toContain('--focus-ring: #2563eb');
+    // WCAG non-text contrast minimum; #dc2626 is 4.83:1.
+    expect(css).toContain('--focus-ring: #dc2626');
   });
 
   test('back-to-top control appears after scrolling and returns smoothly', () => {
