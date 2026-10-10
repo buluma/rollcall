@@ -5,7 +5,7 @@
   --text: #1c1c1e;
   --muted: #6b6b70;
   --border: #dedee2;
-  --accent: #2563eb;
+  --accent: #dc2626;
   /* #f59e0b was only 2.15:1 against --card-bg (white) — fails WCAG AA
        for text (4.5:1) and even the 3:1 non-text minimum. #b45309 is
        5.02:1. See @media (prefers-color-scheme: dark) below for the
@@ -17,7 +17,7 @@
        theme, so it's the wrong token there; this one stays put. */
   --favorite-on-dark: #f59e0b;
   --danger: #dc2626;
-  --focus-ring: #2563eb;
+  --focus-ring: #dc2626;
   --control-size: 40px;
   --card-radius: 10px;
   --media-radius: 8px;
@@ -366,18 +366,27 @@ button {
   padding: 8px 14px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--card-bg);
-  color: var(--text);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
   cursor: pointer;
   font-size: 13px;
 }
 
-button:hover {
-  border-color: var(--accent);
+button:hover:not(:disabled) {
+  filter: brightness(1.1);
 }
-button.danger:hover {
+/* Destructive buttons are outlined, not filled, so they read as distinct
+   from the solid-red default button; they fill in on hover. */
+button.danger {
+  background: var(--card-bg);
   border-color: var(--danger);
   color: var(--danger);
+}
+button.danger:hover:not(:disabled) {
+  background: var(--danger);
+  color: #fff;
+  filter: none;
 }
 button:disabled {
   opacity: 0.5;
@@ -611,16 +620,16 @@ button:disabled {
 .maintenance-dashboard-link {
   display: inline-block;
   padding: 8px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--accent);
   border-radius: 6px;
-  background: var(--card-bg);
-  color: var(--text);
+  background: var(--accent);
+  color: #fff;
   font-size: 13px;
   text-decoration: none;
 }
 
 .maintenance-dashboard-link:hover {
-  border-color: var(--accent);
+  filter: brightness(1.1);
 }
 
 /* Add-media is intentionally a small task-focused dialog, so Library keeps
@@ -1890,7 +1899,7 @@ button.tag-chip:hover {
 }
 
 .lightbox-meta-source {
-  color: var(--accent, #2563eb);
+  color: var(--accent, #dc2626);
   font-size: 12px;
   text-decoration: none;
 }
@@ -3201,15 +3210,11 @@ button.tag-chip:hover {
 }
 .merge-preview-actions button {
   padding: 10px 16px;
-  border: 1px solid #444;
+  border: 1px solid var(--accent);
   border-radius: 8px;
-  background: #252525;
-  color: inherit;
+  background: var(--accent);
+  color: #fff;
   cursor: pointer;
-}
-.merge-preview-actions button:last-child {
-  background: #365de5;
-  border-color: #365de5;
 }
 .merge-preview-actions button:disabled {
   opacity: 0.5;
@@ -3230,6 +3235,11 @@ button.tag-chip:hover {
   border-radius: 8px;
   padding: 10px 14px;
   margin: 4px;
+}
+.maintenance-tools button {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
 }
 .maintenance-tools button:disabled {
   opacity: 0.5;
