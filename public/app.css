@@ -89,6 +89,7 @@
 body {
   margin: 0;
   font-family: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px;
   background: var(--bg);
   color: var(--text);
 }
@@ -135,7 +136,7 @@ header,
 
 h1 {
   margin: 0 0 8px;
-  font-size: 18px;
+  font-size: 16px;
 }
 
 /* person.html's name + face/confidence/media-count line, side by side
@@ -193,7 +194,7 @@ h1 {
   border: none;
   color: var(--muted);
   cursor: pointer;
-  font-size: 15px;
+  font-size: 13px;
   border-radius: 4px;
   min-width: var(--control-size);
   min-height: var(--control-size);
@@ -225,7 +226,7 @@ h1 {
   border-radius: 6px;
   background: var(--bg);
   color: var(--text);
-  font-size: 16px;
+  font-size: 14px;
   min-width: 200px;
 }
 
@@ -249,7 +250,7 @@ h1 a:hover {
 
 .back-link {
   display: inline-block;
-  font-size: 13px;
+  font-size: 11px;
   color: var(--accent);
   text-decoration: none;
 }
@@ -269,7 +270,7 @@ h1 a:hover {
   border-radius: 6px;
   color: var(--muted);
   cursor: pointer;
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1;
   min-width: var(--control-size);
   min-height: var(--control-size);
@@ -294,12 +295,12 @@ h1 a:hover {
   border-radius: 6px;
   background: var(--card-bg);
   color: var(--text);
-  font-size: 13px;
+  font-size: 11px;
   width: 140px;
 }
 
 .status-bar {
-  font-size: 13px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -333,7 +334,7 @@ h1 a:hover {
 }
 
 .tiktok-profile-card .tiktok-profile-bio {
-  font-size: 13px;
+  font-size: 11px;
   color: var(--muted);
   margin: 2px 0 6px;
   white-space: pre-wrap;
@@ -343,7 +344,7 @@ h1 a:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
-  font-size: 13px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -396,7 +397,7 @@ button {
   border-color: var(--accent);
   color: #fff;
   cursor: pointer;
-  font-size: 13px;
+  font-size: 11px;
 }
 
 button:hover:not(:disabled) {
@@ -420,14 +421,14 @@ button:disabled {
 }
 
 .coverage {
-  font-size: 12px;
+  font-size: 10px;
   color: var(--muted);
 }
 
 .vault-summary {
   margin: 4px 0 8px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 10px;
   letter-spacing: 0.01em;
 }
 
@@ -440,7 +441,7 @@ button:disabled {
   border-radius: 999px;
   background: var(--card-bg);
   color: var(--text);
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -485,7 +486,7 @@ button:disabled {
   background: var(--bg);
   color: var(--text);
   font-family: inherit;
-  font-size: 14px;
+  font-size: 12px;
 }
 #download-url,
 #download-profile-username,
@@ -521,11 +522,11 @@ button:disabled {
   background: var(--bg);
   color: var(--text);
   font-family: inherit;
-  font-size: 14px;
+  font-size: 12px;
 }
 
 .download-status {
-  font-size: 12px;
+  font-size: 10px;
   color: var(--muted);
   max-width: 240px;
   overflow: hidden;
@@ -565,7 +566,7 @@ button:disabled {
   border: none;
   padding: 0;
   color: var(--accent);
-  font-size: 12px;
+  font-size: 10px;
   text-decoration: underline;
   cursor: pointer;
 }
@@ -577,7 +578,7 @@ button:disabled {
   background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: 8px;
-  font-size: 12px;
+  font-size: 10px;
   color: var(--muted);
   max-height: 200px;
   overflow-y: auto;
@@ -628,13 +629,13 @@ button:disabled {
 
 .review-header h2 {
   margin: 0 0 4px;
-  font-size: 20px;
+  font-size: 18px;
 }
 
 .review-header p {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 11px;
 }
 
 .maintenance-header-actions {
@@ -650,7 +651,7 @@ button:disabled {
   border-radius: 6px;
   background: var(--accent);
   color: #fff;
-  font-size: 13px;
+  font-size: 11px;
   text-decoration: none;
 }
 
@@ -723,14 +724,14 @@ button:disabled {
 .add-media-section p {
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 11px;
 }
 
 .dialog-close {
   border: none;
   background: none;
   color: var(--muted);
-  font-size: 24px;
+  font-size: 22px;
   line-height: 1;
   padding: 2px 7px;
 }
@@ -778,7 +779,7 @@ button:disabled {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  font-size: 13px;
+  font-size: 11px;
 }
 
 .duplicate-suggestions[hidden] {
@@ -796,7 +797,7 @@ button:disabled {
   padding: 6px 0;
   background: none;
   border: none;
-  font-size: 13px;
+  font-size: 11px;
   color: var(--muted);
   cursor: pointer;
   text-align: left;
@@ -850,14 +851,14 @@ button:disabled {
 .duplicate-suggestion-names {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .duplicate-suggestion-confidence {
-  font-size: 12px;
+  font-size: 10px;
   color: var(--muted);
 }
 
@@ -891,7 +892,7 @@ button:disabled {
   border-radius: 999px;
   width: var(--control-size);
   height: var(--control-size);
-  font-size: 15px;
+  font-size: 13px;
   line-height: 1;
   cursor: pointer;
   color: #fff;
@@ -974,7 +975,7 @@ button:disabled {
 }
 
 .person-meta {
-  font-size: 12px;
+  font-size: 10px;
   color: var(--muted);
   display: flex;
   gap: 10px;
@@ -990,7 +991,7 @@ button:disabled {
   border-radius: 6px;
   color: var(--muted);
   cursor: pointer;
-  font-size: 15px;
+  font-size: 13px;
   line-height: 1;
   min-width: var(--control-size);
   min-height: var(--control-size);
@@ -1056,7 +1057,7 @@ button:disabled {
 }
 
 .section-heading {
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 600;
   margin: 32px 0 12px;
   color: var(--muted);
@@ -1141,7 +1142,7 @@ button:disabled {
 
 .media-date-header {
   grid-column: 1 / -1;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text);
   padding-bottom: 6px;
@@ -1168,7 +1169,7 @@ button:disabled {
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 5px 14px;
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--muted);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
@@ -1263,7 +1264,7 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--text);
   overflow: hidden;
@@ -1300,12 +1301,12 @@ button:disabled {
 }
 
 .media-stats {
-  font-size: 11px;
+  font-size: 9px;
   color: var(--muted);
 }
 
 .media-description {
-  font-size: 11px;
+  font-size: 9px;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1313,7 +1314,7 @@ button:disabled {
 }
 
 .media-date {
-  font-size: 10px;
+  font-size: 9px;
   color: var(--muted);
 }
 
@@ -1338,7 +1339,7 @@ button:disabled {
   color: var(--accent);
   border: none;
   font: inherit;
-  font-size: 10px;
+  font-size: 9px;
   /* TikTok captions can carry absurd keyword-stuffed hashtags (a single
        "word" hundreds of characters long, e.g. #fyppppp...) — with no wrap
        opportunity inside one flex item, that blows out the whole row/card
@@ -1378,7 +1379,7 @@ button.tag-chip:hover {
   border: none;
   color: var(--accent);
   font: inherit;
-  font-size: 10px;
+  font-size: 9px;
   text-decoration: underline;
   cursor: pointer;
   padding: 1px 2px;
@@ -1432,7 +1433,7 @@ button.tag-chip:hover {
   border: none;
   background: var(--danger);
   color: #fff;
-  font-size: 13px;
+  font-size: 11px;
   line-height: 1;
   cursor: pointer;
   display: flex;
@@ -1445,7 +1446,7 @@ button.tag-chip:hover {
 
 .face-move-input {
   width: 100%;
-  font-size: 11px;
+  font-size: 9px;
   padding: 2px 4px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1455,7 +1456,7 @@ button.tag-chip:hover {
 
 .face-unpin-btn {
   width: 100%;
-  font-size: 11px;
+  font-size: 9px;
   padding: 2px 4px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1469,7 +1470,7 @@ button.tag-chip:hover {
 
 .face-cover-btn {
   width: 100%;
-  font-size: 11px;
+  font-size: 9px;
   padding: 2px 4px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1515,7 +1516,7 @@ button.tag-chip:hover {
 
 .bulk-bar-hint {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 10px;
 }
 
 .tag-filter-bar {
@@ -1523,13 +1524,13 @@ button.tag-chip:hover {
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
-  font-size: 13px;
+  font-size: 11px;
   color: var(--muted);
 }
 
 .tag-filter-bar button {
   padding: 2px 10px;
-  font-size: 12px;
+  font-size: 10px;
 }
 
 .media-row,
@@ -1544,7 +1545,7 @@ button.tag-chip:hover {
 .fav-btn {
   background: none;
   border: none;
-  font-size: 18px;
+  font-size: 16px;
   cursor: pointer;
   padding: 0;
   width: var(--control-size);
@@ -1565,7 +1566,7 @@ button.tag-chip:hover {
 
 .filter-btn {
   padding: 4px 12px;
-  font-size: 13px;
+  font-size: 11px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--card-bg);
@@ -1585,7 +1586,7 @@ button.tag-chip:hover {
 
 .media-delete-btn {
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: 9px;
   flex-shrink: 0;
   align-self: flex-end;
 }
@@ -1714,7 +1715,7 @@ button.tag-chip:hover {
   transform: translateY(-50%);
   width: 48px;
   height: 48px;
-  font-size: 28px;
+  font-size: 26px;
 }
 
 .lightbox-nav:hover:not(:disabled) {
@@ -1759,7 +1760,7 @@ button.tag-chip:hover {
   width: auto;
   min-width: 48px;
   padding-inline: 10px;
-  font-size: 12px;
+  font-size: 10px;
 }
 
 .lightbox-action-btn {
@@ -1774,7 +1775,7 @@ button.tag-chip:hover {
   line-height: 1;
   width: 40px;
   height: 40px;
-  font-size: 20px;
+  font-size: 18px;
   text-decoration: none;
 }
 
@@ -1795,11 +1796,11 @@ button.tag-chip:hover {
 }
 
 .lightbox-close {
-  font-size: 26px;
+  font-size: 24px;
 }
 
 .lightbox-fav {
-  font-size: 22px;
+  font-size: 20px;
 }
 
 .lightbox-fav[aria-pressed='true'] {
@@ -1818,7 +1819,7 @@ button.tag-chip:hover {
   transform: translateX(-50%);
   background: rgba(0, 0, 0, 0.5);
   color: #fff;
-  font-size: 12px;
+  font-size: 10px;
   padding: 4px 10px;
   border-radius: 999px;
 }
@@ -1926,7 +1927,7 @@ button.tag-chip:hover {
 
 .lightbox-meta-source {
   color: var(--accent, #dc2626);
-  font-size: 12px;
+  font-size: 10px;
   text-decoration: none;
 }
 
@@ -1937,12 +1938,12 @@ button.tag-chip:hover {
 .lightbox-meta-provenance {
   display: grid;
   gap: 6px;
-  font-size: 12px;
+  font-size: 10px;
   overflow-wrap: anywhere;
 }
 
 .lightbox-meta-heading {
-  font-size: 11px;
+  font-size: 9px;
   font-weight: 600;
   color: #b8b8bd;
   text-transform: uppercase;
@@ -1996,7 +1997,7 @@ button.tag-chip:hover {
   border: none;
   border-bottom: 1px solid var(--border);
   padding: 14px 16px;
-  font-size: 15px;
+  font-size: 13px;
   background: transparent;
   color: var(--text);
 }
@@ -2012,7 +2013,7 @@ button.tag-chip:hover {
 
 .command-palette-section {
   padding: 6px 10px 2px;
-  font-size: 11px;
+  font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
@@ -2030,7 +2031,7 @@ button.tag-chip:hover {
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: 12px;
   text-align: left;
   cursor: pointer;
 }
@@ -2041,7 +2042,7 @@ button.tag-chip:hover {
 
 .command-palette-sublabel {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 10px;
   white-space: nowrap;
 }
 
@@ -2049,7 +2050,7 @@ button.tag-chip:hover {
   padding: 16px;
   text-align: center;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 11px;
 }
 
 /* ── Keyboard shortcuts cheatsheet ("?", see shortcuts-cheatsheet.js) ── */
@@ -2084,7 +2085,7 @@ button.tag-chip:hover {
 
 .shortcuts-cheatsheet-title {
   margin: 0 0 16px;
-  font-size: 17px;
+  font-size: 15px;
 }
 
 .shortcuts-cheatsheet-close {
@@ -2094,7 +2095,7 @@ button.tag-chip:hover {
   background: none;
   border: none;
   color: var(--muted);
-  font-size: 20px;
+  font-size: 18px;
   line-height: 1;
   cursor: pointer;
   padding: 4px;
@@ -2113,7 +2114,7 @@ button.tag-chip:hover {
 }
 
 .shortcuts-section-title {
-  font-size: 11px;
+  font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
@@ -2125,14 +2126,14 @@ button.tag-chip:hover {
   align-items: baseline;
   gap: 12px;
   padding: 4px 0;
-  font-size: 13px;
+  font-size: 11px;
 }
 
 .shortcuts-key {
   flex-shrink: 0;
   min-width: 90px;
   font: inherit;
-  font-size: 12px;
+  font-size: 10px;
   padding: 2px 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -2167,7 +2168,7 @@ button.tag-chip:hover {
   min-height: 56px;
 }
 .sidebar-header h1 {
-  font-size: 15px;
+  font-size: 13px;
   margin: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -2179,7 +2180,7 @@ button.tag-chip:hover {
   background: none;
   border: none;
   cursor: pointer;
-  font-size: 18px;
+  font-size: 16px;
   color: var(--muted);
   border-radius: 4px;
   flex-shrink: 0;
@@ -2204,7 +2205,7 @@ button.tag-chip:hover {
   background: var(--bg);
   color: var(--muted);
   font: inherit;
-  font-size: 12px;
+  font-size: 10px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -2215,7 +2216,7 @@ button.tag-chip:hover {
 .sidebar-search-trigger kbd {
   margin-left: auto;
   font: inherit;
-  font-size: 10px;
+  font-size: 9px;
   padding: 1px 5px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -2238,7 +2239,7 @@ button.tag-chip:hover {
   border-radius: 6px;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent);
-  font-size: 12px;
+  font-size: 10px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2252,7 +2253,7 @@ button.tag-chip:hover {
   border: 1px solid transparent;
   border-radius: 8px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 10px;
 }
 .system-status[open] {
   border-color: var(--border);
@@ -2313,7 +2314,7 @@ button.tag-chip:hover {
   padding: 10px 12px;
   border-radius: 8px;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 12px;
   color: var(--muted);
   transition:
     background 0.15s ease,
@@ -2340,7 +2341,7 @@ button.tag-chip:hover {
   outline-offset: -2px;
 }
 .sidebar-item .sidebar-icon {
-  font-size: 18px;
+  font-size: 16px;
   width: 24px;
   text-align: center;
   flex-shrink: 0;
@@ -2358,7 +2359,7 @@ button.tag-chip:hover {
   stroke: currentColor;
 }
 .sidebar-search-trigger .sidebar-icon {
-  font-size: 14px;
+  font-size: 12px;
   flex-shrink: 0;
 }
 .sidebar-item .sidebar-label {
@@ -2377,7 +2378,7 @@ button.tag-chip:hover {
   border-radius: 999px;
   background: var(--accent);
   color: #fff;
-  font-size: 10px;
+  font-size: 9px;
   line-height: 1;
 }
 .sidebar-count[hidden] {
@@ -2393,7 +2394,7 @@ button.tag-chip:hover {
   gap: 6px;
   padding: 12px;
   border-top: 1px solid var(--border);
-  font-size: 12px;
+  font-size: 10px;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -2404,7 +2405,7 @@ button.tag-chip:hover {
   min-width: 0;
 }
 .sidebar-footer .sidebar-icon {
-  font-size: 16px;
+  font-size: 14px;
   width: 24px;
   text-align: center;
   flex-shrink: 0;
@@ -2421,7 +2422,7 @@ button.tag-chip:hover {
   background: none;
   color: var(--accent);
   font: inherit;
-  font-size: 12px;
+  font-size: 10px;
   text-decoration: underline;
   cursor: pointer;
 }
@@ -2505,7 +2506,7 @@ button.tag-chip:hover {
   border: none;
   background: none;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 12px;
   color: var(--muted);
   border-bottom: 2px solid transparent;
   transition:
@@ -2535,20 +2536,20 @@ button.tag-chip:hover {
 /* ── Duplicates tab ── */
 .dup-scan-status {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 11px;
 }
 .dup-group {
   margin-bottom: 28px;
 }
 .dup-group-heading {
   margin: 0 0 10px;
-  font-size: 15px;
+  font-size: 13px;
 }
 .dup-group-grid {
   margin: 0;
 }
 .dup-similarity {
-  font-size: 11px;
+  font-size: 9px;
   color: var(--muted);
   padding: 2px 12px 0;
 }
@@ -2577,7 +2578,7 @@ button.tag-chip:hover {
   position: absolute;
   top: 6px;
   right: 6px;
-  font-size: 10px;
+  font-size: 9px;
   padding: 2px 6px;
   border-radius: 10px;
   background: var(--border);
@@ -2596,7 +2597,7 @@ button.tag-chip:hover {
   margin-bottom: 8px;
 }
 .following-nickname {
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text);
   overflow: hidden;
@@ -2605,7 +2606,7 @@ button.tag-chip:hover {
   max-width: 100%;
 }
 .following-handle {
-  font-size: 12px;
+  font-size: 10px;
   color: var(--muted);
   text-decoration: none;
   overflow: hidden;
@@ -2618,7 +2619,7 @@ button.tag-chip:hover {
 }
 .following-person-link {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: 10px;
   color: var(--accent);
   text-decoration: none;
 }
@@ -2627,13 +2628,13 @@ button.tag-chip:hover {
 }
 .following-download-btn {
   margin-top: 8px;
-  font-size: 12px;
+  font-size: 10px;
   padding: 4px 10px;
 }
 .following-download-status {
   display: block;
   margin-top: 4px;
-  font-size: 11px;
+  font-size: 9px;
   color: var(--muted);
 }
 .following-download-status.success {
@@ -2676,7 +2677,7 @@ button.tag-chip:hover {
   border-radius: 6px;
   background: var(--card-bg);
   color: var(--text);
-  font-size: 14px;
+  font-size: 12px;
 }
 .favorite-pill {
   padding: 6px 16px;
@@ -2685,7 +2686,7 @@ button.tag-chip:hover {
   background: var(--card-bg);
   color: var(--muted);
   cursor: pointer;
-  font-size: 13px;
+  font-size: 11px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2708,7 +2709,7 @@ button.tag-chip:hover {
   background: var(--card-bg);
   color: var(--muted);
   cursor: pointer;
-  font-size: 13px;
+  font-size: 11px;
   white-space: nowrap;
 }
 .select-toggle:hover {
@@ -2729,11 +2730,11 @@ button.tag-chip:hover {
   padding: 8px 12px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--accent) 8%, transparent);
-  font-size: 13px;
+  font-size: 11px;
 }
 .bulk-bar button {
   padding: 4px 12px;
-  font-size: 12px;
+  font-size: 10px;
   border-radius: 6px;
 }
 
@@ -2772,7 +2773,7 @@ button.tag-chip:hover {
 
 .media-card-meta.is-empty {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 9px;
 }
 
 /* ── Person grid (in sidebar nav context) ── */
@@ -2856,12 +2857,12 @@ button.tag-chip:hover {
 }
 .album-section h2 {
   margin: 0 0 6px;
-  font-size: 18px;
+  font-size: 16px;
 }
 .album-section-intro,
 .smart-album-criteria {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 11px;
 }
 .album-section-intro {
   margin: 0 0 14px;
@@ -2915,23 +2916,23 @@ button.tag-chip:hover {
   flex-direction: column;
   gap: 6px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 11px;
 }
 .smart-album-fields input,
 .smart-album-fields select {
   width: 100%;
   min-width: 0;
-  font-size: 14px;
+  font-size: 12px;
 }
 #smart-album-status {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 11px;
 }
 
 /* ── Overview tab — rolling media player (public/app.js overview*) ── */
 .overview-intro {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 11px;
   margin: 0 0 12px;
 }
 
@@ -3043,7 +3044,7 @@ button.tag-chip:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 28px;
+  font-size: 26px;
   line-height: 1;
 }
 
@@ -3115,7 +3116,7 @@ button.tag-chip:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
+  font-size: 14px;
 }
 .overview-controls button:hover {
   border-color: var(--accent);
@@ -3127,7 +3128,7 @@ button.tag-chip:hover {
 }
 #overview-counter {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 11px;
   min-width: 60px;
   text-align: center;
 }
@@ -3136,7 +3137,7 @@ button.tag-chip:hover {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -3169,7 +3170,7 @@ button.tag-chip:hover {
   border-radius: 8px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
   padding: 10px 12px;
-  font-size: 13px;
+  font-size: 11px;
 }
 .toast span {
   flex: 1;
@@ -3186,7 +3187,7 @@ button.tag-chip:hover {
   border: none;
   color: var(--muted);
   cursor: pointer;
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1;
   padding: 0;
   flex-shrink: 0;
@@ -3300,7 +3301,7 @@ button.tag-chip:hover {
 }
 .workspace-heading h1 {
   margin: 0 0 6px;
-  font-size: 26px;
+  font-size: 24px;
 }
 .workspace-heading p {
   margin: 0;
@@ -3313,7 +3314,7 @@ button.tag-chip:hover {
 .sidebar-group-label {
   margin: 16px 12px 6px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
@@ -3365,7 +3366,7 @@ button.tag-chip:hover {
   flex-wrap: wrap;
   gap: 12px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 11px;
   margin-bottom: 12px;
 }
 .active-filter-summary:has(#library-clear-filters[hidden]) {
@@ -3447,7 +3448,7 @@ button.tag-chip:hover {
     padding-top: 64px;
   }
   .workspace-heading h1 {
-    font-size: 24px;
+    font-size: 22px;
   }
   .library-primary-toolbar {
     align-items: stretch;
@@ -3652,7 +3653,7 @@ button.tag-chip:hover {
 .library-options .tag-chip {
   min-height: 32px;
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: 10px;
 }
 .library-options .tag-list-bar button {
   min-height: 32px;
@@ -3664,7 +3665,7 @@ button.tag-chip:hover {
   }
   .library-options > .control-panel > summary {
     padding: 8px 10px;
-    font-size: 12px;
+    font-size: 10px;
   }
   .library-options > .control-panel-content {
     padding: 12px;
@@ -3710,7 +3711,7 @@ select,
 #tab-favorites .tag-chip {
   min-height: 32px;
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: 10px;
 }
 .maintenance-sections {
   display: grid;
@@ -3751,7 +3752,7 @@ select,
   margin: 0;
 }
 .person-page .sticky-top.is-stuck #person-meta {
-  font-size: 12px;
+  font-size: 10px;
 }
 .person-page .tiktok-profile-card {
   padding: 0 0 18px;
@@ -3759,7 +3760,7 @@ select,
   align-items: flex-start;
 }
 .person-profile-name {
-  font-size: 1.35rem;
+  font-size: 1.225rem;
   font-weight: 650;
   line-height: 1.3;
 }
@@ -3779,7 +3780,7 @@ select,
 }
 .person-confidence-help {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 10px;
   max-width: 560px;
 }
 .person-gallery-controls select {
@@ -3790,7 +3791,7 @@ select,
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: 11px;
   cursor: pointer;
 }
 .person-group-control input {
@@ -3800,7 +3801,7 @@ select,
 }
 #person-gallery-count {
   margin-left: auto;
-  font-size: 12px;
+  font-size: 10px;
 }
 #person-media-grid .media-card {
   padding: 8px;
@@ -3812,7 +3813,7 @@ select,
   gap: 6px;
   padding: 8px 2px 2px;
   min-height: 0;
-  font-size: 12px;
+  font-size: 10px;
   color: var(--muted);
 }
 #person-media-grid .media-card-actions {
@@ -3824,7 +3825,7 @@ select,
   height: 32px;
   min-width: 32px;
   padding: 0;
-  font-size: 21px;
+  font-size: 19px;
 }
 .person-post-stack {
   box-shadow: 3px 3px 0 var(--border);
@@ -3833,7 +3834,7 @@ select,
   width: 100%;
   margin-top: 8px;
   padding: 7px 10px;
-  font-size: 12px;
+  font-size: 10px;
 }
 @media (max-width: 768px) {
   .person-page .sticky-top.is-stuck .title-row {
@@ -3855,6 +3856,6 @@ select,
   color: var(--accent);
 }
 .person-selection-help {
-  font-size: 12px;
+  font-size: 10px;
   color: var(--muted);
 }
