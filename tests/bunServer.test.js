@@ -74,6 +74,7 @@ describe('Bun standalone HTTP contract', () => {
       expect(await (await fetch(`${base}/api/auth/status`)).json()).toEqual({
         configured: true,
         authenticated: false,
+        via: null,
       });
       const login = await fetch(`${base}/api/auth/login`, {
         method: 'POST',

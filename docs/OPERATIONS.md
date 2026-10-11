@@ -42,7 +42,7 @@ After confirming the report and taking a backup, add `--apply` to permanently re
 
 ## Deployment checks
 
-For a remote bind, set `HOST` and configure either `INDEXER_AUTH_TOKEN` or browser password auth (`ROLLCALL_AUTH_PASSWORD_HASH` plus `ROLLCALL_SESSION_SECRET`). The server refuses an unauthenticated non-loopback bind. Protected API and media routes accept a valid token or browser session; session mutations also require CSRF validation. The supplied Compose file requires `INDEXER_AUTH_TOKEN` even if browser auth is enabled.
+For a remote bind, set `HOST` and configure either `INDEXER_AUTH_TOKEN` or browser password auth (`ROLLCALL_AUTH_PASSWORD_HASH` plus `ROLLCALL_SESSION_SECRET`). The server refuses an unauthenticated non-loopback bind. Protected API and media routes accept a valid token or browser session; session mutations also require CSRF validation. When browser password auth is configured, the `indexer_token` cookie is ignored and the UI clears any token stored in the browser; token clients must send `X-Indexer-Token`. The supplied Compose file requires `INDEXER_AUTH_TOKEN` even if browser auth is enabled.
 
 After deployment with token auth configured, check all of the following:
 
