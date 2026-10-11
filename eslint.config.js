@@ -11,6 +11,7 @@ const globals = require('globals');
 const sharedBrowserGlobals = {
   getStoredToken: 'readonly',
   setStoredToken: 'readonly',
+  clearStoredToken: 'readonly',
   fetchJson: 'readonly',
   resyncStoredToken: 'readonly',
   openLightbox: 'readonly',

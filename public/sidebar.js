@@ -1,4 +1,4 @@
-/* global getCookieValue, fetchJson, getStoredToken, updateSidebarJobsIndicator, resyncStoredToken, refreshStorageStats, wireSidebarToggle, closeMobileSidebarDrawer */
+/* global getCookieValue, fetchJson, getStoredToken, clearStoredToken, updateSidebarJobsIndicator, resyncStoredToken, refreshStorageStats, wireSidebarToggle, closeMobileSidebarDrawer */
 'use strict';
 
 // Shared by every standalone page. Page-specific data loading stays in app.js/person.js.
@@ -13,6 +13,7 @@
   let authDialogPromise = null;
   let browserAuthConfigured = false;
   let browserAuthenticated = false;
+  let authVia = null;
 
   function setAuthActionLabel(label) {
     const labelEl = authActionBtn?.querySelector('.sidebar-label');
@@ -21,13 +22,30 @@
 
   async function fetchAuthStatus() {
     if (!authActionBtn) return { configured: false, authenticated: false };
-    const response = await fetch('/api/auth/status', { credentials: 'same-origin' });
+    // Send the stored token too, so the status reflects what fetchJson() actually
+    // authenticates with rather than only the password session.
+    const token = getStoredToken();
+    const response = await fetch('/api/auth/status', {
+      credentials: 'same-origin',
+      headers: token ? { 'X-Indexer-Token': token } : {},
+    });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const status = await response.json();
+    // With browser password auth on, the session is the browser's only credential:
+    // drop any token left from before it was configured, then re-check without it.
+    if (status.configured === true && token) {
+      clearStoredToken();
+      return fetchAuthStatus();
+    }
     browserAuthConfigured = status.configured === true;
     browserAuthenticated = status.authenticated === true;
-    authActionBtn.hidden = !browserAuthConfigured;
-    setAuthActionLabel(browserAuthenticated ? 'Sign out' : 'Sign in');
+    authVia = status.via || null;
+    authActionBtn.hidden = !browserAuthConfigured && authVia !== 'token';
+    authActionBtn.title =
+      authVia === 'token' ? 'Signed in with the API token stored in this browser' : '';
+    setAuthActionLabel(
+      authVia === 'token' ? 'Forget token' : browserAuthenticated ? 'Sign out' : 'Sign in',
+    );
     return status;
   }
 
@@ -88,6 +106,11 @@
       const status = await fetchAuthStatus();
       if (!status.authenticated) {
         await showAuthDialog();
+        return;
+      }
+      if (status.via === 'token') {
+        clearStoredToken();
+        window.location.reload();
         return;
       }
       const csrf = getCookieValue('rollcall_csrf');

@@ -151,6 +151,15 @@ function makeFixture() {
   return { root, mediaDir, dataDir };
 }
 
+// Browsers authenticate with the password session; with password auth configured
+// the server ignores a token stored in the browser.
+async function signIn(context, baseUrl) {
+  const response = await context.request.post(`${baseUrl}/api/auth/login`, {
+    data: { password: 'fixture-password' },
+  });
+  assert.strictEqual(response.ok(), true, 'fixture password should sign in');
+}
+
 function startServer(fixture, port) {
   const child = spawn(process.execPath, ['server.js'], {
     cwd: ROOT_DIR,
@@ -207,10 +216,7 @@ async function run() {
 
     browser = await chromium.launch({ headless: true });
     const context = await browser.newContext();
-    await context.addInitScript(
-      (token) => globalThis.localStorage.setItem('indexerToken', token),
-      AUTH_TOKEN,
-    );
+    await signIn(context, baseUrl);
     const page = await context.newPage();
 
     await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
@@ -222,6 +228,8 @@ async function run() {
 
     const sidebarLabels = await page.locator('.sidebar-nav .sidebar-label').allTextContents();
     async function assertSidebar() {
+      await signIn(context, baseUrl);
+      await page.reload({ waitUntil: 'networkidle' });
       await page.waitForFunction(
         () => document.getElementById('unknown-count').textContent === '1',
       );
@@ -230,12 +238,18 @@ async function run() {
         () => document.getElementById('system-status-details').dataset.state !== 'loading',
       );
       assert.strictEqual(await page.locator('#auth-action-btn').isVisible(), true);
+      await page.waitForFunction(
+        () => document.getElementById('auth-action-btn').textContent.trim() === 'Sign out',
+      );
       await page.locator('#auth-action-btn').click();
+      await page.waitForFunction(
+        () => document.getElementById('auth-action-btn').textContent.trim() === 'Sign in',
+      );
       await page.locator('#auth-dialog').waitFor({ state: 'visible' });
-      assert.strictEqual(await page.locator('#auth-dialog').isVisible(), true);
       await page.locator('#auth-cancel-btn').click();
-      assert.strictEqual(await page.locator('#auth-dialog').isVisible(), false);
-      await page.locator('#auth-action-btn').click();
+      // Signed-out data requests can reopen the dialog right away, which would
+      // block a real click on the sidebar button, so trigger it from the page.
+      await page.evaluate(() => document.getElementById('auth-action-btn').click());
       await page.locator('#auth-dialog').waitFor({ state: 'visible' });
       await page.locator('#auth-password').fill('fixture-password');
       await page.locator('#auth-login-btn').click();
@@ -243,10 +257,6 @@ async function run() {
         () => document.getElementById('auth-action-btn').textContent.trim() === 'Sign out',
       );
       assert.strictEqual(await page.locator('#auth-dialog').isVisible(), false);
-      await page.locator('#auth-action-btn').click();
-      await page.waitForFunction(
-        () => document.getElementById('auth-action-btn').textContent.trim() === 'Sign in',
-      );
       await page.waitForFunction(
         () => document.getElementById('unknown-count').textContent === '1',
       );
@@ -281,10 +291,7 @@ async function run() {
 
     await context.close();
     const freshContext = await browser.newContext();
-    await freshContext.addInitScript(
-      (token) => globalThis.localStorage.setItem('indexerToken', token),
-      AUTH_TOKEN,
-    );
+    await signIn(freshContext, baseUrl);
     const freshPage = await freshContext.newPage();
     await freshPage.goto(`${baseUrl}/person.html?id=p1`, { waitUntil: 'networkidle' });
     assert.strictEqual(
@@ -295,10 +302,7 @@ async function run() {
     await freshContext.close();
 
     const inboxContext = await browser.newContext();
-    await inboxContext.addInitScript(
-      (token) => globalThis.localStorage.setItem('indexerToken', token),
-      AUTH_TOKEN,
-    );
+    await signIn(inboxContext, baseUrl);
     const inboxPage = await inboxContext.newPage();
     await inboxPage.goto(`${baseUrl}/?tab=inbox`, { waitUntil: 'networkidle' });
     await inboxPage.locator('#inbox-grid .media-card').first().waitFor();
@@ -322,13 +326,10 @@ async function run() {
     assert.strictEqual(await inboxPage.locator('#inbox-filter').inputValue(), 'reviewed');
     await inboxContext.close();
 
-    await runSidebarScenarios(browser, baseUrl, AUTH_TOKEN);
+    await runSidebarScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
 
     const reviewContext = await browser.newContext();
-    await reviewContext.addInitScript(
-      (token) => globalThis.localStorage.setItem('indexerToken', token),
-      AUTH_TOKEN,
-    );
+    await signIn(reviewContext, baseUrl);
     const reviewPage = await reviewContext.newPage();
     await reviewPage.goto(`${baseUrl}/?tab=review`, { waitUntil: 'networkidle' });
     await reviewPage.locator('#review-unknown-grid .review-person-action').waitFor();

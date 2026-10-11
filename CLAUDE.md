@@ -64,7 +64,8 @@ The standalone server accepts `INDEXER_AUTH_TOKEN` or browser password auth
 (`ROLLCALL_AUTH_PASSWORD_HASH` plus `ROLLCALL_SESSION_SECRET`). A non-loopback
 bind requires at least one of these. Browser sessions use HttpOnly cookies;
 state-changing session requests require CSRF validation. Token clients use
-`X-Indexer-Token`; media requests can use the same-origin `indexer_token` cookie.
+`X-Indexer-Token`; in token-only mode media requests can use the same-origin `indexer_token`
+cookie, which is ignored once browser password auth is configured (the UI then clears any stored token).
 An optional independent Vault password adds a separate gate for vault items.
 Shared policy lives in `lib/httpAuth.js` and `lib/serverRoutes.js`.
 The supplied Compose file additionally requires a token through interpolation.

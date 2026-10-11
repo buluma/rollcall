@@ -1,5 +1,5 @@
 'use strict';
-/* global document, window, localStorage, PageTransitionEvent */
+/* global document, window, PageTransitionEvent */
 
 const assert = require('node:assert/strict');
 const pages = ['/', '/person.html?id=p1'];
@@ -42,10 +42,10 @@ async function collapsed(page, expected) {
   );
 }
 
-async function runSidebarScenarios(browser, baseUrl, token) {
+async function runSidebarScenarios(browser, signIn, baseUrl) {
   async function context(options = {}) {
     const result = await browser.newContext({ viewport: { width: 1280, height: 900 }, ...options });
-    await result.addInitScript((value) => localStorage.setItem('indexerToken', value), token);
+    await signIn(result);
     return result;
   }
 

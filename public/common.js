@@ -1,5 +1,5 @@
 'use strict';
-/* exported getStoredToken, setStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, formatBytes, refreshStorageStats, buildMediaThumbEl, buildMediaCard, gridThumbUrl, isTypingTarget, showToast, updateSidebarJobsIndicator, closeMobileSidebarDrawer, readBrowseContext, writeBrowseContext, renderGridSkeleton, clearGridSkeleton, partitionBatchDeleteResult */
+/* exported getStoredToken, setStoredToken, clearStoredToken, fetchJson, resyncStoredToken, formatCount, formatDate, renderMediaCardMeta, extractHashtags, wireHoverPlay, wireSidebarToggle, formatBytes, refreshStorageStats, buildMediaThumbEl, buildMediaCard, gridThumbUrl, isTypingTarget, showToast, updateSidebarJobsIndicator, closeMobileSidebarDrawer, readBrowseContext, writeBrowseContext, renderGridSkeleton, clearGridSkeleton, partitionBatchDeleteResult */
 
 // Shared auth/fetch helpers used by both app.js (persons/media grid) and
 // person.js (single-person detail page) — kept in one place so the token
@@ -46,6 +46,17 @@ function setStoredToken(token) {
   } catch {
     // ignore — img/video previews just won't authenticate
   }
+}
+
+// Drops both copies of the token: the localStorage value fetchJson() sends and
+// the cookie that authenticates <img>/<video> requests.
+function clearStoredToken() {
+  try {
+    localStorage.removeItem('indexerToken');
+  } catch {
+    // ignore — the cookie below is still cleared
+  }
+  document.cookie = 'indexer_token=; path=/; SameSite=Strict; Max-Age=0';
 }
 
 async function fetchJson(url, options = {}, retrying = false) {

@@ -123,6 +123,69 @@ describe('standalone server', () => {
     ).toBe(200);
   });
 
+  it('reports how a caller is authenticated, including token auth', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    const { hashPassword } = require('../lib/auth');
+    process.env.ROLLCALL_AUTH_PASSWORD_HASH = hashPassword('correct horse');
+    process.env.ROLLCALL_SESSION_SECRET = 'test-session-secret-that-is-long-enough';
+    process.env.INDEXER_AUTH_TOKEN = 'status-test-token';
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const app = createApp();
+
+    await expect(await request(app).get('/api/auth/status')).toMatchObject({
+      body: { configured: true, authenticated: false, via: null },
+    });
+    await expect(
+      await request(app).get('/api/auth/status').set('X-Indexer-Token', 'status-test-token'),
+    ).toMatchObject({ body: { configured: true, authenticated: true, via: 'token' } });
+    // Password auth is configured, so a token cookie must not authenticate a browser.
+    await expect(
+      await request(app).get('/api/auth/status').set('Cookie', 'indexer_token=status-test-token'),
+    ).toMatchObject({ body: { authenticated: false, via: null } });
+    expect(
+      (
+        await request(app)
+          .get('/api/media/persons')
+          .set('Cookie', 'indexer_token=status-test-token')
+      ).status,
+    ).toBe(401);
+    expect(
+      (await request(app).get('/api/media/persons').set('X-Indexer-Token', 'status-test-token'))
+        .status,
+    ).toBe(200);
+    await expect(
+      await request(app).get('/api/auth/status').set('X-Indexer-Token', 'wrong'),
+    ).toMatchObject({ body: { authenticated: false, via: null } });
+
+    const agent = request.agent(app);
+    await agent.post('/api/auth/login').send({ password: 'correct horse' });
+    await expect(await agent.get('/api/auth/status')).toMatchObject({
+      body: { authenticated: true, via: 'session' },
+    });
+  });
+
+  it('still accepts the token cookie when browser password auth is not configured', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    process.env.INDEXER_AUTH_TOKEN = 'cookie-test-token';
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const app = createApp();
+
+    expect(
+      (
+        await request(app)
+          .get('/api/media/persons')
+          .set('Cookie', 'indexer_token=cookie-test-token')
+      ).status,
+    ).toBe(200);
+    await expect(
+      await request(app).get('/api/auth/status').set('Cookie', 'indexer_token=cookie-test-token'),
+    ).toMatchObject({ body: { configured: false, authenticated: true, via: 'token' } });
+  });
+
   it('uploads browser media into the media dir', async () => {
     waitForBackgroundIndex = true;
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
