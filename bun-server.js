@@ -23,6 +23,8 @@ const MEDIA_DIR = process.env.ROLLCALL_MEDIA_DIR || null;
 const httpAuth = createHttpAuth();
 const AUTH_TOKEN = httpAuth.token;
 const AUTH_CONFIGURED = httpAuth.configured;
+// Bun's own default, set explicitly so the handler can restore it below.
+const IDLE_TIMEOUT_SECONDS = 10;
 function createHandler() {
   const core = createServerRoutes({
     routerFactory: createBunRouter,
@@ -45,6 +47,11 @@ function createHandler() {
   }));
   return async (request, server) => {
     const start = performance.now();
+    // Long routes (/tiktok/download-favorites, /refresh-meta) write nothing
+    // until they finish, and Bun closes a bodyless request that stays silent
+    // past idleTimeout. Lift the limit while the handler runs and restore it
+    // before responding, so idle keep-alive connections are still reaped.
+    server.timeout(request, 0);
     let response;
     try {
       const pathname = new URL(request.url).pathname;
@@ -89,6 +96,7 @@ function createHandler() {
     logger.info(
       `${request.method} ${new URL(request.url).pathname} ${response.status} ${(performance.now() - start).toFixed(1)}ms`,
     );
+    server.timeout(request, IDLE_TIMEOUT_SECONDS);
     return response;
   };
 }
@@ -103,6 +111,7 @@ function start() {
     // Multipart is streamed into Formidable and retains its 50-file / 1-GiB
     // per-file limits. JSON has a separate 1-MiB limit in readJson().
     maxRequestBodySize: 50 * 1024 * 1024 * 1024,
+    idleTimeout: IDLE_TIMEOUT_SECONDS,
     fetch: createHandler(),
   });
   logger.info(`Rollcall standalone server listening on ${HOST}:${server.port} (Bun)`);

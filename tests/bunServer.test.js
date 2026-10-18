@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
+const http = require('node:http');
 const { spawn } = require('node:child_process');
 
 // This fixed-salt fixture was encoded with Node's scryptSync. It contains no
@@ -150,6 +151,51 @@ describe('Bun standalone HTTP contract', () => {
       expect(fs.readdirSync(media)).toHaveLength(1);
     } finally {
       child.kill('SIGTERM');
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }, 30000);
+
+  // Bun.serve's default 10s idleTimeout closed bodyless requests whose handler
+  // stayed silent that long (the daily /tiktok/download-favorites cron got an
+  // empty reply while the run itself finished). A stub TikTok origin that
+  // answers after 12s keeps a real route busy past that default.
+  test('keeps a slow bodyless request open past the default idle timeout', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-bun-idle-'));
+    const slowOrigin = http.createServer((req, res) => {
+      setTimeout(() => {
+        res.statusCode = 404;
+        res.end();
+      }, 12000);
+    });
+    await new Promise((resolve) => slowOrigin.listen(0, '127.0.0.1', resolve));
+    const port = await freePort();
+    const base = `http://127.0.0.1:${port}`;
+    const child = spawn('bun', ['server.js'], {
+      cwd: path.join(__dirname, '..'),
+      env: {
+        ...process.env,
+        HOST: '127.0.0.1',
+        PORT: String(port),
+        ROLLCALL_DATA_DIR: root,
+        ROLLCALL_SIDECAR_URL: 'http://127.0.0.1:9',
+        INDEXER_AUTH_TOKEN: 'bun-idle-token',
+        TIKTOK_WEB_BASE_URL: `http://127.0.0.1:${slowOrigin.address().port}`,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const output = [];
+    child.stdout.on('data', (chunk) => output.push(chunk.toString()));
+    child.stderr.on('data', (chunk) => output.push(chunk.toString()));
+    try {
+      await waitFor(base, child, output);
+      const response = await fetch(`${base}/tiktok/profile-summary/someone`, {
+        headers: { 'X-Indexer-Token': 'bun-idle-token' },
+      });
+      expect(response.status).toBe(404);
+      expect((await response.json()).error).toBe('user_not_found');
+    } finally {
+      child.kill('SIGTERM');
+      slowOrigin.close();
       fs.rmSync(root, { recursive: true, force: true });
     }
   }, 30000);
