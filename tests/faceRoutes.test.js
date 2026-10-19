@@ -658,9 +658,36 @@ describe('GET /api/media/tags', () => {
     const res = await request(app).get('/api/media/tags');
     expect(res.status).toBe(200);
     expect(res.body.tags).toEqual([
-      { tag: '#beach', count: 2 },
-      { tag: '#sun', count: 1 },
+      { tag: '#beach', count: 2, generic: false, coverUrl: '/media-files/a.jpg' },
+      { tag: '#sun', count: 1, generic: false, coverUrl: '/media-files/a.jpg' },
     ]);
+  });
+
+  test('leaves vaulted files out of counts and covers', async () => {
+    const vaultStore = require('../lib/vaultStore');
+    const decorate = jest
+      .spyOn(vaultStore, 'decorate')
+      .mockImplementation((files) =>
+        files.map((file) =>
+          file.url === '/media-files/secret.jpg' ? { ...file, vaultId: 'v1' } : file,
+        ),
+      );
+    try {
+      const app = buildApp(jest.fn(), {
+        mediaDataDir: tmpDir,
+        scanMediaDir: (dir, base, out) => {
+          out.push({ url: '/media-files/secret.jpg', description: '#beach #hidden' });
+          out.push({ url: '/media-files/b.jpg', description: '#beach' });
+        },
+      });
+      const res = await request(app).get('/api/media/tags');
+      expect(res.status).toBe(200);
+      expect(res.body.tags).toEqual([
+        { tag: '#beach', count: 1, generic: false, coverUrl: '/media-files/b.jpg' },
+      ]);
+    } finally {
+      decorate.mockRestore();
+    }
   });
 });
 
@@ -686,6 +713,24 @@ describe('GET /api/media/media-list ?tag= filter', () => {
     expect(res.status).toBe(200);
     expect(res.body.total).toBe(1);
     expect(res.body.files.map((f) => f.url)).toEqual(['/media-files/a.jpg']);
+  });
+
+  test('matches spelling variants merged into the same album', async () => {
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => {
+        out.push({ url: '/media-files/a.jpg', description: '#fyppppp' });
+        out.push({ url: '/media-files/b.jpg', description: '#fypシ' });
+        out.push({ url: '/media-files/c.jpg', description: '#fy' });
+      },
+    });
+
+    const res = await request(app).get('/api/media/media-list?tag=' + encodeURIComponent('#fyp'));
+    expect(res.status).toBe(200);
+    expect(res.body.files.map((f) => f.url).sort()).toEqual([
+      '/media-files/a.jpg',
+      '/media-files/b.jpg',
+    ]);
   });
 
   test('400s when tag is repeated as an array', async () => {

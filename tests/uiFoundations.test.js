@@ -245,6 +245,42 @@ describe('P0 UI foundations', () => {
     expect(findDescendantByClass(tagsOnly, 'media-tags').children.length).toBe(2);
   });
 
+  test('hashtag albums show covers and tuck generic tags into a collapsed group', async () => {
+    const tags = [
+      { tag: '#OOTD', count: 5, generic: false, coverUrl: '/media-files/ootd.jpg' },
+      { tag: '#fyp', count: 9, generic: true, coverUrl: '/media-files/fyp.jpg' },
+      { tag: '#viral', count: 3, generic: true },
+    ];
+    const { sandbox, elements } = buildDomSandbox('index.html', {
+      fetch: (url) =>
+        url === '/api/media/tags'
+          ? Promise.resolve({ ok: true, status: 200, json: async () => ({ tags }) })
+          : successfulFetch(url),
+    });
+    loadScripts(
+      sandbox,
+      'common.js',
+      'lightbox.js',
+      'app.js',
+      'photos-tab.js',
+      'overview-tab.js',
+      'albums-tab.js',
+    );
+    await sandbox.loadAlbums();
+
+    const main = elements['albums-grid'].children;
+    expect(main.map((card) => card.title)).toEqual(['#OOTD']);
+    const cover = findDescendantByClass(main[0], 'album-cover');
+    expect(cover.src).toBe('/api/media/thumb/ootd.jpg');
+
+    expect(elements['generic-albums'].hidden).toBe(false);
+    expect(elements['generic-albums'].open).toBeFalsy();
+    expect(elements['generic-albums-summary'].textContent).toBe('Generic tags (2)');
+    const generic = elements['generic-albums-grid'].children;
+    expect(generic.map((card) => card.title)).toEqual(['#fyp', '#viral']);
+    expect(findDescendantByClass(generic[1], 'album-cover')).toBeNull();
+  });
+
   test('person card shows no similarity for a single face', () => {
     const { sandbox } = buildDomSandbox('index.html', { fetch: successfulFetch });
     loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
