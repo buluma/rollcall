@@ -1591,11 +1591,7 @@ function switchTab(tab) {
   saveBrowseState();
   // Keep the address bar on the visible tab so refresh, bookmarks and copied
   // links land here. Replaced, not pushed: tab switches aren't page loads.
-  window.history?.replaceState?.(
-    null,
-    '',
-    tab === 'people' ? '/' : `/?tab=${encodeURIComponent(tab)}`,
-  );
+  window.history?.replaceState?.(null, '', `/?tab=${encodeURIComponent(tab)}`);
   sidebarItems.forEach((item) => {
     const isActive = item.dataset.tab === tab || (tab === 'inbox' && item.dataset.tab === 'review');
     item.classList.toggle('active', isActive);

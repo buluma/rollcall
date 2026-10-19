@@ -133,7 +133,7 @@ describe('P0 UI foundations', () => {
     await sandbox.switchTab('overview');
     expect(replaceState).toHaveBeenLastCalledWith(null, '', '/?tab=overview');
     await sandbox.switchTab('people');
-    expect(replaceState).toHaveBeenLastCalledWith(null, '', '/');
+    expect(replaceState).toHaveBeenLastCalledWith(null, '', '/?tab=people');
   });
 
   test('Overview play control exposes paused and playing states', async () => {
