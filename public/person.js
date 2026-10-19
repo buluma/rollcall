@@ -1157,7 +1157,9 @@ async function loadPerson() {
     downloadProfileBtn.hidden = !handle;
     setPersonFavoriteState(Boolean(person.favorite));
     const confidence =
-      typeof person.confidence === 'number' ? `${Math.round(person.confidence * 100)}%` : '—';
+      typeof person.confidence === 'number' && person.count > 1
+        ? `${Math.round(person.confidence * 100)}%`
+        : '—';
     metaEl.textContent =
       `${person.count} detected face${person.count === 1 ? '' : 's'} · face similarity ${confidence} · ` +
       `${person.total} media file${person.total === 1 ? '' : 's'}` +

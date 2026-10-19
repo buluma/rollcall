@@ -415,8 +415,24 @@ button.danger:hover:not(:disabled) {
   color: #fff;
   filter: none;
 }
+/* Secondary actions sit beside a primary one without competing with it:
+   one solid-red button per view, everything else outlined. */
+button.secondary {
+  background: var(--card-bg);
+  border-color: var(--border);
+  color: var(--text);
+}
+button.secondary:hover:not(:disabled) {
+  border-color: var(--accent);
+  filter: none;
+}
+/* Neutral rather than a faded red, so a disabled primary can't be misread
+   as an enabled secondary. */
 button:disabled {
-  opacity: 0.5;
+  background: var(--card-bg);
+  border-color: var(--border);
+  color: var(--muted);
+  opacity: 0.6;
   cursor: default;
 }
 
@@ -543,6 +559,27 @@ button:disabled {
 .maintenance-error {
   color: var(--danger);
 }
+/* Same card treatment as the .maintenance-tools sections above it. */
+#maintenance-jobs {
+  padding: 12px 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+#maintenance-jobs .duplicate-suggestion-row {
+  flex-wrap: wrap;
+}
+.maintenance-error-list {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 10px;
+}
+.maintenance-error-list summary {
+  cursor: pointer;
+}
+.maintenance-error-list ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
 
 /* Determinate progress for "Download profile" — polled from GET
    /tiktok/download-profile/status while the request that triggered it is
@@ -647,16 +684,16 @@ button:disabled {
 .maintenance-dashboard-link {
   display: inline-block;
   padding: 8px 14px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--card-bg);
+  color: var(--text);
   font-size: 11px;
   text-decoration: none;
 }
 
 .maintenance-dashboard-link:hover {
-  filter: brightness(1.1);
+  border-color: var(--accent);
 }
 
 /* Add-media is intentionally a small task-focused dialog, so Library keeps
@@ -1608,7 +1645,6 @@ button.tag-chip:hover {
 .review-person-action {
   align-self: flex-end;
   margin: 0 10px 10px;
-  color: var(--accent);
 }
 
 .review-bulk-actions {
@@ -3263,13 +3299,10 @@ button.tag-chip:hover {
   padding: 10px 14px;
   margin: 4px;
 }
-.maintenance-tools button {
+.maintenance-tools button:not(:disabled) {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
-}
-.maintenance-tools button:disabled {
-  opacity: 0.5;
 }
 #reconcile-report {
   overflow-wrap: anywhere;
@@ -3378,10 +3411,16 @@ button.tag-chip:hover {
   gap: 8px;
   margin-top: 16px;
 }
-.review-subnav button[aria-pressed='true'] {
-  color: var(--accent);
-  border-color: var(--accent);
+/* Segmented control: the current queue is the filled one. */
+.review-subnav button {
   background: var(--card-bg);
+  border-color: var(--border);
+  color: var(--text);
+}
+.review-subnav button[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
 }
 #tab-review[data-queue='unknown'] #duplicate-suggestions,
 #tab-review[data-queue='matches'] #review-person-filter,
@@ -3486,7 +3525,9 @@ button.tag-chip:hover {
 .people-toolbar .people-filters {
   margin-left: 0;
 }
-.people-toolbar > input {
+/* #search's own 320px cap would leave a gap inside the 560px grid column
+   below, stranding the Filters button away from the field. */
+.people-toolbar > #search {
   flex: 1;
   max-width: 560px;
 }
@@ -3830,11 +3871,16 @@ select,
 .person-post-stack {
   box-shadow: 3px 3px 0 var(--border);
 }
+/* Outlined, not solid: one per post card, so a filled red bar would
+   outshout the media itself. */
 .person-stack-toggle {
   width: 100%;
   margin-top: 8px;
   padding: 7px 10px;
   font-size: 10px;
+  background: var(--card-bg);
+  border-color: var(--border);
+  color: var(--text);
 }
 @media (max-width: 768px) {
   .person-page .sticky-top.is-stuck .title-row {

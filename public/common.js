@@ -324,10 +324,16 @@ function renderMediaCardMeta(file, onTagClick) {
     frag.appendChild(row);
   }
 
-  if (file.description) {
+  // Hashtags render as chips below, so the visible caption drops them
+  // rather than printing each tag twice; the tooltip keeps the original.
+  const caption = (file.description || '')
+    .replace(/#[\p{L}\p{N}_]+/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (caption) {
     const desc = document.createElement('div');
     desc.className = 'media-description';
-    desc.textContent = file.description;
+    desc.textContent = caption;
     desc.title = file.description;
     frag.appendChild(desc);
   }

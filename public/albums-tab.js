@@ -84,6 +84,7 @@ function renderSmartAlbum(collection, count) {
   });
   const edit = document.createElement('button');
   edit.type = 'button';
+  edit.className = 'secondary';
   edit.textContent = 'Edit';
   edit.addEventListener('click', () => editAlbum(collection));
   const remove = document.createElement('button');
