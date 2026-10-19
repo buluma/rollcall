@@ -2,11 +2,14 @@
 
 /* global albumSearchInput, albumsGrid, albumsEmptyState */
 /* global savedCollections: writable */
-/* global fetchJson, renderSavedCollections, savedCollectionSelect, applySavedCollection */
+/* global fetchJson, gridThumbUrl, renderSavedCollections, savedCollectionSelect, applySavedCollection */
 /* global setTagFilterTo, switchTab, showToast */
 /* exported loadAlbums */
 
 const smartGrid = document.getElementById('smart-albums-grid');
+const genericAlbums = document.getElementById('generic-albums');
+const genericAlbumsSummary = document.getElementById('generic-albums-summary');
+const genericAlbumsGrid = document.getElementById('generic-albums-grid');
 const smartEmpty = document.getElementById('smart-albums-empty');
 const smartForm = document.getElementById('smart-album-form');
 const smartName = document.getElementById('smart-album-name');
@@ -119,6 +122,8 @@ async function loadAlbums() {
   if (requestId !== albumRequestId) return;
   smartGrid.replaceChildren();
   albumsGrid.replaceChildren();
+  genericAlbumsGrid.replaceChildren();
+  genericAlbums.hidden = true;
   if (collectionsResult.status === 'fulfilled') {
     const data = collectionsResult.value;
     savedCollections = data.collections || [];
@@ -144,22 +149,41 @@ async function loadAlbums() {
   );
   albumsEmptyState.hidden = tags.length > 0;
   albumsEmptyState.textContent = term ? 'No matching hashtags.' : 'No hashtag albums yet.';
-  for (const { tag, count } of tags) {
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'album-card';
-    card.title = tag;
-    const title = document.createElement('h3');
-    title.textContent = tag;
-    const total = document.createElement('p');
-    total.textContent = `${count} item${count === 1 ? '' : 's'}`;
-    card.append(title, total);
-    card.addEventListener('click', () => {
-      switchTab('photos');
-      setTagFilterTo(tag);
-    });
-    albumsGrid.appendChild(card);
+  // Generic tags (#fyp, #viral, …; see lib/hashtags.js) say nothing about
+  // the media, so they go in a collapsed group below the real albums.
+  const generic = tags.filter((item) => item.generic);
+  for (const item of tags) {
+    (item.generic ? genericAlbumsGrid : albumsGrid).appendChild(renderTagAlbum(item));
   }
+  genericAlbums.hidden = generic.length === 0;
+  // A search that only matches generic tags shouldn't look empty.
+  if (term) genericAlbums.open = true;
+  genericAlbumsSummary.textContent = `Generic tags (${generic.length})`;
+}
+
+function renderTagAlbum({ tag, count, coverUrl }) {
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'album-card';
+  card.title = tag;
+  if (coverUrl) {
+    const cover = document.createElement('img');
+    cover.className = 'album-cover';
+    cover.src = gridThumbUrl(coverUrl);
+    cover.alt = '';
+    cover.loading = 'lazy';
+    card.appendChild(cover);
+  }
+  const title = document.createElement('h3');
+  title.textContent = tag;
+  const total = document.createElement('p');
+  total.textContent = `${count} item${count === 1 ? '' : 's'}`;
+  card.append(title, total);
+  card.addEventListener('click', () => {
+    switchTab('photos');
+    setTagFilterTo(tag);
+  });
+  return card;
 }
 
 document.getElementById('smart-album-new').addEventListener('click', () => editAlbum(null));

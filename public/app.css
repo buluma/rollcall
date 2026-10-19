@@ -2888,6 +2888,26 @@ button.tag-chip:hover {
 .album-card:hover {
   border-color: var(--accent);
 }
+/* Cover bleeds to the card edges; the card's own padding frames the text. */
+.album-cover {
+  display: block;
+  width: calc(100% + 32px);
+  aspect-ratio: 16 / 9;
+  margin: -16px -16px 12px;
+  object-fit: cover;
+  background: var(--border);
+}
+.generic-albums {
+  margin-top: 20px;
+}
+.generic-albums > summary {
+  margin-bottom: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.generic-albums[hidden] {
+  display: none;
+}
 .album-section {
   margin-bottom: 28px;
 }
