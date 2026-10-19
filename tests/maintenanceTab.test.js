@@ -75,4 +75,56 @@ describe('maintenance status', () => {
     expect(rows[2]).toMatchObject({ detail: 'Status unavailable: HTTP 404', isError: true });
     expect(rows[3].isError).toBe(true);
   });
+
+  it('collapses a multi-account download error into a countable list', async () => {
+    const { sandbox, elements } = buildDomSandbox('index.html', {
+      fetch: (url) =>
+        respond(
+          url === '/tiktok/download-history'
+            ? {
+                runs: [
+                  {
+                    trigger: 'favorites',
+                    ok: false,
+                    downloaded: 33,
+                    skipped: 509,
+                    error: '@a: secUid_not_found; @b: secUid_not_found; @c: 2 file(s) failed',
+                  },
+                ],
+              }
+            : IDLE[url],
+        ),
+    });
+    loadScripts(sandbox, 'common.js', 'maintenance-tab.js');
+    await sandbox.loadMaintenanceStatus();
+    const row = elements['maintenance-jobs'].children[3];
+    expect(row.children[1].textContent).toBe('favorites: 33 downloaded, 509 skipped, 3 errors');
+    expect(row.children[1].className).toBe('maintenance-error');
+    const list = row.children[2];
+    expect(list.children[0].textContent).toBe('Show errors');
+    expect(list.children[1].children.map((item) => item.textContent)).toEqual([
+      '@a: secUid_not_found',
+      '@b: secUid_not_found',
+      '@c: 2 file(s) failed',
+    ]);
+  });
+
+  it('explains why Vault-gated maintenance results are hidden', async () => {
+    const { sandbox, elements } = buildDomSandbox('index.html', {
+      fetch: (url) =>
+        url in IDLE
+          ? respond(IDLE[url])
+          : Promise.resolve({
+              ok: false,
+              status: 403,
+              json: async () => ({ error: 'Unlock Vault first' }),
+            }),
+    });
+    loadScripts(sandbox, 'common.js', 'maintenance-tab.js');
+    await sandbox.loadMaintenanceStatus();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const message = 'Locked: results can include Vault items. Unlock the Vault to see them.';
+    expect(elements['operation-history'].textContent).toBe(message);
+    expect(elements['similar-status'].textContent).toBe(message);
+  });
 });

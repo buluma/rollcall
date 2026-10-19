@@ -512,7 +512,8 @@ async function refreshReviewUnknownPersons(reset = true) {
 function renderReviewUnknownPeople() {
   reviewUnknownGrid.innerHTML = '';
   reviewUnknownSection.hidden = reviewUnknownPersons.length === 0;
-  reviewUnknownHeading.textContent = `Unknown people (${reviewUnknownTotal})`;
+  // The queue title above already says "Unknown people"; this only counts.
+  reviewUnknownHeading.textContent = `${reviewUnknownTotal} ${reviewUnknownTotal === 1 ? 'person' : 'people'} to review`;
   for (const person of reviewUnknownPersons) {
     const card = renderPersonCard(person);
     const selection = document.createElement('label');
@@ -932,14 +933,17 @@ function renderPersonCard(person) {
 
   const meta = document.createElement('div');
   meta.className = 'person-meta';
+  // A lone face has nothing to resemble, so its 0% is meaningless — dash it.
   const confidenceValue =
-    typeof person.confidence === 'number' ? `${Math.round(person.confidence * 100)}%` : '—';
+    typeof person.confidence === 'number' && person.count > 1
+      ? `${Math.round(person.confidence * 100)}%`
+      : '—';
   const faceCountEl = document.createElement('span');
   faceCountEl.textContent = `${person.count} face${person.count === 1 ? '' : 's'}`;
   meta.appendChild(faceCountEl);
 
   const confidenceEl = document.createElement('span');
-  confidenceEl.textContent = `confidence ${confidenceValue}`;
+  confidenceEl.textContent = `similarity ${confidenceValue}`;
   // How tightly this person's own faces cluster together, not how sure we
   // are this is the right person — see computeClusterConfidence() in
   // lib/faceIndexer.js (distance from each face to the person's centroid,
@@ -1585,6 +1589,13 @@ function switchTab(tab) {
     if (recovery) recovery.hidden = tab !== 'vault';
   }
   saveBrowseState();
+  // Keep the address bar on the visible tab so refresh, bookmarks and copied
+  // links land here. Replaced, not pushed: tab switches aren't page loads.
+  window.history?.replaceState?.(
+    null,
+    '',
+    tab === 'people' ? '/' : `/?tab=${encodeURIComponent(tab)}`,
+  );
   sidebarItems.forEach((item) => {
     const isActive = item.dataset.tab === tab || (tab === 'inbox' && item.dataset.tab === 'review');
     item.classList.toggle('active', isActive);

@@ -120,6 +120,22 @@ describe('P0 UI foundations', () => {
     expect(findDescendantByClass(card, 'fav-btn')).not.toBeNull();
   });
 
+  test('switching tabs keeps the address bar on the visible tab', async () => {
+    const replaceState = jest.fn();
+    const { sandbox, elements } = buildDomSandbox('index.html', {
+      fetch: successfulFetch,
+      window: { location: { search: '', pathname: '/' }, history: { replaceState } },
+    });
+    elements['overview-video'].pause = jest.fn();
+    elements['overview-video'].play = jest.fn().mockResolvedValue(undefined);
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
+
+    await sandbox.switchTab('overview');
+    expect(replaceState).toHaveBeenLastCalledWith(null, '', '/?tab=overview');
+    await sandbox.switchTab('people');
+    expect(replaceState).toHaveBeenLastCalledWith(null, '', '/');
+  });
+
   test('Overview play control exposes paused and playing states', async () => {
     const { sandbox, elements } = buildDomSandbox('index.html', { fetch: successfulFetch });
     elements['overview-video'].pause = jest.fn();
@@ -204,9 +220,45 @@ describe('P0 UI foundations', () => {
     const meta = findDescendantByClass(footer, 'person-meta');
     expect(meta.children[0].textContent).toBe('3 faces');
     const confidenceEl = meta.children[1];
-    expect(confidenceEl.textContent).toBe('confidence 82%');
+    expect(confidenceEl.textContent).toBe('similarity 82%');
     expect(confidenceEl.title.length).toBeGreaterThan(0);
     expect(findDescendantByClass(footer, 'person-more-btn')).not.toBeNull();
+  });
+
+  test('media caption drops hashtags already shown as chips', () => {
+    const { sandbox } = buildDomSandbox('index.html', { fetch: successfulFetch });
+    loadScripts(sandbox, 'common.js');
+    const render = (description) => {
+      const wrapper = sandbox.document.createElement('div');
+      wrapper.appendChild(sandbox.renderMediaCardMeta({ description }));
+      return wrapper;
+    };
+
+    const mixed = render('happy Monday 😊 #tiktokkenya #goviral');
+    const desc = findDescendantByClass(mixed, 'media-description');
+    expect(desc.textContent).toBe('happy Monday 😊');
+    expect(desc.title).toBe('happy Monday 😊 #tiktokkenya #goviral');
+    expect(findDescendantByClass(mixed, 'media-tags').children.length).toBe(2);
+
+    const tagsOnly = render('#tiktokkenya #goviral');
+    expect(findDescendantByClass(tagsOnly, 'media-description')).toBeNull();
+    expect(findDescendantByClass(tagsOnly, 'media-tags').children.length).toBe(2);
+  });
+
+  test('person card shows no similarity for a single face', () => {
+    const { sandbox } = buildDomSandbox('index.html', { fetch: successfulFetch });
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
+
+    const card = sandbox.renderPersonCard({
+      id: 'p1',
+      name: 'Person 1',
+      count: 1,
+      confidence: 0,
+      faceUrl: '/media-files/p1.jpg',
+    });
+
+    const meta = findDescendantByClass(card, 'person-meta');
+    expect(meta.children[1].textContent).toBe('similarity —');
   });
 
   test('lightbox metadata offsets derive from one panel-width token', () => {

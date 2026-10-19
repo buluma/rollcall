@@ -6,7 +6,7 @@
 const maintenanceRefreshBtn = document.getElementById('maintenance-refresh-btn');
 const maintenanceJobsEl = document.getElementById('maintenance-jobs');
 
-function addMaintenanceJob(title, detail, state) {
+function addMaintenanceJob(title, detail, state, items = []) {
   const row = document.createElement('div');
   row.className = 'duplicate-suggestion-row';
   const heading = document.createElement('strong');
@@ -15,6 +15,20 @@ function addMaintenanceJob(title, detail, state) {
   text.textContent = detail;
   if (state === 'error') text.className = 'maintenance-error';
   row.append(heading, text);
+  if (items.length) {
+    const details = document.createElement('details');
+    details.className = 'maintenance-error-list';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Show errors';
+    const list = document.createElement('ul');
+    for (const item of items) {
+      const entry = document.createElement('li');
+      entry.textContent = item;
+      list.appendChild(entry);
+    }
+    details.append(summary, list);
+    row.appendChild(details);
+  }
   maintenanceJobsEl.appendChild(row);
 }
 
@@ -26,8 +40,8 @@ function addMaintenanceResult(title, result, describe) {
     addMaintenanceJob(title, `Status unavailable: ${result.reason.message}`, 'error');
     return;
   }
-  const { detail, state } = describe(result.value);
-  addMaintenanceJob(title, detail, state);
+  const { detail, state, items } = describe(result.value);
+  addMaintenanceJob(title, detail, state, items);
 }
 
 function describeIndexStatus(index) {
@@ -70,11 +84,24 @@ function describeLatestDownload(history) {
   const latest = history.runs?.[0];
   if (!latest) return { detail: 'No recorded runs yet', state: 'ok' };
   const failed = latest.ok === false;
-  const reason = failed && latest.error ? ` (${latest.error})` : '';
+  const summary = `${latest.trigger}: ${latest.downloaded} downloaded, ${latest.skipped} skipped`;
+  // A favorites run joins one "handle: reason" entry per failed account
+  // with "; " (see tiktokRoutes.js) — a list reads better than one long line.
+  const errors = failed && latest.error ? latest.error.split('; ') : [];
+  if (errors.length > 1)
+    return { detail: `${summary}, ${errors.length} errors`, state: 'error', items: errors };
   return {
-    detail: `${latest.trigger}: ${latest.downloaded} downloaded, ${latest.skipped} skipped${reason}`,
+    detail: errors.length ? `${summary} (${errors[0]})` : summary,
     state: failed ? 'error' : 'ok',
   };
+}
+
+// history and similar-shots are Vault-gated server-side (they can surface
+// vaulted files); say so rather than echoing the bare 403 text.
+function maintenanceErrorMessage(error) {
+  return /unlock vault/i.test(error.message)
+    ? 'Locked: results can include Vault items. Unlock the Vault to see them.'
+    : error.message;
 }
 
 async function loadMaintenanceStatus() {
@@ -249,7 +276,7 @@ async function refreshSimilarShots(append = false) {
     similarScan.disabled = false;
     similarGroups.replaceChildren();
     similarLoadMore.hidden = true;
-    similarStatus.textContent = error.message;
+    similarStatus.textContent = maintenanceErrorMessage(error);
   } finally {
     if (requestId === similarRequestId) similarLoadMore.disabled = false;
   }
@@ -300,7 +327,9 @@ async function loadOperationHistory() {
       history.appendChild(row);
     }
   } catch (error) {
-    history.textContent = `History unavailable: ${error.message}`;
+    history.textContent = /unlock vault/i.test(error.message)
+      ? maintenanceErrorMessage(error)
+      : `History unavailable: ${error.message}`;
   }
 }
 
