@@ -367,6 +367,7 @@ async function createSession(baseUrl) {
 
 describe('Bun and Express standalone route contracts', () => {
   it('gates face crops, person references, and direct cached grid thumbnails while Vault is locked', async () => {
+    const tikwmStub = await startTikwmStub();
     const fixtures = [makeFixture(), makeFixture()];
     for (const fixture of fixtures) {
       fs.writeFileSync(path.join(fixture.mediaDir, 'secret.png'), ONE_PIXEL_PNG);
@@ -396,20 +397,48 @@ describe('Bun and Express standalone route contracts', () => {
           personId: 'vault-person',
           qualityScore: 0.8,
           embedding: new Array(512).fill(0.2),
+          sourceHandle: 'publichandle',
         },
       ];
       index.persons.push({
         id: 'vault-person',
-        name: 'Vault Person',
-        nameSource: 'manual',
+        name: '@hiddenhandle',
+        nameSource: 'handle',
         faceUrl: '/api/media/face/vault-person.jpg',
         mediaUrls: ['/media-files/secret.png', '/media-files/contract.jpg'],
         faceCount: 2,
         pinnedCoverFaceId: 'face-secret',
         centroid: new Array(512).fill(0.25),
-        sourceHandles: [],
+        sourceHandles: ['hiddenhandle', 'publichandle'],
       });
+      index.persons.push({
+        id: 'vault-only-person',
+        name: 'Hidden Handle',
+        nameSource: 'handle',
+        identityHandle: 'hiddenhandle',
+        sourceHandles: ['hiddenhandle'],
+        mediaUrls: ['/media-files/secret.png'],
+        faceCount: 1,
+        centroid: new Array(512).fill(0.3),
+      });
+      index.faces.push({
+        id: 'face-vault-only',
+        mediaUrl: '/media-files/secret.png',
+        cropUrl: '/api/media/face/face-secret.jpg',
+        personId: 'vault-only-person',
+        qualityScore: 0.99,
+        embedding: new Array(512).fill(0.4),
+        sourceHandle: 'hiddenhandle',
+      });
+      index.favorites = ['/media-files/secret.png', '/media-files/contract.jpg'];
       fs.writeFileSync(indexPath, JSON.stringify(index));
+      fs.writeFileSync(
+        path.join(fixture.dataDir, 'media-meta.json'),
+        JSON.stringify({
+          'secret.png': { authorHandle: 'target', description: 'private metadata' },
+          'contract.jpg': { authorHandle: 'publichandle' },
+        }),
+      );
       fs.writeFileSync(
         path.join(fixture.dataDir, 'vault.json'),
         JSON.stringify({
@@ -433,7 +462,7 @@ describe('Bun and Express standalone route contracts', () => {
     }
     const servers = await Promise.all(
       fixtures.map(async (fixture, index) =>
-        startServer(index ? 'bun' : 'node', fixture, await freePort(), 'http://127.0.0.1:9', true),
+        startServer(index ? 'bun' : 'node', fixture, await freePort(), tikwmStub.url, true),
       ),
     );
     try {
@@ -458,12 +487,43 @@ describe('Bun and Express standalone route contracts', () => {
         expect(persons.persons.find((item) => item.id === 'vault-person').mediaUrls).not.toContain(
           '/media-files/secret.png',
         );
+        expect(persons.persons.some((item) => item.id === 'vault-only-person')).toBe(false);
+        const names = await (await get('/api/media/persons-names')).json();
+        expect(names.persons.some((item) => item.id === 'vault-only-person')).toBe(false);
+        expect(names.persons.find((item) => item.id === 'vault-person').name).toBe('Person');
+        const mixedDetail = await (await get('/api/media/persons/vault-person')).json();
+        expect(mixedDetail.count).toBe(1);
+        expect(mixedDetail.sourceHandles).toEqual(['publichandle']);
+        expect(mixedDetail.faces[0]).not.toHaveProperty('sourceHandle');
         expect((await get('/api/media/media-faces?url=%2Fmedia-files%2Fsecret.png')).status).toBe(
           200,
         );
         expect(
           await (await get('/api/media/media-faces?url=%2Fmedia-files%2Fsecret.png')).json(),
         ).toEqual({ persons: [] });
+        const publicAssociations = await (
+          await get('/api/media/media-faces?url=%2Fmedia-files%2Fcontract.jpg')
+        ).json();
+        expect(publicAssociations.persons[0]).not.toHaveProperty('sourceHandles');
+        const coverage = await (await get('/api/media/face-coverage')).json();
+        expect(coverage.indexed).not.toContain('/media-files/secret.png');
+        expect(coverage.detected).not.toContain('/media-files/secret.png');
+        const favorites = await (await get('/api/media/favorites')).json();
+        expect(favorites.favorites).toEqual(['/media-files/contract.jpg']);
+        const favoriteMedia = await (await get('/api/media/favorites/media')).json();
+        expect(favoriteMedia.media.map((item) => item.url)).toEqual(['/media-files/contract.jpg']);
+        const lockedStatus = await (await get('/api/media/index-status')).json();
+        expect(lockedStatus.total).toBeNull();
+        const lockedStorage = await (await get('/api/media/storage-stats')).json();
+        expect(lockedStorage.mediaBytes).toBe(
+          Buffer.byteLength('contract-media-file') + ONE_PIXEL_PNG.length,
+        );
+        expect((await get('/api/media/duplicates/status')).status).toBe(403);
+        expect((await get('/api/media/duplicates/scan', { method: 'POST' })).status).toBe(403);
+        const following = await (await get('/tiktok/following?username=contract&count=1')).json();
+        expect(following.users[0].inLibrary).toBe(false);
+        const sidebar = await (await get('/api/sidebar-counts')).json();
+        expect(sidebar.unknown).toBe(0);
         const duplicateSuggestions = await (await get('/api/media/duplicate-persons')).json();
         expect(
           duplicateSuggestions.suggestions.some(
@@ -485,6 +545,14 @@ describe('Bun and Express standalone route contracts', () => {
         });
         expect(unlock.status).toBe(200);
         const cookie = unlock.headers.getSetCookie()[0].split(';')[0];
+        const unlockedPersons = await (
+          await get('/api/media/persons', { headers: { Cookie: cookie } })
+        ).json();
+        expect(unlockedPersons.persons.some((item) => item.id === 'vault-only-person')).toBe(true);
+        const unlockedFavorites = await (
+          await get('/api/media/favorites', { headers: { Cookie: cookie } })
+        ).json();
+        expect(unlockedFavorites.favorites).toContain('/media-files/secret.png');
         const privateThumb = await get('/api/media/thumb/secret.png', {
           headers: { Cookie: cookie },
         });
@@ -506,6 +574,7 @@ describe('Bun and Express standalone route contracts', () => {
     } finally {
       for (const server of servers) server.child.kill('SIGTERM');
       for (const fixture of fixtures) fs.rmSync(fixture.root, { recursive: true, force: true });
+      tikwmStub.server.close();
     }
   }, 90000);
 
