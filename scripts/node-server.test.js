@@ -97,6 +97,25 @@ test(
         (await request('/api/auth/logout', { method: 'POST', headers: { Cookie: cookie } })).status,
         403,
       );
+      const filename = 'café photo.jpg';
+      const mediaUrl = `/media-files/${encodeURIComponent(filename)}`;
+      fs.writeFileSync(path.join(media, filename), 'private bytes');
+      const jsonHeaders = { ...tokenHeaders, 'Content-Type': 'application/json' };
+      const adopt = await request('/api/media/vault/adopt', {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ urls: [mediaUrl] }),
+      });
+      assert.equal(adopt.status, 201);
+      const itemId = (await adopt.json()).adopted[0].id;
+      const deleteBatch = (headers) =>
+        request('/api/media/batch', {
+          method: 'DELETE',
+          headers,
+          body: JSON.stringify({ urls: [mediaUrl, mediaUrl] }),
+        });
+      assert.equal((await deleteBatch(jsonHeaders)).status, 403);
+      assert.equal(fs.existsSync(path.join(media, filename)), true);
       const unlock = await request('/api/vault/unlock', {
         method: 'POST',
         headers: { ...tokenHeaders, 'Content-Type': 'application/json' },
@@ -108,6 +127,14 @@ test(
         headers: { ...tokenHeaders, Cookie: vaultCookie },
       });
       assert.deepEqual(await vaultStatus.json(), { configured: true, unlocked: true });
+      assert.equal((await deleteBatch({ ...jsonHeaders, Cookie: vaultCookie })).status, 200);
+      assert.equal(fs.existsSync(path.join(media, filename)), false);
+      const restored = await request(`/api/media/vault/items/${itemId}/restore`, {
+        method: 'POST',
+        headers: { ...tokenHeaders, Cookie: vaultCookie },
+      });
+      assert.equal(restored.status, 200);
+      assert.equal(fs.readFileSync(path.join(media, filename), 'utf8'), 'private bytes');
       const logout = await request('/api/auth/logout', {
         method: 'POST',
         headers: { Cookie: cookie, 'X-Rollcall-CSRF': csrf },

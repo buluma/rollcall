@@ -982,6 +982,171 @@ describe('standalone server', () => {
     expect((await agent.get('/api/media/vault/items')).status).toBe(403);
   });
 
+  it('requires Vault unlock before single or mixed batch deletion and rejects path aliases', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    const { hashPassword } = require('../lib/auth');
+    process.env.ROLLCALL_VAULT_PASSWORD_HASH = hashPassword('vault secret');
+    process.env.ROLLCALL_SESSION_SECRET = 'test-session-secret-that-is-long-enough';
+    const vaultStore = require('../lib/vaultStore');
+    fs.mkdirSync(path.join(mediaDir, 'folder'));
+    fs.writeFileSync(path.join(mediaDir, 'folder', 'secret.jpg'), 'private');
+    fs.writeFileSync(path.join(mediaDir, 'public.jpg'), 'public');
+    vaultStore.createItem({
+      storageName: 'folder/secret.jpg',
+      originalName: 'secret.jpg',
+      type: 'image',
+      size: 7,
+      sha256: 'a'.repeat(64),
+    });
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const app = createApp();
+    const url = '/media-files/folder/secret.jpg';
+    expect((await request(app).delete('/api/media/media').send({ url })).status).toBe(403);
+    expect(
+      (
+        await request(app)
+          .delete('/api/media/batch')
+          .send({
+            urls: ['/media-files/public.jpg', url],
+          })
+      ).status,
+    ).toBe(403);
+    for (const alias of [
+      '/media-files/folder%2Fsecret.jpg',
+      '/media-files/folder//secret.jpg',
+      '/media-files/folder\\secret.jpg',
+      '/media-files/folder/%2e%2e/folder/secret.jpg',
+    ]) {
+      expect((await request(app).delete('/api/media/media').send({ url: alias })).status).toBe(400);
+    }
+    expect(fs.existsSync(path.join(mediaDir, 'folder', 'secret.jpg'))).toBe(true);
+    expect(fs.existsSync(path.join(mediaDir, 'public.jpg'))).toBe(true);
+    expect(fs.existsSync(path.join(dataDir, '.vault-trash'))).toBe(false);
+    expect(
+      (await request(app).delete('/api/media/media').send({ url: '/media-files/public.jpg' }))
+        .status,
+    ).toBe(200);
+    const agent = request.agent(app);
+    expect((await agent.post('/api/vault/unlock').send({ password: 'vault secret' })).status).toBe(
+      200,
+    );
+    expect((await agent.delete('/api/media/media').send({ url })).status).toBe(200);
+    expect(vaultStore.list({ deleted: true })).toHaveLength(1);
+    expect(fs.readdirSync(path.join(dataDir, '.vault-trash'))).toHaveLength(1);
+  });
+
+  it('recognizes a Vault item adopted through a symlink when deleting its target', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    const { hashPassword } = require('../lib/auth');
+    process.env.ROLLCALL_VAULT_PASSWORD_HASH = hashPassword('vault secret');
+    process.env.ROLLCALL_SESSION_SECRET = 'test-session-secret-that-is-long-enough';
+    fs.mkdirSync(path.join(mediaDir, 'actual'));
+    fs.writeFileSync(path.join(mediaDir, 'actual', 'secret.jpg'), 'private');
+    fs.symlinkSync('actual', path.join(mediaDir, 'alias'));
+    const vaultStore = require('../lib/vaultStore');
+    vaultStore.createItem({
+      storageName: 'alias/secret.jpg',
+      originalName: 'secret.jpg',
+      type: 'image',
+      size: 7,
+      sha256: 'c'.repeat(64),
+    });
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const app = createApp();
+    expect(
+      (
+        await request(app)
+          .delete('/api/media/media')
+          .send({ url: '/media-files/actual/secret.jpg' })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await request(app).delete('/api/media/media').send({ url: '/media-files/alias/secret.jpg' }))
+        .status,
+    ).toBe(400);
+    expect(fs.existsSync(path.join(mediaDir, 'actual', 'secret.jpg'))).toBe(true);
+  });
+
+  it('retains one recovery copy for duplicate encoded batch URLs and restores it', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    const vaultStore = require('../lib/vaultStore');
+    const filename = 'café photo.jpg';
+    fs.writeFileSync(path.join(mediaDir, filename), 'private bytes');
+    const item = vaultStore.createItem({
+      storageName: filename,
+      originalName: filename,
+      type: 'image',
+      size: 13,
+      sha256: 'b'.repeat(64),
+    });
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const app = createApp();
+    const url = `/media-files/${encodeURIComponent(filename)}`;
+    const result = await request(app)
+      .delete('/api/media/batch')
+      .send({
+        urls: [url, url, '/media-files/bad%2Fpath.jpg'],
+      });
+    expect(result.status).toBe(200);
+    expect(result.body.total).toBe(3);
+    expect(result.body.results.map((entry) => entry.ok)).toEqual([true, true, false]);
+    expect(vaultStore.list({ deleted: true })).toHaveLength(1);
+    expect(fs.readdirSync(path.join(dataDir, '.vault-trash'))).toHaveLength(1);
+    expect(fs.existsSync(path.join(mediaDir, filename))).toBe(false);
+    expect((await request(app).post(`/api/media/vault/items/${item.id}/restore`)).status).toBe(200);
+    expect(fs.readFileSync(path.join(mediaDir, filename), 'utf8')).toBe('private bytes');
+  });
+
+  it('keeps recovery records when a delete callback throws after unlinking', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    const vaultStore = require('../lib/vaultStore');
+    const indexer = require('../lib/faceIndexer');
+    const items = ['single.jpg', 'batch.jpg'].map((filename, index) => {
+      fs.writeFileSync(path.join(mediaDir, filename), filename);
+      return vaultStore.createItem({
+        storageName: filename,
+        originalName: filename,
+        type: 'image',
+        size: filename.length,
+        sha256: String(index).repeat(64),
+      });
+    });
+    jest.spyOn(indexer, 'deleteMediaFile').mockImplementation(() => {
+      fs.unlinkSync(path.join(mediaDir, 'single.jpg'));
+      throw new Error('index write failed');
+    });
+    jest.spyOn(indexer, 'deleteMediaFiles').mockImplementation(() => {
+      fs.unlinkSync(path.join(mediaDir, 'batch.jpg'));
+      throw new Error('index write failed');
+    });
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const app = createApp();
+    expect(
+      (await request(app).delete('/api/media/media').send({ url: '/media-files/single.jpg' }))
+        .status,
+    ).toBe(500);
+    expect(
+      (
+        await request(app)
+          .delete('/api/media/batch')
+          .send({ urls: ['/media-files/batch.jpg'] })
+      ).status,
+    ).toBe(500);
+    expect(vaultStore.list({ deleted: true })).toHaveLength(2);
+    for (const item of items) {
+      expect(vaultStore.restore(mediaDir, item.id).id).toBe(item.id);
+      expect(fs.readFileSync(path.join(mediaDir, item.storageName), 'utf8')).toBe(item.storageName);
+    }
+  });
+
   it('/health reports sidecar+mediaDir status when ROLLCALL_MEDIA_DIR is set, and 503s when the sidecar is down', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
