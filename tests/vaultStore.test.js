@@ -75,4 +75,38 @@ describe('vaultStore retention', () => {
     expect(result.candidates[0].available).toBe(false);
     expect(vaultStore.list({ deleted: true })).toHaveLength(1);
   });
+
+  it('keeps a prepared copy when the source has disappeared before abort', () => {
+    fs.writeFileSync(path.join(mediaDir, 'secret.jpg'), 'private');
+    const item = vaultStore.createItem({
+      storageName: 'secret.jpg',
+      originalName: 'secret.jpg',
+      type: 'image',
+      size: 7,
+      sha256: 'c'.repeat(64),
+    });
+    const prepared = vaultStore.prepareDelete(mediaDir, '/media-files/secret.jpg');
+    expect(vaultStore.list({ deleted: true })[0].id).toBe(item.id);
+    fs.unlinkSync(path.join(mediaDir, 'secret.jpg'));
+    vaultStore.abortDelete(prepared);
+    expect(fs.readFileSync(prepared.trashPath, 'utf8')).toBe('private');
+    expect(vaultStore.restore(mediaDir, item.id).id).toBe(item.id);
+    expect(fs.readFileSync(path.join(mediaDir, 'secret.jpg'), 'utf8')).toBe('private');
+  });
+
+  it('rolls back recovery state when deletion fails without removing the source', () => {
+    fs.writeFileSync(path.join(mediaDir, 'secret.jpg'), 'private');
+    vaultStore.createItem({
+      storageName: 'secret.jpg',
+      originalName: 'secret.jpg',
+      type: 'image',
+      size: 7,
+      sha256: 'd'.repeat(64),
+    });
+    const prepared = vaultStore.prepareDelete(mediaDir, '/media-files/secret.jpg');
+    vaultStore.abortDelete(prepared);
+    expect(vaultStore.list({ deleted: true })).toHaveLength(0);
+    expect(vaultStore.list()).toHaveLength(1);
+    expect(fs.existsSync(prepared.trashPath)).toBe(false);
+  });
 });
