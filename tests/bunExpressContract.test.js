@@ -366,6 +366,149 @@ async function createSession(baseUrl) {
 }
 
 describe('Bun and Express standalone route contracts', () => {
+  it('gates face crops, person references, and direct cached grid thumbnails while Vault is locked', async () => {
+    const fixtures = [makeFixture(), makeFixture()];
+    for (const fixture of fixtures) {
+      fs.writeFileSync(path.join(fixture.mediaDir, 'secret.png'), ONE_PIXEL_PNG);
+      fs.writeFileSync(path.join(fixture.mediaDir, 'public.png'), ONE_PIXEL_PNG);
+      fs.mkdirSync(path.join(fixture.dataDir, '.rollcall'), { recursive: true });
+      fs.writeFileSync(path.join(fixture.dataDir, '.rollcall', 'face-secret.jpg'), 'private crop');
+      fs.writeFileSync(path.join(fixture.dataDir, '.rollcall', 'face-public.jpg'), 'public crop');
+      fs.writeFileSync(
+        path.join(fixture.dataDir, '.rollcall', 'vault-person.jpg'),
+        'private cover',
+      );
+      const indexPath = path.join(fixture.dataDir, 'rollcall-index.json');
+      const index = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+      index.faces = [
+        {
+          id: 'face-secret',
+          mediaUrl: '/media-files/secret.png',
+          cropUrl: '/api/media/face/face-secret.jpg',
+          personId: 'vault-person',
+          qualityScore: 0.99,
+          embedding: new Array(512).fill(0.1),
+        },
+        {
+          id: 'face-public',
+          mediaUrl: '/media-files/contract.jpg',
+          cropUrl: '/api/media/face/face-public.jpg',
+          personId: 'vault-person',
+          qualityScore: 0.8,
+          embedding: new Array(512).fill(0.2),
+        },
+      ];
+      index.persons.push({
+        id: 'vault-person',
+        name: 'Vault Person',
+        nameSource: 'manual',
+        faceUrl: '/api/media/face/vault-person.jpg',
+        mediaUrls: ['/media-files/secret.png', '/media-files/contract.jpg'],
+        faceCount: 2,
+        pinnedCoverFaceId: 'face-secret',
+        centroid: new Array(512).fill(0.25),
+        sourceHandles: [],
+      });
+      fs.writeFileSync(indexPath, JSON.stringify(index));
+      fs.writeFileSync(
+        path.join(fixture.dataDir, 'vault.json'),
+        JSON.stringify({
+          version: 1,
+          items: {
+            secret: {
+              id: 'secret',
+              storageName: 'secret.png',
+              originalName: 'secret.png',
+              type: 'image',
+              size: ONE_PIXEL_PNG.length,
+              sha256: 'a'.repeat(64),
+              uploadedAt: 1,
+              deletedAt: null,
+              indexStatus: 'indexed',
+              indexError: null,
+            },
+          },
+        }),
+      );
+    }
+    const servers = await Promise.all(
+      fixtures.map(async (fixture, index) =>
+        startServer(index ? 'bun' : 'node', fixture, await freePort(), 'http://127.0.0.1:9', true),
+      ),
+    );
+    try {
+      await Promise.all(servers.map(waitForServer));
+      for (const server of servers) {
+        const headers = { 'X-Indexer-Token': AUTH_TOKEN };
+        const get = (url, options = {}) =>
+          fetch(server.baseUrl + url, {
+            ...options,
+            headers: { ...headers, ...options.headers },
+            redirect: 'manual',
+          });
+        expect((await get('/api/media/face/face-secret.jpg')).status).toBe(403);
+        expect((await get('/api/media/face/vault-person.jpg')).status).toBe(403);
+        expect((await get('/api/media/face/face-public.jpg')).status).toBe(200);
+
+        const person = await (await get('/api/media/persons/vault-person')).json();
+        expect(person.faceUrl).toBe('/api/media/face/face-public.jpg');
+        expect(person.faces.map((face) => face.id)).toEqual(['face-public']);
+        expect(person.files.map((file) => file.url)).toEqual(['/media-files/contract.jpg']);
+        const persons = await (await get('/api/media/persons')).json();
+        expect(persons.persons.find((item) => item.id === 'vault-person').mediaUrls).not.toContain(
+          '/media-files/secret.png',
+        );
+        expect((await get('/api/media/media-faces?url=%2Fmedia-files%2Fsecret.png')).status).toBe(
+          200,
+        );
+        expect(
+          await (await get('/api/media/media-faces?url=%2Fmedia-files%2Fsecret.png')).json(),
+        ).toEqual({ persons: [] });
+        const duplicateSuggestions = await (await get('/api/media/duplicate-persons')).json();
+        expect(
+          duplicateSuggestions.suggestions.some(
+            ({ personA, personB }) =>
+              personA.id === 'vault-person' || personB.id === 'vault-person',
+          ),
+        ).toBe(false);
+
+        expect((await get('/api/media/thumb/secret.png')).status).toBe(403);
+        const publicThumb = await get('/api/media/thumb/public.png');
+        expect(publicThumb.status).toBe(302);
+        expect(publicThumb.headers.get('location')).toContain('?source=public.png');
+        expect((await get(publicThumb.headers.get('location'))).status).toBe(200);
+
+        const unlock = await get('/api/vault/unlock', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: 'fixture-password' }),
+        });
+        expect(unlock.status).toBe(200);
+        const cookie = unlock.headers.getSetCookie()[0].split(';')[0];
+        const privateThumb = await get('/api/media/thumb/secret.png', {
+          headers: { Cookie: cookie },
+        });
+        expect(privateThumb.status).toBe(302);
+        const privateThumbUrl = privateThumb.headers.get('location');
+        expect((await get(privateThumbUrl, { headers: { Cookie: cookie } })).status).toBe(200);
+        expect((await get(privateThumbUrl)).status).toBe(403);
+        expect((await get(privateThumbUrl.split('?')[0])).status).toBe(403);
+        expect(
+          (
+            await get(
+              '/api/media/media-thumbs/' +
+                privateThumbUrl.split('/').pop().split('?')[0] +
+                '?source=contract.jpg',
+            )
+          ).status,
+        ).toBe(400);
+      }
+    } finally {
+      for (const server of servers) server.child.kill('SIGTERM');
+      for (const fixture of fixtures) fs.rmSync(fixture.root, { recursive: true, force: true });
+    }
+  }, 90000);
+
   it('authorizes the resolved Vault file for static, thumbnail, and adoption paths', async () => {
     const fixtures = [makeFixture(), makeFixture()];
     for (const fixture of fixtures) {

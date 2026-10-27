@@ -1354,9 +1354,15 @@ describe('GET /api/media/thumb/*', () => {
   test('redirects to a generated grid thumbnail for a nested file', async () => {
     const res = await request(app).get('/api/media/thumb/sub%2Fa.jpg');
     expect(res.status).toBe(302);
-    expect(res.headers.location).toMatch(/^\/api\/media\/media-thumbs\/grid-[0-9a-f]{40}\.jpg$/);
+    expect(res.headers.location).toMatch(
+      /^\/api\/media\/media-thumbs\/grid-[0-9a-f]{40}\.jpg\?source=sub%2Fa\.jpg$/,
+    );
 
-    const thumbPath = path.join(dataDir, '.media-thumbs', path.basename(res.headers.location));
+    const thumbPath = path.join(
+      dataDir,
+      '.media-thumbs',
+      path.basename(new URL(res.headers.location, 'http://localhost').pathname),
+    );
     expect(fs.existsSync(thumbPath)).toBe(true);
   });
 

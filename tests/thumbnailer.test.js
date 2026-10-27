@@ -9,6 +9,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { URL } = require('url');
 const sharp = require('sharp');
 
 describe('thumbnailer', () => {
@@ -48,9 +49,13 @@ describe('thumbnailer', () => {
 
   test('generates a resized cover-fit thumbnail and returns its media-thumbs URL', async () => {
     const url = await thumbnailer.getOrCreateThumb(srcPath, 'a.jpg', 'image');
-    expect(url).toMatch(/^\/api\/media\/media-thumbs\/grid-[0-9a-f]{40}\.jpg$/);
+    expect(url).toMatch(/^\/api\/media\/media-thumbs\/grid-[0-9a-f]{40}\.jpg(?:\?source=.*)?$/);
 
-    const thumbPath = path.join(dataDir, '.media-thumbs', path.basename(url));
+    const thumbPath = path.join(
+      dataDir,
+      '.media-thumbs',
+      path.basename(new URL(url, 'http://localhost').pathname),
+    );
     expect(fs.existsSync(thumbPath)).toBe(true);
     const meta = await sharp(thumbPath).metadata();
     expect(meta.width).toBe(thumbnailer.THUMB_SIZE);
@@ -59,7 +64,11 @@ describe('thumbnailer', () => {
 
   test('reuses the cached thumbnail on a second call instead of regenerating it', async () => {
     const first = await thumbnailer.getOrCreateThumb(srcPath, 'a.jpg', 'image');
-    const thumbPath = path.join(dataDir, '.media-thumbs', path.basename(first));
+    const thumbPath = path.join(
+      dataDir,
+      '.media-thumbs',
+      path.basename(new URL(first, 'http://localhost').pathname),
+    );
     const mtimeAfterFirst = fs.statSync(thumbPath).mtimeMs;
 
     const second = await thumbnailer.getOrCreateThumb(srcPath, 'a.jpg', 'image');
@@ -69,7 +78,11 @@ describe('thumbnailer', () => {
 
   test('regenerates once the source file is newer than the cached thumbnail', async () => {
     const url = await thumbnailer.getOrCreateThumb(srcPath, 'a.jpg', 'image');
-    const thumbPath = path.join(dataDir, '.media-thumbs', path.basename(url));
+    const thumbPath = path.join(
+      dataDir,
+      '.media-thumbs',
+      path.basename(new URL(url, 'http://localhost').pathname),
+    );
     const mtimeAfterFirst = fs.statSync(thumbPath).mtimeMs;
 
     // Simulate the source file being replaced/re-encoded later — bump its
@@ -110,8 +123,15 @@ describe('thumbnailer', () => {
     const customDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-thumb-custom-'));
     try {
       const url = await thumbnailer.getOrCreateThumb(srcPath, 'a.jpg', 'image', customDir);
-      const customPath = path.join(customDir, path.basename(url));
-      const defaultPath = path.join(dataDir, '.media-thumbs', path.basename(url));
+      const customPath = path.join(
+        customDir,
+        path.basename(new URL(url, 'http://localhost').pathname),
+      );
+      const defaultPath = path.join(
+        dataDir,
+        '.media-thumbs',
+        path.basename(new URL(url, 'http://localhost').pathname),
+      );
       expect(fs.existsSync(customPath)).toBe(true);
       expect(fs.existsSync(defaultPath)).toBe(false);
     } finally {
@@ -151,7 +171,11 @@ describe('thumbnailer', () => {
       .toFile(orientedPath);
 
     const url = await thumbnailer.getOrCreateThumb(orientedPath, 'oriented.jpg', 'image');
-    const thumbPath = path.join(dataDir, '.media-thumbs', path.basename(url));
+    const thumbPath = path.join(
+      dataDir,
+      '.media-thumbs',
+      path.basename(new URL(url, 'http://localhost').pathname),
+    );
     const { data } = await sharp(thumbPath).raw().toBuffer({ resolveWithObject: true });
     const size = thumbnailer.THUMB_SIZE;
     // Top-right sample: red confirms the 90° CW rotation was applied
