@@ -14,7 +14,12 @@ const fs = require('fs');
 const { createTiktokRoutes } = require('./lib/tiktokRoutes');
 const { createFaceRoutes } = require('./lib/faceRoutes');
 const faceIndexer = require('./lib/faceIndexer');
-const { createServerRoutes, serverMounts, authorizeRequest } = require('./lib/serverRoutes');
+const {
+  createServerRoutes,
+  serverMounts,
+  authorizeRequest,
+  authorizeMediaPath,
+} = require('./lib/serverRoutes');
 const { expressJson, sendResult } = require('./lib/httpTransport');
 const mediaMeta = require('./lib/mediaMeta');
 const vaultStore = require('./lib/vaultStore');
@@ -235,7 +240,6 @@ function createApp() {
       handlers.push((req, res, next) => {
         const denied = authorizeRequest(httpAuth, requestHeaders(req), req.method, {
           csrf: mount.csrf !== false,
-          vaultPath: mount.vault ? `${mount.prefix}${req.path}` : undefined,
         });
         if (denied) return sendResult(res, denied);
         next();
@@ -245,7 +249,19 @@ function createApp() {
         ? createTiktokRoutes(tiktokRouteOptions())
         : mount.kind === 'media'
           ? createFaceRoutes(faceRouteOptions())
-          : express.static(mount.root),
+          : mount.vault
+            ? (req, res, next) => {
+                if (!['GET', 'HEAD'].includes(req.method)) return next();
+                const result = authorizeMediaPath(
+                  httpAuth,
+                  requestHeaders(req),
+                  mount.root,
+                  req.path,
+                );
+                if (result.denied) return sendResult(res, result.denied);
+                return res.sendFile(result.target.absolute);
+              }
+            : express.static(mount.root),
     );
     app.use(mount.prefix, ...handlers);
   }

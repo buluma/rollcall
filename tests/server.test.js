@@ -1072,6 +1072,7 @@ describe('standalone server', () => {
   });
 
   it('retains one recovery copy for duplicate encoded batch URLs and restores it', async () => {
+    waitForBackgroundIndex = true;
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
     const vaultStore = require('../lib/vaultStore');

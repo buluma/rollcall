@@ -85,7 +85,7 @@ function makeFixture() {
   return { root, mediaDir, dataDir };
 }
 
-function startServer(runtime, fixture, port, tikwmApiUrl) {
+function startServer(runtime, fixture, port, tikwmApiUrl, vaultEnabled = false) {
   const executable = runtime === 'bun' ? 'bun' : process.versions.bun ? 'node' : process.execPath;
   const child = spawn(executable, ['server.js'], {
     cwd: ROOT,
@@ -98,6 +98,7 @@ function startServer(runtime, fixture, port, tikwmApiUrl) {
       ROLLCALL_SIDECAR_URL: 'http://127.0.0.1:9',
       INDEXER_AUTH_TOKEN: AUTH_TOKEN,
       ROLLCALL_AUTH_PASSWORD_HASH: PASSWORD_HASH,
+      ROLLCALL_VAULT_PASSWORD_HASH: vaultEnabled ? PASSWORD_HASH : '',
       ROLLCALL_SESSION_SECRET: 'bun-express-contract-session-secret',
       TIKWM_API_KEY: 'contract-test-api-key',
       TIKWM_API_BASE_URL: tikwmApiUrl,
@@ -231,7 +232,7 @@ function startTikwmStub() {
 }
 
 async function waitForServer(server) {
-  for (let attempt = 0; attempt < 150; attempt++) {
+  for (let attempt = 0; attempt < 400; attempt++) {
     if (server.child.exitCode !== null) {
       throw new Error(`${server.baseUrl} exited: ${server.output.join('')}`);
     }
@@ -365,6 +366,113 @@ async function createSession(baseUrl) {
 }
 
 describe('Bun and Express standalone route contracts', () => {
+  it('authorizes the resolved Vault file for static, thumbnail, and adoption paths', async () => {
+    const fixtures = [makeFixture(), makeFixture()];
+    for (const fixture of fixtures) {
+      fs.mkdirSync(path.join(fixture.mediaDir, 'nested'));
+      fs.writeFileSync(path.join(fixture.mediaDir, 'secret.png'), ONE_PIXEL_PNG);
+      fs.writeFileSync(path.join(fixture.mediaDir, 'nested', 'visible.png'), ONE_PIXEL_PNG);
+      fs.writeFileSync(path.join(fixture.mediaDir, 'new.png'), ONE_PIXEL_PNG);
+      fs.writeFileSync(path.join(fixture.mediaDir, 'percent%name.png'), ONE_PIXEL_PNG);
+      fs.writeFileSync(path.join(fixture.root, 'outside.png'), ONE_PIXEL_PNG);
+      fs.symlinkSync('secret.png', path.join(fixture.mediaDir, 'secret-alias.png'));
+      fs.linkSync(
+        path.join(fixture.mediaDir, 'secret.png'),
+        path.join(fixture.mediaDir, 'secret-hardlink.png'),
+      );
+      fs.symlinkSync('new.png', path.join(fixture.mediaDir, 'new-alias.png'));
+      fs.symlinkSync(
+        path.join(fixture.root, 'outside.png'),
+        path.join(fixture.mediaDir, 'outside.png'),
+      );
+      fs.writeFileSync(
+        path.join(fixture.dataDir, 'vault.json'),
+        JSON.stringify({
+          version: 1,
+          items: {
+            legacy: {
+              id: 'legacy',
+              storageName: 'nested/../secret.png',
+              originalName: 'secret.png',
+              type: 'image',
+              size: ONE_PIXEL_PNG.length,
+              sha256: 'a'.repeat(64),
+              uploadedAt: 1,
+              deletedAt: null,
+              indexStatus: 'indexed',
+              indexError: null,
+            },
+          },
+        }),
+      );
+    }
+    const servers = await Promise.all(
+      fixtures.map(async (fixture, index) =>
+        startServer(index ? 'bun' : 'node', fixture, await freePort(), 'http://127.0.0.1:9', true),
+      ),
+    );
+    try {
+      await Promise.all(servers.map(waitForServer));
+      for (const server of servers) {
+        const headers = { 'X-Indexer-Token': AUTH_TOKEN };
+        const get = (url, options = {}) =>
+          fetch(server.baseUrl + url, {
+            ...options,
+            headers: { ...headers, ...options.headers },
+            redirect: 'manual',
+          });
+        for (const url of [
+          '/media-files/secret.png',
+          '/MEDIA-FILES/secret.png',
+          '/media-files/secret-alias.png',
+          '/media-files/secret-hardlink.png',
+        ]) {
+          expect((await get(url)).status).toBe(403);
+          expect((await get(url, { method: 'HEAD' })).status).toBe(403);
+        }
+        for (const url of [
+          '/media-files/nested%2F..%2Fsecret.png',
+          '/api/media/thumb/nested%2F..%2Fsecret.png',
+          '/media-files/outside.png',
+          '/api/media/thumb/outside.png',
+        ])
+          expect({ url, status: (await get(url)).status }).toEqual({ url, status: 400 });
+        expect((await get('/api/media/thumb/secret-alias.png')).status).toBe(403);
+        expect((await get('/media-files/nested%2Fvisible.png')).status).toBe(200);
+        expect((await get('/api/media/thumb/nested%2Fvisible.png')).status).toBe(302);
+        expect((await get('/api/media/thumb/percent%25name.png')).status).toBe(302);
+        const adopt = await get('/api/media/vault/adopt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            urls: [
+              '/media-files/new-alias.png',
+              '/media-files/outside.png',
+              '/media-files/nested%2F..%2Fsecret.png',
+            ],
+          }),
+        });
+        const adopted = await adopt.json();
+        expect(adopted.adopted.map((item) => item.url)).toEqual(['/media-files/new.png']);
+        expect(adopted.skipped).toHaveLength(2);
+        expect((await get('/media-files/new.png')).status).toBe(403);
+        const unlock = await get('/api/vault/unlock', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: 'fixture-password' }),
+        });
+        expect(unlock.status).toBe(200);
+        const cookie = unlock.headers.getSetCookie()[0].split(';')[0];
+        expect((await get('/media-files/secret.png', { headers: { Cookie: cookie } })).status).toBe(
+          200,
+        );
+      }
+    } finally {
+      for (const server of servers) server.child.kill('SIGTERM');
+      for (const fixture of fixtures) fs.rmSync(fixture.root, { recursive: true, force: true });
+    }
+  }, 90000);
+
   test('matches safe route responses for the same fixture and requests', async () => {
     const expressFixture = makeFixture();
     const bunFixture = makeFixture();
