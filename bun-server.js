@@ -7,12 +7,18 @@ const {
   createBunRouter,
   staticDirectory,
   staticResponse,
+  staticFileResponse,
   notFound,
   json,
   readJson,
 } = require('./lib/bunRouter');
 const { faceRouteOptions, getSidebarCounts, tiktokRouteOptions } = require('./server');
-const { createServerRoutes, serverMounts, authorizeRequest } = require('./lib/serverRoutes');
+const {
+  createServerRoutes,
+  serverMounts,
+  authorizeRequest,
+  authorizeMediaPath,
+} = require('./lib/serverRoutes');
 const { sendResult, responseAdapter } = require('./lib/httpTransport');
 const { createHttpAuth } = require('./lib/httpAuth');
 const logger = require('./lib/logger');
@@ -70,7 +76,6 @@ function createHandler() {
             mount.protected &&
             authorizeRequest(httpAuth, request.headers, request.method, {
               csrf: mount.csrf !== false,
-              vaultPath: mount.vault ? pathname : undefined,
             });
           if (denied)
             response = await new Promise((resolve) => sendResult(responseAdapter(resolve), denied));
@@ -83,7 +88,14 @@ function createHandler() {
                   ? '/index.html'
                   : pathname
                 : pathname.slice(mount.prefix.length);
-            response = await staticResponse(mount.root, relative);
+            if (mount.vault) {
+              const result = authorizeMediaPath(httpAuth, request.headers, mount.root, relative);
+              response = result.denied
+                ? await new Promise((resolve) =>
+                    sendResult(responseAdapter(resolve), result.denied),
+                  )
+                : staticFileResponse(result.target.absolute);
+            } else response = await staticResponse(mount.root, relative);
           }
           if (response || mount.prefix !== '/') break;
         }
