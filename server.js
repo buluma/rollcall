@@ -20,6 +20,8 @@ const {
   authorizeRequest,
   authorizeMediaPath,
 } = require('./lib/serverRoutes');
+const { createPersistencePathGuard } = require('./lib/mediaPath');
+const { DATA_DIR } = require('./lib/sqliteStore');
 const { expressJson, sendResult } = require('./lib/httpTransport');
 const mediaMeta = require('./lib/mediaMeta');
 const vaultStore = require('./lib/vaultStore');
@@ -244,6 +246,7 @@ async function drainIndexQueue() {
 function createApp() {
   const express = require('express');
   const app = express();
+  const persistencePathGuard = createPersistencePathGuard(ROLLCALL_MEDIA_DIR, DATA_DIR);
 
   // Request logging middleware — logs method, URL, status, and response time.
   // Placed before JSON parsing so malformed requests are also logged.
@@ -288,6 +291,7 @@ function createApp() {
                   requestHeaders(req),
                   mount.root,
                   req.path,
+                  persistencePathGuard,
                 );
                 if (result.denied) return sendResult(res, result.denied);
                 return res.sendFile(result.target.absolute);
