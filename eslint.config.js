@@ -104,4 +104,19 @@ module.exports = [
       globals: sharedBrowserGlobals,
     },
   },
+  {
+    // Tampermonkey userscript — runs in the browser on tiktok.com with
+    // the GM_* APIs its @grant headers request, not under Node.
+    files: ['scripts/send-tiktok-to-rollcall.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: {
+        ...globals.browser,
+        GM_getValue: 'readonly',
+        GM_setValue: 'readonly',
+        GM_registerMenuCommand: 'readonly',
+        GM_xmlhttpRequest: 'readonly',
+      },
+    },
+  },
 ];
