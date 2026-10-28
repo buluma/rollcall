@@ -1,14 +1,19 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, jest } from 'bun:test';
 import { Buffer } from 'node:buffer';
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import { EventEmitter } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
-import { Readable } from 'node:stream';
+import { PassThrough } from 'node:stream';
+import process from 'node:process';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { AbortSignal, Headers, Response } = globalThis;
 const dns = require('dns').promises;
+const originalHttpRequest = http.request;
+const originalHttpsRequest = https.request;
 jest.spyOn(dns, 'lookup');
 const {
   classifyDownloadError,
@@ -30,6 +35,10 @@ describe('isPrivateIp', () => {
     ['169.254.169.254', true], // cloud metadata endpoint
     ['8.8.8.8', false],
     ['::1', true],
+    ['::ffff:7f00:1', true],
+    ['::ffff:127.0.0.1', true],
+    ['::ffff:a9fe:a9fe', true],
+    ['::ffff:808:808', false],
     ['fe80::1', true],
     ['fd00::1', true],
     ['2001:4860:4860::8888', false],
@@ -92,15 +101,51 @@ describe('assertPublicUrl', () => {
       'blocked_private_address',
     );
   });
+
+  it('rejects an IPv4-mapped private address returned by DNS', async () => {
+    dns.lookup.mockResolvedValue([{ address: '::ffff:7f00:1', family: 6 }]);
+    await expect(assertPublicUrl('https://mapped.example.com/')).rejects.toThrow(
+      'blocked_private_address',
+    );
+  });
+
+  it('rejects IPv4-mapped IPv6 URLs before opening a socket', async () => {
+    await expect(assertPublicUrl('http://[::ffff:7f00:1]/')).rejects.toThrow(
+      'blocked_private_address',
+    );
+    expect(dns.lookup).not.toHaveBeenCalled();
+  });
 });
 
 describe('downloadToFile', () => {
   let outputPath;
-  const nativeFetch = globalThis.fetch;
+  let requestMock;
+  let mockResponses;
+  let previousMockResponse;
 
   beforeEach(() => {
     dns.lookup.mockReset();
-    globalThis.fetch = jest.fn();
+    requestMock = jest.fn((url, options, callback) => {
+      const spec = mockResponses.shift() ||
+        previousMockResponse || { status: 200, body: Buffer.alloc(2048, 1) };
+      previousMockResponse = spec;
+      const request = new EventEmitter();
+      request.end = () => {
+        process.nextTick(() => {
+          if (spec.error) return request.emit('error', spec.error);
+          const response = new PassThrough();
+          response.statusCode = spec.status;
+          response.headers = { ...(spec.location ? { location: spec.location } : {}) };
+          callback(response);
+          if (spec.body) response.end(spec.body);
+          else if (![301, 302, 303, 307, 308].includes(spec.status)) response.end();
+        });
+      };
+      request.destroy = (error) => error && process.nextTick(() => request.emit('error', error));
+      return request;
+    });
+    http.request = requestMock;
+    https.request = requestMock;
     // Hostnames used below aren't literal IPs, so assertPublicUrl does a
     // real DNS lookup — default it to "resolves public" and override
     // per-test where a private address is the point of the test.
@@ -109,7 +154,8 @@ describe('downloadToFile', () => {
   });
 
   afterEach(() => {
-    globalThis.fetch = nativeFetch;
+    http.request = originalHttpRequest;
+    https.request = originalHttpsRequest;
     try {
       fs.rmSync(path.dirname(outputPath), { recursive: true, force: true });
     } catch {
@@ -117,52 +163,59 @@ describe('downloadToFile', () => {
     }
   });
 
-  function mockStreamResponse(status, { location, body = Buffer.alloc(2048, 1) } = {}) {
-    const headers = new Headers({ 'content-type': 'application/octet-stream' });
-    if (location) headers.set('location', location);
-    const stream = status >= 300 && status < 400 ? null : Readable.toWeb(Readable.from([body]));
-    return new Response(stream, { status, headers });
+  function queueResponses(...responses) {
+    mockResponses = responses.map((response) => ({
+      status: 200,
+      body: Buffer.alloc(2048, 1),
+      ...response,
+    }));
+    previousMockResponse = null;
   }
 
-  it('never reaches fetch for a candidate pointing at a private address', async () => {
+  it('never reaches the network for a candidate pointing at a private address', async () => {
     await expect(
       downloadToFile([{ url: 'http://127.0.0.1:8011/secret' }], outputPath),
     ).rejects.toThrow('blocked_private_address');
-    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(requestMock).not.toHaveBeenCalled();
   });
 
   it('downloads successfully on the first public candidate', async () => {
-    globalThis.fetch.mockResolvedValue(mockStreamResponse(200));
+    queueResponses({ status: 200 });
 
     const result = await downloadToFile([{ url: 'https://cdn.example.com/video.mp4' }], outputPath);
 
     expect(result.ok).toBe(true);
     expect(fs.statSync(outputPath).size).toBeGreaterThan(0);
-    expect(globalThis.fetch).toHaveBeenCalledWith(
-      'https://cdn.example.com/video.mp4',
-      expect.objectContaining({
-        method: 'get',
-        redirect: 'manual',
-        signal: expect.any(AbortSignal),
-      }),
-    );
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    const [url, requestOptions] = requestMock.mock.calls[0];
+    expect(url.toString()).toBe('https://cdn.example.com/video.mp4');
+    expect(requestOptions.method).toBe('get');
+    expect(requestOptions.servername).toBe('cdn.example.com');
+    await expect(
+      new Promise((resolve, reject) =>
+        requestOptions.lookup('cdn.example.com', {}, (error, address, family) =>
+          error ? reject(error) : resolve({ address, family }),
+        ),
+      ),
+    ).resolves.toEqual({ address: '8.8.8.8', family: 4 });
+    expect(dns.lookup).toHaveBeenCalledTimes(1);
   });
 
   it('follows a redirect to a public host', async () => {
-    globalThis.fetch
-      .mockResolvedValueOnce(
-        mockStreamResponse(302, { location: 'https://cdn2.example.com/video.mp4' }),
-      )
-      .mockResolvedValueOnce(mockStreamResponse(200));
+    queueResponses(
+      { status: 302, location: 'https://cdn2.example.com/video.mp4' },
+      { status: 200 },
+    );
 
     const result = await downloadToFile([{ url: 'https://cdn.example.com/video.mp4' }], outputPath);
 
     expect(result.ok).toBe(true);
-    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    expect(requestMock).toHaveBeenCalledTimes(2);
+    expect(dns.lookup).toHaveBeenCalledTimes(2);
   });
 
   it('preserves HTTP status failures and classifies them for retries', async () => {
-    globalThis.fetch.mockResolvedValue(mockStreamResponse(403));
+    queueResponses({ status: 403 });
 
     await expect(
       downloadToFile([{ url: 'https://cdn.example.com/forbidden.mp4' }], outputPath),
@@ -171,21 +224,17 @@ describe('downloadToFile', () => {
   });
 
   it('refuses to follow a redirect into a private address', async () => {
-    globalThis.fetch.mockResolvedValueOnce(
-      mockStreamResponse(302, { location: 'http://169.254.169.254/latest/meta-data' }),
-    );
+    queueResponses({ status: 302, location: 'http://169.254.169.254/latest/meta-data' });
 
     await expect(
       downloadToFile([{ url: 'https://cdn.example.com/video.mp4' }], outputPath),
     ).rejects.toThrow('blocked_private_address');
     // Only the first (public) hop should have gone out.
-    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(requestMock).toHaveBeenCalledTimes(1);
   });
 
   it('gives up after too many redirects', async () => {
-    globalThis.fetch.mockResolvedValue(
-      mockStreamResponse(302, { location: 'https://cdn.example.com/next' }),
-    );
+    queueResponses({ status: 302, location: 'https://cdn.example.com/next' });
 
     await expect(
       downloadToFile([{ url: 'https://cdn.example.com/video.mp4', maxRedirects: 2 }], outputPath),
@@ -193,9 +242,7 @@ describe('downloadToFile', () => {
   });
 
   it('falls through to the next candidate when one fails', async () => {
-    globalThis.fetch
-      .mockRejectedValueOnce(new Error('network down'))
-      .mockResolvedValueOnce(mockStreamResponse(200));
+    queueResponses({ error: new Error('network down') }, { status: 200 });
 
     const result = await downloadToFile(
       [{ url: 'https://bad.example.com/video.mp4' }, { url: 'https://good.example.com/video.mp4' }],

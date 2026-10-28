@@ -5,8 +5,10 @@ jest.mock('../lib/tiktokProfileScraper', () => ({
   resolveUsername: jest.fn(),
   fetchPosts: jest.fn(),
 }));
+jest.mock('../lib/resilientDownloader', () => ({ requestValidatedUrl: jest.fn() }));
 
 const tiktokScraper = require('../lib/tiktokProfileScraper');
+const { requestValidatedUrl } = require('../lib/resilientDownloader');
 const {
   resolveVideo,
   resolveShareUrl,
@@ -186,6 +188,7 @@ describe('tiktokClient.resolveVideo', () => {
 describe('tiktokClient.resolveShareUrl', () => {
   beforeEach(() => {
     global.fetch = jest.fn();
+    requestValidatedUrl.mockReset();
   });
 
   afterEach(() => {
@@ -193,32 +196,63 @@ describe('tiktokClient.resolveShareUrl', () => {
   });
 
   it('follows a short-link redirect and returns the final TikTok URL', async () => {
-    global.fetch
-      .mockResolvedValueOnce(
-        new Response(null, { status: 302, headers: { location: 'https://www.tiktok.com/next' } }),
-      )
-      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    requestValidatedUrl
+      .mockResolvedValueOnce({
+        statusCode: 302,
+        headers: { location: 'https://www.tiktok.com/next' },
+        destroy: jest.fn(),
+      })
+      .mockResolvedValueOnce({ statusCode: 200, headers: {}, destroy: jest.fn() });
 
     await expect(resolveShareUrl('https://vt.tiktok.com/abc/')).resolves.toBe(
       'https://www.tiktok.com/next',
     );
-    expect(global.fetch).toHaveBeenCalledTimes(2);
-    expect(global.fetch).toHaveBeenNthCalledWith(
+    expect(requestValidatedUrl).toHaveBeenCalledTimes(2);
+    expect(requestValidatedUrl).toHaveBeenNthCalledWith(
       1,
       'https://vt.tiktok.com/abc/',
-      expect.objectContaining({ redirect: 'manual', signal: expect.any(AbortSignal) }),
+      expect.objectContaining({ headers: { 'User-Agent': 'Mozilla/5.0' }, timeout: 15000 }),
     );
   });
 
   it('stops after five short-link redirects', async () => {
-    global.fetch.mockResolvedValue(
-      new Response(null, { status: 302, headers: { location: '/next' } }),
-    );
+    requestValidatedUrl.mockResolvedValue({
+      statusCode: 302,
+      headers: { location: '/next' },
+      destroy: jest.fn(),
+    });
 
     await expect(resolveShareUrl('https://vt.tiktok.com/abc/')).rejects.toThrow(
       'short_link_unresolved',
     );
-    expect(global.fetch).toHaveBeenCalledTimes(6);
+    expect(requestValidatedUrl).toHaveBeenCalledTimes(6);
+  });
+
+  it.each(['http://127.0.0.1/private', 'file:///etc/passwd', 'https://www.tiktok.com.evil.test/'])(
+    'rejects an unsafe short-link redirect to %s before requesting it',
+    async (location) => {
+      requestValidatedUrl.mockResolvedValue({
+        statusCode: 302,
+        headers: { location },
+        destroy: jest.fn(),
+      });
+      await expect(resolveShareUrl('https://vt.tiktok.com/abc/')).rejects.toThrow(
+        'unsafe_short_link_redirect',
+      );
+      expect(requestValidatedUrl).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('rejects unsafe input schemes before requesting a short link', async () => {
+    await expect(resolveShareUrl('file:///etc/passwd')).rejects.toThrow('unsupported_protocol');
+    expect(requestValidatedUrl).not.toHaveBeenCalled();
+  });
+
+  it('preserves normal HTTP(S) share URLs without following redirects', async () => {
+    await expect(resolveShareUrl('https://www.tiktok.com/@person/video/123')).resolves.toBe(
+      'https://www.tiktok.com/@person/video/123',
+    );
+    expect(requestValidatedUrl).not.toHaveBeenCalled();
   });
 });
 

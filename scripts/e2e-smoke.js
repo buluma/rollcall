@@ -4,10 +4,12 @@
 const assert = require('assert');
 const fs = require('fs');
 const http = require('http');
+const https = require('https');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
-const { Readable } = require('stream');
+const { EventEmitter } = require('events');
+const { PassThrough } = require('stream');
 const { chromium } = require('playwright');
 const dns = require('dns').promises;
 const { downloadToFile } = require('../lib/resilientDownloader');
@@ -55,24 +57,31 @@ async function runBrowserScraperSmoke() {
 }
 
 async function runDownloaderTransportSmoke() {
-  const nativeFetch = globalThis.fetch;
   const nativeLookup = dns.lookup;
+  const nativeHttpsRequest = https.request;
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-downloader-smoke-'));
   const outputPath = path.join(directory, 'fixture.mp4');
   const calls = [];
   dns.lookup = async () => [{ address: '8.8.8.8', family: 4 }];
-  globalThis.fetch = async (url, options) => {
-    calls.push({ url, options });
-    if (calls.length === 1) {
-      return new Response(null, {
-        status: 302,
-        headers: { location: 'https://cdn2.example.com/fixture.mp4' },
+  https.request = (url, options, callback) => {
+    calls.push({ url: url.toString(), options });
+    const request = new EventEmitter();
+    request.end = () => {
+      process.nextTick(() => {
+        const response = new PassThrough();
+        response.statusCode = calls.length === 1 ? 302 : 200;
+        response.headers =
+          calls.length === 1
+            ? { location: 'https://cdn2.example.com/fixture.mp4' }
+            : { 'content-type': 'video/mp4' };
+        callback(response);
+        response.end(calls.length === 1 ? Buffer.alloc(0) : Buffer.alloc(4096, 0x5a));
       });
-    }
-    return new Response(Readable.toWeb(Readable.from([Buffer.alloc(4096, 0x5a)])), {
-      status: 200,
-      headers: { 'content-type': 'video/mp4' },
-    });
+    };
+    request.destroy = (error) => {
+      if (error) process.nextTick(() => request.emit('error', error));
+    };
+    return request;
   };
 
   try {
@@ -83,14 +92,20 @@ async function runDownloaderTransportSmoke() {
     assert.strictEqual(result.size, 4096);
     assert.strictEqual(result.finalUrl, 'https://cdn2.example.com/fixture.mp4');
     assert.strictEqual(calls.length, 2);
-    assert.strictEqual(calls[0].options.redirect, 'manual');
+    let pinnedAddress;
+    calls[0].options.lookup('cdn.example.com', {}, (_error, address) => {
+      pinnedAddress = address;
+    });
+    assert.strictEqual(pinnedAddress, '8.8.8.8');
+    assert.strictEqual(calls[0].options.servername, 'cdn.example.com');
+    assert.strictEqual(calls[1].options.servername, 'cdn2.example.com');
     await assert.rejects(
       downloadToFile([{ url: 'http://127.0.0.1/blocked' }], outputPath),
       /blocked_private_address/,
     );
-    assert.strictEqual(calls.length, 2, 'private URLs must be rejected before fetch');
+    assert.strictEqual(calls.length, 2, 'private URLs must be rejected before request');
   } finally {
-    globalThis.fetch = nativeFetch;
+    https.request = nativeHttpsRequest;
     dns.lookup = nativeLookup;
     fs.rmSync(directory, { recursive: true, force: true });
   }
