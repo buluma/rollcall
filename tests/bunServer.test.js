@@ -38,6 +38,49 @@ async function waitFor(base, child, output) {
 }
 
 describe('Bun standalone HTTP contract', () => {
+  test('does not serve durable data files when the data and media roots overlap', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-bun-overlapping-roots-'));
+    const port = await freePort();
+    const base = `http://127.0.0.1:${port}`;
+    fs.writeFileSync(path.join(root, 'photo.jpg'), 'public media');
+    fs.writeFileSync(path.join(root, 'rollcall.sqlite-backup'), 'sqlite fixture');
+    fs.writeFileSync(path.join(root, 'rollcall-index.json'), 'private state');
+    fs.mkdirSync(path.join(root, 'reconciliation-backups'));
+    fs.writeFileSync(path.join(root, 'reconciliation-backups', 'old.sqlite'), 'backup');
+    const child = spawn('bun', ['server.js'], {
+      cwd: path.join(__dirname, '..'),
+      env: {
+        ...process.env,
+        HOST: '127.0.0.1',
+        PORT: String(port),
+        ROLLCALL_MEDIA_DIR: root,
+        ROLLCALL_DATA_DIR: root,
+        ROLLCALL_SIDECAR_URL: 'http://127.0.0.1:9',
+        INDEXER_AUTH_TOKEN: 'bun-overlap-token',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const output = [];
+    child.stdout.on('data', (chunk) => output.push(chunk.toString()));
+    child.stderr.on('data', (chunk) => output.push(chunk.toString()));
+    const headers = { 'X-Indexer-Token': 'bun-overlap-token' };
+    try {
+      await waitFor(base, child, output);
+      expect((await fetch(`${base}/media-files/photo.jpg`, { headers })).status).toBe(200);
+      for (const file of [
+        'rollcall.sqlite',
+        'rollcall.sqlite-backup',
+        'rollcall-index.json',
+        'reconciliation-backups/old.sqlite',
+      ]) {
+        expect((await fetch(`${base}/media-files/${file}`, { headers })).status).toBe(404);
+      }
+    } finally {
+      child.kill('SIGTERM');
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }, 30000);
+
   test('serves the UI and keeps auth, JSON bounds, and uploads intact', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-bun-server-'));
     const media = path.join(root, 'media');

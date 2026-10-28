@@ -21,6 +21,8 @@ const {
 } = require('./lib/serverRoutes');
 const { sendResult, responseAdapter } = require('./lib/httpTransport');
 const { createHttpAuth } = require('./lib/httpAuth');
+const { createPersistencePathGuard } = require('./lib/mediaPath');
+const { DATA_DIR } = require('./lib/sqliteStore');
 const logger = require('./lib/logger');
 
 const HOST = process.env.HOST || '127.0.0.1';
@@ -32,6 +34,7 @@ const AUTH_CONFIGURED = httpAuth.configured;
 // Bun's own default, set explicitly so the handler can restore it below.
 const IDLE_TIMEOUT_SECONDS = 10;
 function createHandler() {
+  const persistencePathGuard = createPersistencePathGuard(MEDIA_DIR, DATA_DIR);
   const core = createServerRoutes({
     routerFactory: createBunRouter,
     auth: httpAuth,
@@ -89,7 +92,13 @@ function createHandler() {
                   : pathname
                 : pathname.slice(mount.prefix.length);
             if (mount.vault) {
-              const result = authorizeMediaPath(httpAuth, request.headers, mount.root, relative);
+              const result = authorizeMediaPath(
+                httpAuth,
+                request.headers,
+                mount.root,
+                relative,
+                persistencePathGuard,
+              );
               response = result.denied
                 ? await new Promise((resolve) =>
                     sendResult(responseAdapter(resolve), result.denied),

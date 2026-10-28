@@ -89,6 +89,29 @@ describe('standalone server', () => {
     });
   });
 
+  it('does not serve durable data files when the data and media roots overlap', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = mediaDir;
+    fs.writeFileSync(path.join(mediaDir, 'photo.jpg'), 'public media');
+    fs.writeFileSync(path.join(mediaDir, 'rollcall.sqlite-backup'), 'sqlite fixture');
+    fs.writeFileSync(path.join(mediaDir, 'rollcall-index.json'), 'private state');
+    fs.mkdirSync(path.join(mediaDir, 'reconciliation-backups'));
+    fs.writeFileSync(path.join(mediaDir, 'reconciliation-backups', 'old.sqlite'), 'backup');
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const app = createApp();
+
+    expect((await request(app).get('/media-files/photo.jpg')).status).toBe(200);
+    for (const file of [
+      'rollcall.sqlite',
+      'rollcall.sqlite-backup',
+      'rollcall-index.json',
+      'reconciliation-backups/old.sqlite',
+    ]) {
+      expect((await request(app).get(`/media-files/${file}`)).status).toBe(404);
+    }
+  });
+
   it('supports browser sessions while requiring CSRF on state changes', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
