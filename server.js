@@ -89,6 +89,7 @@ function faceRouteOptions() {
     facesBuildIndex: faceIndexer.buildIndex,
     facesStatus: faceIndexer.getStatus,
     getPersons: faceIndexer.getPersons,
+    getAllPersonFaceDetails: faceIndexer.getAllPersonFaceDetails,
     getFaceAssetSourceUrl: faceIndexer.getFaceAssetSourceUrl,
     setPersonQualityReviewed: faceIndexer.setPersonQualityReviewed,
     getFaceCoverage: faceIndexer.getFaceCoverage,
