@@ -53,18 +53,42 @@ describe('mediaMeta', () => {
     const { downloadToFile } = require('../lib/resilientDownloader');
     const mediaMeta = require('../lib/mediaMeta');
 
-    downloadToFile.mockResolvedValueOnce({ ok: true });
+    downloadToFile.mockImplementationOnce(async (_candidates, outputPath) =>
+      fs.writeFileSync(outputPath, 'thumbnail'),
+    );
     const url = await mediaMeta.downloadThumb('https://cdn.example/cover.jpg', 'a-cover.jpg');
     expect(url).toBe('/api/media/media-thumbs/a-cover.jpg');
     expect(downloadToFile).toHaveBeenCalledWith(
       [{ url: 'https://cdn.example/cover.jpg' }],
-      expect.stringContaining('a-cover.jpg'),
+      expect.stringContaining('.a-cover.jpg.'),
+    );
+    expect(fs.readFileSync(path.join(mediaMeta.THUMBS_DIR, 'a-cover.jpg'), 'utf8')).toBe(
+      'thumbnail',
     );
 
     expect(await mediaMeta.downloadThumb(null, 'b-cover.jpg')).toBeNull();
 
     downloadToFile.mockRejectedValueOnce(new Error('network'));
     expect(await mediaMeta.downloadThumb('https://cdn.example/x.jpg', 'c-cover.jpg')).toBeNull();
+  });
+
+  test('downloadThumb() rejects path names and preserves an existing thumbnail on failure', async () => {
+    const { downloadToFile } = require('../lib/resilientDownloader');
+    const mediaMeta = require('../lib/mediaMeta');
+    fs.mkdirSync(mediaMeta.THUMBS_DIR, { recursive: true });
+    const existingPath = path.join(mediaMeta.THUMBS_DIR, 'keep.jpg');
+    fs.writeFileSync(existingPath, 'existing');
+
+    expect(await mediaMeta.downloadThumb('https://cdn.example/x.jpg', '../outside.jpg')).toBeNull();
+    expect(
+      await mediaMeta.downloadThumb('https://cdn.example/x.jpg', 'nested/escape.jpg'),
+    ).toBeNull();
+    expect(downloadToFile).not.toHaveBeenCalled();
+
+    downloadToFile.mockRejectedValueOnce(new Error('network'));
+    expect(await mediaMeta.downloadThumb('https://cdn.example/x.jpg', 'keep.jpg')).toBeNull();
+    expect(fs.readFileSync(existingPath, 'utf8')).toBe('existing');
+    expect(fs.readdirSync(mediaMeta.THUMBS_DIR)).toEqual(['keep.jpg']);
   });
 
   test('deleteMediaMeta() removes the record and its thumbnail files, no-ops for an unknown file', () => {
