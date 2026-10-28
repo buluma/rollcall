@@ -23,6 +23,7 @@ const {
 const { expressJson, sendResult } = require('./lib/httpTransport');
 const mediaMeta = require('./lib/mediaMeta');
 const vaultStore = require('./lib/vaultStore');
+const vaultVisibility = require('./lib/vaultVisibility');
 const { createHttpAuth } = require('./lib/httpAuth');
 const { scanMediaDir, MEDIA_EXTS } = require('./lib/mediaScanner');
 const logger = require('./lib/logger');
@@ -66,6 +67,13 @@ function tiktokRouteOptions() {
     downloadDir: ROLLCALL_MEDIA_DIR,
     onDownloaded: ROLLCALL_MEDIA_DIR ? queueForIndexing : undefined,
     getPersons: faceIndexer.getPersons,
+    vaultConfigured: VAULT_CONFIGURED,
+    isVaultUnlocked: (req) =>
+      vaultVisibility.isVaultUnlocked(req, {
+        configured: VAULT_CONFIGURED,
+        secret: VAULT_SESSION_SECRET,
+      }),
+    isMediaVaulted: (url) => vaultVisibility.isVaultedMediaUrl(ROLLCALL_MEDIA_DIR, url),
   };
 }
 
@@ -117,14 +125,32 @@ function faceRouteOptions() {
 const SIDEBAR_COUNTS_CACHE_MS = 15_000;
 let cachedSidebarCounts = null;
 
-function getSidebarCounts() {
-  if (cachedSidebarCounts && cachedSidebarCounts.expiresAt > Date.now()) {
-    return cachedSidebarCounts.value;
+function getSidebarCounts(req) {
+  const vaultUnlocked = vaultVisibility.isVaultUnlocked(req, {
+    configured: VAULT_CONFIGURED,
+    secret: VAULT_SESSION_SECRET,
+  });
+  const cacheKey = vaultUnlocked ? 'unlocked' : 'locked';
+  if (cachedSidebarCounts?.[cacheKey]?.expiresAt > Date.now()) {
+    return cachedSidebarCounts[cacheKey].value;
   }
-  const unknownPersons = faceIndexer.getPersons().filter((person) => person.isUnidentified);
+  const persons = faceIndexer
+    .getPersons()
+    .filter(
+      (person) =>
+        vaultUnlocked ||
+        (person.mediaUrls || []).every(
+          (url) => !vaultVisibility.isVaultedMediaUrl(ROLLCALL_MEDIA_DIR, url),
+        ),
+    );
+  const unknownPersons = persons.filter((person) => person.isUnidentified);
   const unknown = unknownPersons.length;
   const qualityReview = unknownPersons.filter((person) => !person.qualityReviewedAt).length;
-  const duplicateSuggestions = faceIndexer.getDuplicatePersonSuggestions().suggestions || [];
+  const duplicatePersonIds = persons.map((person) => person.id);
+  const duplicateSuggestions =
+    faceIndexer.getDuplicatePersonSuggestions(
+      vaultUnlocked ? undefined : { personIds: duplicatePersonIds },
+    ).suggestions || [];
   const files = [];
   fs.accessSync(ROLLCALL_MEDIA_DIR, fs.constants.R_OK);
   scanMediaDir(ROLLCALL_MEDIA_DIR, ROLLCALL_MEDIA_DIR, files);
@@ -135,7 +161,11 @@ function getSidebarCounts() {
       (file) => !file.vaultId && file.provenance?.arrivedAt > 0 && !file.inboxReviewedAt,
     ).length;
   const value = { unknown, review: qualityReview + duplicateSuggestions.length, inbox };
-  cachedSidebarCounts = { value, expiresAt: Date.now() + SIDEBAR_COUNTS_CACHE_MS };
+  cachedSidebarCounts ||= {};
+  cachedSidebarCounts[cacheKey] = {
+    value,
+    expiresAt: Date.now() + SIDEBAR_COUNTS_CACHE_MS,
+  };
   return value;
 }
 

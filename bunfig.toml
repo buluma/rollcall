@@ -17,4 +17,5 @@ coveragePathIgnorePatterns = [
   "lib/tiktokDownload.js",
   "lib/tiktokProfileScraper.js",
   "lib/vaultStore.js",
+  "lib/vaultVisibility.js",
 ]
