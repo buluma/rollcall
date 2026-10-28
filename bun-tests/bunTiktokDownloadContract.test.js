@@ -4,12 +4,15 @@ import { Buffer } from 'node:buffer';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Readable } from 'node:stream';
 import express from 'express';
 import { createBunRouter } from '../lib/bunRouter.js';
-
 const require = createRequire(import.meta.url);
-const { AbortSignal, Request, Response } = globalThis;
+const mediaBytes = Buffer.alloc(4096, 0x5a);
+mock.module(require.resolve('../lib/resilientDownloader'), () => ({
+  downloadToFile: mock(async (_candidates, outputPath) => fs.writeFileSync(outputPath, mediaBytes)),
+}));
+
+const { Request } = globalThis;
 const clientMock = {
   resolveVideo: mock(async () => ({
     ok: true,
@@ -27,6 +30,7 @@ mock.module(require.resolve('../lib/tiktokClient'), () => clientMock);
 mock.module(require.resolve('../lib/tiktokProfileScraper'), () => ({}));
 mock.module(require.resolve('../lib/mediaMeta'), () => mediaMetaMock);
 const { createTiktokRoutes } = require('../lib/tiktokRoutes');
+const downloader = require('../lib/resilientDownloader');
 
 let root;
 const originalFetch = globalThis.fetch;
@@ -47,7 +51,6 @@ async function withExpressServer(app, run) {
 }
 
 afterEach(() => {
-  globalThis.fetch = originalFetch;
   if (root) fs.rmSync(root, { recursive: true, force: true });
   root = undefined;
 });
@@ -60,16 +63,8 @@ describe('Bun and Express TikTok download contract under bun:test', () => {
     clientMock.extractHandle.mockClear();
     mediaMetaMock.downloadThumb.mockClear();
     mediaMetaMock.setMediaMeta.mockClear();
-    const mediaBytes = Buffer.alloc(4096, 0x5a);
+    downloader.downloadToFile.mockClear();
     const callbackResults = { express: [], bun: [] };
-    const fetchMock = mock(
-      async () =>
-        new Response(Readable.toWeb(Readable.from([mediaBytes])), {
-          status: 200,
-          headers: { 'content-type': 'video/mp4' },
-        }),
-    );
-    globalThis.fetch = fetchMock;
     const makeOptions = (runtime) => ({
       downloadDir: path.join(root, runtime),
       onDownloaded: (files) => callbackResults[runtime].push(...files),
@@ -119,15 +114,10 @@ describe('Bun and Express TikTok download contract under bun:test', () => {
       expect(files).toHaveLength(1);
       expect(fs.readFileSync(path.join(root, runtime, files[0]))).toEqual(mediaBytes);
     }
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://8.8.8.8/fixture.mp4',
-      expect.objectContaining({
-        method: 'get',
-        redirect: 'manual',
-        signal: expect.any(AbortSignal),
-        headers: expect.objectContaining({ Accept: '*/*' }),
-      }),
+    expect(downloader.downloadToFile).toHaveBeenCalledTimes(2);
+    expect(downloader.downloadToFile).toHaveBeenCalledWith(
+      [{ url: 'https://8.8.8.8/fixture.mp4' }],
+      expect.stringContaining('.mp4'),
     );
     expect(clientMock.resolveVideo).toHaveBeenCalledTimes(2);
     expect(clientMock.resolveVideo).toHaveBeenCalledWith(body.url, 'hd');
