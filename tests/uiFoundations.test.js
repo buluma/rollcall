@@ -128,12 +128,85 @@ describe('P0 UI foundations', () => {
     });
     elements['overview-video'].pause = jest.fn();
     elements['overview-video'].play = jest.fn().mockResolvedValue(undefined);
-    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
+    loadScripts(
+      sandbox,
+      'common.js',
+      'sidebar.js',
+      'lightbox.js',
+      'app.js',
+      'photos-tab.js',
+      'overview-tab.js',
+    );
 
     await sandbox.switchTab('overview');
     expect(replaceState).toHaveBeenLastCalledWith(null, '', '/?tab=overview');
     await sandbox.switchTab('people');
     expect(replaceState).toHaveBeenLastCalledWith(null, '', '/?tab=people');
+  });
+
+  test('direct tab links load their grid without waiting for unrelated People data', async () => {
+    const calls = [];
+    const pendingChromeData = new Promise(() => {});
+    const { sandbox } = buildDomSandbox('index.html', {
+      fetch: (url, options) => {
+        const requestUrl = String(url);
+        calls.push(requestUrl);
+        if (requestUrl === '/api/media/index-status' || requestUrl === '/api/media/face-coverage') {
+          return pendingChromeData;
+        }
+        return successfulFetch(url, options);
+      },
+      window: { location: { search: '?tab=photos', pathname: '/' } },
+    });
+    loadScripts(sandbox, 'common.js');
+    sandbox.writeBrowseContext({ personOrder: ['saved-person-a', 'saved-person-b'] });
+    loadScripts(sandbox, 'sidebar.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
+    for (let i = 0; i < 5; i++) await flush();
+
+    expect(
+      calls.some((url) => url.startsWith('/api/media/media-list?limit=60&offset=0&search=')),
+    ).toBe(true);
+    expect(calls.some((url) => url.startsWith('/api/media/persons?'))).toBe(false);
+    expect(sandbox.readBrowseContext().personOrder).toEqual(['saved-person-a', 'saved-person-b']);
+  });
+
+  test('direct Review startup loads merge names without loading the People grid', async () => {
+    const calls = [];
+    const { sandbox } = buildDomSandbox('index.html', {
+      fetch: (url, options) => {
+        const requestUrl = String(url);
+        calls.push(requestUrl);
+        if (requestUrl === '/api/media/persons-names') {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ persons: [{ id: 'target', name: 'Target Person' }] }),
+          });
+        }
+        return successfulFetch(url, options);
+      },
+      window: { location: { search: '?tab=review', pathname: '/' } },
+    });
+    loadScripts(
+      sandbox,
+      'common.js',
+      'sidebar.js',
+      'lightbox.js',
+      'app.js',
+      'photos-tab.js',
+      'review-tab.js',
+      'overview-tab.js',
+    );
+    for (let i = 0; i < 20; i++) await flush();
+
+    expect(calls).toContain('/api/media/persons-names');
+    expect(
+      calls.some((url) => url.startsWith('/api/media/persons?') && !url.includes('unidentified=true')),
+    ).toBe(false);
+    const datalist = sandbox.document.body.children
+      .filter((element) => element.id === 'person-merge-options')
+      .at(-1);
+    expect(datalist.children.some((option) => option.value === 'Target Person')).toBe(true);
   });
 
   test('Overview play control exposes paused and playing states', async () => {

@@ -173,6 +173,7 @@ const OVERVIEW_INTERVAL_OPTIONS_MS = [3000, 5000, 8000, 12000];
 const OVERVIEW_MEDIA_PAGE_SIZE = 200;
 
 let persons = [];
+let personsLoaded = false;
 let personsOffset = 0;
 let personsTotal = 0;
 let unknownPersons = [];
@@ -226,6 +227,7 @@ let personsRequestId = 0;
 let favMediaRequestId = 0;
 let mediaCoverage = { indexed: [], detected: [] };
 function saveBrowseState() {
+  const personOrder = personsLoaded ? persons.map((person) => person.id) : readBrowseContext().personOrder;
   writeBrowseContext({
     activeTab,
     reviewQueue,
@@ -252,7 +254,7 @@ function saveBrowseState() {
     overviewTypeFilter,
     overviewFavoritesOnly,
     scrollY: window.scrollY || 0,
-    personOrder: persons.map((person) => person.id),
+    personOrder,
   });
 }
 
@@ -421,6 +423,7 @@ async function refreshPersons(reset = true) {
     ]);
     if (requestId !== personsRequestId) return;
     persons = reset ? data.persons || [] : persons.concat(data.persons || []);
+    personsLoaded = true;
     personsOffset = offset + (data.persons || []).length;
     personsTotal = typeof data.total === 'number' ? data.total : persons.length;
     renderPersons();
@@ -1651,35 +1654,44 @@ function switchTab(tab) {
     mediaCoverageFilter = null;
   }
   resyncStoredToken();
-  await refreshStatus();
-  await refreshCoverage();
-  await loadFavorites();
-  await refreshPersons();
-  await refreshUnknownPersons();
-  loadDuplicateSuggestions();
-  await refreshMedia();
-
   // ?tab= lets another page's sidebar link straight into a tab here (e.g.
   // person.html's "Library" link) — People stays the default with no param.
   const requestedTab = params.get('tab') || browseState.activeTab;
-  if (
-    [
-      'people',
-      'inbox',
-      'unknown',
-      'review',
-      'photos',
-      'vault',
-      'albums',
-      'favorites',
-      'duplicates',
-      'maintenance',
-      'following',
-      'overview',
-    ].includes(requestedTab)
-  ) {
-    await switchTab(requestedTab);
+  const validTabs = [
+    'people',
+    'inbox',
+    'unknown',
+    'review',
+    'photos',
+    'vault',
+    'albums',
+    'favorites',
+    'duplicates',
+    'maintenance',
+    'following',
+    'overview',
+  ];
+  const initialTab = validTabs.includes(requestedTab) ? requestedTab : 'people';
+  const hasRestoredTab = validTabs.includes(requestedTab);
+
+  // Start global chrome data alongside the visible tab's request. Loading
+  // inactive People and Review data first made direct Library links show
+  // skeleton cards until every unrelated request had completed.
+  const chromeLoads = Promise.all([refreshStatus(), refreshCoverage()]);
+  await loadFavorites();
+  if (hasRestoredTab) {
+    await switchTab(initialTab);
+    if (initialTab === 'review' || initialTab === 'unknown') {
+      await refreshAllPersonNames();
+      buildMergeDatalist();
+    }
+  } else {
+    // With no tab in the URL or saved browse state, preserve the default
+    // workspace's initial data and let each independent grid load in parallel.
+    await Promise.all([refreshPersons(), refreshUnknownPersons(), refreshMedia()]);
+    loadDuplicateSuggestions();
   }
+  await chromeLoads;
 
   // ?tag= is the Photos-tab equivalent — lets the command palette (see
   // command-palette.js) link straight into a filtered tag from any page
