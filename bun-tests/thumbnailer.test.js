@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Buffer } from 'node:buffer';
 import { createRequire } from 'node:module';
 import process from 'node:process';
+import { setTimeout } from 'node:timers';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
+import childProcess from 'node:child_process';
 
 const require = createRequire(import.meta.url);
 
@@ -88,6 +90,58 @@ describe('thumbnailer', () => {
     ).metadata();
     expect(metadata.width).toBe(480);
     expect(metadata.height).toBe(320);
+  });
+
+  test('coalesces concurrent requests for the same uncached thumbnail', async () => {
+    let writes = 0;
+    const original = fs.renameSync;
+    fs.renameSync = (...args) => {
+      writes++;
+      return original(...args);
+    };
+    try {
+      const urls = await Promise.all(
+        Array.from({ length: 12 }, () => thumbnailer.getOrCreateThumb(srcPath, 'a.jpg', 'image')),
+      );
+      expect(new Set(urls).size).toBe(1);
+      expect(urls[0]).toBeTruthy();
+      expect(writes).toBe(1);
+    } finally {
+      fs.renameSync = original;
+    }
+  });
+
+  test('limits concurrent video decoders and shares duplicate work', async () => {
+    const original = childProcess.execFile;
+    let active = 0;
+    let peak = 0;
+    let decodes = 0;
+    childProcess.execFile = (command, args, options, done) => {
+      if (command === 'ffprobe') return Promise.resolve().then(() => done(null, '10', ''));
+      active++;
+      decodes++;
+      peak = Math.max(peak, active);
+      setTimeout(() => {
+        fs.copyFileSync(srcPath, args.at(-1));
+        active--;
+        done(null, '', '');
+      }, 25);
+    };
+    try {
+      delete require.cache[require.resolve('../lib/thumbnailer')];
+      const limited = require('../lib/thumbnailer');
+      const requests = Array.from({ length: 6 }, (_, i) =>
+        limited.getOrCreateThumb(srcPath, `video-${i}.mp4`, 'video'),
+      );
+      requests.push(limited.getOrCreateThumb(srcPath, 'video-0.mp4', 'video'));
+      const urls = await Promise.all(requests);
+      expect(urls.every(Boolean)).toBe(true);
+      expect(peak).toBe(2);
+      expect(decodes).toBe(6);
+      expect(urls[0]).toBe(urls[6]);
+    } finally {
+      childProcess.execFile = original;
+    }
   });
 
   test('reuses the cached thumbnail on a second call instead of regenerating it', async () => {

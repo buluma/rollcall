@@ -27,6 +27,7 @@ const smartFields = Object.fromEntries(
 let editingAlbumId = null;
 let albumSearchDebounce = null;
 let albumRequestId = 0;
+let albumResults = null;
 
 function closeAlbumForm() {
   smartForm.hidden = true;
@@ -119,13 +120,20 @@ function renderSmartAlbum(collection, count) {
 
 async function loadAlbums() {
   const requestId = ++albumRequestId;
-  const term = albumSearchInput.value.trim().toLowerCase();
   const dateOffset = new Date().getTimezoneOffset();
   const [collectionsResult, tagsResult] = await Promise.allSettled([
     fetchJson(`/api/media/collections?withCounts=1&dateOffset=${dateOffset}`),
     fetchJson('/api/media/tags'),
   ]);
   if (requestId !== albumRequestId) return;
+  albumResults = [collectionsResult, tagsResult];
+  renderAlbums();
+}
+
+function renderAlbums() {
+  if (!albumResults) return;
+  const [collectionsResult, tagsResult] = albumResults;
+  const term = albumSearchInput.value.trim().toLowerCase();
   smartGrid.replaceChildren();
   albumsGrid.replaceChildren();
   genericAlbumsGrid.replaceChildren();
@@ -367,7 +375,7 @@ document.getElementById('album-cover-close').addEventListener('click', () => {
 });
 
 emptyCreate.addEventListener('click', () => editAlbum(null));
-albumSort.addEventListener('change', loadAlbums);
+albumSort.addEventListener('change', renderAlbums);
 document.getElementById('smart-album-new').addEventListener('click', () => editAlbum(null));
 document.getElementById('smart-album-cancel').addEventListener('click', closeAlbumForm);
 smartForm.addEventListener('submit', async (event) => {
@@ -400,5 +408,5 @@ smartForm.addEventListener('submit', async (event) => {
 });
 albumSearchInput.addEventListener('input', () => {
   clearTimeout(albumSearchDebounce);
-  albumSearchDebounce = setTimeout(loadAlbums, 300);
+  albumSearchDebounce = setTimeout(renderAlbums, 300);
 });
