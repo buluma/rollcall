@@ -281,6 +281,48 @@ describe('P0 UI foundations', () => {
     expect(findDescendantByClass(generic[1], 'album-cover')).toBeNull();
   });
 
+  test('sorting and searching albums reuse the loaded results', async () => {
+    let requests = 0;
+    const { sandbox, elements } = buildDomSandbox('index.html', {
+      fetch: (url) => {
+        if (url === '/api/media/tags' || url.startsWith('/api/media/collections?withCounts='))
+          requests++;
+        return url === '/api/media/tags'
+          ? Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                tags: [
+                  { tag: '#z', count: 3 },
+                  { tag: '#a', count: 1 },
+                ],
+              }),
+            })
+          : successfulFetch(url);
+      },
+    });
+    loadScripts(
+      sandbox,
+      'common.js',
+      'lightbox.js',
+      'app.js',
+      'photos-tab.js',
+      'overview-tab.js',
+      'albums-tab.js',
+    );
+    await sandbox.loadAlbums();
+    const before = requests;
+    elements['album-sort'].value = 'name';
+    elements['album-sort'].fireEvent('change');
+    expect(elements['albums-grid'].children.map((card) => card.title)).toEqual(['#a', '#z']);
+    elements['album-search'].value = '#z';
+    sandbox.renderAlbums();
+    expect(elements['albums-grid'].children.map((card) => card.title)).toEqual(['#z']);
+    expect(requests).toBe(before);
+    await sandbox.loadAlbums();
+    expect(requests).toBe(before + 2);
+  });
+
   test('album crop fits a face group and falls back when it cannot fit', () => {
     const { sandbox } = buildDomSandbox('index.html', { fetch: successfulFetch });
     loadScripts(
