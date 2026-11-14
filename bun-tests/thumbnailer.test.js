@@ -73,6 +73,23 @@ describe('thumbnailer', () => {
     expect(meta.height).toBe(thumbnailer.THUMB_SIZE);
   });
 
+  test('album thumbnails preserve the complete image and use a separate cache key', async () => {
+    const grid = await thumbnailer.getOrCreateThumb(srcPath, 'a.jpg', 'image');
+    const full = await thumbnailer.getOrCreateThumb(
+      srcPath,
+      'a.jpg',
+      'image',
+      path.join(dataDir, '.media-thumbs'),
+      true,
+    );
+    expect(full).not.toBe(grid);
+    const metadata = await sharp(
+      path.join(dataDir, '.media-thumbs', path.basename(full)),
+    ).metadata();
+    expect(metadata.width).toBe(480);
+    expect(metadata.height).toBe(320);
+  });
+
   test('reuses the cached thumbnail on a second call instead of regenerating it', async () => {
     const first = await thumbnailer.getOrCreateThumb(srcPath, 'a.jpg', 'image');
     const thumbPath = path.join(dataDir, '.media-thumbs', path.basename(first));

@@ -227,6 +227,7 @@ describe('saved collections routes', () => {
       const res = await request(app).get('/api/media/collections?withCounts=1');
       expect(res.status).toBe(200);
       expect(res.body.counts).toEqual({ 'travel-photos': 1 });
+      expect(res.body.recentOrders).toEqual({ 'travel-photos': 0 });
     } finally {
       fs.rmSync(mediaDataDir, { recursive: true, force: true });
     }
@@ -663,6 +664,31 @@ describe('GET /api/media/tags', () => {
     ]);
   });
 
+  test('chooses a complete face over a clipped, higher-confidence face', async () => {
+    const sharp = require('sharp');
+    for (const name of ['clipped.jpg', 'complete.jpg']) {
+      await sharp({ create: { width: 400, height: 600, channels: 3, background: '#aaa' } })
+        .jpeg()
+        .toFile(path.join(tmpDir, name));
+    }
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => {
+        out.push({ url: '/media-files/clipped.jpg', description: '#faces' });
+        out.push({ url: '/media-files/complete.jpg', description: '#faces' });
+      },
+      getAlbumFaces: () => ({
+        '/media-files/clipped.jpg': [{ x: 380, y: 100, w: 50, h: 50, score: 0.99 }],
+        '/media-files/complete.jpg': [{ x: 150, y: 100, w: 80, h: 90, score: 0.8 }],
+      }),
+    });
+    const result = await request(app).get('/api/media/tags');
+    expect(result.body.tags[0]).toMatchObject({
+      coverUrl: '/media-files/complete.jpg',
+      coverSize: { width: 400, height: 600 },
+    });
+  });
+
   test('persists a valid custom cover and rejects media outside the album', async () => {
     const tag = '#coverregression';
     const app = buildApp(jest.fn(), {
@@ -686,6 +712,48 @@ describe('GET /api/media/tags', () => {
     expect((await request(app).put('/api/media/tags/cover').send({ tag, url: null })).status).toBe(
       200,
     );
+  });
+
+  test('ignores a saved cover if the item later enters the Vault', async () => {
+    let vaulted = false;
+    const vaultStore = require('../lib/vaultStore');
+    const decorate = jest
+      .spyOn(vaultStore, 'decorate')
+      .mockImplementation((files) =>
+        files.map((file) =>
+          vaulted && file.url === '/media-files/secret.jpg' ? { ...file, vaultId: 'v1' } : file,
+        ),
+      );
+    const tag = '#vaultcoverregression';
+    try {
+      const app = buildApp(jest.fn(), {
+        mediaDataDir: tmpDir,
+        scanMediaDir: (dir, base, out) => {
+          out.push({ url: '/media-files/secret.jpg', description: tag });
+          out.push({ url: '/media-files/public.jpg', description: tag });
+        },
+      });
+      expect(
+        (
+          await request(app)
+            .put('/api/media/tags/cover')
+            .send({ tag, url: '/media-files/secret.jpg' })
+        ).status,
+      ).toBe(200);
+      vaulted = true;
+      const result = await request(app).get('/api/media/tags');
+      expect(result.body.tags[0]).toMatchObject({ coverUrl: '/media-files/public.jpg', count: 1 });
+      expect(
+        (
+          await request(app)
+            .put('/api/media/tags/cover')
+            .send({ tag, url: '/media-files/secret.jpg' })
+        ).status,
+      ).toBe(400);
+      await request(app).put('/api/media/tags/cover').send({ tag, url: null });
+    } finally {
+      decorate.mockRestore();
+    }
   });
 
   test('leaves vaulted files out of counts and covers', async () => {

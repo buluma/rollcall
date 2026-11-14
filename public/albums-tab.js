@@ -83,7 +83,8 @@ function renderSmartAlbum(collection, count) {
   actions.className = 'smart-album-card-actions';
   const open = document.createElement('button');
   open.type = 'button';
-  open.textContent = 'Open';
+  open.className = 'smart-album-open';
+  open.setAttribute('aria-label', `Open ${collection.name}`);
   open.addEventListener('click', async () => {
     await switchTab(collection.filters?.vault === 'vaulted' ? 'vault' : 'photos');
     savedCollectionSelect.value = collection.id;
@@ -110,8 +111,9 @@ function renderSmartAlbum(collection, count) {
       showToast(`Could not delete album: ${err.message}`, 'error');
     }
   });
-  actions.append(open, edit, remove);
-  card.append(title, criteria, total, actions);
+  open.append(title, criteria, total);
+  actions.append(edit, remove);
+  card.append(open, actions);
   smartGrid.appendChild(card);
 }
 
@@ -135,6 +137,17 @@ async function loadAlbums() {
     const matching = savedCollections.filter((collection) =>
       collection.name.toLowerCase().includes(term),
     );
+    matching.sort((a, b) => {
+      if (albumSort.value === 'name') return a.name.localeCompare(b.name);
+      if (albumSort.value === 'recent')
+        return (
+          (data.recentOrders?.[a.id] ?? Infinity) - (data.recentOrders?.[b.id] ?? Infinity) ||
+          a.name.localeCompare(b.name)
+        );
+      return (
+        (data.counts?.[b.id] ?? -1) - (data.counts?.[a.id] ?? -1) || a.name.localeCompare(b.name)
+      );
+    });
     for (const collection of matching)
       renderSmartAlbum(collection, data.counts?.[collection.id] ?? null);
     smartEmpty.hidden = matching.length > 0;
@@ -148,6 +161,7 @@ async function loadAlbums() {
     document.getElementById('smart-albums-empty-description').hidden = true;
   }
   if (tagsResult.status !== 'fulfilled') {
+    albumResultCount.textContent = '';
     albumsEmptyState.hidden = false;
     albumsEmptyState.textContent = `Could not load hashtags: ${tagsResult.reason.message}`;
     return;
@@ -177,7 +191,48 @@ async function loadAlbums() {
   genericAlbumsSummary.textContent = `Generic tags (${generic.length})`;
 }
 
-function renderTagAlbum({ tag, count, coverUrl, coverFaces }) {
+// Return a focal position only when every detected face and its margin fits.
+function albumCoverPosition(faces, size) {
+  if (
+    !size ||
+    !Number.isFinite(size.width) ||
+    !Number.isFinite(size.height) ||
+    size.width <= 0 ||
+    size.height <= 0 ||
+    !faces.length ||
+    faces.some((f) => ![f.x, f.y, f.w, f.h].every(Number.isFinite) || f.w <= 0 || f.h <= 0)
+  )
+    return null;
+  const left = Math.min(...faces.map((f) => f.x));
+  const right = Math.max(...faces.map((f) => f.x + f.w));
+  const top = Math.min(...faces.map((f) => f.y));
+  const bottom = Math.max(...faces.map((f) => f.y + f.h));
+  const { width, height } = size;
+  if (left < 0 || top < 0 || right > width || bottom > height) return null;
+  const cropWidth = Math.min(width, height * 2);
+  const cropHeight = Math.min(height, width / 2);
+  const marginX = (right - left) * 0.15;
+  const marginTop = (bottom - top) * 0.35;
+  const marginBottom = (bottom - top) * 0.15;
+  if (
+    right - left + 2 * marginX > cropWidth ||
+    bottom - top + marginTop + marginBottom > cropHeight
+  )
+    return null;
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const cropX = clamp((left + right - cropWidth) / 2, 0, width - cropWidth);
+  const cropY = clamp((top + bottom - cropHeight) / 2 - marginTop / 2, 0, height - cropHeight);
+  if (
+    left - marginX < cropX ||
+    right + marginX > cropX + cropWidth ||
+    top - marginTop < cropY ||
+    bottom + marginBottom > cropY + cropHeight
+  )
+    return null;
+  return `${width === cropWidth ? 50 : (cropX / (width - cropWidth)) * 100}% ${height === cropHeight ? 50 : (cropY / (height - cropHeight)) * 100}%`;
+}
+
+function renderTagAlbum({ tag, count, coverUrl, coverFaces, coverSize }) {
   const wrapper = document.createElement('div');
   wrapper.className = 'tag-album';
   wrapper.title = tag;
@@ -188,44 +243,16 @@ function renderTagAlbum({ tag, count, coverUrl, coverFaces }) {
   if (coverUrl) {
     const cover = document.createElement('img');
     cover.className = 'album-cover';
-    cover.src = coverFaces?.length ? coverUrl : `${gridThumbUrl(coverUrl)}?full=1`;
-    // The coordinates refer to original pixels; use the image dimensions to
-    // position the group, and retain the complete image if it cannot fit.
-    if (coverFaces?.length)
-      cover.addEventListener('load', () => {
-        const faces = coverFaces.filter(
-          (f) => [f.x, f.y, f.w, f.h].every(Number.isFinite) && f.w > 0 && f.h > 0,
-        );
-        if (!faces.length) return;
-        const left = Math.min(...faces.map((f) => f.x));
-        const right = Math.max(...faces.map((f) => f.x + f.w));
-        const top = Math.min(...faces.map((f) => f.y));
-        const bottom = Math.max(...faces.map((f) => f.y + f.h));
-        const width = cover.naturalWidth;
-        const height = cover.naturalHeight;
-        if (left < 0 || top < 0 || right > width || bottom > height) return;
-        const cropWidth = Math.min(width, (height * 16) / 9);
-        const cropHeight = Math.min(height, (width * 9) / 16);
-        const marginX = (right - left) * 0.15;
-        const marginTop = (bottom - top) * 0.35;
-        const marginBottom = (bottom - top) * 0.15;
-        if (
-          right - left + 2 * marginX > cropWidth ||
-          bottom - top + marginTop + marginBottom > cropHeight
-        )
-          return;
-        const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-        const cropX = clamp((left + right - cropWidth) / 2, 0, width - cropWidth);
-        const cropY = clamp(
-          (top + bottom - cropHeight) / 2 - marginTop / 2,
-          0,
-          height - cropHeight,
-        );
-        if (left < cropX || right > cropX + cropWidth || top < cropY || bottom > cropY + cropHeight)
-          return;
+    cover.src = `${gridThumbUrl(coverUrl)}?full=1`;
+    // The thumbnail retains the original aspect ratio, so the focal position
+    // calculated in source pixels also applies to the smaller image.
+    if (coverFaces?.length && coverSize) {
+      const position = albumCoverPosition(coverFaces, coverSize);
+      if (position) {
         cover.style.objectFit = 'cover';
-        cover.style.objectPosition = `${width === cropWidth ? 50 : (cropX / (width - cropWidth)) * 100}% ${height === cropHeight ? 50 : (cropY / (height - cropHeight)) * 100}%`;
-      });
+        cover.style.objectPosition = position;
+      }
+    }
     cover.alt = '';
     cover.loading = 'lazy';
     const frame = document.createElement('div');
@@ -249,7 +276,7 @@ function renderTagAlbum({ tag, count, coverUrl, coverFaces }) {
   });
   const choose = document.createElement('button');
   choose.type = 'button';
-  choose.className = 'album-cover-change';
+  choose.className = 'album-cover-change secondary';
   choose.textContent = 'Change cover';
   choose.setAttribute('aria-label', `Change cover for ${tag}`);
   choose.addEventListener('click', () => openCoverPicker(tag));
@@ -295,7 +322,7 @@ async function loadCoverChoices() {
   } catch (err) {
     coverStatus.textContent = `Could not load media: ${err.message}`;
   } finally {
-    coverMore.disabled = false;
+    if (request === coverPickerRequest) coverMore.disabled = false;
   }
 }
 function openCoverPicker(tag) {
