@@ -658,9 +658,34 @@ describe('GET /api/media/tags', () => {
     const res = await request(app).get('/api/media/tags');
     expect(res.status).toBe(200);
     expect(res.body.tags).toEqual([
-      { tag: '#beach', count: 2, generic: false, coverUrl: '/media-files/a.jpg' },
-      { tag: '#sun', count: 1, generic: false, coverUrl: '/media-files/a.jpg' },
+      { tag: '#beach', count: 2, generic: false, coverUrl: '/media-files/a.jpg', recentOrder: 0 },
+      { tag: '#sun', count: 1, generic: false, coverUrl: '/media-files/a.jpg', recentOrder: 0 },
     ]);
+  });
+
+  test('persists a valid custom cover and rejects media outside the album', async () => {
+    const tag = '#coverregression';
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => {
+        out.push({ url: '/media-files/a.jpg', description: tag });
+        out.push({ url: '/media-files/b.jpg', description: tag });
+        out.push({ url: '/media-files/c.jpg', description: '#other' });
+      },
+    });
+    expect(
+      (await request(app).put('/api/media/tags/cover').send({ tag, url: '/media-files/c.jpg' }))
+        .status,
+    ).toBe(400);
+    expect(
+      (await request(app).put('/api/media/tags/cover').send({ tag, url: '/media-files/b.jpg' }))
+        .status,
+    ).toBe(200);
+    const result = await request(app).get('/api/media/tags');
+    expect(result.body.tags.find((item) => item.tag === tag).coverUrl).toBe('/media-files/b.jpg');
+    expect((await request(app).put('/api/media/tags/cover').send({ tag, url: null })).status).toBe(
+      200,
+    );
   });
 
   test('leaves vaulted files out of counts and covers', async () => {
@@ -683,7 +708,7 @@ describe('GET /api/media/tags', () => {
       const res = await request(app).get('/api/media/tags');
       expect(res.status).toBe(200);
       expect(res.body.tags).toEqual([
-        { tag: '#beach', count: 1, generic: false, coverUrl: '/media-files/b.jpg' },
+        { tag: '#beach', count: 1, generic: false, coverUrl: '/media-files/b.jpg', recentOrder: 0 },
       ]);
     } finally {
       decorate.mockRestore();

@@ -271,7 +271,7 @@ describe('P0 UI foundations', () => {
     const main = elements['albums-grid'].children;
     expect(main.map((card) => card.title)).toEqual(['#OOTD']);
     const cover = findDescendantByClass(main[0], 'album-cover');
-    expect(cover.src).toBe('/api/media/thumb/ootd.jpg');
+    expect(cover.src).toBe('/api/media/thumb/ootd.jpg?full=1');
 
     expect(elements['generic-albums'].hidden).toBe(false);
     expect(elements['generic-albums'].open).toBeFalsy();
