@@ -37,9 +37,22 @@ describe('collectTagCounts', () => {
       { url: '/old', description: '#beach #sun' },
     ];
     expect(collectTagCounts(files, { covers: true })).toEqual([
-      { tag: '#beach', count: 2, generic: false, coverUrl: '/new' },
-      { tag: '#sun', count: 1, generic: false, coverUrl: '/old' },
+      { tag: '#beach', count: 2, generic: false, coverUrl: '/new', recentOrder: 0 },
+      { tag: '#sun', count: 1, generic: false, coverUrl: '/old', recentOrder: 1 },
     ]);
+  });
+
+  test('prefers a higher-confidence face without changing recent order', () => {
+    const files = [
+      { url: '/new', description: '#x' },
+      { url: '/old', description: '#x' },
+    ];
+    const faceMap = { '/new': [{ score: 0.6 }], '/old': [{ score: 0.9 }] };
+    expect(collectTagCounts(files, { covers: true, faceMap })[0]).toMatchObject({
+      coverUrl: '/old',
+      recentOrder: 0,
+      coverFaces: faceMap['/old'],
+    });
   });
 
   test('flags generic tags case-insensitively', () => {

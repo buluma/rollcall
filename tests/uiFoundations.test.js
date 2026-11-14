@@ -271,7 +271,7 @@ describe('P0 UI foundations', () => {
     const main = elements['albums-grid'].children;
     expect(main.map((card) => card.title)).toEqual(['#OOTD']);
     const cover = findDescendantByClass(main[0], 'album-cover');
-    expect(cover.src).toBe('/api/media/thumb/ootd.jpg');
+    expect(cover.src).toBe('/api/media/thumb/ootd.jpg?full=1');
 
     expect(elements['generic-albums'].hidden).toBe(false);
     expect(elements['generic-albums'].open).toBeFalsy();
@@ -279,6 +279,28 @@ describe('P0 UI foundations', () => {
     const generic = elements['generic-albums-grid'].children;
     expect(generic.map((card) => card.title)).toEqual(['#fyp', '#viral']);
     expect(findDescendantByClass(generic[1], 'album-cover')).toBeNull();
+  });
+
+  test('album crop fits a face group and falls back when it cannot fit', () => {
+    const { sandbox } = buildDomSandbox('index.html', { fetch: successfulFetch });
+    loadScripts(
+      sandbox,
+      'common.js',
+      'lightbox.js',
+      'app.js',
+      'photos-tab.js',
+      'overview-tab.js',
+      'albums-tab.js',
+    );
+    const size = { width: 400, height: 600 };
+    const face = { x: 140, y: 80, w: 80, h: 90 };
+    expect(sandbox.albumCoverPosition([face], size)).toMatch(/% .*%/);
+    expect(sandbox.albumCoverPosition([face, { x: 240, y: 80, w: 80, h: 90 }], size)).toMatch(
+      /% .*%/,
+    );
+    expect(sandbox.albumCoverPosition([face, { x: 140, y: 420, w: 80, h: 90 }], size)).toBeNull();
+    expect(sandbox.albumCoverPosition([face, { x: -5, y: 100, w: 50, h: 50 }], size)).toBeNull();
+    expect(sandbox.albumCoverPosition([{ ...face, y: 1 }], size)).toBeNull();
   });
 
   test('person card shows no similarity for a single face', () => {

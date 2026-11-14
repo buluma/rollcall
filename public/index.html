@@ -619,6 +619,14 @@
               class="search-input"
               placeholder="Search albums&#8230;"
             />
+            <label class="album-sort-label"
+              >Sort
+              <select id="album-sort">
+                <option value="count">Most items</option>
+                <option value="recent">Recently updated</option>
+                <option value="name">Name</option>
+              </select></label
+            >
             <button id="smart-album-new" type="button" class="primary-action">
               New smart album
             </button>
@@ -689,10 +697,35 @@
             <h2 id="smart-albums-heading">Smart albums</h2>
             <p class="album-section-intro">Saved filters update as your media changes.</p>
             <div class="albums-grid" id="smart-albums-grid"></div>
-            <p id="smart-albums-empty" class="empty-state" hidden>No smart albums yet.</p>
+            <div id="smart-albums-empty" class="album-empty" hidden>
+              <div>
+                <strong id="smart-albums-empty-message">No smart albums yet.</strong>
+                <p id="smart-albums-empty-description">
+                  Save filters to keep a collection up to date automatically.
+                </p>
+              </div>
+              <button id="smart-album-empty-new" type="button" class="primary-action">
+                Create smart album
+              </button>
+            </div>
           </section>
+          <dialog id="album-cover-dialog" class="album-cover-dialog">
+            <h2>Choose an album cover</h2>
+            <p>Select an item from this album.</p>
+            <div id="album-cover-choices" class="album-cover-choices"></div>
+            <p id="album-cover-status" role="status"></p>
+            <div class="smart-album-actions">
+              <button id="album-cover-more" type="button">Load more</button
+              ><button id="album-cover-reset" type="button">Use automatic cover</button
+              ><button id="album-cover-close" type="button">Close</button>
+            </div>
+          </dialog>
           <section class="album-section" aria-labelledby="hashtag-albums-heading">
             <h2 id="hashtag-albums-heading">Hashtag albums</h2>
+            <p class="album-section-intro">
+              Generated automatically from hashtags in your media.
+              <span id="album-result-count" aria-live="polite"></span>
+            </p>
             <div class="albums-grid" id="albums-grid"></div>
             <p id="albums-empty-state" class="empty-state" hidden>No albums to display yet.</p>
             <details id="generic-albums" class="generic-albums" hidden>

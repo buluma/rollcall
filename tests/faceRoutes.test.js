@@ -227,6 +227,7 @@ describe('saved collections routes', () => {
       const res = await request(app).get('/api/media/collections?withCounts=1');
       expect(res.status).toBe(200);
       expect(res.body.counts).toEqual({ 'travel-photos': 1 });
+      expect(res.body.recentOrders).toEqual({ 'travel-photos': 0 });
     } finally {
       fs.rmSync(mediaDataDir, { recursive: true, force: true });
     }
@@ -658,9 +659,154 @@ describe('GET /api/media/tags', () => {
     const res = await request(app).get('/api/media/tags');
     expect(res.status).toBe(200);
     expect(res.body.tags).toEqual([
-      { tag: '#beach', count: 2, generic: false, coverUrl: '/media-files/a.jpg' },
-      { tag: '#sun', count: 1, generic: false, coverUrl: '/media-files/a.jpg' },
+      { tag: '#beach', count: 2, generic: false, coverUrl: '/media-files/a.jpg', recentOrder: 0 },
+      { tag: '#sun', count: 1, generic: false, coverUrl: '/media-files/a.jpg', recentOrder: 0 },
     ]);
+  });
+
+  test('chooses a complete face over a clipped, higher-confidence face', async () => {
+    const sharp = require('sharp');
+    for (const name of ['clipped.jpg', 'complete.jpg']) {
+      await sharp({ create: { width: 400, height: 600, channels: 3, background: '#aaa' } })
+        .jpeg()
+        .toFile(path.join(tmpDir, name));
+    }
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => {
+        out.push({ url: '/media-files/clipped.jpg', description: '#faces' });
+        out.push({ url: '/media-files/complete.jpg', description: '#faces' });
+      },
+      getAlbumFaces: () => ({
+        '/media-files/clipped.jpg': [{ x: 380, y: 100, w: 50, h: 50, score: 0.99 }],
+        '/media-files/complete.jpg': [{ x: 150, y: 100, w: 80, h: 90, score: 0.8 }],
+      }),
+    });
+    const result = await request(app).get('/api/media/tags');
+    expect(result.body.tags[0]).toMatchObject({
+      coverUrl: '/media-files/complete.jpg',
+      coverSize: { width: 400, height: 600 },
+    });
+  });
+
+  test('serves the indexed video frame and rejects arbitrary frame requests', async () => {
+    const { execFileSync, spawnSync } = require('child_process');
+    if (
+      spawnSync('ffmpeg', ['-version']).status !== 0 ||
+      spawnSync('ffprobe', ['-version']).status !== 0
+    )
+      return;
+    const video = path.join(tmpDir, 'clip name.mp4');
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=red:s=400x600:r=1:d=1',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=blue:s=400x600:r=1:d=1',
+      '-filter_complex',
+      '[0:v][1:v]concat=n=2:v=1:a=0',
+      '-c:v',
+      'mpeg4',
+      video,
+    ]);
+    const url = '/media-files/clip%20name.mp4';
+    const faces = { [url]: [{ x: 100, y: 120, w: 80, h: 90, score: 0.9, frameSec: 1 }] };
+    const thumbs = path.join(tmpDir, '.thumbs');
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      mediaThumbsDir: thumbs,
+      mediaExts: new Map([['.mp4', 'video']]),
+      scanMediaDir: (dir, base, out) => out.push({ url, type: 'video', description: '#videoface' }),
+      getAlbumFaces: () => faces,
+    });
+    const tags = await request(app).get('/api/media/tags');
+    expect(tags.body.tags[0]).toMatchObject({
+      coverUrl: url,
+      coverFrame: 1,
+      coverSize: { width: 400, height: 600 },
+    });
+    expect((await request(app).get('/api/media/thumb/clip%20name.mp4?full=1&frame=0')).status).toBe(
+      400,
+    );
+    const frame = await request(app).get('/api/media/thumb/clip%20name.mp4?full=1&frame=1');
+    expect(frame.status).toBe(302);
+    const stats = await require('sharp')(
+      path.join(thumbs, path.basename(frame.headers.location)),
+    ).stats();
+    expect(stats.channels[2].mean).toBeGreaterThan(stats.channels[0].mean);
+  });
+
+  test('persists a valid custom cover and rejects media outside the album', async () => {
+    const tag = '#coverregression';
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => {
+        out.push({ url: '/media-files/a.jpg', description: tag });
+        out.push({ url: '/media-files/b.jpg', description: tag });
+        out.push({ url: '/media-files/c.jpg', description: '#other' });
+      },
+    });
+    expect(
+      (await request(app).put('/api/media/tags/cover').send({ tag, url: '/media-files/c.jpg' }))
+        .status,
+    ).toBe(400);
+    expect(
+      (await request(app).put('/api/media/tags/cover').send({ tag, url: '/media-files/b.jpg' }))
+        .status,
+    ).toBe(200);
+    const result = await request(app).get('/api/media/tags');
+    expect(result.body.tags.find((item) => item.tag === tag).coverUrl).toBe('/media-files/b.jpg');
+    expect((await request(app).put('/api/media/tags/cover').send({ tag, url: null })).status).toBe(
+      200,
+    );
+  });
+
+  test('ignores a saved cover if the item later enters the Vault', async () => {
+    let vaulted = false;
+    const vaultStore = require('../lib/vaultStore');
+    const decorate = jest
+      .spyOn(vaultStore, 'decorate')
+      .mockImplementation((files) =>
+        files.map((file) =>
+          vaulted && file.url === '/media-files/secret.jpg' ? { ...file, vaultId: 'v1' } : file,
+        ),
+      );
+    const tag = '#vaultcoverregression';
+    try {
+      const app = buildApp(jest.fn(), {
+        mediaDataDir: tmpDir,
+        scanMediaDir: (dir, base, out) => {
+          out.push({ url: '/media-files/secret.jpg', description: tag });
+          out.push({ url: '/media-files/public.jpg', description: tag });
+        },
+      });
+      expect(
+        (
+          await request(app)
+            .put('/api/media/tags/cover')
+            .send({ tag, url: '/media-files/secret.jpg' })
+        ).status,
+      ).toBe(200);
+      vaulted = true;
+      const result = await request(app).get('/api/media/tags');
+      expect(result.body.tags[0]).toMatchObject({ coverUrl: '/media-files/public.jpg', count: 1 });
+      expect(
+        (
+          await request(app)
+            .put('/api/media/tags/cover')
+            .send({ tag, url: '/media-files/secret.jpg' })
+        ).status,
+      ).toBe(400);
+      await request(app).put('/api/media/tags/cover').send({ tag, url: null });
+    } finally {
+      decorate.mockRestore();
+    }
   });
 
   test('leaves vaulted files out of counts and covers', async () => {
@@ -683,7 +829,7 @@ describe('GET /api/media/tags', () => {
       const res = await request(app).get('/api/media/tags');
       expect(res.status).toBe(200);
       expect(res.body.tags).toEqual([
-        { tag: '#beach', count: 1, generic: false, coverUrl: '/media-files/b.jpg' },
+        { tag: '#beach', count: 1, generic: false, coverUrl: '/media-files/b.jpg', recentOrder: 0 },
       ]);
     } finally {
       decorate.mockRestore();
