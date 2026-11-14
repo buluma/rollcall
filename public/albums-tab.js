@@ -7,6 +7,18 @@
 /* exported loadAlbums */
 
 const smartGrid = document.getElementById('smart-albums-grid');
+const albumMore = document.getElementById('albums-more');
+const genericMore = document.getElementById('generic-albums-more');
+const smartMore = document.getElementById('smart-albums-more');
+const ALBUM_PAGE_SIZE = 10;
+let mainItems = [],
+  genericItems = [],
+  smartItems = [],
+  smartCounts = {};
+let mainShown = 0,
+  genericShown = 0,
+  smartShown = 0;
+
 const genericAlbums = document.getElementById('generic-albums');
 const genericAlbumsSummary = document.getElementById('generic-albums-summary');
 const genericAlbumsGrid = document.getElementById('generic-albums-grid');
@@ -136,6 +148,15 @@ function renderAlbums() {
   const term = albumSearchInput.value.trim().toLowerCase();
   smartGrid.replaceChildren();
   albumsGrid.replaceChildren();
+  smartItems = [];
+  mainItems = [];
+  genericItems = [];
+  smartShown = 0;
+  mainShown = 0;
+  genericShown = 0;
+  smartMore.hidden = true;
+  albumMore.hidden = true;
+  genericMore.hidden = true;
   genericAlbumsGrid.replaceChildren();
   genericAlbums.hidden = true;
   if (collectionsResult.status === 'fulfilled') {
@@ -156,8 +177,9 @@ function renderAlbums() {
         (data.counts?.[b.id] ?? -1) - (data.counts?.[a.id] ?? -1) || a.name.localeCompare(b.name)
       );
     });
-    for (const collection of matching)
-      renderSmartAlbum(collection, data.counts?.[collection.id] ?? null);
+    smartItems = matching;
+    smartCounts = data.counts || {};
+    showMoreSmartAlbums();
     smartEmpty.hidden = matching.length > 0;
     smartEmptyMessage.textContent = term ? 'No matching smart albums.' : 'No smart albums yet.';
     emptyCreate.hidden = Boolean(term);
@@ -189,15 +211,42 @@ function renderAlbums() {
   albumsEmptyState.textContent = term ? 'No matching hashtags.' : 'No hashtag albums yet.';
   // Generic tags (#fyp, #viral, …; see lib/hashtags.js) say nothing about
   // the media, so they go in a collapsed group below the real albums.
-  const generic = tags.filter((item) => item.generic);
-  for (const item of tags) {
-    (item.generic ? genericAlbumsGrid : albumsGrid).appendChild(renderTagAlbum(item));
-  }
-  genericAlbums.hidden = generic.length === 0;
+  genericItems = tags.filter((item) => item.generic);
+  mainItems = tags.filter((item) => !item.generic);
+  showMoreHashtagAlbums(false);
+  if (genericAlbums.open || term) showMoreHashtagAlbums(true);
+  genericAlbums.hidden = genericItems.length === 0;
   // A search that only matches generic tags shouldn't look empty.
   if (term) genericAlbums.open = true;
-  genericAlbumsSummary.textContent = `Generic tags (${generic.length})`;
+  genericAlbumsSummary.textContent = `Generic tags (${genericItems.length})`;
 }
+
+function showMoreSmartAlbums() {
+  const end = Math.min(smartShown + ALBUM_PAGE_SIZE, smartItems.length);
+  for (; smartShown < end; smartShown++)
+    renderSmartAlbum(smartItems[smartShown], smartCounts[smartItems[smartShown].id] ?? null);
+  smartMore.hidden = smartShown >= smartItems.length;
+}
+function showMoreHashtagAlbums(generic) {
+  const items = generic ? genericItems : mainItems;
+  const grid = generic ? genericAlbumsGrid : albumsGrid;
+  const start = generic ? genericShown : mainShown;
+  const end = Math.min(start + ALBUM_PAGE_SIZE, items.length);
+  for (let i = start; i < end; i++) grid.appendChild(renderTagAlbum(items[i]));
+  if (generic) {
+    genericShown = end;
+    genericMore.hidden = end >= items.length;
+  } else {
+    mainShown = end;
+    albumMore.hidden = end >= items.length;
+  }
+}
+smartMore.addEventListener('click', showMoreSmartAlbums);
+albumMore.addEventListener('click', () => showMoreHashtagAlbums(false));
+genericMore.addEventListener('click', () => showMoreHashtagAlbums(true));
+genericAlbums.addEventListener('toggle', () => {
+  if (genericAlbums.open && genericShown === 0) showMoreHashtagAlbums(true);
+});
 
 // Return a focal position only when every detected face and its margin fits.
 function albumCoverPosition(faces, size) {

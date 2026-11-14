@@ -276,6 +276,9 @@ describe('P0 UI foundations', () => {
     expect(elements['generic-albums'].hidden).toBe(false);
     expect(elements['generic-albums'].open).toBeFalsy();
     expect(elements['generic-albums-summary'].textContent).toBe('Generic tags (2)');
+    expect(elements['generic-albums-grid'].children).toHaveLength(0);
+    elements['generic-albums'].open = true;
+    elements['generic-albums'].fireEvent('toggle');
     const generic = elements['generic-albums-grid'].children;
     expect(generic.map((card) => card.title)).toEqual(['#fyp', '#viral']);
     expect(findDescendantByClass(generic[1], 'album-cover')).toBeNull();
@@ -321,6 +324,76 @@ describe('P0 UI foundations', () => {
     expect(requests).toBe(before);
     await sandbox.loadAlbums();
     expect(requests).toBe(before + 2);
+  });
+
+  test('loads album cards in batches and searches the full result set', async () => {
+    const tags = Array.from({ length: 23 }, (_, i) => ({
+      tag: `#tag${String(i).padStart(2, '0')}`,
+      count: 100 - i,
+      generic: false,
+    }));
+    const { sandbox, elements } = buildDomSandbox('index.html', {
+      fetch: (url) =>
+        url === '/api/media/tags'
+          ? Promise.resolve({ ok: true, status: 200, json: async () => ({ tags }) })
+          : successfulFetch(url),
+    });
+    loadScripts(
+      sandbox,
+      'common.js',
+      'lightbox.js',
+      'app.js',
+      'photos-tab.js',
+      'overview-tab.js',
+      'albums-tab.js',
+    );
+    await sandbox.loadAlbums();
+    expect(elements['albums-grid'].children).toHaveLength(10);
+    expect(elements['album-result-count'].textContent).toBe('23 hashtag albums');
+    expect(elements['albums-more'].hidden).toBe(false);
+    const first = elements['albums-grid'].children[0];
+    elements['albums-more'].fireEvent('click');
+    expect(elements['albums-grid'].children).toHaveLength(20);
+    expect(elements['albums-grid'].children[0]).toBe(first);
+    elements['albums-more'].fireEvent('click');
+    expect(elements['albums-grid'].children).toHaveLength(23);
+    expect(elements['albums-more'].hidden).toBe(true);
+    elements['album-search'].value = '#tag22';
+    sandbox.renderAlbums();
+    expect(elements['albums-grid'].children.map((card) => card.title)).toEqual(['#tag22']);
+    expect(elements['albums-more'].hidden).toBe(true);
+  });
+
+  test('generic albums load on expansion and are paginated', async () => {
+    const tags = Array.from({ length: 12 }, (_, i) => ({
+      tag: `#generic${i}`,
+      count: 20 - i,
+      generic: true,
+    }));
+    const { sandbox, elements } = buildDomSandbox('index.html', {
+      fetch: (url) =>
+        url === '/api/media/tags'
+          ? Promise.resolve({ ok: true, status: 200, json: async () => ({ tags }) })
+          : successfulFetch(url),
+    });
+    loadScripts(
+      sandbox,
+      'common.js',
+      'lightbox.js',
+      'app.js',
+      'photos-tab.js',
+      'overview-tab.js',
+      'albums-tab.js',
+    );
+    await sandbox.loadAlbums();
+    expect(elements['generic-albums-grid'].children).toHaveLength(0);
+    elements['generic-albums'].open = true;
+    elements['generic-albums'].fireEvent('toggle');
+    expect(elements['generic-albums-grid'].children).toHaveLength(10);
+    expect(elements['generic-albums-more'].hidden).toBe(false);
+    elements['generic-albums-more'].fireEvent('click');
+    expect(elements['generic-albums-grid'].children).toHaveLength(12);
+    expect(elements['generic-albums-more'].hidden).toBe(true);
   });
 
   test('album crop fits a face group and falls back when it cannot fit', () => {

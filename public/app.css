@@ -4103,3 +4103,7 @@ select,
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
   }
 }
+
+#tab-albums .album-more {
+  margin-top: 14px;
+}
