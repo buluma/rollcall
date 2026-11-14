@@ -232,7 +232,7 @@ function albumCoverPosition(faces, size) {
   return `${width === cropWidth ? 50 : (cropX / (width - cropWidth)) * 100}% ${height === cropHeight ? 50 : (cropY / (height - cropHeight)) * 100}%`;
 }
 
-function renderTagAlbum({ tag, count, coverUrl, coverFaces, coverSize }) {
+function renderTagAlbum({ tag, count, coverUrl, coverFaces, coverSize, coverFrame }) {
   const wrapper = document.createElement('div');
   wrapper.className = 'tag-album';
   wrapper.title = tag;
@@ -243,7 +243,9 @@ function renderTagAlbum({ tag, count, coverUrl, coverFaces, coverSize }) {
   if (coverUrl) {
     const cover = document.createElement('img');
     cover.className = 'album-cover';
-    cover.src = `${gridThumbUrl(coverUrl)}?full=1`;
+    const fullThumb = `${gridThumbUrl(coverUrl)}?full=1`;
+    cover.src =
+      coverFrame == null ? fullThumb : `${fullThumb}&frame=${encodeURIComponent(coverFrame)}`;
     // The thumbnail retains the original aspect ratio, so the focal position
     // calculated in source pixels also applies to the smaller image.
     if (coverFaces?.length && coverSize) {
@@ -262,6 +264,17 @@ function renderTagAlbum({ tag, count, coverUrl, coverFaces, coverSize }) {
     backdrop.src = cover.src;
     backdrop.alt = '';
     backdrop.loading = 'lazy';
+    if (coverFrame != null)
+      cover.addEventListener(
+        'error',
+        () => {
+          cover.style.objectFit = 'contain';
+          cover.style.objectPosition = 'center';
+          cover.src = fullThumb;
+          backdrop.src = fullThumb;
+        },
+        { once: true },
+      );
     frame.append(backdrop, cover);
     card.appendChild(frame);
   }

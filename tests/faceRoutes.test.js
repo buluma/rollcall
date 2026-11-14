@@ -689,6 +689,59 @@ describe('GET /api/media/tags', () => {
     });
   });
 
+  test('serves the indexed video frame and rejects arbitrary frame requests', async () => {
+    const { execFileSync, spawnSync } = require('child_process');
+    if (
+      spawnSync('ffmpeg', ['-version']).status !== 0 ||
+      spawnSync('ffprobe', ['-version']).status !== 0
+    )
+      return;
+    const video = path.join(tmpDir, 'clip name.mp4');
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=red:s=400x600:r=1:d=1',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=blue:s=400x600:r=1:d=1',
+      '-filter_complex',
+      '[0:v][1:v]concat=n=2:v=1:a=0',
+      '-c:v',
+      'mpeg4',
+      video,
+    ]);
+    const url = '/media-files/clip%20name.mp4';
+    const faces = { [url]: [{ x: 100, y: 120, w: 80, h: 90, score: 0.9, frameSec: 1 }] };
+    const thumbs = path.join(tmpDir, '.thumbs');
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      mediaThumbsDir: thumbs,
+      mediaExts: new Map([['.mp4', 'video']]),
+      scanMediaDir: (dir, base, out) => out.push({ url, type: 'video', description: '#videoface' }),
+      getAlbumFaces: () => faces,
+    });
+    const tags = await request(app).get('/api/media/tags');
+    expect(tags.body.tags[0]).toMatchObject({
+      coverUrl: url,
+      coverFrame: 1,
+      coverSize: { width: 400, height: 600 },
+    });
+    expect((await request(app).get('/api/media/thumb/clip%20name.mp4?full=1&frame=0')).status).toBe(
+      400,
+    );
+    const frame = await request(app).get('/api/media/thumb/clip%20name.mp4?full=1&frame=1');
+    expect(frame.status).toBe(302);
+    const stats = await require('sharp')(
+      path.join(thumbs, path.basename(frame.headers.location)),
+    ).stats();
+    expect(stats.channels[2].mean).toBeGreaterThan(stats.channels[0].mean);
+  });
+
   test('persists a valid custom cover and rejects media outside the album', async () => {
     const tag = '#coverregression';
     const app = buildApp(jest.fn(), {
