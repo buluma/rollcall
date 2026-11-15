@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const prettier = require('prettier');
+const { execFileSync } = require('node:child_process');
 const root = path.join(__dirname, '..', 'public');
 async function sync() {
   let drift = false;
@@ -29,9 +29,9 @@ async function sync() {
         `    <!-- shared-${marker}:start -->\n${content}    <!-- shared-${marker}:end -->`,
       );
     }
-    updated = await prettier.format(updated, {
-      ...(await prettier.resolveConfig(target)),
-      filepath: target,
+    updated = execFileSync('bun', ['fmt', '--no-script', `--stdin-filepath=${target}`], {
+      input: updated,
+      encoding: 'utf8',
     });
     if (updated !== source) {
       drift = true;

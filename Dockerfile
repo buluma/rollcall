@@ -5,7 +5,7 @@
 # the "playwright" version in package.json.
 # Take Bun from its versioned official image, then keep Playwright's matching
 # Chromium build and OS libraries in the final image.
-FROM oven/bun:1.4.4 AS bun-runtime
+FROM oven/bun:canary@sha256:5e30979694443e5784b589d1a069de1bd2abeee106b47047d43db75844992e35 AS bun-runtime
 
 FROM mcr.microsoft.com/playwright:v1.63.0-noble
 
