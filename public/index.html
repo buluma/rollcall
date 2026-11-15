@@ -212,6 +212,16 @@
           </button>
         </div>
       </div>
+      <button
+        id="add-media-btn"
+        type="button"
+        class="sidebar-add-media"
+        title="Add media"
+        aria-label="Add media"
+      >
+        <span class="sidebar-icon" aria-hidden="true">+</span>
+        <span class="sidebar-label">Add media</span>
+      </button>
       <details class="system-status" id="system-status-details" data-state="loading">
         <summary title="Show system diagnostics">
           <span class="system-status-dot" aria-hidden="true"></span>
@@ -238,6 +248,7 @@
           <span class="sidebar-label" id="sidebar-storage">Media: &#8230;</span>
         </div>
         <button id="auth-action-btn" type="button" class="sidebar-auth-action" hidden>
+          <span class="sidebar-icon" aria-hidden="true">&#8594;</span>
           <span class="sidebar-label">Sign in</span>
         </button>
       </div>
@@ -516,7 +527,6 @@
                 <button id="media-select-toggle" class="select-toggle" aria-pressed="false">
                   Select
                 </button>
-                <button id="add-media-btn" type="button" class="primary-action">Add media</button>
               </div>
             </div>
             <div class="library-options">
