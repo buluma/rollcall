@@ -4132,3 +4132,47 @@ select,
   padding: 0.75rem 0;
   overflow-wrap: anywhere;
 }
+
+#reverse-results .reverse-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.reverse-result-details {
+  min-width: 0;
+}
+
+.reverse-result-preview {
+  position: relative;
+  flex: 0 0 140px;
+  width: 140px;
+  height: 140px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.reverse-result-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.reverse-video-badge {
+  position: absolute;
+  left: 0.35rem;
+  bottom: 0.35rem;
+  padding: 0.15rem 0.35rem;
+  background: #000c;
+  color: #fff;
+  border-radius: 0.25rem;
+}
+
+@media (max-width: 480px) {
+  .reverse-result-preview {
+    flex-basis: 90px;
+    width: 90px;
+    height: 90px;
+  }
+}

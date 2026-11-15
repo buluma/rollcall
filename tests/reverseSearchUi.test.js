@@ -6,6 +6,48 @@ const fs = require('fs');
 const path = require('path');
 
 describe('reverse image search interface', () => {
+  test('shows library photo and video previews and opens the matching media', async () => {
+    const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const script = fs.readFileSync(path.join(__dirname, '../public/reverse-search.js'), 'utf8');
+    const dom = new JSDOM(html, { url: 'https://rollcall.example/', runScripts: 'outside-only' });
+    const opened = [];
+    dom.window.openLightbox = (files, index) => opened.push({ files, index });
+    dom.window.fetchJson = async () => ({
+      matches: [
+        {
+          mediaUrl: '/media-files/photo.jpg',
+          mediaType: 'image',
+          sourceUrl: '/media-files/photo.jpg',
+          evidence: [],
+        },
+        {
+          mediaUrl: '/media-files/video.mp4',
+          mediaType: 'video',
+          sourceUrl: 'https://example.com/post',
+          evidence: [],
+        },
+        {
+          mediaUrl: 'https://other.example/photo.jpg',
+          mediaType: 'image',
+          sourceUrl: 'https://other.example/post',
+          evidence: [],
+        },
+      ],
+    });
+    dom.window.eval(script);
+    dom.window.document
+      .getElementById('reverse-query-form')
+      .dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const previews = dom.window.document.querySelectorAll('.reverse-result-preview');
+    expect(previews).toHaveLength(2);
+    expect(previews[0].querySelector('img').getAttribute('src')).toBe('/api/media/thumb/photo.jpg');
+    expect(previews[1].textContent).toContain('Video');
+    previews[1].click();
+    expect(opened[0].files[0].url).toBe('/media-files/video.mp4');
+    expect(opened[0].files[0].type).toBe('video');
+    dom.window.close();
+  });
   test('searches a library photo and clears results when the Vault locks', async () => {
     const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
     const script = fs.readFileSync(path.join(__dirname, '../public/reverse-search.js'), 'utf8');

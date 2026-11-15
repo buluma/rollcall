@@ -42,6 +42,7 @@ describe('reverse image library', () => {
       });
       const query = await fingerprintImage(image, { includeFaces: false });
       const locked = await library.list({ unlocked: false }, false);
+      expect(locked.records[0].mediaType).toBe('image');
       expect(search(query, locked.records).map((item) => item.sourceUrl)).toEqual([
         '/media-files/a.png',
       ]);
