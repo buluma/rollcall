@@ -46,6 +46,7 @@
   let revealBtn = null;
   let deleteBtn = null;
   let infoBtn = null;
+  let reverseSearchBtn = null;
   let metaPanel = null;
   let liveRegion = null;
   // Whether the current (image-only) file is shown at its natural size
@@ -83,6 +84,7 @@
   // happened. null when a caller doesn't pass one, disabling the 'd'
   // shortcut entirely rather than trying a delete that goes nowhere.
   let deleteOptions = null;
+  let onReverseSearch = null;
   // Guards against a second 'd' press starting a second confirm()/request
   // while the first is still in flight (awaiting the user's answer to the
   // native confirm dialog counts as "in flight" too).
@@ -203,6 +205,19 @@
     infoBtn.setAttribute('aria-pressed', 'false');
     infoBtn.addEventListener('click', toggleMetaPanel);
 
+    reverseSearchBtn = document.createElement('button');
+    reverseSearchBtn.className = 'lightbox-action-btn lightbox-reverse-search';
+    reverseSearchBtn.type = 'button';
+    reverseSearchBtn.textContent = '⌕';
+    reverseSearchBtn.setAttribute('aria-label', 'Find similar images');
+    reverseSearchBtn.setAttribute('title', 'Find similar images');
+    reverseSearchBtn.addEventListener('click', () => {
+      const file = list[index];
+      if (!file || file.type !== 'image' || !onReverseSearch) return;
+      closeLightbox();
+      onReverseSearch(file);
+    });
+
     // One consistent action area (top-right) instead of controls
     // scattered across separately-positioned corners — favorite,
     // download, fit/actual-size, fullscreen, details, close, in that
@@ -215,6 +230,7 @@
       downloadBtn,
       sourceBtn,
       revealBtn,
+      reverseSearchBtn,
       deleteBtn,
       zoomOutBtn,
       fitBtn,
@@ -311,6 +327,7 @@
       document.activeElement === downloadBtn ||
       document.activeElement === sourceBtn ||
       document.activeElement === revealBtn ||
+      document.activeElement === reverseSearchBtn ||
       document.activeElement === deleteBtn ||
       document.activeElement === zoomOutBtn ||
       document.activeElement === zoomInBtn ||
@@ -359,6 +376,7 @@
       downloadBtn,
       sourceBtn,
       revealBtn,
+      reverseSearchBtn,
       deleteBtn,
       zoomOutBtn,
       fitBtn,
@@ -597,6 +615,7 @@
     sourceBtn.href = file.sourceUrl || file.url;
     revealBtn.href = `/?tab=photos&reveal=${encodeURIComponent(file.url)}`;
     deleteBtn.hidden = !deleteOptions;
+    reverseSearchBtn.hidden = file.type !== 'image' || !onReverseSearch;
     // Fit/actual-size only means anything for an image already scaled
     // to the stage — a <video>'s own controls/aspect handle its sizing.
     fitBtn.hidden = file.type === 'video';
@@ -774,6 +793,8 @@
     index = Math.max(0, Math.min(startIndex || 0, list.length - 1));
     favoriteOptions = options.favorite || null;
     deleteOptions = options.delete || null;
+    onReverseSearch =
+      typeof options.onReverseSearch === 'function' ? options.onReverseSearch : null;
     deleteInFlight = false;
     deleteBtn.disabled = false;
     metaOpen = false;

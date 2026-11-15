@@ -513,18 +513,6 @@ function buildMediaCard(file, options = {}) {
 
   const actions = document.createElement('div');
   actions.className = 'media-card-actions';
-  if (file.type === 'image' && options.onReverseSearch) {
-    const searchBtn = document.createElement('button');
-    searchBtn.type = 'button';
-    searchBtn.className = 'media-reverse-search-btn';
-    searchBtn.textContent = 'Find similar';
-    searchBtn.setAttribute('aria-label', `Find images similar to ${filename}`);
-    searchBtn.addEventListener('click', (event) => {
-      event.stopPropagation();
-      options.onReverseSearch(file);
-    });
-    actions.appendChild(searchBtn);
-  }
   if (options.favorite) {
     const favBtn = document.createElement('button');
     favBtn.className = 'fav-btn';
