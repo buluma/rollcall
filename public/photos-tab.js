@@ -963,6 +963,7 @@ function renderMediaCard(file) {
     openLightbox(mediaFiles, clickedIndex >= 0 ? clickedIndex : 0, {
       favorite: lightboxFavoriteOptions,
       delete: { onDelete: deleteMediaFile },
+      onReverseSearch: (item) => window.searchLibraryImage(item),
     });
   };
 
@@ -980,7 +981,6 @@ function renderMediaCard(file) {
   };
   return buildMediaCard(file, {
     onOpen: openThisFile,
-    onReverseSearch: (item) => window.searchLibraryImage(item),
     onTagClick: setTagFilter,
     selection: {
       enabled: mediaSelectMode,

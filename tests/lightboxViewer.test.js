@@ -52,6 +52,7 @@ describe('lightbox.js unified viewer', () => {
       'lightbox-action-btn lightbox-download',
       'lightbox-action-btn lightbox-source',
       'lightbox-action-btn lightbox-reveal',
+      'lightbox-action-btn lightbox-reverse-search',
       'lightbox-action-btn lightbox-delete is-danger',
       'lightbox-action-btn lightbox-zoom-out',
       'lightbox-action-btn lightbox-fit',
@@ -60,6 +61,24 @@ describe('lightbox.js unified viewer', () => {
       'lightbox-action-btn lightbox-fullscreen',
       'lightbox-action-btn lightbox-close',
     ]);
+  });
+
+  it('searches the current photo from the toolbar and hides the action for video', () => {
+    const sandbox = setUp();
+    const selected = [];
+    const files = makeFiles();
+    sandbox.window.openLightbox(files, 0, { onReverseSearch: (file) => selected.push(file) });
+    const root = findByClassName(sandbox.document.body, 'lightbox');
+    const button = findByClassName(root, 'lightbox-action-btn lightbox-reverse-search');
+    expect(button.hidden).toBe(false);
+    sandbox.document.fireEvent('keydown', { key: 'ArrowRight' });
+    expect(button.hidden).toBe(true);
+    sandbox.document.fireEvent('keydown', { key: 'ArrowLeft' });
+    button.fireEvent('click');
+    expect(selected).toEqual([files[0]]);
+    expect(root.hidden).toBe(true);
+    sandbox.window.openLightbox(files, 0);
+    expect(button.hidden).toBe(true);
   });
 
   it('sets the download link to the current file', () => {
