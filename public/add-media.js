@@ -6,9 +6,13 @@
 /* global trapAddMediaDialogFocus, startDownload, startProfileDownload, toggleDownloadHistory */
 /* global mediaUploadBtn, uploadMedia */
 /* global vaultTrashToggle, toggleVaultTrash */
+/* global closeMobileSidebarDrawer */
 
 scanBtn.addEventListener('click', startScan);
-addMediaBtn.addEventListener('click', openAddMediaDialog);
+addMediaBtn.addEventListener('click', () => {
+  closeMobileSidebarDrawer();
+  openAddMediaDialog();
+});
 addMediaCloseBtn.addEventListener('click', closeAddMediaDialog);
 addMediaDialog.addEventListener('click', (e) => {
   if (e.target === addMediaDialog) closeAddMediaDialog();

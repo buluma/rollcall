@@ -1680,6 +1680,16 @@ function switchTab(tab) {
   ) {
     await switchTab(requestedTab);
   }
+  if (params.get('addMedia') === '1') {
+    openAddMediaDialog();
+    params.delete('addMedia');
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`,
+    );
+  }
 
   // ?tag= is the Photos-tab equivalent — lets the command palette (see
   // command-palette.js) link straight into a filtered tag from any page

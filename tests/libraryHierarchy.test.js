@@ -46,7 +46,7 @@ describe('Library hierarchy (P1)', () => {
     const document = new JSDOM(html).window.document;
     const primary = document.querySelector('.library-primary-toolbar');
     expect(primary.querySelector('#photo-search')).not.toBeNull();
-    expect(primary.querySelector('#add-media-btn')).not.toBeNull();
+    expect(document.querySelector('.sidebar #add-media-btn')).not.toBeNull();
     expect(primary.querySelector('#media-sort')).toBeNull();
     for (const id of ['media-date-filter', 'media-sort', 'saved-collection']) {
       expect(document.getElementById(id).closest('.control-panel-content').hidden).toBe(true);

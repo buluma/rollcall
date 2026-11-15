@@ -18,6 +18,7 @@
   function setAuthActionLabel(label) {
     const labelEl = authActionBtn?.querySelector('.sidebar-label');
     if (labelEl) labelEl.textContent = label;
+    if (authActionBtn) authActionBtn.setAttribute('aria-label', label);
   }
 
   async function fetchAuthStatus() {
@@ -224,6 +225,11 @@
           item.dataset.tab === 'people' ? '/' : `/?tab=${encodeURIComponent(item.dataset.tab)}`;
     });
   });
+  if (!document.getElementById('add-media-dialog')) {
+    document.getElementById('add-media-btn')?.addEventListener('click', () => {
+      window.location.href = '/?tab=photos&addMedia=1';
+    });
+  }
   window.rollcallSidebar = { fetchAuthStatus, refreshStatus, refreshCounts };
   wireSidebarToggle();
   resyncStoredToken();
