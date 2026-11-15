@@ -42,12 +42,42 @@
   function describeMatch(match) {
     const item = document.createElement('article');
     item.className = 'reverse-result';
-    item.append(sourceLink(match.sourceUrl));
+    if (
+      typeof match.mediaUrl === 'string' &&
+      match.mediaUrl.startsWith('/media-files/') &&
+      ['image', 'video'].includes(match.mediaType)
+    ) {
+      const preview = document.createElement('button');
+      preview.type = 'button';
+      preview.className = 'reverse-result-preview';
+      preview.setAttribute('aria-label', `Open matched ${match.mediaType}`);
+      const thumbnail = document.createElement('img');
+      thumbnail.src = match.mediaUrl.replace(/^\/media-files\//, '/api/media/thumb/');
+      thumbnail.alt = '';
+      thumbnail.loading = 'lazy';
+      preview.append(thumbnail);
+      if (match.mediaType === 'video') {
+        const badge = document.createElement('span');
+        badge.className = 'reverse-video-badge';
+        badge.textContent = '▶ Video';
+        preview.append(badge);
+      }
+      preview.addEventListener('click', () => {
+        window.openLightbox(
+          [{ url: match.mediaUrl, type: match.mediaType, sourceUrl: match.sourceUrl }],
+          0,
+        );
+      });
+      item.append(preview);
+    }
+    const content = document.createElement('div');
+    content.className = 'reverse-result-details';
+    content.append(sourceLink(match.sourceUrl));
     const context = document.createElement('p');
     context.textContent = [match.context?.caption, match.context?.postedAt]
       .filter(Boolean)
       .join(' · ');
-    item.append(context);
+    content.append(context);
     const details = document.createElement('ul');
     for (const evidence of match.evidence || []) {
       const line = document.createElement('li');
@@ -64,7 +94,8 @@
       line.textContent = `${label}: ${Math.round(evidence.score * 100)}% similarity${location}`;
       details.append(line);
     }
-    item.append(details);
+    content.append(details);
+    item.append(content);
     return item;
   }
 
