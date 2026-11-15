@@ -239,11 +239,11 @@ async function run() {
       );
       assert.strictEqual(await page.locator('#auth-action-btn').isVisible(), true);
       await page.waitForFunction(
-        () => document.getElementById('auth-action-btn').textContent.trim() === 'Sign out',
+        () => document.querySelector('#auth-action-btn .sidebar-label').textContent.trim() === 'Sign out',
       );
       await page.locator('#auth-action-btn').click();
       await page.waitForFunction(
-        () => document.getElementById('auth-action-btn').textContent.trim() === 'Sign in',
+        () => document.querySelector('#auth-action-btn .sidebar-label').textContent.trim() === 'Sign in',
       );
       await page.locator('#auth-dialog').waitFor({ state: 'visible' });
       await page.locator('#auth-cancel-btn').click();
@@ -254,7 +254,7 @@ async function run() {
       await page.locator('#auth-password').fill('fixture-password');
       await page.locator('#auth-login-btn').click();
       await page.waitForFunction(
-        () => document.getElementById('auth-action-btn').textContent.trim() === 'Sign out',
+        () => document.querySelector('#auth-action-btn .sidebar-label').textContent.trim() === 'Sign out',
       );
       assert.strictEqual(await page.locator('#auth-dialog').isVisible(), false);
       await page.waitForFunction(
