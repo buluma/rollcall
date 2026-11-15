@@ -791,6 +791,56 @@
           </div>
           <div id="dup-groups"></div>
           <p id="dup-empty-state" class="empty-state">Run a scan to check for duplicate media.</p>
+          <section class="reverse-search" aria-labelledby="reverse-search-heading">
+            <h2 id="reverse-search-heading">Reverse image search</h2>
+            <p>
+              Search images you have authorized for indexing. Face matches are possible matches, not
+              confirmed identities.
+            </p>
+            <form id="reverse-query-form" class="reverse-form">
+              <label
+                >Image
+                <input
+                  name="image"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  required
+              /></label>
+              <label
+                ><input name="includeFaces" type="checkbox" value="true" /> Compare faces</label
+              >
+              <button type="submit">Search images</button>
+            </form>
+            <p id="reverse-query-status" role="status" aria-live="polite"></p>
+            <div id="reverse-results"></div>
+            <details id="reverse-sources-panel">
+              <summary>Manage authorized images</summary>
+              <p>Add images you have permission to index, along with a link to their source.</p>
+              <form id="reverse-source-form" class="reverse-form">
+                <label
+                  >Image
+                  <input
+                    name="image"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    required
+                /></label>
+                <label>Source URL <input name="sourceUrl" type="url" required /></label>
+                <label>Caption <input name="caption" type="text" maxlength="1000" /></label>
+                <label>Post date <input name="postedAt" type="date" /></label>
+                <label
+                  ><input name="includeFaces" type="checkbox" value="true" /> Index faces</label
+                >
+                <label
+                  ><input name="authorized" type="checkbox" value="true" required /> I have
+                  permission to index this image</label
+                >
+                <button type="submit">Add image</button>
+              </form>
+              <p id="reverse-source-status" role="status" aria-live="polite"></p>
+              <div id="reverse-sources"></div>
+            </details>
+          </section>
         </div>
 
         <div class="tab-content" id="tab-following">
@@ -1058,6 +1108,7 @@
     <script src="/review-tab.js"></script>
     <script src="/maintenance-tab.js"></script>
     <script src="/duplicates-tab.js"></script>
+    <script src="/reverse-search.js"></script>
     <script src="/favorites-tab.js"></script>
     <script src="/following-tab.js"></script>
     <script src="/albums-tab.js"></script>
