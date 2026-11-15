@@ -13,14 +13,14 @@ bunx playwright install chromium   # profile scraping renders TikTok's WAF chall
 bun run test                       # full Bun suite with coverage thresholds
 bun test ./tests/faceRoutes.test.js      # one legacy-compatible suite
 bun test ./tests/faceRoutes.test.js -t "tag"  # one test by name
-bun run lint                      # eslint .
+bun run lint                      # bun lint
 bun run lint:fix
 bun run start                     # standalone server — see below
 ```
 
 The full suite runs under Bun's test runner with per-file isolation and the repository's coverage thresholds. A small preload adapts remaining Jest-shaped CommonJS mocks and timer calls to `bun:test`; it is test-only and is not used by application code.
 
-`bun install` installs Lefthook's pre-commit hook. It formats staged files with Prettier, then runs the existing ESLint command against staged JavaScript files; ESLint remains the repository's only lint tool.
+`bun install` installs Lefthook's pre-commit hook. It formats staged files with Bun, then runs Bun lint against staged JavaScript files.
 
 ## Two ways this code runs
 

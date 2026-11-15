@@ -16,7 +16,7 @@ Media with a known TikTok author handle belongs to that handle's person. Face cl
 
 ## Install
 
-Install Bun 1.4.4 and put `ffmpeg` and `ffprobe` on `PATH` for video frame sampling and thumbnails. The Docker image includes these video tools and Chromium. A reachable ArcFace sidecar is a separate prerequisite in either mode.
+Install Bun 1.4.5 canary and put `ffmpeg` and `ffprobe` on `PATH` for video frame sampling and thumbnails. The Docker image includes these video tools and Chromium. A reachable ArcFace sidecar is a separate prerequisite in either mode.
 
 ```bash
 bun install
@@ -24,7 +24,9 @@ bunx playwright install chromium   # profile scraping and the browser smoke suit
 cp .env.example .env   # review paths, sidecar URL, and authentication before starting
 ```
 
-Bun is the package manager, standalone server runtime, and test runner for this repository (`bun@1.4.4`). The full suite runs through `bun run test` with per-file isolation and coverage thresholds. `bun install` also installs the Lefthook pre-commit hook, which formats staged files with Prettier and runs the existing ESLint check on staged JavaScript files.
+Bun is the package manager, standalone server runtime, and test runner for this repository (`bun@1.4.5-canary.1`). The full suite runs through `bun run test` with per-file isolation and coverage thresholds. `bun install` also installs the Lefthook pre-commit hook, which formats and lints staged files with Bun.
+
+The 1.4.5 release is currently a canary: CI tracks Bun's rolling canary, while the Docker image pins a tested canary digest. Replace both with the stable 1.4.5 release when available.
 
 ## Quick start (standalone server)
 
