@@ -1,0 +1,56 @@
+'use strict';
+
+const { describe, test, expect } = require('bun:test');
+const express = require('express');
+const sharp = require('sharp');
+const { registerReverseImageRoutes } = require('../lib/reverseImageRoutes');
+
+describe('reverse image routes', () => {
+  test('requires authorization, indexes and searches an image, then revokes it', async () => {
+    const records = new Map();
+    const store = {
+      put: (record) => records.set(record.sourceUrl, record),
+      remove: (url) => records.delete(url),
+      list: () => [...records.values()],
+    };
+    const app = express();
+    app.use(express.json());
+    const router = express.Router();
+    registerReverseImageRoutes(router, { store });
+    app.use(router);
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const bytes = await sharp({
+        create: { width: 12, height: 12, channels: 3, background: 'red' },
+      })
+        .png()
+        .toBuffer();
+      const sendImage = async (endpoint, fields = {}) => {
+        const form = new FormData();
+        form.append('image', new Blob([bytes]), 'test.png');
+        for (const [key, value] of Object.entries(fields)) form.append(key, value);
+        const response = await fetch(base + endpoint, { method: 'POST', body: form });
+        return { status: response.status, body: await response.json() };
+      };
+      const fields = { sourceUrl: 'https://example.com/post', caption: 'A post' };
+      expect((await sendImage('/reverse-search/sources', fields)).status).toBe(400);
+      expect(
+        (await sendImage('/reverse-search/sources', { ...fields, authorized: 'true' })).status,
+      ).toBe(200);
+      const match = await sendImage('/reverse-search');
+      expect(match.body.matches[0].sourceUrl).toBe(fields.sourceUrl);
+      expect(match.body.matches[0].context.caption).toBe(fields.caption);
+      const revoke = await fetch(base + '/reverse-search/revoke', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sourceUrl: fields.sourceUrl }),
+      });
+      expect(revoke.status).toBe(200);
+      expect((await sendImage('/reverse-search')).body.matches).toEqual([]);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});
