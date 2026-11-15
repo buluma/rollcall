@@ -4107,3 +4107,28 @@ select,
 #tab-albums .album-more {
   margin-top: 14px;
 }
+.reverse-search {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.reverse-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
+.reverse-form label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.reverse-result {
+  padding: 0.75rem 0;
+  overflow-wrap: anywhere;
+}
