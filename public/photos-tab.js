@@ -980,6 +980,7 @@ function renderMediaCard(file) {
   };
   return buildMediaCard(file, {
     onOpen: openThisFile,
+    onReverseSearch: (item) => window.searchLibraryImage(item),
     onTagClick: setTagFilter,
     selection: {
       enabled: mediaSelectMode,
@@ -1059,6 +1060,7 @@ vaultUnlockForm.addEventListener('submit', async (e) => {
 vaultLockBtn.addEventListener('click', async () => {
   try {
     await fetchJson('/api/vault/lock', { method: 'POST' });
+    window.dispatchEvent(new Event('rollcall-vault-locked'));
   } catch (err) {
     showToast(`Could not lock the vault: ${err.message}`, 'error');
   }

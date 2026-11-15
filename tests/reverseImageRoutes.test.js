@@ -40,6 +40,7 @@ describe('reverse image routes', () => {
         (await sendImage('/reverse-search/sources', { ...fields, authorized: 'true' })).status,
       ).toBe(200);
       const match = await sendImage('/reverse-search');
+      expect(match.body.indexedCount).toBe(1);
       expect(match.body.matches[0].sourceUrl).toBe(fields.sourceUrl);
       expect(match.body.matches[0].context.caption).toBe(fields.caption);
       const revoke = await fetch(base + '/reverse-search/revoke', {
@@ -48,7 +49,9 @@ describe('reverse image routes', () => {
         body: JSON.stringify({ sourceUrl: fields.sourceUrl }),
       });
       expect(revoke.status).toBe(200);
-      expect((await sendImage('/reverse-search')).body.matches).toEqual([]);
+      const empty = (await sendImage('/reverse-search')).body;
+      expect(empty.matches).toEqual([]);
+      expect(empty.indexedCount).toBe(0);
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
