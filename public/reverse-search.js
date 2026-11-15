@@ -1,5 +1,5 @@
 'use strict';
-/* global fetchJson */
+/* global fetchJson, getStoredToken */
 
 (() => {
   const queryForm = document.getElementById('reverse-query-form');
@@ -9,11 +9,24 @@
   const results = document.getElementById('reverse-results');
   const sources = document.getElementById('reverse-sources');
   const panel = document.getElementById('reverse-sources-panel');
+  let searchRevision = 0;
+
+  window.addEventListener('rollcall-vault-locked', () => {
+    searchRevision++;
+    results.replaceChildren();
+    queryStatus.textContent = '';
+    queryForm.querySelector('button[type="submit"]').disabled = false;
+  });
 
   function sourceLink(url) {
     try {
-      const parsed = new URL(url);
+      const parsed = new URL(url, window.location.origin);
       if (!['http:', 'https:'].includes(parsed.protocol))
+        return document.createTextNode('Invalid source link');
+      if (
+        url.startsWith('/') &&
+        (parsed.origin !== window.location.origin || !parsed.pathname.startsWith('/media-files/'))
+      )
         return document.createTextNode('Invalid source link');
       const link = document.createElement('a');
       link.href = parsed.href;
@@ -80,6 +93,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ sourceUrl: source.sourceUrl }),
           });
+          searchRevision++;
           results.replaceChildren();
           queryStatus.textContent = '';
           await loadSources();
@@ -100,8 +114,7 @@
         sourceStatus.textContent = error.message;
       });
   });
-  queryForm.addEventListener('submit', async (event) => {
-    event.preventDefault();
+  async function runSearch(body, revision = ++searchRevision) {
     const button = queryForm.querySelector('button[type="submit"]');
     button.disabled = true;
     results.replaceChildren();
@@ -109,18 +122,48 @@
     try {
       const data = await fetchJson('/api/media/reverse-search', {
         method: 'POST',
-        body: new FormData(queryForm),
+        body,
       });
+      if (revision !== searchRevision) return;
       data.matches.forEach((match) => results.append(describeMatch(match)));
       queryStatus.textContent = data.matches.length
         ? `${data.matches.length} matches found.`
-        : 'No matches found.';
+        : data.indexedCount === 0
+          ? 'No images are indexed yet. Add an authorized image under Manage authorized images.'
+          : 'No matches found.';
+      if (data.skippedCount)
+        queryStatus.textContent += ` ${data.skippedCount} library items could not be searched.`;
     } catch (error) {
-      queryStatus.textContent = error.message;
+      if (revision === searchRevision) queryStatus.textContent = error.message;
     } finally {
-      button.disabled = false;
+      if (revision === searchRevision) button.disabled = false;
     }
+  }
+  queryForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void runSearch(new FormData(queryForm));
   });
+  window.searchLibraryImage = async (file) => {
+    const revision = ++searchRevision;
+    await window.switchTab('duplicates');
+    if (revision !== searchRevision) return;
+    results.replaceChildren();
+    queryStatus.textContent = 'Loading image…';
+    try {
+      const headers = {};
+      const token = getStoredToken();
+      if (token) headers['X-Indexer-Token'] = token;
+      const response = await fetch(file.url, { headers, credentials: 'same-origin' });
+      if (!response.ok) throw new Error(`Unable to load image (HTTP ${response.status}).`);
+      if (revision !== searchRevision) return;
+      const body = new FormData();
+      body.append('image', await response.blob(), 'library-image');
+      if (queryForm.elements.namedItem('includeFaces').checked) body.append('includeFaces', 'true');
+      if (revision === searchRevision) await runSearch(body, revision);
+    } catch (error) {
+      if (revision === searchRevision) queryStatus.textContent = error.message;
+    }
+  };
   sourceForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     const button = sourceForm.querySelector('button[type="submit"]');

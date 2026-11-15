@@ -6,6 +6,33 @@ const fs = require('fs');
 const path = require('path');
 
 describe('reverse image search interface', () => {
+  test('searches a library photo and clears results when the Vault locks', async () => {
+    const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const script = fs.readFileSync(path.join(__dirname, '../public/reverse-search.js'), 'utf8');
+    const dom = new JSDOM(html, { url: 'https://rollcall.example/', runScripts: 'outside-only' });
+    dom.window.getStoredToken = () => 'test-token';
+    let opened = null;
+    dom.window.switchTab = async (tab) => {
+      opened = tab;
+    };
+    dom.window.fetch = async (url, options) => {
+      expect(url).toBe('/media-files/vault.png');
+      expect(options.headers['X-Indexer-Token']).toBe('test-token');
+      return { ok: true, blob: async () => new dom.window.Blob(['image']) };
+    };
+    dom.window.fetchJson = async () => ({
+      matches: [{ sourceUrl: '/media-files/vault.png', evidence: [{ kind: 'exact', score: 1 }] }],
+    });
+    dom.window.eval(script);
+    await dom.window.searchLibraryImage({ url: '/media-files/vault.png', type: 'image' });
+    expect(opened).toBe('duplicates');
+    expect(dom.window.document.querySelector('#reverse-results a').pathname).toBe(
+      '/media-files/vault.png',
+    );
+    dom.window.dispatchEvent(new dom.window.Event('rollcall-vault-locked'));
+    expect(dom.window.document.getElementById('reverse-results').textContent).toBe('');
+    dom.window.close();
+  });
   test('renders evidence safely and revokes an indexed source', async () => {
     const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
     const script = fs.readFileSync(path.join(__dirname, '../public/reverse-search.js'), 'utf8');
