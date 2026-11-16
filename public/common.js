@@ -462,11 +462,14 @@ function buildMediaCard(file, options = {}) {
 
   const thumb = document.createElement('div');
   thumb.className = file.type === 'video' ? 'media-thumb is-video' : 'media-thumb';
+  if (file.vaultLocked) thumb.classList.add('is-vault-locked');
   thumb.tabIndex = 0;
   thumb.setAttribute('role', 'button');
   const filename = decodeURIComponent(file.url.split('/').pop() || file.url);
   const selection = options.selection || null;
-  const openLabel = `Open ${file.type === 'video' ? 'video' : 'image'} ${filename}`;
+  const openLabel = file.vaultLocked
+    ? `Vault locked. Unlock the Vault to view ${filename}`
+    : `Open ${file.type === 'video' ? 'video' : 'image'} ${filename}`;
   thumb.setAttribute(
     'aria-label',
     selection && selection.enabled ? selection.label || `Select ${filename}` : openLabel,
@@ -481,7 +484,9 @@ function buildMediaCard(file, options = {}) {
     if (checkbox) checkbox.checked = selected;
   };
   const activateThumb = () => {
-    if (selection && selection.enabled) {
+    if (file.vaultLocked && !(selection && selection.enabled)) {
+      showToast('Vault locked. Unlock it from the Vault tab, then reload this page to view the media.');
+    } else if (selection && selection.enabled) {
       syncSelection(Boolean(selection.onToggle(file)));
     } else if (options.onOpen) {
       options.onOpen(file);
@@ -501,7 +506,14 @@ function buildMediaCard(file, options = {}) {
     syncSelection(Boolean(selection.isSelected(file)));
   }
 
-  thumb.appendChild(buildMediaThumbEl(file));
+  if (file.vaultLocked) {
+    const lockedMessage = document.createElement('span');
+    lockedMessage.className = 'media-locked-message';
+    lockedMessage.textContent = 'Vault locked';
+    thumb.appendChild(lockedMessage);
+  } else {
+    thumb.appendChild(buildMediaThumbEl(file));
+  }
   thumb.addEventListener('click', activateThumb);
   thumb.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;

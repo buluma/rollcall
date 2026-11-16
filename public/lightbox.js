@@ -474,9 +474,9 @@
   }
 
   function updateFavBtn() {
-    favBtn.hidden = !favoriteOptions;
-    if (!favoriteOptions) return;
     const file = list[index];
+    favBtn.hidden = !favoriteOptions || Boolean(file?.vaultLocked);
+    if (favBtn.hidden) return;
     const isFav = Boolean(file && favoriteOptions.isFavorite(file.url));
     favBtn.textContent = isFav ? '★' : '☆';
     favBtn.setAttribute('aria-label', isFav ? 'Remove from favorites' : 'Add to favorites');
@@ -490,7 +490,7 @@
   // showing a state that never actually took.
   async function toggleFavorite() {
     const file = list[index];
-    if (!file || !favoriteOptions) return;
+    if (!file || file.vaultLocked || !favoriteOptions) return;
     await favoriteOptions.onToggleFavorite(file.url);
     if (list[index] === file) updateFavBtn(); // still on the same item
   }
@@ -507,7 +507,7 @@
     const token = openToken;
     const targetList = list;
     const file = list[index];
-    if (!file || !deleteOptions || deleteInFlight) return;
+    if (!file || file.vaultLocked || !deleteOptions || deleteInFlight) return;
     deleteInFlight = true;
     deleteBtn.disabled = true;
     let deleted = false;
@@ -567,7 +567,13 @@
     const file = list[index];
     if (!file) return;
 
-    if (file.type === 'video') {
+    if (file.vaultLocked) {
+      const lockedMessage = document.createElement('div');
+      lockedMessage.className = 'lightbox-vault-locked';
+      lockedMessage.setAttribute('role', 'status');
+      lockedMessage.textContent = 'Vault locked. Unlock the Vault to view this media.';
+      stage.appendChild(lockedMessage);
+    } else if (file.type === 'video') {
       mediaEl = document.createElement('video');
       mediaEl.src = file.url;
       mediaEl.controls = true;
@@ -614,16 +620,21 @@
     downloadBtn.download = filename;
     sourceBtn.href = file.sourceUrl || file.url;
     revealBtn.href = `/?tab=photos&reveal=${encodeURIComponent(file.url)}`;
-    deleteBtn.hidden = !deleteOptions;
-    reverseSearchBtn.hidden = file.type !== 'image' || !onReverseSearch;
+    deleteBtn.hidden = file.vaultLocked || !deleteOptions;
+    downloadBtn.hidden = Boolean(file.vaultLocked);
+    sourceBtn.hidden = Boolean(file.vaultLocked);
+    revealBtn.hidden = Boolean(file.vaultLocked);
+    favBtn.hidden = Boolean(file.vaultLocked) || !favoriteOptions;
+    reverseSearchBtn.hidden = file.vaultLocked || file.type !== 'image' || !onReverseSearch;
     // Fit/actual-size only means anything for an image already scaled
     // to the stage — a <video>'s own controls/aspect handle its sizing.
-    fitBtn.hidden = file.type === 'video';
-    zoomOutBtn.hidden = file.type === 'video';
-    zoomInBtn.hidden = file.type === 'video';
+    fitBtn.hidden = file.vaultLocked || file.type === 'video';
+    zoomOutBtn.hidden = file.vaultLocked || file.type === 'video';
+    zoomInBtn.hidden = file.vaultLocked || file.type === 'video';
     zoomOutBtn.disabled = false;
     zoomInBtn.disabled = false;
-    speedBtn.hidden = file.type !== 'video';
+    speedBtn.hidden = file.vaultLocked || file.type !== 'video';
+    fullscreenBtn.hidden = Boolean(file.vaultLocked);
     speedBtn.textContent = '1×';
     speedBtn.setAttribute('aria-label', 'Playback speed 1 times');
 
