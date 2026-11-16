@@ -28,6 +28,7 @@ const downloadProfileBtn = document.getElementById('person-download-profile-btn'
 const personFavoriteBtn = document.getElementById('person-favorite-btn');
 const downloadProfileStatusEl = document.getElementById('person-download-profile-status');
 const selectToggleBtn = document.getElementById('person-select-toggle');
+const selectAllBtn = document.getElementById('person-select-all');
 const bulkBarEl = document.getElementById('person-bulk-bar');
 const bulkCountEl = document.getElementById('person-bulk-count');
 const bulkFavoriteBtn = document.getElementById('person-bulk-favorite');
@@ -787,6 +788,12 @@ function updateBulkBar() {
     if (!currentUrls.has(url)) selectedUrls.delete(url);
   }
   const n = selectedUrls.size;
+  const visibleFiles = currentFiles.filter((file) => !typeFilter || file.type === typeFilter);
+  const allSelected =
+    visibleFiles.length > 0 && visibleFiles.every((file) => selectedUrls.has(file.url));
+  selectAllBtn.hidden = !selectMode;
+  selectAllBtn.disabled = visibleFiles.length === 0;
+  selectAllBtn.textContent = allSelected ? 'Deselect all' : 'Select all';
   bulkBarEl.hidden = !selectMode || n === 0;
   bulkCountEl.textContent = `${n} selected`;
 }
@@ -1327,6 +1334,16 @@ async function togglePersonFavorite() {
 
 personFavoriteBtn.addEventListener('click', togglePersonFavorite);
 selectToggleBtn.addEventListener('click', () => setSelectMode(!selectMode));
+selectAllBtn.addEventListener('click', () => {
+  const visibleFiles = currentFiles.filter((file) => !typeFilter || file.type === typeFilter);
+  const allSelected =
+    visibleFiles.length > 0 && visibleFiles.every((file) => selectedUrls.has(file.url));
+  for (const file of visibleFiles) {
+    if (allSelected) selectedUrls.delete(file.url);
+    else selectedUrls.add(file.url);
+  }
+  renderGrid();
+});
 bulkFavoriteBtn.addEventListener('click', bulkFavoriteSelected);
 bulkDeleteBtn.addEventListener('click', bulkDeleteSelected);
 mediaSortSelect.addEventListener('change', () => {
