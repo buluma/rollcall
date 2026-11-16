@@ -263,6 +263,29 @@ describe('person post browsing', () => {
     elements['person-select-toggle'].fireEvent('click');
     expect(mediaCards(elements)).toHaveLength(1);
   });
+  test('selects and deselects all filtered files including collapsed post members', async () => {
+    const { elements } = await groupedPage([
+      photo('a', source),
+      photo('b', source),
+      { url: '/media-files/c.mp4', type: 'video' },
+    ]);
+    const button = elements['person-select-all'];
+    expect(button.hidden).toBe(true);
+    elements['person-select-toggle'].fireEvent('click');
+    expect(button.hidden).toBe(false);
+    button.fireEvent('click');
+    expect(elements['person-bulk-count'].textContent).toBe('3 selected');
+    expect(button.textContent).toBe('Deselect all');
+    button.fireEvent('click');
+    expect(elements['person-bulk-bar'].hidden).toBe(true);
+    elements['person-type-filter'].value = 'image';
+    elements['person-type-filter'].fireEvent('change');
+    button.fireEvent('click');
+    expect(elements['person-bulk-count'].textContent).toBe('2 selected');
+    expect(button.textContent).toBe('Deselect all');
+    elements['person-select-toggle'].fireEvent('click');
+    expect(button.hidden).toBe(true);
+  });
   test('bulk delete confirmation names the files and posts hidden inside stacks', async () => {
     const { elements, sandbox } = await groupedPage([
       photo('a', source),
