@@ -250,7 +250,7 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
       const tab = page.getByRole('button', { name, exact: true });
       await tab.click();
       const colors = await tab.evaluate((element) => {
-        const style = getComputedStyle(element);
+        const style = window.getComputedStyle(element);
         return { color: style.color, background: style.backgroundColor };
       });
       assert.notEqual(
