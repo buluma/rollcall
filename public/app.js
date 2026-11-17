@@ -1571,6 +1571,10 @@ function switchTab(tab) {
     window.location.href = '/favorites';
     return;
   }
+  if (tab === 'albums') {
+    window.location.href = '/albums';
+    return;
+  }
   if (tab === 'unknown') {
     reviewQueue = 'unknown';
     tab = 'review';
@@ -1646,6 +1650,7 @@ function switchTab(tab) {
 // ── Init ──
 (async function init() {
   const params = new URLSearchParams(window.location.search);
+  const requestedCollectionId = params.get('collection');
   if (params.get('tab') === 'photos' && params.get('addMedia') !== '1') {
     params.delete('tab');
     const query = params.toString();
@@ -1689,6 +1694,13 @@ function switchTab(tab) {
     ].includes(requestedTab)
   ) {
     await switchTab(requestedTab);
+  }
+  if (requestedCollectionId) {
+    await window.__rollcallSavedCollectionsReady;
+    if (savedCollections.some((collection) => collection.id === requestedCollectionId)) {
+      savedCollectionSelect.value = requestedCollectionId;
+      applySavedCollection();
+    }
   }
   if (params.get('addMedia') === '1') {
     openAddMediaDialog();

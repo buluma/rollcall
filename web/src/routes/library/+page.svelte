@@ -69,6 +69,7 @@
 	let personNamesPromise;
 	let savedCollections = $state([]);
 	let selectedCollectionId = $state('');
+	let requestedCollectionId = '';
 	let selectedUrls = $state([]);
 	let selectMode = $state(false);
 	let filtersPanelOpen = $state(false);
@@ -568,11 +569,18 @@
 		}
 	}
 
-	async function loadInitialData() {
-		await Promise.all([loadMedia(true), loadFavorites(), loadSavedCollections(), loadCoverageSummary()]);
+	async function loadInitialData(collectionId = '') {
+		if (!collectionId) {
+			await Promise.all([loadMedia(true), loadFavorites(), loadSavedCollections(), loadCoverageSummary()]);
+			return;
+		}
+		await Promise.all([loadFavorites(), loadSavedCollections(), loadCoverageSummary()]);
+		selectedCollectionId = collectionId;
+		if (!applyCollection(false)) selectedCollectionId = '';
+		await loadMedia(true);
 	}
 
-	async function initialize(restoreScrollY) {
+	async function initialize(restoreScrollY, collectionId = '') {
 		const token = getStoredToken();
 		if (token) setStoredToken(token);
 		try {
@@ -580,7 +588,7 @@
 			auth = { loading: false, ...status };
 			authRequired = Boolean(status.configured && !status.authenticated);
 			if (authRequired) return;
-			await loadInitialData();
+			await loadInitialData(collectionId);
 			await tick();
 			syncViewport();
 			if (restoreScrollY > 0) window.scrollTo(0, restoreScrollY);
@@ -607,7 +615,7 @@
 			}
 			authPassword = '';
 			authToken = '';
-			await loadInitialData();
+			await loadInitialData(requestedCollectionId);
 		} catch (error) {
 			authError = error?.message || 'Sign-in failed.';
 		} finally {
@@ -697,9 +705,9 @@
 		}
 	}
 
-	function applyCollection() {
+	function applyCollection(refresh = true) {
 		const collection = savedCollections.find((item) => item.id === selectedCollectionId);
-		if (!collection) return;
+		if (!collection) return false;
 		const saved = collection.filters || {};
 		filters = {
 			...filters,
@@ -713,7 +721,8 @@
 		};
 		resetMeasurements();
 		saveBrowseState();
-		void loadMedia(true);
+		if (refresh) void loadMedia(true);
+		return true;
 	}
 
 	function setSelectMode(value) {
@@ -913,9 +922,11 @@
 
 	onMount(() => {
 		const saved = restoreBrowseState();
-		const requestedTag = new URLSearchParams(window.location.search).get('tag');
+		const params = new URLSearchParams(window.location.search);
+		requestedCollectionId = params.get('collection') || '';
+		const requestedTag = params.get('tag');
 		if (requestedTag) filters = { ...filters, tag: requestedTag };
-		const restoreScrollY = saved.activeTab === 'photos' && Number.isFinite(saved.scrollY) ? saved.scrollY : 0;
+		const restoreScrollY = !requestedCollectionId && saved.activeTab === 'photos' && Number.isFinite(saved.scrollY) ? saved.scrollY : 0;
 		const onScroll = () => {
 			if (scrollRaf) return;
 			scrollRaf = requestAnimationFrame(() => {
@@ -927,7 +938,7 @@
 		window.addEventListener('scroll', onScroll, { passive: true });
 		window.addEventListener('resize', onResize);
 		window.addEventListener('rollcall-vault-locked', handleVaultLocked);
-		void initialize(restoreScrollY);
+		void initialize(restoreScrollY, requestedCollectionId);
 		return () => {
 			mediaRequestId++;
 			clearTimeout(searchTimer);

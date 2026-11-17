@@ -1067,7 +1067,7 @@ vaultLockBtn.addEventListener('click', async () => {
   await refreshMedia(true);
 });
 
-loadSavedCollections();
+window.__rollcallSavedCollectionsReady = loadSavedCollections();
 
 mediaDateFilterSelect.addEventListener('change', () => {
   saveBrowseState();
