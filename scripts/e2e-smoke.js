@@ -15,6 +15,7 @@ const { runSidebarScenarios } = require('./e2e-sidebar');
 const { runDuplicatesScenarios } = require('./e2e-duplicates');
 const { runOverviewScenarios } = require('./e2e-overview');
 const { runFollowingScenarios } = require('./e2e-following');
+const { runMaintenanceScenarios } = require('./e2e-maintenance');
 const { runAuthShellScenarios } = require('./e2e-auth-shell');
 
 const ROOT_DIR = path.join(__dirname, '..');
@@ -226,6 +227,7 @@ async function run() {
         '/duplicates',
         '/overview',
         '/following',
+        '/maintenance',
         '/favorites',
         '/library',
         '/vault',
@@ -234,9 +236,15 @@ async function run() {
       url.pathname.startsWith('/person/') ||
       url.pathname.startsWith('/_app/') ||
       (url.pathname === '/' &&
-        ['review', 'unknown', 'inbox', 'duplicates', 'overview', 'following'].includes(
-          url.searchParams.get('tab'),
-        ));
+        [
+          'review',
+          'unknown',
+          'inbox',
+          'duplicates',
+          'overview',
+          'following',
+          'maintenance',
+        ].includes(url.searchParams.get('tab')));
     const upstream = http.request(
       {
         hostname: '127.0.0.1',
@@ -389,6 +397,7 @@ async function run() {
     await runDuplicatesScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runOverviewScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runFollowingScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
+    await runMaintenanceScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runAuthShellScenarios(browser, baseUrl);
 
     const reviewContext = await browser.newContext();

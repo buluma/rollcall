@@ -1,0 +1,90 @@
+<script>
+	// @ts-nocheck
+	import { onMount } from 'svelte';
+	import { requestJson } from '#lib/rollcall-api.js';
+
+	let jobs = $state([]), refreshing = $state(false), history = $state([]), historyMessage = $state('');
+	let report = $state(null), reconcileMessage = $state(''), inspecting = $state(false), indexing = $state(false);
+	let similar = $state(null), groups = $state([]), similarMessage = $state(''), threshold = $state('6');
+	let scanBusy = $state(false), cancelBusy = $state(false), moreBusy = $state(false), offset = $state(0);
+	let timer, similarRevision = 0, historyRevision = 0, jobsRevision = 0, alive = true;
+	const lockedMessage = 'Locked: results can include Vault items. Unlock the Vault to see them.';
+	const errorText = (err) => /unlock vault/i.test(err.message) ? lockedMessage : err.message;
+	const post = (url, body) => requestJson(url, { method: 'POST', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+	function describeIndex(data) { return data.error ? { detail: `Failed: ${data.error}`, error: true } : { detail: data.running ? `${data.phase}: ${data.done}/${data.total}${data.clusterRetries ? ` · ${data.clusterRetries} clustering retries` : ''}` : 'Idle' }; }
+	function describeDuplicates(data) { return data.state === 'failed' ? { detail: `Scan failed${data.error ? `: ${data.error}` : ''}`, error: true } : { detail: data.state === 'running' ? 'Scan in progress' : data.state === 'complete' ? 'Last scan complete' : 'No scan running' }; }
+	function describeDownload(data) { return data.error ? { detail: `Failed: ${data.error}`, error: true } : { detail: data.running ? `${data.phase || 'Downloading'}: ${data.done || 0}/${data.total || 0}${data.failed ? `, ${data.failed} failed` : ''}` : 'Idle' }; }
+	function describeHistory(data) {
+		const latest = data.runs?.[0]; if (!latest) return { detail: 'No recorded runs yet' };
+		const errors = latest.ok === false && latest.error ? latest.error.split('; ') : [];
+		const summary = `${latest.trigger}: ${latest.downloaded} downloaded, ${latest.skipped} skipped`;
+		return { detail: errors.length > 1 ? `${summary}, ${errors.length} errors` : `${summary}${errors.length ? ` (${errors[0]})` : ''}`, error: latest.ok === false, items: errors.length > 1 ? errors : [] };
+	}
+	async function loadJobs() {
+		const revision = ++jobsRevision; refreshing = true;
+		const definitions = [['Face indexing', '/api/media/index-status', describeIndex], ['Duplicate scan', '/api/media/duplicates/status', describeDuplicates], ['Profile and favorites download', '/tiktok/download-profile/status', describeDownload], ['Latest scheduled/manual download', '/tiktok/download-history', describeHistory]];
+		const results = await Promise.allSettled(definitions.map(([, url]) => requestJson(url)));
+		if (!alive || revision !== jobsRevision) return;
+		jobs = results.map((result, i) => ({ title: definitions[i][0], ...(result.status === 'fulfilled' ? definitions[i][2](result.value) : { detail: `Status unavailable: ${result.reason.message}`, error: true }) })); refreshing = false;
+	}
+	async function loadHistory() {
+		const revision = ++historyRevision;
+		try { const data = await requestJson('/api/media/operation-history'); if (alive && revision === historyRevision) { history = data.operations || []; historyMessage = history.length ? '' : 'No recorded operations yet.'; } }
+		catch (err) { if (alive && revision === historyRevision) { history = []; historyMessage = /unlock vault/i.test(err.message) ? errorText(err) : `History unavailable: ${err.message}`; } }
+	}
+	function refreshAll() { void loadJobs(); void loadHistory(); void loadSimilar(); }
+	async function inspect(repair = false) {
+		if (inspecting) return;
+		if (repair && (!report || !report.missing.length || report.blockedReason || !window.confirm('Remove index references to files currently missing from disk? People with no remaining faces may be removed. Media files and metadata will be preserved.'))) return;
+		let confirmLargeRepair = false;
+		if (repair && report.largeRepair) { confirmLargeRepair = window.confirm('This removes references to at least 25% of tracked media. Verify the mount and affected people before proceeding. A database backup will be saved.'); if (!confirmLargeRepair) return; }
+		const digest = report?.previewDigest; inspecting = true; reconcileMessage = ''; report = null;
+		try { if (repair) await post('/api/media/reconciliation/repair', { previewDigest: digest, confirmLargeRepair }); const data = await requestJson('/api/media/reconciliation'); if (alive) report = data; }
+		catch (err) { if (alive) reconcileMessage = err.message; } finally { if (alive) inspecting = false; }
+	}
+	async function indexUnindexed() {
+		if (indexing || inspecting || !report?.unindexed?.length) return; indexing = true; report = null;
+		try { const result = await post('/api/media/reconciliation/index-unindexed'); if (alive) { reconcileMessage = `Queued ${result.total} unindexed files. Inspect again after face indexing finishes.`; refreshAll(); } }
+		catch (err) { if (alive) reconcileMessage = err.message; } finally { if (alive) indexing = false; }
+	}
+	async function loadSimilar(append = false) {
+		const revision = ++similarRevision; clearTimeout(timer); moreBusy = true;
+		try {
+			const data = await requestJson(`/api/media/similar-shots?offset=${append ? offset : 0}&limit=20`);
+			if (!alive || revision !== similarRevision) return;
+			similar = data;
+			similarMessage = data.state === 'failed' ? data.error : `${data.state}${data.phase ? ` (${data.phase})` : ''}: ${data.done || 0}/${data.total || 0} · ${data.reused || 0} cached · ${data.failed || 0} unreadable${data.completedAt ? ` · ${new Date(data.completedAt).toLocaleString()}` : ''}`;
+			if (data.state === 'complete') { groups = append ? [...groups, ...data.groups] : data.groups; offset = data.offset + data.groups.length; }
+			else { groups = []; if (data.state === 'running') timer = setTimeout(() => void loadSimilar(), 1500); }
+		} catch (err) { if (alive && revision === similarRevision) { similar = null; groups = []; similarMessage = errorText(err); } }
+		finally { if (alive && revision === similarRevision) moreBusy = false; }
+	}
+	async function startScan() { if (scanBusy) return; scanBusy = true; groups = []; try { await post('/api/media/similar-shots/scan', { threshold: Number(threshold) }); await loadSimilar(); } catch (err) { similarMessage = err.message; } finally { scanBusy = false; } }
+	async function cancelScan() { if (cancelBusy) return; cancelBusy = true; try { await post('/api/media/similar-shots/cancel'); await loadSimilar(); } catch (err) { similarMessage = err.message; } finally { cancelBusy = false; } }
+	async function openGroup(group, index) {
+		try {
+			if (!window.__rollcallDetailHelpers) window.__rollcallDetailHelpers = (async () => { for (const src of ['/common.js', '/lightbox.js']) await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.body.appendChild(script); }); })();
+			await window.__rollcallDetailHelpers; window.openLightbox(group.files, index);
+		} catch { similarMessage = 'Could not open the media viewer.'; }
+	}
+	onMount(() => {
+		const locked = () => { similarRevision++; historyRevision++; clearTimeout(timer); groups = []; similar = null; history = []; similarMessage = lockedMessage; historyMessage = lockedMessage; };
+		window.addEventListener('rollcall-vault-locked', locked); refreshAll();
+		return () => { alive = false; jobsRevision++; similarRevision++; historyRevision++; clearTimeout(timer); window.removeEventListener('rollcall-vault-locked', locked); };
+	});
+</script>
+
+<svelte:head><title>Maintenance · Rollcall</title></svelte:head>
+<main>
+	<section class="review-header"><div><h1>Maintenance</h1><p>Monitor Rollcall jobs and run recurring work from your external scheduler.</p></div><div class="maintenance-header-actions"><button id="maintenance-refresh-btn" disabled={refreshing} onclick={refreshAll}>Refresh status</button><a class="maintenance-dashboard-link" href="https://tikwmapi.com/dashboard" target="_blank" rel="noopener noreferrer">TikwmAPI dashboard</a></div></section>
+	<div class="maintenance-sections">
+		<section class="maintenance-tools"><h2>Library reconciliation</h2><p>Compare files on disk with indexed records. Repair removes references to missing files; media files and import metadata are preserved.</p>
+			<button id="reconcile-inspect" disabled={inspecting || indexing} onclick={() => inspect()}>Inspect library</button> <button id="reconcile-repair" disabled={inspecting || indexing || !report?.missing?.length || Boolean(report?.blockedReason)} onclick={() => inspect(true)}>Repair missing references</button> <button id="reconcile-index" disabled={inspecting || indexing || !report?.unindexed?.length} onclick={indexUnindexed}>Index unindexed files</button>
+			<div id="reconcile-report" aria-live="polite">{#if reconcileMessage}<p>{reconcileMessage}</p>{/if}{#if report}<p>{report.diskCount} files on disk · {report.indexedCount} indexed records</p>{#each [['Missing files', report.missing], ['Unindexed files', report.unindexed], ['Metadata without a file (retained)', report.staleMetadata]] as [label, urls]}<details><summary>{label}: {urls.length}</summary>{#each urls.slice(0, 100) as url}<p>{url}</p>{/each}{#if urls.length > 100}Showing the first 100 entries.{/if}</details>{/each}<details><summary>Affected people: {(report.affectedPeople || []).length}</summary>{#each report.affectedPeople || [] as person}<p>{person.name || person.id}: {person.removed ? 'person will be removed' : 'missing media references will be removed'}</p>{/each}</details>{#if report.blockedReason}<p class="maintenance-error">{report.blockedReason}</p>{/if}{/if}</div>
+		</section>
+		<section class="maintenance-tools"><h2>Recent operations</h2><p>Recent merges and repairs are saved across restarts. Merge snapshots are retained for recovery; Undo controls are not available yet.</p><div id="operation-history" aria-live="polite">{historyMessage}{#each history as operation}<p>{new Date(operation.createdAt).toLocaleString()}: {#if operation.type === 'person_merge'}{operation.sourceName || operation.sourceId} → {operation.targetName || operation.targetId} ({operation.faceCount} faces){:else}repaired {operation.missingCount} missing references. Backup: {operation.backup}{/if}</p>{/each}</div></section>
+		<section class="maintenance-tools"><h2>Similar shots</h2><p>Visual suggestions for manual comparison. Videos use one representative frame. These are not exact duplicates.</p><label for="similar-threshold">Similarity tolerance</label> <select id="similar-threshold" bind:value={threshold}><option value="3">Strict</option><option value="6">Balanced</option><option value="10">Loose</option></select> <button id="similar-scan" disabled={scanBusy || similar?.state === 'running'} onclick={startScan}>Scan similar shots</button> {#if similar?.state === 'running'}<button id="similar-cancel" disabled={cancelBusy} onclick={cancelScan}>Cancel scan</button>{/if}<p id="similar-status" role="status">{similarMessage}</p><div id="similar-groups">{#if similar?.state === 'complete' && !groups.length}No similar shots found at this tolerance.{/if}{#each groups as group}<div class="similar-shot-group">{#each group.files as file, index}<button type="button" onclick={() => openGroup(group, index)}><img src={file.url.replace(/^\/media-files\//, '/api/media/thumb/')} alt={file.url.split('/').pop()} loading="lazy" /><span>Difference from first: {file.distance}/64</span></button>{/each}</div>{/each}</div>{#if similar?.state === 'complete' && offset < similar.groupCount}<button id="similar-load-more" disabled={moreBusy} onclick={() => loadSimilar(true)}>Load more groups</button>{/if}</section>
+	</div>
+	<section id="maintenance-jobs" class="duplicate-suggestions" aria-live="polite">{#each jobs as job}<div class="duplicate-suggestion-row"><strong>{job.title}</strong><span class:maintenance-error={job.error}>{job.detail}</span>{#if job.items?.length}<details class="maintenance-error-list"><summary>Show errors</summary><ul>{#each job.items as item}<li>{item}</li>{/each}</ul></details>{/if}</div>{/each}</section>
+	<section class="review-unknown-section"><h2>Suggested external schedule</h2><p>Run favorites every 6 hours and refresh metadata daily. Rollcall does not schedule these jobs internally, avoiding duplicate work when multiple instances run. When <code>INDEXER_AUTH_TOKEN</code> is set, include an <code>X-Indexer-Token</code> header on each call.</p><code>POST /tiktok/download-favorites</code><br /><code>POST /tiktok/refresh-meta</code></section>
+</main>

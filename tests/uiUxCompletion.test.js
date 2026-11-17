@@ -129,12 +129,13 @@ describe('UI/UX plan completion', () => {
   });
 
   test('restores scroll only after the selected tab loader settles', async () => {
-    let resolveMaintenance;
+    let resolvePeople;
+    let peopleRequests = 0;
     const scrollTo = jest.fn();
     const fetch = (url) => {
-      if (url === '/api/media/duplicates/status') {
+      if (url.startsWith('/api/media/persons?') && ++peopleRequests === 2) {
         return new Promise((resolve) => {
-          resolveMaintenance = resolve;
+          resolvePeople = resolve;
         });
       }
       return successfulFetch(url);
@@ -146,7 +147,7 @@ describe('UI/UX plan completion', () => {
     sandbox.sessionStorage.setItem(
       'rollcall-browse-context-v1',
       JSON.stringify({
-        activeTab: 'maintenance',
+        activeTab: 'people',
         scrollY: 900,
       }),
     );
@@ -161,12 +162,19 @@ describe('UI/UX plan completion', () => {
     );
     for (let i = 0; i < 8; i++) await flush();
 
-    expect(resolveMaintenance).toEqual(expect.any(Function));
+    expect(resolvePeople).toEqual(expect.any(Function));
     expect(scrollTo).not.toHaveBeenCalled();
 
-    resolveMaintenance({ ok: true, status: 200, json: async () => ({}) });
+    resolvePeople({ ok: true, status: 200, json: async () => ({ persons: [], total: 0 }) });
     for (let i = 0; i < 4; i++) await flush();
     expect(scrollTo).toHaveBeenCalledWith(0, 900);
+  });
+
+  test('redirects Maintenance navigation to the migrated route', () => {
+    const { sandbox } = buildDomSandbox('index.html', { fetch: successfulFetch });
+    loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
+    sandbox.switchTab('maintenance');
+    expect(sandbox.window.location.href).toBe('/maintenance');
   });
 
   test('markup exposes the remaining grid controls, Overview filters, and sidebar explanations', () => {
