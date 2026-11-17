@@ -41,6 +41,7 @@
 		if (item.tab === 'photos') return '/library';
 		if (item.tab === 'vault') return '/vault';
 		if (item.tab === 'review') return '/review';
+		if (item.tab === 'duplicates') return '/duplicates';
 		if (item.tab === 'albums') return '/albums';
 		if (item.tab === 'favorites') return '/favorites';
 		return `/index.html?tab=${item.tab}`;
@@ -53,13 +54,14 @@
 		if (item.tab === 'photos') return pathname === '/library';
 		if (item.tab === 'vault') return pathname === '/vault';
 		if (item.tab === 'review') return pathname === '/review';
+		if (item.tab === 'duplicates') return pathname === '/duplicates';
 		if (item.tab === 'albums') return pathname === '/albums';
 		return item.tab === 'favorites' && pathname === '/favorites';
 	}
 
 	/** @param {{tab: string}} item */
 	function itemRequiresReload(item) {
-		return !['people', 'photos', 'vault', 'albums', 'favorites', 'review'].includes(item.tab);
+		return !['people', 'photos', 'vault', 'albums', 'favorites', 'review', 'duplicates'].includes(item.tab);
 	}
 
 	onMount(() => {
