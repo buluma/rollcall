@@ -1,7 +1,7 @@
 <script>
 	// @ts-nocheck
 	import { goto } from '$app/navigation';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import {
 		ApiError,
 		getAuthStatus,
@@ -98,8 +98,7 @@
 		}
 	}
 
-	function restoreBrowseState() {
-		const saved = readBrowseState();
+	function restoreBrowseState(saved = readBrowseState()) {
 		filters = {
 			sort: ['date-desc', 'date-asc', 'person'].includes(saved.favSort) ? saved.favSort : 'date-desc',
 			person: typeof saved.favPersonFilter === 'string' ? saved.favPersonFilter : null,
@@ -357,11 +356,19 @@
 	}
 
 	onMount(() => {
-		restoreBrowseState();
-		saveBrowseState();
+		const savedBrowseState = readBrowseState();
+		restoreBrowseState(savedBrowseState);
+		let mounted = true;
 		document.addEventListener('click', routePersonLink, true);
-		void initialize();
+		void (async () => {
+			await initialize();
+			await tick();
+			if (mounted && Number.isFinite(savedBrowseState.scrollY)) {
+				window.scrollTo(0, savedBrowseState.scrollY);
+			}
+		})();
 		return () => {
+			mounted = false;
 			favoriteRequestId++;
 			clearTimeout(toastTimer);
 			document.removeEventListener('click', routePersonLink, true);
