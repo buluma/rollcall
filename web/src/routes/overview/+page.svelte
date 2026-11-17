@@ -1,0 +1,167 @@
+<script>
+	// @ts-nocheck
+	import { onMount, tick } from 'svelte';
+	import { ApiError, getAuthStatus, getStoredToken, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
+
+	const PAGE_SIZE = 200, VIDEO_TIMEOUT = 15000, INTERVALS = [3000, 5000, 8000, 12000];
+	const BROWSE_KEY = 'rollcall-browse-context-v1';
+	let auth = $state({ loading: true, configured: false, authenticated: false });
+	let authRequired = $state(false), authError = $state(''), authBusy = $state(false), password = $state(''), token = $state('');
+	let allMedia = $state([]), favorites = $state([]), media = $state([]), index = $state(0);
+	let person = $state(''), type = $state(''), favoritesOnly = $state(false);
+	let muted = $state(true), shuffled = $state(false), interval = $state(5000), paused = $state(false), fullscreen = $state(false);
+	let loading = $state(false), error = $state(''), current = $derived(media[index] || null);
+	let personOptions = $derived([...new Set(allMedia.map(personLabel))].sort((a, b) => a.localeCompare(b)));
+	let player = $state(), video = $state(), caption = $state();
+	let displayTimer, requestId = 0, itemRevision = 0, mounted = false, pausedForVisibility = false;
+
+	function personLabel(file) { return file.author?.handle || file.author?.name || 'Unknown'; }
+	function filename(url) { const name = url.split('/').pop() || url; try { return decodeURIComponent(name); } catch { return name; } }
+	function readPreferences() {
+		try {
+			muted = localStorage.getItem('overview-muted') !== 'false';
+			shuffled = localStorage.getItem('overview-shuffled') === 'true';
+			const stored = Number(localStorage.getItem('overview-interval-ms'));
+			interval = INTERVALS.includes(stored) ? stored : 5000;
+			const saved = JSON.parse(sessionStorage.getItem(BROWSE_KEY) || '{}');
+			if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+				person = typeof saved.overviewPersonFilter === 'string' ? saved.overviewPersonFilter : '';
+				type = ['image', 'video'].includes(saved.overviewTypeFilter) ? saved.overviewTypeFilter : '';
+				favoritesOnly = Boolean(saved.overviewFavoritesOnly);
+			}
+		} catch { /* Storage is optional. */ }
+	}
+	function saveFilters() {
+		try {
+			const saved = JSON.parse(sessionStorage.getItem(BROWSE_KEY) || '{}');
+			const previous = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+			sessionStorage.setItem(BROWSE_KEY, JSON.stringify({ ...previous, activeTab: 'overview', overviewPersonFilter: person || null, overviewTypeFilter: type || null, overviewFavoritesOnly: favoritesOnly, scrollY: window.scrollY || 0 }));
+		} catch { /* Storage is optional. */ }
+	}
+	function savePreference(key, value) { try { localStorage.setItem(key, String(value)); } catch { /* Storage is optional. */ } }
+	function shuffle(items) {
+		const result = [...items];
+		for (let i = result.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [result[i], result[j]] = [result[j], result[i]]; }
+		return result;
+	}
+	function applyFilters() {
+		const currentUrl = current?.url;
+		const filtered = allMedia.filter((file) => !file.vaultLocked && (!person || personLabel(file) === person) && (!type || file.type === type) && (!favoritesOnly || favorites.includes(file.url)));
+		media = shuffled ? shuffle(filtered) : filtered;
+		const retained = media.findIndex((file) => file.url === currentUrl);
+		index = retained < 0 ? 0 : retained;
+		void showCurrent();
+	}
+	function handleError(err) {
+		if (err instanceof ApiError && err.status === 401) { authRequired = true; return; }
+		error = err?.message || 'Could not load media.';
+	}
+	async function loadMedia() {
+		const id = ++requestId; loading = true; error = '';
+		try {
+			const [favoriteData, files] = await Promise.all([requestJson('/api/media/favorites'), (async () => {
+				const result = []; let offset = 0;
+				for (;;) {
+					const data = await requestJson(`/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}`);
+					if (id !== requestId) return [];
+					const page = data.files || []; result.push(...page); offset += page.length;
+					if (!page.length || offset >= (typeof data.total === 'number' ? data.total : offset)) break;
+				}
+				return result;
+			})()]);
+			if (id !== requestId) return;
+			favorites = favoriteData.favorites || []; allMedia = files.filter((file) => !file.vaultLocked);
+			if (person && !allMedia.some((file) => personLabel(file) === person)) person = '';
+			applyFilters();
+		} catch (err) { if (id === requestId) handleError(err); }
+		finally { if (id === requestId) loading = false; }
+	}
+	async function initialize() {
+		const saved = getStoredToken(); if (saved) setStoredToken(saved);
+		try { auth = { loading: false, ...(await getAuthStatus()) }; authRequired = Boolean(auth.configured && !auth.authenticated); if (!authRequired) await loadMedia(); }
+		catch (err) { auth = { loading: false, configured: false, authenticated: false }; authRequired = true; authError = err.message; }
+	}
+	async function signIn(event) {
+		event.preventDefault(); authBusy = true; authError = '';
+		try { if (auth.configured) await passwordLogin(password); else setStoredToken(token.trim()); auth = { loading: false, ...(await getAuthStatus()) }; authRequired = Boolean(auth.configured && !auth.authenticated); if (authRequired) throw new Error('Sign-in was not accepted.'); password = ''; token = ''; await loadMedia(); }
+		catch (err) { authError = err.message || 'Sign-in failed.'; } finally { authBusy = false; }
+	}
+	function clearTimer() { clearTimeout(displayTimer); displayTimer = null; }
+	function scheduleAdvance() {
+		clearTimer();
+		if (!current || paused || document.hidden) return;
+		displayTimer = setTimeout(() => advance(1), current.type === 'video' ? VIDEO_TIMEOUT : interval);
+	}
+	async function showCurrent() {
+		const revision = ++itemRevision; clearTimer();
+		if (video) video.pause();
+		await tick();
+		if (!mounted || revision !== itemRevision || !current) return;
+		if (caption) {
+			try {
+				if (!window.__rollcallDetailHelpers) window.__rollcallDetailHelpers = (async () => { for (const src of ['/common.js', '/lightbox.js']) await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.body.appendChild(script); }); })();
+				await window.__rollcallDetailHelpers;
+				if (!mounted || revision !== itemRevision || !caption) return;
+				const fragment = window.renderMediaCardMeta(current, null);
+				caption.replaceChildren(fragment); caption.hidden = !caption.children.length;
+			} catch { if (caption) caption.hidden = true; }
+		}
+		if (document.hidden && !paused) { pausedForVisibility = true; paused = true; }
+		if (current.type === 'video' && video && !paused && !document.hidden) video.play().catch(() => {});
+		scheduleAdvance();
+	}
+	function advance(step) { if (!media.length) return; index = (index + step + media.length) % media.length; void showCurrent(); }
+	function togglePause() {
+		paused = !paused; pausedForVisibility = false;
+		if (paused) { clearTimer(); video?.pause(); }
+		else { if (current?.type === 'video') video?.play().catch(() => {}); scheduleAdvance(); }
+	}
+	function toggleMute() { muted = !muted; if (video) video.muted = muted; savePreference('overview-muted', muted); }
+	function toggleShuffle() {
+		const url = current?.url; shuffled = !shuffled; savePreference('overview-shuffled', shuffled);
+		const filtered = allMedia.filter((file) => !file.vaultLocked && (!person || personLabel(file) === person) && (!type || file.type === type) && (!favoritesOnly || favorites.includes(file.url)));
+		media = shuffled ? shuffle(filtered) : filtered; index = Math.max(0, media.findIndex((file) => file.url === url));
+	}
+	function changeFilters() { saveFilters(); applyFilters(); }
+	async function toggleFullscreen() { try { if (document.fullscreenElement === player) await document.exitFullscreen(); else await player?.requestFullscreen(); } catch { /* Fullscreen can be unavailable. */ } }
+	function handleKey(event) {
+		const target = event.target;
+		if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName))) return;
+		if (event.key === ' ' && target instanceof HTMLButtonElement) return;
+		if (event.key === 'ArrowLeft' || event.key === 'p') advance(-1);
+		else if (event.key === 'ArrowRight' || event.key === 'n') advance(1);
+		else if (event.key === ' ' || event.key === 'k') { event.preventDefault(); togglePause(); }
+		else if (event.key === 'm') toggleMute();
+		else if (event.key === 's') toggleShuffle();
+	}
+	onMount(() => {
+		mounted = true; readPreferences();
+		const fullscreenChanged = () => (fullscreen = document.fullscreenElement === player);
+		const visibilityChanged = () => {
+			if (document.hidden && !paused) { pausedForVisibility = true; paused = true; clearTimer(); video?.pause(); }
+			else if (!document.hidden && pausedForVisibility) { pausedForVisibility = false; paused = false; if (current?.type === 'video') video?.play().catch(() => {}); scheduleAdvance(); }
+		};
+		const locked = () => { requestId++; clearTimer(); video?.pause(); allMedia = []; media = []; index = 0; void loadMedia(); };
+		document.addEventListener('fullscreenchange', fullscreenChanged); document.addEventListener('visibilitychange', visibilityChanged); document.addEventListener('keydown', handleKey); window.addEventListener('rollcall-vault-locked', locked);
+		void initialize();
+		return () => { mounted = false; requestId++; itemRevision++; clearTimer(); video?.pause(); document.removeEventListener('fullscreenchange', fullscreenChanged); document.removeEventListener('visibilitychange', visibilityChanged); document.removeEventListener('keydown', handleKey); window.removeEventListener('rollcall-vault-locked', locked); saveFilters(); };
+	});
+</script>
+
+<svelte:head><title>Slideshow · Rollcall</title></svelte:head>
+<main>
+	{#if auth.loading}<p role="status">Connecting to Rollcall…</p>
+	{:else if authRequired}<section class="auth-panel"><h1>Sign in to view Slideshow</h1><form onsubmit={signIn}>{#if auth.configured}<label for="overview-password">App password</label><input id="overview-password" type="password" bind:value={password} required />{:else}<label for="overview-token">API token</label><input id="overview-token" type="password" bind:value={token} required />{/if}{#if authError}<p role="alert">{authError}</p>{/if}<button disabled={authBusy}>Sign in</button></form></section>
+	{:else}
+		<header class="workspace-heading"><h1>Slideshow</h1></header><p class="overview-intro">A hands-off slideshow of your whole library — pause, skip, or shuffle using the controls below.</p>
+		<div class="overview-filters" aria-label="Slideshow filters"><select id="overview-person-filter" aria-label="Filter slideshow by person" value={person} onchange={(event) => { person = event.currentTarget.value; changeFilters(); }}><option value="">All people</option>{#each personOptions as label (label)}<option value={label}>{label}</option>{/each}</select><select id="overview-type-filter" aria-label="Filter slideshow by media type" value={type} onchange={(event) => { type = event.currentTarget.value; changeFilters(); }}><option value="">Photos and videos</option><option value="image">Photos</option><option value="video">Videos</option></select><label class="checkbox-label"><input id="overview-favorites-filter" type="checkbox" checked={favoritesOnly} onchange={(event) => { favoritesOnly = event.currentTarget.checked; changeFilters(); }} /> Favorites only</label></div>
+		{#if error}<p role="alert">Could not load media: {error}</p>{/if}{#if loading}<p role="status">Loading slideshow…</p>{/if}
+		<div class="overview-player" id="overview-player" bind:this={player}><div class="overview-media-container media-viewer-stage" id="overview-media-container">
+			{#if current?.type === 'video'}<video id="overview-video" src={current.url} muted={muted} playsinline bind:this={video} onended={() => { if (!paused) advance(1); }}></video>{:else if current}<img id="overview-image" src={current.url.replace(/^\/media-files\//, '/api/media/thumb/')} alt={filename(current.url)} />{/if}
+			<div id="overview-caption" class="overview-caption media-viewer-meta" bind:this={caption} hidden></div>
+			<button id="overview-prev" type="button" class="overview-nav overview-prev-btn" aria-label="Previous" onclick={() => advance(-1)}>◀</button><button id="overview-next" type="button" class="overview-nav overview-next-btn" aria-label="Next" onclick={() => advance(1)}>▶</button>
+		</div><div class="overview-controls"><button id="overview-shuffle-btn" type="button" aria-label="Shuffle" aria-pressed={shuffled} class:active={shuffled} onclick={toggleShuffle}>🔀</button><button id="overview-play-btn" type="button" aria-label={paused ? 'Play slideshow' : 'Pause slideshow'} aria-pressed={!paused} onclick={togglePause}>{paused ? '▶' : '❚❚'}</button><button id="overview-mute-btn" type="button" aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onclick={toggleMute}>{muted ? '🔇' : '🔊'}</button><button id="overview-fullscreen-btn" type="button" aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} aria-pressed={fullscreen} onclick={toggleFullscreen}>⛶</button><label class="overview-interval-label">Interval <select id="overview-interval" aria-label="Slideshow interval per image" value={interval} onchange={(event) => { const value = Number(event.currentTarget.value); if (INTERVALS.includes(value)) { interval = value; savePreference('overview-interval-ms', value); } }}>{#each INTERVALS as value (value)}<option value={value}>{value / 1000}s</option>{/each}</select></label><span id="overview-counter">{media.length ? index + 1 : 0} / {media.length}</span></div></div>
+		{#if !loading && !media.length && !error}<p id="overview-empty-state" class="empty-state">{allMedia.length ? 'No media matches the selected slideshow filters.' : 'No media to play yet — add media to your library.'}</p>{/if}
+	{/if}
+</main>
+<style>.auth-panel form { display:grid; gap:10px; }</style>

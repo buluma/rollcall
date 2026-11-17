@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 const { buildDomSandbox, loadScripts } = require('./helpers/browserStub');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -131,7 +132,7 @@ describe('P0 UI foundations', () => {
     loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
 
     await sandbox.switchTab('overview');
-    expect(replaceState).toHaveBeenLastCalledWith(null, '', '/?tab=overview');
+    expect(sandbox.window.location.href).toBe('/overview');
     await sandbox.switchTab('people');
     expect(replaceState).toHaveBeenLastCalledWith(null, '', '/?tab=people');
   });
@@ -141,7 +142,7 @@ describe('P0 UI foundations', () => {
     elements['overview-video'].pause = jest.fn();
     elements['overview-video'].play = jest.fn().mockResolvedValue(undefined);
     loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
-    sandbox.switchTab('overview');
+    vm.runInContext("activeTab = 'overview'; startOverview()", sandbox);
     await flush();
     await flush();
 
