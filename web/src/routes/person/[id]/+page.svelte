@@ -1,0 +1,1017 @@
+<script>
+	// @ts-nocheck
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import {
+		ApiError,
+		clearStoredToken,
+		getAuthStatus,
+		getStoredToken,
+		passwordLogin,
+		passwordLogout,
+		requestJson,
+		setStoredToken
+	} from '#lib/rollcall-api.js';
+
+	const PAGE_SIZE = 200;
+	const TAG_COLLAPSE_LIMIT = 4;
+	const BROWSE_CONTEXT_KEY = 'rollcall-browse-context-v1';
+
+	let { data } = $props();
+	let auth = $state({ loading: true, configured: false, authenticated: false, via: null });
+	let authRequired = $state(false);
+	let authPassword = $state('');
+	let authToken = $state('');
+	let authError = $state('');
+	let authSubmitting = $state(false);
+	let authReady = $state(false);
+	let person = $state(null);
+	let personNames = $state([]);
+	let favoriteUrls = $state([]);
+	let selectedUrls = $state([]);
+	let pendingRejectIds = $state([]);
+	let profile = $state(null);
+	let loading = $state(true);
+	let pageError = $state('');
+	let toastMessage = $state('');
+	let toastIsError = $state(false);
+	let toastTimer;
+	let loadRequestId = 0;
+	let activeRouteId = $state('');
+	let editingName = $state(false);
+	let renameDraft = $state('');
+	let tagFilter = $state(null);
+	let tagsExpanded = $state(false);
+	let facesExpanded = $state(false);
+	let selectMode = $state(false);
+	let mediaSort = $state('date-desc');
+	let typeFilter = $state(null);
+	let mediaDensity = $state('standard');
+	let mediaView = $state('grid');
+	let groupPosts = $state(true);
+	let expandedPosts = $state([]);
+	let downloadStatus = $state('');
+	let downloadingProfile = $state(false);
+	let moveDrafts = $state({});
+	let backToTopVisible = $state(false);
+	let stickyObserver;
+
+	let visibleFiles = $derived(
+		person
+			? typeFilter
+				? person.files.filter((file) => file.type === typeFilter)
+				: person.files
+			: []
+	);
+	let selectedCount = $derived(selectedUrls.length);
+	let allVisibleSelected = $derived(
+		visibleFiles.length > 0 && visibleFiles.every((file) => selectedUrls.includes(file.url))
+	);
+	let currentHandle = $derived(
+		person?.identityHandle || person?.files?.find((file) => file.author?.handle)?.author?.handle || ''
+	);
+	let orderedPeople = $derived.by(() => {
+		let storedOrder = [];
+		try {
+			if (typeof sessionStorage !== 'undefined') {
+				storedOrder = JSON.parse(sessionStorage.getItem(BROWSE_CONTEXT_KEY) || '{}').personOrder || [];
+			}
+		} catch {
+			storedOrder = [];
+		}
+		const byId = new Map(personNames.map((item) => [item.id, item]));
+		return Array.isArray(storedOrder) && storedOrder.includes(data.personId)
+			? storedOrder.map((id) => byId.get(id)).filter(Boolean)
+			: personNames;
+	});
+	let personIndex = $derived(orderedPeople.findIndex((item) => item.id === data.personId));
+	let previousPerson = $derived(personIndex > 0 ? orderedPeople[personIndex - 1] : null);
+	let nextPerson = $derived(
+		personIndex >= 0 && personIndex < orderedPeople.length - 1 ? orderedPeople[personIndex + 1] : null
+	);
+	let galleryEntries = $derived.by(() => buildGalleryEntries(visibleFiles));
+	let visibleTags = $derived.by(() => {
+		const tags = person?.tags || [];
+		if (tagsExpanded || tags.length <= TAG_COLLAPSE_LIMIT) return tags;
+		const top = tags.slice(0, TAG_COLLAPSE_LIMIT);
+		if (tagFilter && !top.some((item) => item.tag === tagFilter)) {
+			const active = tags.find((item) => item.tag === tagFilter);
+			if (active) return [...top, active];
+		}
+		return top;
+	});
+	let nameChoices = $derived.by(() => disambiguateNames(personNames.filter((item) => item.id !== data.personId)));
+
+	$effect(() => {
+		const id = data.personId;
+		if (!authReady || (!auth.authenticated && auth.configured) || !id || id === activeRouteId) return;
+		activeRouteId = id;
+		restoreBrowseState(id);
+		person = null;
+		profile = null;
+		pageError = '';
+		facesExpanded = false;
+		pendingRejectIds = [];
+		editingName = false;
+		selectedUrls = [];
+		expandedPosts = [];
+		void loadPerson(id);
+	});
+
+	onMount(() => {
+		document.body.classList.add('person-page');
+		const updateScroll = () => {
+			backToTopVisible = window.scrollY > 400;
+		};
+		window.addEventListener('scroll', updateScroll, { passive: true });
+		updateScroll();
+		const sentinel = document.getElementById('sticky-sentinel');
+		const stickyTop = document.getElementById('sticky-top');
+		if (sentinel && stickyTop && typeof IntersectionObserver !== 'undefined') {
+			stickyObserver = new IntersectionObserver(([entry]) => {
+				stickyTop.classList.toggle('is-stuck', !entry.isIntersecting);
+			});
+			stickyObserver.observe(sentinel);
+		}
+		void initialize();
+		return () => {
+			document.body.classList.remove('person-page');
+			window.removeEventListener('scroll', updateScroll);
+			stickyObserver?.disconnect();
+			clearTimeout(toastTimer);
+		};
+	});
+
+	async function initialize() {
+		void ensureDetailHelpers().catch((error) => {
+			notify(`Media viewer could not load: ${error.message}`, true);
+		});
+		try {
+			const token = getStoredToken();
+			if (token) setStoredToken(token);
+			const status = await getAuthStatus();
+			auth = { loading: false, ...status };
+			authRequired = Boolean(status.configured && !status.authenticated);
+			authReady = true;
+		} catch (error) {
+			auth = { loading: false, configured: false, authenticated: false, via: null };
+			authError = error.message || 'Could not connect to Rollcall.';
+			authRequired = true;
+			authReady = true;
+		}
+	}
+
+	async function ensureDetailHelpers() {
+		if (!window.__rollcallDetailHelpers) {
+			window.__rollcallDetailHelpers = (async () => {
+				for (const src of ['/common.js', '/lightbox.js']) {
+					await new Promise((resolve, reject) => {
+						const script = document.createElement('script');
+						script.src = src;
+						script.onload = resolve;
+						script.onerror = () => reject(new Error(`Could not load ${src}`));
+						document.body.appendChild(script);
+					});
+				}
+			})();
+		}
+		await window.__rollcallDetailHelpers;
+	}
+
+	function restoreBrowseState(id) {
+		let state = {};
+		try {
+			state = JSON.parse(sessionStorage.getItem(BROWSE_CONTEXT_KEY) || '{}');
+		} catch {
+			state = {};
+		}
+		tagFilter = state.personId === id && typeof state.personTagFilter === 'string' ? state.personTagFilter : null;
+		mediaSort = ['date-desc', 'date-asc', 'name'].includes(state.personMediaSort)
+			? state.personMediaSort
+			: 'date-desc';
+		typeFilter = ['image', 'video'].includes(state.personTypeFilter) ? state.personTypeFilter : null;
+		mediaDensity = ['compact', 'standard', 'comfortable'].includes(state.personMediaDensity)
+			? state.personMediaDensity
+			: 'standard';
+		mediaView = ['timeline', 'grid'].includes(state.personMediaView) ? state.personMediaView : 'grid';
+		groupPosts = state.personGroupPosts !== false;
+	}
+
+	function saveBrowseState() {
+		let previous = {};
+		try {
+			previous = JSON.parse(sessionStorage.getItem(BROWSE_CONTEXT_KEY) || '{}');
+		} catch {
+			previous = {};
+		}
+		try {
+			sessionStorage.setItem(
+				BROWSE_CONTEXT_KEY,
+				JSON.stringify({
+					...previous,
+					personId: data.personId,
+					personTagFilter: tagFilter,
+					personMediaSort: mediaSort,
+					personTypeFilter: typeFilter,
+					personMediaDensity: mediaDensity,
+					personMediaView: mediaView,
+					personGroupPosts: groupPosts
+				})
+			);
+		} catch {
+			// Session storage may be disabled; browsing still works for this visit.
+		}
+	}
+
+	async function loadPerson(id = data.personId) {
+		const requestId = ++loadRequestId;
+		loading = true;
+		pageError = '';
+		profile = null;
+		try {
+			const query = new URLSearchParams({ sort: mediaSort, limit: String(PAGE_SIZE), offset: '0' });
+			if (tagFilter) query.set('tag', tagFilter);
+			let firstPage = null;
+			const files = [];
+			let offset = 0;
+			for (;;) {
+				query.set('offset', String(offset));
+				const page = await requestJson(
+					`/api/media/persons/${encodeURIComponent(id)}?${query.toString()}`
+				);
+				if (!firstPage) firstPage = page;
+				files.push(...(page.files || []));
+				offset += (page.files || []).length;
+				if (!page.files?.length || offset >= page.total) break;
+			}
+			if (requestId !== loadRequestId) return;
+			person = { ...firstPage, files };
+			authRequired = false;
+			const [favorites, names] = await Promise.all([
+				requestJson('/api/media/favorites'),
+				requestJson('/api/media/persons-names')
+			]);
+			if (requestId !== loadRequestId) return;
+			favoriteUrls = favorites.favorites || [];
+			personNames = names.persons || [];
+			selectedUrls = selectedUrls.filter((url) => files.some((file) => file.url === url));
+			if (currentHandle) void loadProfile(currentHandle, requestId);
+		} catch (error) {
+			if (requestId !== loadRequestId) return;
+			if (error instanceof ApiError && error.status === 401) {
+				authRequired = true;
+				person = null;
+			} else {
+				if (error instanceof ApiError && error.status === 404) person = null;
+				pageError = error.message || 'Could not load this person.';
+			}
+		} finally {
+			if (requestId === loadRequestId) loading = false;
+		}
+	}
+
+	async function loadProfile(handle, requestId) {
+		const username = handle.replace(/^@/, '');
+		try {
+			const cached = JSON.parse(sessionStorage.getItem(`rollcall-tiktok-profile-${username}`) || 'null');
+			if (cached && Date.now() - cached.savedAt < 60 * 60 * 1000) {
+				if (requestId === loadRequestId) profile = cached.value;
+				return;
+			}
+		} catch {
+			// A missing or stale cache is a normal first visit.
+		}
+		try {
+			const result = await requestJson(`/tiktok/profile-summary/${encodeURIComponent(username)}`);
+			if (requestId !== loadRequestId) return;
+			profile = result;
+			try {
+				sessionStorage.setItem(
+					`rollcall-tiktok-profile-${username}`,
+					JSON.stringify({ savedAt: Date.now(), value: result })
+				);
+			} catch {
+				// Profile summary remains visible for this page load.
+			}
+		} catch {
+			// Profile scraping is optional and must not block the gallery.
+		}
+	}
+
+	function handleApiError(error) {
+		if (error instanceof ApiError && error.status === 401) authRequired = true;
+		else notify(error.message || 'Rollcall could not complete the request.', true);
+	}
+
+	async function submitAuth(event) {
+		event.preventDefault();
+		authSubmitting = true;
+		authError = '';
+		try {
+			if (auth.configured) await passwordLogin(authPassword);
+			else {
+				if (!authToken.trim()) throw new Error('Enter the API token.');
+				setStoredToken(authToken.trim());
+			}
+			const status = await getAuthStatus();
+			if (!status.authenticated) throw new Error('Sign-in was not accepted.');
+			auth = { loading: false, ...status };
+			authRequired = false;
+			authReady = true;
+			activeRouteId = '';
+			authPassword = '';
+			authToken = '';
+		} catch (error) {
+			authError = error.message || 'Sign-in failed.';
+			if (!auth.configured) clearStoredToken();
+		} finally {
+			authSubmitting = false;
+		}
+	}
+
+	async function signOut() {
+		const signedOutToken = auth.via === 'token';
+		try {
+			if (signedOutToken) clearStoredToken();
+			else await passwordLogout();
+			auth = { loading: false, ...(await getAuthStatus()) };
+			authRequired = signedOutToken || Boolean(auth.configured && !auth.authenticated);
+			person = null;
+		} catch (error) {
+			notify(error.message || 'Could not sign out.', true);
+		}
+	}
+
+	async function loadNames() {
+		try {
+			const result = await requestJson('/api/media/persons-names');
+			personNames = result.persons || [];
+		} catch (error) {
+			handleApiError(error);
+		}
+	}
+
+	async function renamePerson(name) {
+		const trimmed = name.trim();
+		if (!trimmed || !person) return;
+		try {
+			await requestJson(`/api/media/persons/${encodeURIComponent(person.id)}`, {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ name: trimmed })
+			});
+			editingName = false;
+			notify('Person renamed.');
+			await loadPerson();
+			await loadNames();
+		} catch (error) {
+			handleApiError(error);
+		}
+	}
+
+	async function togglePersonFavorite() {
+		if (!person) return;
+		try {
+			const result = await requestJson(`/api/media/persons/${encodeURIComponent(person.id)}`, {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ favorite: true })
+			});
+			person = { ...person, favorite: result.favorite };
+		} catch (error) {
+			handleApiError(error);
+		}
+	}
+
+	async function mergePerson(targetId) {
+		if (!person || !targetId || targetId === person.id) return;
+		const target = personNames.find((item) => item.id === targetId);
+		if (!target) return;
+		try {
+			const [sourceDetails, targetDetails] = await Promise.all([
+				requestJson(`/api/media/persons/${encodeURIComponent(person.id)}?limit=1`),
+				requestJson(`/api/media/persons/${encodeURIComponent(targetId)}?limit=1`)
+			]);
+			const approved = window.confirm(
+				`Merge ${sourceDetails.name || sourceDetails.id} (${sourceDetails.faces.length} faces, ${sourceDetails.total} media items) into ${targetDetails.name || targetDetails.id} (${targetDetails.faces.length} faces, ${targetDetails.total} media items)? Media files are not deleted. This cannot be undone.`
+			);
+			if (!approved) return;
+			await requestJson(`/api/media/persons/${encodeURIComponent(person.id)}`, {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ mergeInto: targetId })
+			});
+			notify('People merged. Media files were not deleted.');
+			await goto(`/person/${encodeURIComponent(targetId)}`);
+		} catch (error) {
+			handleApiError(error);
+		}
+	}
+
+	async function downloadProfile() {
+		if (!currentHandle) return;
+		const username = currentHandle.replace(/^@/, '');
+		downloadingProfile = true;
+		downloadStatus = `Downloading @${username}'s profile…`;
+		try {
+			const result = await requestJson('/tiktok/download-profile', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ username })
+			});
+			downloadStatus = `@${result.username}: downloaded ${result.downloaded}, skipped ${result.skipped} already saved${result.failed?.length ? `, ${result.failed.length} failed` : ''}.`;
+		} catch (error) {
+			downloadStatus = `Profile download failed: ${error.message}`;
+		} finally {
+			downloadingProfile = false;
+		}
+	}
+
+	function setTagFilter(tag) {
+		tagFilter = tagFilter === tag ? null : tag;
+		saveBrowseState();
+		void loadPerson();
+	}
+
+	function setTypeFilter(value) {
+		typeFilter = value || null;
+		const visible = new Set(
+			(person?.files || []).filter((file) => !typeFilter || file.type === typeFilter).map((file) => file.url)
+		);
+		selectedUrls = selectedUrls.filter((url) => visible.has(url));
+		saveBrowseState();
+	}
+
+	function setSort(value) {
+		mediaSort = value;
+		saveBrowseState();
+		void loadPerson();
+	}
+
+	function setSelectMode(value) {
+		selectMode = value;
+		if (!value) selectedUrls = [];
+	}
+
+	function toggleSelectAll() {
+		if (allVisibleSelected) selectedUrls = selectedUrls.filter((url) => !visibleFiles.some((file) => file.url === url));
+		else selectedUrls = [...new Set([...selectedUrls, ...visibleFiles.map((file) => file.url)])];
+	}
+
+	function toggleSelected(files) {
+		const urls = files.map((file) => file.url);
+		const allSelected = urls.every((url) => selectedUrls.includes(url));
+		selectedUrls = allSelected
+			? selectedUrls.filter((url) => !urls.includes(url))
+			: [...new Set([...selectedUrls, ...urls])];
+	}
+
+	async function toggleFavorite(url) {
+		try {
+			const result = await requestJson('/api/media/favorites', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ url })
+			});
+			favoriteUrls = result.favorited
+				? [...new Set([...favoriteUrls, url])]
+				: favoriteUrls.filter((item) => item !== url);
+		} catch (error) {
+			handleApiError(error);
+		}
+	}
+
+	async function bulkFavorite() {
+		const urls = selectedUrls.filter((url) => !favoriteUrls.includes(url));
+		const results = await Promise.allSettled(urls.map((url) => toggleFavorite(url)));
+		const failed = results.filter((result) => result.status === 'rejected').length;
+		setSelectMode(false);
+		if (failed) notify(`${failed} file(s) could not be favorited.`, true);
+	}
+
+	async function deleteMedia(url) {
+		const filename = decodeURIComponent(url.split('/').pop() || url);
+		if (!window.confirm(`Delete ${filename} from disk? This cannot be undone.`)) return false;
+		try {
+			await requestJson('/api/media/media', {
+				method: 'DELETE',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ url })
+			});
+			await loadPerson();
+			return true;
+		} catch (error) {
+			handleApiError(error);
+			return false;
+		}
+	}
+
+	async function bulkDelete() {
+		const urls = [...selectedUrls];
+		if (!urls.length) return;
+		if (!window.confirm(`Delete ${urls.length} selected file(s) from disk? This cannot be undone.`)) return;
+		try {
+			const result = await requestJson('/api/media/batch', {
+				method: 'DELETE',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ urls })
+			});
+			selectedUrls = result.failedUrls || [];
+			await loadPerson();
+			if (selectedUrls.length) notify(`${selectedUrls.length} file(s) could not be deleted and remain selected.`, true);
+			else setSelectMode(false);
+		} catch (error) {
+			handleApiError(error);
+		}
+	}
+
+	function openMedia(file) {
+		if (file.vaultLocked) {
+			notify('Vault locked. Unlock it from the Vault tab, then reload this page to view the media.');
+			return;
+		}
+		const index = visibleFiles.findIndex((item) => item.url === file.url);
+		if (typeof window.openLightbox === 'function') {
+			window.openLightbox(visibleFiles, Math.max(index, 0), {
+				favorite: {
+					isFavorite: (url) => favoriteUrls.includes(url),
+					onToggleFavorite: toggleFavorite
+				},
+				delete: { onDelete: deleteMedia }
+			});
+		}
+	}
+
+	function togglePost(key) {
+		expandedPosts = expandedPosts.includes(key)
+			? expandedPosts.filter((item) => item !== key)
+			: [...expandedPosts, key];
+	}
+
+	async function rejectFaces() {
+		if (!pendingRejectIds.length) return;
+		const ids = [...pendingRejectIds];
+		const confirmed = window.confirm(`Remove ${ids.length} selected face detection(s) from this person?`);
+		if (!confirmed) return;
+		const results = await Promise.allSettled(
+			ids.map((id) => requestJson(`/api/media/faces/${encodeURIComponent(id)}`, { method: 'DELETE' }))
+		);
+		const failed = results.filter((result) => result.status === 'rejected').length;
+		pendingRejectIds = [];
+		await loadPerson();
+		if (failed) notify(`${failed} face(s) could not be removed.`, true);
+	}
+
+	async function moveFace(face, event) {
+		const label = event.currentTarget.value;
+		const targetId = nameChoices.find((item) => item.label === label)?.id;
+		if (!targetId) return;
+		try {
+			await requestJson(`/api/media/faces/${encodeURIComponent(face.id)}`, {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ personId: targetId })
+			});
+			notify('Face moved.');
+			await loadPerson();
+			await loadNames();
+		} catch (error) {
+			handleApiError(error);
+		}
+	}
+
+	async function updateFace(face, body, message) {
+		try {
+			await requestJson(`/api/media/faces/${encodeURIComponent(face.id)}`, {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(body)
+			});
+			notify(message);
+			await loadPerson();
+		} catch (error) {
+			handleApiError(error);
+		}
+	}
+
+	function notify(message, isError = false) {
+		clearTimeout(toastTimer);
+		toastMessage = message;
+		toastIsError = isError;
+		toastTimer = setTimeout(() => (toastMessage = ''), 4000);
+	}
+
+	function buildGalleryEntries(files) {
+		const groups = [];
+		if (groupPosts) {
+			const byKey = new Map();
+			for (const file of files) {
+				const key = postKey(file);
+				if (!byKey.has(key)) byKey.set(key, []);
+				byKey.get(key).push(file);
+			}
+			for (const [key, items] of byKey) groups.push({ key, files: items });
+		} else {
+			for (const file of files) groups.push({ key: postKey(file), files: [file] });
+		}
+		let previousMonth = null;
+		return groups.map((group) => {
+			const stacked = groupPosts && group.files.length > 1;
+			const expanded = expandedPosts.includes(group.key);
+			const month = mediaView === 'timeline' && mediaSort !== 'name' ? timelineMonth(group.files[0]?.createdAt) : null;
+			const showMonth = month && month !== previousMonth ? month : null;
+			if (month) previousMonth = month;
+			return {
+				...group,
+				stacked,
+				showMonth,
+				displayedFiles: stacked && !expanded ? group.files.slice(0, 1) : group.files,
+				expanded
+			};
+		});
+	}
+
+	function postKey(file) {
+		try {
+			const source = new URL(file.sourceUrl);
+			if (!['http:', 'https:'].includes(source.protocol)) return file.url;
+			const host = source.hostname.toLowerCase();
+			if (host !== 'tiktok.com' && !host.endsWith('.tiktok.com')) return file.url;
+			const match = /^\/@[^/]+\/(?:video|photo)\/(\d+)\/?$/.exec(source.pathname);
+			if (match) return `tiktok:${match[1]}`;
+			if (['vm.tiktok.com', 'vt.tiktok.com'].includes(host) && /^\/[^/]+\/?$/.test(source.pathname)) {
+				return `tiktok-short:${host}${source.pathname.replace(/\/$/, '')}`;
+			}
+		} catch {
+			// Missing provenance means this file has its own post group.
+		}
+		return file.url;
+	}
+
+	function timelineMonth(createdAt) {
+		const timestamp = Number(createdAt);
+		if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
+		return new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(new Date(timestamp * 1000));
+	}
+
+	function thumbnailUrl(url) {
+		return url.replace(/^\/media-files\//, '/api/media/thumb/');
+	}
+
+	function filename(url) {
+		try {
+			return decodeURIComponent(url.split('/').pop() || url);
+		} catch {
+			return url.split('/').pop() || url;
+		}
+	}
+
+	function readableDate(value) {
+		const timestamp = Number(value);
+		if (!Number.isFinite(timestamp) || timestamp <= 0) return 'Undated';
+		return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(timestamp * 1000));
+	}
+
+	function formatCount(value) {
+		if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+		if (value < 1000) return String(value);
+		if (value < 1000000) return `${(value / 1000).toFixed(value < 10000 ? 1 : 0)}K`;
+		return `${(value / 1000000).toFixed(value < 10000000 ? 1 : 0)}M`;
+	}
+
+	function hashtags(description = '') {
+		return [...new Set(description.match(/#[\p{L}\p{N}_]+/gu) || [])];
+	}
+
+	function disambiguateNames(items) {
+		const counts = new Map();
+		for (const item of items) {
+			const name = item.name || item.id;
+			counts.set(name, (counts.get(name) || 0) + 1);
+		}
+		const used = new Set();
+		return items.map((item) => {
+			const name = item.name || item.id;
+			let label = counts.get(name) > 1 ? `${name} (${item.id.slice(-6)})` : name;
+			while (used.has(label)) label = `${label} (${item.id})`;
+			used.add(label);
+			return { id: item.id, label };
+		});
+	}
+</script>
+
+<svelte:head>
+	<title>{person ? `${person.name || person.id} — Rollcall` : 'Person — Rollcall'}</title>
+	<meta name="description" content="View a person's media in Rollcall." />
+</svelte:head>
+
+<div class="person-page-view">
+	<div id="sticky-sentinel" aria-hidden="true"></div>
+	<div class="sticky-top" id="sticky-top">
+		<header class="person-detail-header">
+			<div class="back-row">
+				<a href="/?restore=1" class="back-link">&larr; All people</a>
+				<span class="person-nav-btns">
+					{#if previousPerson}
+						<a href={`/person/${encodeURIComponent(previousPerson.id)}`} aria-label="Previous person" title="Previous person">&#8249;</a>
+					{:else if orderedPeople.length > 1}
+						<button type="button" disabled aria-label="No previous person">&#8249;</button>
+					{/if}
+					{#if nextPerson}
+						<a href={`/person/${encodeURIComponent(nextPerson.id)}`} aria-label="Next person" title="Next person">&#8250;</a>
+					{:else if orderedPeople.length > 1}
+						<button type="button" disabled aria-label="No next person">&#8250;</button>
+					{/if}
+				</span>
+			</div>
+			{#if auth.loading}
+				<p class="status-bar" role="status">Connecting to Rollcall…</p>
+			{:else if authRequired || (auth.configured && !auth.authenticated)}
+				<h1>Sign in to view this person</h1>
+			{:else if person}
+				<div class="title-row">
+					{#if currentHandle}
+						<h1 id="person-title"><a href={`https://www.tiktok.com/${currentHandle.startsWith('@') ? currentHandle : `@${currentHandle}`}`} target="_blank" rel="noopener noreferrer">{person.name || person.id}</a></h1>
+					{:else}
+						<h1 id="person-title">{person.name || person.id}</h1>
+					{/if}
+					<button class="rename-btn" type="button" title="Rename this person" aria-label="Rename this person" onclick={() => { renameDraft = person.name || ''; editingName = !editingName; }}>&#9998;</button>
+					<span class="title-sep" aria-hidden="true">&middot;</span>
+					<span class="status-bar person-meta">
+						{person.count} detected face{person.count === 1 ? '' : 's'} · face similarity {typeof person.confidence === 'number' && person.count > 1 ? `${Math.round(person.confidence * 100)}%` : '—'} · {person.total} media file{person.total === 1 ? '' : 's'}{tagFilter ? ` matching ${tagFilter}` : ''}
+					</span>
+					<div class="person-header-actions">
+						<details class="person-actions-menu">
+							<summary>More actions</summary>
+							<div class="control-panel-content">
+								{#if currentHandle && currentHandle !== person.name}
+									<button class="autoname-btn" type="button" onclick={() => renamePerson(currentHandle)}>Use {currentHandle.startsWith('@') ? currentHandle : `@${currentHandle}`}</button>
+								{/if}
+								{#if currentHandle}
+									<button class="autoname-btn" type="button" disabled={downloadingProfile} onclick={downloadProfile}>Download profile media</button>
+								{/if}
+								<label>Merge into another person
+									<select aria-label="Merge this person into another person" value="" onchange={(event) => { if (event.currentTarget.value) void mergePerson(event.currentTarget.value); }} disabled={!nameChoices.length}>
+										<option value="">Choose person…</option>
+										{#each nameChoices as choice (choice.id)}<option value={choice.id}>{choice.label}</option>{/each}
+									</select>
+								</label>
+							</div>
+						</details>
+						<button class="autoname-btn favorite-btn" type="button" aria-pressed={Boolean(person.favorite)} onclick={togglePersonFavorite}>{person.favorite ? '★ Favorited' : '☆ Favorite'}</button>
+						<button class="select-toggle" type="button" aria-pressed={selectMode} class:active={selectMode} onclick={() => setSelectMode(!selectMode)}>{selectMode ? 'Cancel' : 'Select'}</button>
+						{#if auth.authenticated}<button class="secondary-action" type="button" onclick={signOut}>{auth.via === 'token' ? 'Forget token' : 'Sign out'}</button>{/if}
+					</div>
+				</div>
+				{#if downloadStatus}<p class="download-status" role="status">{downloadStatus}</p>{/if}
+				{#if editingName}
+					<form class="title-row person-rename-row" onsubmit={(event) => { event.preventDefault(); void renamePerson(renameDraft); }}>
+						<input type="text" aria-label="Rename this person" bind:value={renameDraft} />
+						<button type="submit">Save</button>
+						<button type="button" onclick={() => (editingName = false)}>Cancel</button>
+					</form>
+				{/if}
+			{:else}
+				<h1>{pageError ? 'Could not load person' : 'Loading person…'}</h1>
+			{/if}
+		</header>
+	</div>
+
+	<main>
+		{#if authRequired || (auth.configured && !auth.authenticated)}
+			<section class="person-auth-panel">
+				<p>Authenticate to access this person's private media.</p>
+				<form class="auth-panel" onsubmit={submitAuth}>
+					{#if auth.configured}
+						<label for="person-password">App password</label>
+						<input id="person-password" type="password" autocomplete="current-password" bind:value={authPassword} required />
+					{:else}
+						<label for="person-token">API token</label>
+						<input id="person-token" type="password" autocomplete="current-password" bind:value={authToken} required />
+					{/if}
+					{#if authError}<p class="auth-error" role="alert">{authError}</p>{/if}
+					<button class="primary-action" type="submit" disabled={authSubmitting}>{authSubmitting ? 'Signing in…' : 'Sign in'}</button>
+				</form>
+			</section>
+		{:else if pageError && !person}
+			<p class="empty-state error-state" role="alert">{pageError}</p>
+		{:else if person}
+			{#if profile}
+				<section class="tiktok-profile-card" aria-label="TikTok profile summary">
+					{#if profile.avatar}<img class="tiktok-profile-avatar" src={profile.avatar} alt="" loading="lazy" />{/if}
+					<div class="tiktok-profile-body">
+						<div class="person-profile-name">{profile.nickname || profile.uniqueId}{profile.verified ? ' ✓' : ''}</div>
+						{#if profile.signature}<p class="tiktok-profile-bio">{profile.signature}</p>{/if}
+						<div class="tiktok-profile-stats">
+							{#if formatCount(profile.followerCount) != null}<span><strong>{formatCount(profile.followerCount)}</strong> followers</span>{/if}
+							{#if formatCount(profile.followingCount) != null}<span><strong>{formatCount(profile.followingCount)}</strong> following</span>{/if}
+							{#if formatCount(profile.heartCount) != null}<span><strong>{formatCount(profile.heartCount)}</strong> likes</span>{/if}
+							{#if formatCount(profile.videoCount) != null}<span><strong>{formatCount(profile.videoCount)}</strong> videos</span>{/if}
+						</div>
+					</div>
+				</section>
+			{/if}
+
+			{#if person.tags?.length}
+				<div class="tag-list-bar" aria-label="Person media tags">
+					{#each visibleTags as item (item.tag)}
+						<button type="button" class="tag-chip" class:active={tagFilter === item.tag} title={`${item.tag} (${item.count})`} onclick={() => setTagFilter(item.tag)}>{item.tag} ({item.count})</button>
+					{/each}
+					{#if person.tags.length > TAG_COLLAPSE_LIMIT}
+						<button type="button" class="tag-list-toggle" aria-expanded={tagsExpanded} onclick={() => (tagsExpanded = !tagsExpanded)}>{tagsExpanded ? 'Show fewer tags' : `Show all ${person.tags.length} tags`}</button>
+					{/if}
+				</div>
+			{/if}
+
+			<div class="person-face-summary">
+				{#if person.faces?.length}
+					<button class="tag-list-toggle" type="button" aria-expanded={facesExpanded} onclick={() => (facesExpanded = !facesExpanded)}>{facesExpanded ? 'Hide faces' : `Review ${person.faces.length} detected face${person.faces.length === 1 ? '' : 's'}`}</button>
+					<span class="person-confidence-help">Face similarity measures how closely the detected faces match this group; it is not an identity verification.</span>
+				{/if}
+			</div>
+			{#if facesExpanded}
+				<div class="face-review-grid">
+					{#each person.faces as face (face.id)}
+						<article class="face-review-card" class:is-cover={Boolean(face.isCover)}>
+							<img src={face.cropUrl} alt="Detected face" loading="lazy" />
+							<label class="face-reject-select"><input type="checkbox" checked={pendingRejectIds.includes(face.id)} onchange={() => (pendingRejectIds = pendingRejectIds.includes(face.id) ? pendingRejectIds.filter((id) => id !== face.id) : [...pendingRejectIds, face.id])} /> Reject</label>
+							{#if nameChoices.length}
+								<input class="face-move-input" type="text" list="person-move-options" placeholder="Move to…" aria-label="Move this face to another person" value={moveDrafts[face.id] || ''} oninput={(event) => (moveDrafts = { ...moveDrafts, [face.id]: event.currentTarget.value })} onchange={(event) => void moveFace(face, event)} />
+							{/if}
+							{#if face.pinned}<button type="button" class="face-unpin-btn" onclick={() => updateFace(face, { unpin: true }, 'Face will be reclustered on the next scan.')}>Unpin</button>{/if}
+							<button type="button" class="face-cover-btn" title={face.isCover ? 'Revert to the automatic cover' : 'Set as the cover photo'} onclick={() => updateFace(face, { setCover: true }, face.isCover ? 'Automatic cover restored.' : 'Cover photo updated.')}>{face.isCover ? '★ Cover' : '☆ Set as cover'}</button>
+						</article>
+					{/each}
+				</div>
+				{#if pendingRejectIds.length}
+					<div class="bulk-bar">
+						<span>{pendingRejectIds.length} face(s) selected</span>
+						<button class="danger" type="button" onclick={rejectFaces}>Reject selected</button>
+						<button type="button" onclick={() => (pendingRejectIds = [])}>Cancel</button>
+					</div>
+				{/if}
+			{/if}
+
+			{#if tagFilter}
+				<div class="tag-filter-bar"><span>Filtering by {tagFilter}</span><button type="button" onclick={() => setTagFilter(null)}>Clear</button></div>
+			{/if}
+
+			<div class="person-gallery-controls">
+				<select aria-label="Profile media layout" value={mediaView} onchange={(event) => { mediaView = event.currentTarget.value; saveBrowseState(); }}>
+					<option value="timeline">Timeline</option><option value="grid">Grid</option>
+				</select>
+				<select aria-label="Sort profile media" value={mediaSort} onchange={(event) => setSort(event.currentTarget.value)}>
+					<option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="name">Filename A–Z</option>
+				</select>
+				<select aria-label="Filter profile media by type" value={typeFilter || ''} onchange={(event) => setTypeFilter(event.currentTarget.value)}>
+					<option value="">Photos and videos</option><option value="image">Photos</option><option value="video">Videos</option>
+				</select>
+				<select aria-label="Profile grid density" value={mediaDensity} onchange={(event) => { mediaDensity = event.currentTarget.value; saveBrowseState(); }}>
+					<option value="compact">Card size: Small</option><option value="standard">Card size: Medium</option><option value="comfortable">Card size: Large</option>
+				</select>
+				<label class="person-group-control"><input type="checkbox" checked={groupPosts} onchange={(event) => { groupPosts = event.currentTarget.checked; saveBrowseState(); }} /> Group by post</label>
+				<span class="person-selection-help">Selecting a collapsed post selects all its files.</span>
+				{#if selectMode}<button id="person-select-all" type="button" onclick={toggleSelectAll}>{allVisibleSelected ? 'Deselect all' : 'Select all'}</button>{/if}
+				<span class="status-bar" id="person-gallery-count" role="status">{visibleFiles.length} media · {galleryEntries.length} {galleryEntries.length === 1 ? 'post' : 'posts'}</span>
+			</div>
+			{#if selectMode && selectedCount}
+				<div class="bulk-bar">
+					<span>{selectedCount} selected</span>
+					<button type="button" onclick={bulkFavorite}>★ Favorite</button>
+					<button type="button" class="danger" onclick={bulkDelete}>Delete</button>
+				</div>
+			{/if}
+
+			{#if loading && !person.files?.length}
+				<p class="empty-state" role="status">Loading media…</p>
+			{:else if !visibleFiles.length}
+				<p class="empty-state">{tagFilter ? `No media matches ${tagFilter}.` : typeFilter ? 'No media matches the selected type filter.' : 'No media found for this person.'}</p>
+			{:else}
+				<section class="media-grid" id="person-media-grid" data-density={mediaDensity} aria-label="Person media">
+					{#each galleryEntries as entry (entry.key)}
+						{#if entry.showMonth}<div class="media-date-header">{entry.showMonth}</div>{/if}
+						{#each entry.displayedFiles as file, index (file.url)}
+							{@const selectionFiles = entry.stacked && !entry.expanded ? entry.files : [file]}
+							{@const selected = selectionFiles.every((item) => selectedUrls.includes(item.url))}
+							<article class="media-card" class:selected data-url={file.url}>
+								<div class="media-thumb-wrap">
+									{#if selectMode}
+										<input class="media-select-checkbox" type="checkbox" checked={selected} aria-label={`Select ${selectionFiles.length} file(s) from ${filename(file.url)}`} onchange={() => toggleSelected(selectionFiles)} />
+									{/if}
+									<div class="media-thumb" class:is-video={file.type === 'video'} class:is-vault-locked={file.vaultLocked} role="button" tabindex="0" aria-label={selectMode ? `Select ${selectionFiles.length} file(s)` : file.vaultLocked ? `Vault locked. Unlock the Vault to view ${filename(file.url)}` : `Open ${file.type} ${filename(file.url)}`} onclick={() => selectMode ? toggleSelected(selectionFiles) : openMedia(file)} onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectMode ? toggleSelected(selectionFiles) : openMedia(file); } }}>
+										{#if file.vaultLocked}<span class="media-locked-message">Vault locked</span>
+										{:else if file.type === 'video'}<video src={file.url} poster={thumbnailUrl(file.url)} preload="metadata" muted playsinline></video>
+										{:else}<img src={thumbnailUrl(file.url)} alt={filename(file.url)} loading="lazy" />{/if}
+									</div>
+								</div>
+								<div class="media-card-actions">
+									<button class="fav-btn" type="button" aria-label={favoriteUrls.includes(file.url) ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={favoriteUrls.includes(file.url)} onclick={() => void toggleFavorite(file.url)}>{favoriteUrls.includes(file.url) ? '★' : '☆'}</button>
+								</div>
+								<div class="media-card-meta">
+									<span>{file.type === 'video' ? 'Video' : 'Photo'} · {readableDate(file.createdAt)}</span>
+									{#if file.description || file.author || file.stats}
+										<details class="person-card-details"><summary>Details &amp; tags</summary>
+											{#if file.author}<div class="media-author">{#if file.author.avatarUrl}<img class="media-author-avatar" src={file.author.avatarUrl} alt="" loading="lazy" />{/if}{#if file.author.handle}<a href={`https://www.tiktok.com/${file.author.handle.startsWith('@') ? file.author.handle : `@${file.author.handle}`}`} target="_blank" rel="noopener noreferrer">{file.author.handle}</a>{:else}<span>{file.author.name}</span>{/if}</div>{/if}
+											{#if file.stats}<div class="media-stats">{#if file.stats.likes != null}❤ {file.stats.likes} {/if}{#if file.stats.comments != null}💬 {file.stats.comments} {/if}{#if file.stats.shares != null}↻ {file.stats.shares}{/if}</div>{/if}
+											{#if file.description}<div class="media-description" title={file.description}>{file.description.replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s+/g, ' ').trim()}</div>{/if}
+											{#if hashtags(file.description).length}<div class="media-tags">{#each hashtags(file.description) as tag (tag)}<button class="tag-chip" type="button" onclick={(event) => { event.stopPropagation(); setTagFilter(tag); }}>{tag}</button>{/each}</div>{/if}
+										</details>
+									{/if}
+								</div>
+								{#if entry.stacked && index === 0}<button class="person-stack-toggle" type="button" aria-expanded={entry.expanded} onclick={() => togglePost(entry.key)}>{entry.expanded ? `Collapse ${entry.files.length} files` : `Show all ${entry.files.length} files`}</button>{/if}
+							</article>
+						{/each}
+					{/each}
+				</section>
+			{/if}
+		{:else if pageError}
+			<p class="empty-state error-state" role="alert">{pageError}</p>
+		{/if}
+	</main>
+	<datalist id="person-move-options">
+		{#each nameChoices as choice (choice.id)}<option value={choice.label}></option>{/each}
+	</datalist>
+
+	{#if toastMessage}<div class="toast-container"><div class:toast-error={toastIsError} class="toast" role={toastIsError ? 'alert' : 'status'}><span>{toastMessage}</span><button type="button" class="toast-dismiss" aria-label="Dismiss" onclick={() => (toastMessage = '')}>×</button></div></div>{/if}
+	<button class="back-to-top" type="button" aria-label="Back to top" title="Back to top" hidden={!backToTopVisible} onclick={() => window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
+	</button>
+</div>
+
+<style>
+	.person-page-view {
+		min-height: 100vh;
+	}
+
+	.person-detail-header {
+		padding: 18px 26px;
+	}
+
+	.person-meta {
+		min-width: 0;
+	}
+
+	.person-auth-panel {
+		max-width: 480px;
+		margin: 24px auto;
+		padding: 20px;
+		border: 1px solid var(--border);
+		border-radius: var(--card-radius);
+		background: var(--card-bg);
+	}
+
+	.person-auth-panel > p {
+		color: var(--muted);
+	}
+
+	.person-auth-panel .auth-panel {
+		display: grid;
+		gap: 12px;
+	}
+
+	.person-rename-row {
+		margin-top: 10px;
+	}
+
+	.person-page-view main {
+		padding: 22px 26px 48px;
+	}
+
+	.person-page-view .media-thumb {
+		display: grid;
+		place-items: center;
+		overflow: hidden;
+		border: 0;
+		padding: 0;
+		width: 100%;
+		background: var(--bg);
+	}
+
+	.person-page-view .media-thumb img,
+	.person-page-view .media-thumb video {
+		display: block;
+		width: 100%;
+		aspect-ratio: 9 / 16;
+		object-fit: cover;
+	}
+
+	.person-page-view .media-tags {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 5px;
+	}
+
+	.person-page-view .media-tags .tag-chip {
+		padding: 2px 6px;
+	}
+
+	@media (max-width: 768px) {
+		.person-detail-header {
+			padding: 12px 16px;
+		}
+
+		.person-page-view main {
+			padding: 16px 16px 36px;
+		}
+	}
+</style>

@@ -308,7 +308,7 @@
 	}
 
 	function personDetailHref(id) {
-		return `/person.html?id=${encodeURIComponent(id)}`;
+		return `/person/${encodeURIComponent(id)}`;
 	}
 
 	function personName(person) {
@@ -422,7 +422,7 @@
 				<section class="persons-grid" aria-label="People" aria-busy={loading || loadingMore}>
 					{#each people as person (person.id)}
 						<article class="person-card">
-							<a class="person-card-image-link" href={personDetailHref(person.id)} data-sveltekit-reload aria-label={`View all media for ${personName(person)}`}>
+							<a class="person-card-image-link" href={personDetailHref(person.id)} aria-label={`View all media for ${personName(person)}`}>
 								<img src={person.faceUrl || '/favicon.svg'} alt={personName(person)} loading="lazy" />
 							</a>
 							<button

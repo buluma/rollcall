@@ -34,7 +34,7 @@ The Compose service publishes the web process on host port `8013`, reachable by 
 
 Send page routes and SvelteKit assets to the web service. Keep both services under the same public origin. This lets the browser retain the existing same-origin cookie and CSRF behavior without enabling cross-origin access. More specific backend routes must take precedence over the web fallback.
 
-During the People view migration, keep `/index.html` and `/person.html` routed to the indexer so the remaining legacy views and person detail page remain available. The SvelteKit sidebar sends unported sections to `/index.html?tab=...`; People cards force a full-page navigation to the legacy detail route. Move these routes to SvelteKit as their views are migrated.
+Keep `/index.html` and `/person.html` routed to the indexer for remaining legacy views and direct legacy links. The SvelteKit sidebar sends unported sections to `/index.html?tab=...`; SvelteKit People cards use the `/person/[id]` detail route. Legacy views continue linking to `/person.html` while they remain on the indexer.
 
 The proxy configuration is maintained outside this repository, so adding the Compose service does not switch public traffic. Until that route change is made, the current indexer continues to serve the existing UI on port `8012`.
 

@@ -757,7 +757,9 @@
         for (const person of persons) {
           const chip = document.createElement('a');
           chip.className = 'tag-chip';
-          chip.href = `/person.html?id=${encodeURIComponent(person.id)}`;
+          chip.href = /^\/person\/[^/]+\/?$/.test(window.location.pathname)
+            ? `/person/${encodeURIComponent(person.id)}`
+            : `/person.html?id=${encodeURIComponent(person.id)}`;
           chip.textContent = person.name || 'Unnamed';
           chips.appendChild(chip);
         }
