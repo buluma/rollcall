@@ -200,18 +200,7 @@
             sublabel: `${t.count} file${t.count === 1 ? '' : 's'}`,
             action: () => {
               close();
-              if (
-                typeof window.switchTab === 'function' &&
-                typeof window.setTagFilterTo === 'function'
-              ) {
-                window.switchTab('photos');
-                // Idempotent set, not app.js's toggling
-                // setTagFilter — picking the same tag from
-                // the palette twice should never clear it.
-                window.setTagFilterTo(t.tag);
-              } else {
-                window.location.href = `/?tab=photos&tag=${encodeURIComponent(t.tag)}`;
-              }
+              window.location.href = `/library?tag=${encodeURIComponent(t.tag)}`;
             },
           }));
       } catch {

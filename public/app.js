@@ -1642,6 +1642,12 @@ function switchTab(tab) {
 // ── Init ──
 (async function init() {
   const params = new URLSearchParams(window.location.search);
+  if (params.get('tab') === 'photos' && params.get('addMedia') !== '1') {
+    params.delete('tab');
+    const query = params.toString();
+    window.location.replace(`/library${query ? `?${query}` : ''}`);
+    return;
+  }
   const browseState = restoreBrowseState();
   const revealUrl = params.get('reveal');
   if (revealUrl) {

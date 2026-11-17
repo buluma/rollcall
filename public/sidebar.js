@@ -219,6 +219,10 @@
   document.querySelectorAll('.sidebar-nav [data-tab]').forEach((item) => {
     item.addEventListener('click', () => {
       closeMobileSidebarDrawer();
+      if (item.dataset.tab === 'photos') {
+        window.location.href = '/library';
+        return;
+      }
       if (typeof window.switchTab === 'function') window.switchTab(item.dataset.tab);
       else
         window.location.href =
