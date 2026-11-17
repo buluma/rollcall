@@ -69,11 +69,14 @@ describe('Bun standalone HTTP contract', () => {
       expect((await fetch(base)).status).toBe(200);
       expect((await fetch(`${base}/health`, { method: 'HEAD' })).status).toBe(503);
       expect((await fetch(`${base}/api/media/persons`)).status).toBe(401);
+      expect((await fetch(`${base}/api/sidebar-counts`)).status).toBe(401);
       expect((await fetch(`${base}/API/MEDIA/PERSONS`)).status).toBe(401);
       const headers = { 'X-Indexer-Token': 'bun-contract-token' };
       expect((await fetch(`${base}/api/media/persons`, { headers })).status).toBe(200);
+      expect((await fetch(`${base}/api/sidebar-counts`, { headers })).status).toBe(200);
       expect(await (await fetch(`${base}/api/auth/status`)).json()).toEqual({
         configured: true,
+        required: true,
         authenticated: false,
         via: null,
       });

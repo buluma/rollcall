@@ -78,6 +78,8 @@ describe('standalone server', () => {
 
     const ui = await request(app).get('/');
     expect(ui.status).toBe(200);
+    expect((await request(app).get('/api/auth/status')).body.required).toBe(false);
+    expect((await request(app).get('/api/sidebar-counts')).status).toBe(200);
 
     const persons = await request(app).get('/api/media/persons');
     expect(persons.status).toBe(200);
@@ -104,6 +106,7 @@ describe('standalone server', () => {
       body: { configured: true, authenticated: false },
     });
     expect((await request(app).get('/api/media/persons')).status).toBe(401);
+    expect((await request(app).get('/api/sidebar-counts')).status).toBe(401);
     expect((await request(app).post('/api/auth/login').send({ password: 'wrong' })).status).toBe(
       401,
     );
@@ -117,6 +120,7 @@ describe('standalone server', () => {
     const csrf = decodeURIComponent(csrfCookie.split(';', 1)[0].split('=')[1]);
 
     expect((await agent.get('/api/media/persons')).status).toBe(200);
+    expect((await agent.get('/api/sidebar-counts')).status).toBe(200);
     expect((await agent.post('/api/media/index-faces').send({})).status).toBe(403);
     expect(
       (await agent.post('/api/media/index-faces').set('X-Rollcall-CSRF', csrf).send({})).status,
@@ -174,10 +178,25 @@ describe('standalone server', () => {
     const { createApp } = require('../server');
     const app = createApp();
 
+    expect((await request(app).get('/api/sidebar-counts')).status).toBe(401);
+    await expect(await request(app).get('/api/auth/status')).toMatchObject({
+      body: { configured: false, required: true, authenticated: false },
+    });
+    expect(
+      (await request(app).get('/api/sidebar-counts').set('X-Indexer-Token', 'cookie-test-token'))
+        .status,
+    ).toBe(200);
     expect(
       (
         await request(app)
           .get('/api/media/persons')
+          .set('Cookie', 'indexer_token=cookie-test-token')
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await request(app)
+          .get('/api/sidebar-counts')
           .set('Cookie', 'indexer_token=cookie-test-token')
       ).status,
     ).toBe(200);

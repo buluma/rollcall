@@ -84,6 +84,11 @@
 		const loadReviewCount = async () => {
 			try {
 				const response = await fetch('/api/sidebar-counts', { credentials: 'same-origin' });
+				if (response.status === 401) {
+					reviewCount = 0;
+					window.dispatchEvent(new Event('rollcall-auth-lost'));
+					return;
+				}
 				if (!response.ok) return;
 				const counts = await response.json();
 				reviewCount = ['unknown', 'review', 'inbox'].reduce(

@@ -15,6 +15,14 @@
   let browserAuthenticated = false;
   let authVia = null;
 
+  function notifyAuthLost() {
+    try {
+      window.localStorage.setItem('rollcall-auth-event', `${Date.now()}-${Math.random()}`);
+    } catch {
+      // Other tabs recheck when they become visible.
+    }
+  }
+
   function setAuthActionLabel(label) {
     const labelEl = authActionBtn?.querySelector('.sidebar-label');
     if (labelEl) labelEl.textContent = label;
@@ -40,6 +48,10 @@
     }
     browserAuthConfigured = status.configured === true;
     browserAuthenticated = status.authenticated === true;
+    document.documentElement.classList.toggle(
+      'auth-pending',
+      Boolean((status.required ?? status.configured) && !status.authenticated),
+    );
     authVia = status.via || null;
     authActionBtn.hidden = !browserAuthConfigured && authVia !== 'token';
     authActionBtn.title =
@@ -83,6 +95,7 @@
               const body = await response.json().catch(() => ({}));
               if (!response.ok) throw new Error(body.error || 'Sign-in failed');
               browserAuthenticated = true;
+              document.documentElement.classList.remove('auth-pending');
               setAuthActionLabel('Sign out');
               finish(true);
             } catch (error) {
@@ -111,6 +124,7 @@
       }
       if (status.via === 'token') {
         clearStoredToken();
+        notifyAuthLost();
         window.location.reload();
         return;
       }
@@ -121,6 +135,7 @@
         credentials: 'same-origin',
       });
       if (!response.ok) throw new Error('Sign-out failed');
+      notifyAuthLost();
       browserAuthenticated = false;
       setAuthActionLabel('Sign in');
       window.location.reload();
@@ -132,6 +147,10 @@
   async function refreshCounts() {
     try {
       const counts = await fetchJson('/api/sidebar-counts');
+      if (document.documentElement.classList.contains('auth-pending')) {
+        await fetchAuthStatus();
+        if (document.documentElement.classList.contains('auth-pending')) return;
+      }
       let total = 0;
       for (const [name, label] of [
         ['unknown', 'unknown people'],

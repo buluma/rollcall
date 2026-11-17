@@ -1,6 +1,16 @@
 // @ts-nocheck
 
 const TOKEN_STORAGE_KEY = 'indexerToken';
+const AUTH_EVENT_KEY = 'rollcall-auth-event';
+
+function notifyAuthLost() {
+  window.dispatchEvent(new Event('rollcall-auth-lost'));
+  try {
+    localStorage.setItem(AUTH_EVENT_KEY, `${Date.now()}-${Math.random()}`);
+  } catch {
+    // Other tabs will recheck when they become visible.
+  }
+}
 
 function cookieValue(name) {
   const prefix = `${name}=`;
@@ -33,13 +43,14 @@ export function setStoredToken(token) {
   document.cookie = `indexer_token=${encodeURIComponent(token)}; path=/; SameSite=Strict`;
 }
 
-export function clearStoredToken() {
+export function clearStoredToken({ silent = false } = {}) {
   try {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
   } catch {
     // Clear the media cookie even when storage is unavailable.
   }
   document.cookie = 'indexer_token=; path=/; SameSite=Strict; Max-Age=0';
+  if (!silent) notifyAuthLost();
 }
 
 export class ApiError extends Error {
@@ -71,7 +82,7 @@ export async function getAuthStatus() {
   });
   const status = await readResponse(response);
   if (status.configured && token) {
-    clearStoredToken();
+    clearStoredToken({ silent: true });
     return getAuthStatus();
   }
   return status;
@@ -92,6 +103,7 @@ export async function requestJson(url, options = {}) {
     headers,
     credentials: 'same-origin',
   });
+  if (response.status === 401) notifyAuthLost();
   return readResponse(response);
 }
 
@@ -112,5 +124,7 @@ export async function passwordLogout() {
     headers: csrf ? { 'X-Rollcall-CSRF': csrf } : {},
     credentials: 'same-origin',
   });
-  return readResponse(response);
+  const result = await readResponse(response);
+  notifyAuthLost();
+  return result;
 }
