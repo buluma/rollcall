@@ -61,7 +61,10 @@
 
 	onMount(() => {
 		initialize();
+		const mediaChanged = () => { void loadPeople(true); void loadPersonNames(); };
+		window.addEventListener('rollcall-media-changed', mediaChanged);
 		return () => {
+			window.removeEventListener('rollcall-media-changed', mediaChanged);
 			clearTimeout(searchTimer);
 			clearTimeout(toastTimer);
 		};

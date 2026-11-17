@@ -1,0 +1,51 @@
+<script>
+	// @ts-nocheck
+	import { onMount } from 'svelte';
+	import { requestJson } from '#lib/rollcall-api.js';
+	let dialog, uploadInput;
+	let uploadBusy = $state(false), uploadStatus = $state(''), url = $state(''), quality = $state(''), downloadBusy = $state(false), downloadStatus = $state('');
+	let username = $state(''), profileBusy = $state(false), profileStatus = $state(''), progress = $state(null), historyOpen = $state(false), history = $state([]), historyStatus = $state(''), scanBusy = $state(false), scanStatus = $state('');
+	let progressTimer, indexTimer, alive = true;
+	const post = (path, body) => requestJson(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+	function changed() { window.dispatchEvent(new Event('rollcall-media-changed')); }
+	function open() { if (!dialog.open) { dialog.showModal(); uploadInput?.focus(); } }
+	function close() { dialog.close(); }
+	async function pollIndex(retries = 0) {
+		try { const status = await requestJson('/api/media/index-status'); if (!alive) return; if (!status.running) { scanBusy = false; scanStatus = status.error ? `Indexing failed: ${status.error}` : 'Indexing complete.'; changed(); return; } retries = 0; }
+		catch { if (++retries > 5) { scanBusy = false; scanStatus = 'Could not confirm indexing finished. Check system status.'; return; } }
+		indexTimer = setTimeout(() => void pollIndex(retries), 2000);
+	}
+	function watchIndex() { clearTimeout(indexTimer); scanBusy = true; scanStatus = 'Indexing…'; void pollIndex(); }
+	async function upload() {
+		const files = Array.from(uploadInput?.files || []); if (!files.length) { uploadStatus = 'Choose at least one image or video first.'; return; }
+		uploadBusy = true; uploadStatus = `Uploading ${files.length} file${files.length === 1 ? '' : 's'}…`;
+		try { const body = new FormData(); for (const file of files) body.append('files', file, file.name); const result = await requestJson('/api/media/upload', { method: 'POST', body }); uploadStatus = `${result.total} file${result.total === 1 ? '' : 's'} uploaded and saved. Queued for face detection.`; uploadInput.value = ''; changed(); watchIndex(); }
+		catch (err) { uploadStatus = `Upload failed: ${err.message}`; } finally { uploadBusy = false; }
+	}
+	async function download() {
+		if (!url.trim() || downloadBusy) return; downloadBusy = true; downloadStatus = 'Downloading…';
+		try { const result = await post('/tiktok/download', { url: url.trim(), quality: quality || undefined }); const count = result.files?.length || 0; downloadStatus = `Saved ${count} file${count === 1 ? '' : 's'}, indexing…`; url = ''; changed(); watchIndex(); }
+		catch (err) { downloadStatus = `Download failed: ${err.message}`; } finally { downloadBusy = false; }
+	}
+	async function downloadProfile() {
+		const handle = username.trim(); if (!handle || profileBusy) return; profileBusy = true; profileStatus = `Downloading @${handle}'s profile…`; let active = true;
+		progressTimer = setInterval(async () => { try { const result = await requestJson('/tiktok/download-profile/status'); if (active && alive && result.running && result.username === handle) { progress = result; profileStatus = `Downloading @${handle}'s profile… ${result.done}/${result.total} (${result.downloaded} new, ${result.skipped} skipped${result.failed ? `, ${result.failed} failed` : ''})`; } } catch { /* The download request reports failures. */ } }, 1000);
+		try { const result = await post('/tiktok/download-profile', { username: handle, quality: quality || undefined }); active = false; profileStatus = `@${result.username}: downloaded ${result.downloaded}, skipped ${result.skipped} already-saved${result.failed?.length ? `, ${result.failed.length} failed` : ''}.`; if (result.downloaded > 0) { changed(); watchIndex(); } }
+		catch (err) { active = false; profileStatus = `Profile download failed: ${err.message}`; } finally { clearInterval(progressTimer); progress = null; profileBusy = false; }
+	}
+	async function toggleHistory() { historyOpen = !historyOpen; if (!historyOpen) return; historyStatus = 'Loading…'; try { const data = await requestJson('/tiktok/download-history'); history = data.runs || []; historyStatus = history.length ? '' : 'No runs yet.'; } catch (err) { historyStatus = `Couldn't load run history: ${err.message}`; history = []; } }
+	async function scan() { if (scanBusy) return; scanBusy = true; try { const result = await requestJson('/api/media/index-faces', { method: 'POST' }); scanStatus = `Indexing started: ${result.total} files queued…`; watchIndex(); } catch (err) { scanStatus = `Could not start indexing: ${err.message}`; scanBusy = false; } }
+	onMount(() => { window.addEventListener('rollcall-add-media', open); return () => { alive = false; clearInterval(progressTimer); clearTimeout(indexTimer); window.removeEventListener('rollcall-add-media', open); }; });
+</script>
+<dialog bind:this={dialog} aria-labelledby="add-media-title" onclick={(event) => { if (event.target === dialog) close(); }}>
+	<div class="app-dialog-header"><div><h2 id="add-media-title">Add media</h2><p>Upload photos and videos, or choose another import source.</p></div><button class="dialog-close" type="button" aria-label="Close add media dialog" onclick={close}>×</button></div>
+	<section class="add-media-section"><h3>Upload from this device</h3><p>Select images or videos from your browser. They will be uploaded and indexed automatically.</p><div class="download-bar"><input bind:this={uploadInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/x-matroska" multiple aria-label="Images and videos to upload" disabled={uploadBusy} /><button type="button" disabled={uploadBusy} onclick={upload}>Upload files</button></div><span class="download-status" role="status">{uploadStatus}</span></section>
+	<details class="add-media-section"><summary>TikTok link</summary><form class="download-bar" onsubmit={(event) => { event.preventDefault(); void download(); }}><input type="url" placeholder="Paste a TikTok video or photo link…" aria-label="TikTok video or photo link" bind:value={url} required /><select aria-label="Download quality" bind:value={quality}><option value="">Standard quality</option><option value="hd">HD quality</option></select><button disabled={downloadBusy}>Download</button></form><span class="download-status" role="status">{downloadStatus}</span></details>
+	<details class="add-media-section"><summary>TikTok profile</summary><form class="download-bar" onsubmit={(event) => { event.preventDefault(); void downloadProfile(); }}><input type="text" placeholder="Username, without @" aria-label="TikTok username" bind:value={username} required /><button disabled={profileBusy}>Download profile</button></form><div class="download-status-row"><span class="download-status" role="status">{profileStatus}</span>{#if progress}<progress max={progress.total} value={progress.done}></progress>{/if}<button type="button" class="link-btn" aria-expanded={historyOpen} onclick={toggleHistory}>Recent runs</button></div>{#if historyOpen}<ul class="download-history-list">{#if historyStatus}<li>{historyStatus}</li>{/if}{#each history as run}<li class:failed={!run.ok}>{new Date(run.startedAt).toLocaleString()} — {run.trigger === 'favorites' ? run.username : `@${run.username}`}: {run.downloaded} new, {run.skipped} skipped{run.failed ? `, ${run.failed} failed` : ''}{run.error ? ` — ${run.error}` : ''}</li>{/each}</ul>{/if}</details>
+	<details class="add-media-section"><summary>Media folder</summary><p>Find and index files already in your configured media folder.</p><button type="button" disabled={scanBusy} onclick={scan}>Scan &amp; index media</button></details><p role="status">{scanStatus}</p>
+</dialog>
+<style>
+	dialog { width:min(640px, calc(100% - 32px)); max-height:calc(100dvh - 48px); margin:auto; padding:20px; overflow-y:auto; color:var(--text); background:var(--card-bg); border:1px solid var(--border); border-radius:12px; box-shadow:0 12px 40px rgba(0,0,0,.3); }
+	dialog::backdrop { background:rgba(0,0,0,.5); }
+	.download-bar input { min-width:0; }
+</style>
