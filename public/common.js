@@ -302,7 +302,10 @@ function renderMediaCardMeta(file, onTagClick) {
       // the same tab loses that scroll position.
       getPersonIdByHandle(handle).then((personId) => {
         if (!personId) return;
-        label.href = `/person.html?id=${encodeURIComponent(personId)}`;
+        label.href =
+          document.documentElement.dataset.rollcallSvelte === 'true'
+            ? `/person/${encodeURIComponent(personId)}`
+            : `/person.html?id=${encodeURIComponent(personId)}`;
       });
     }
     row.appendChild(label);
@@ -485,7 +488,9 @@ function buildMediaCard(file, options = {}) {
   };
   const activateThumb = () => {
     if (file.vaultLocked && !(selection && selection.enabled)) {
-      showToast('Vault locked. Unlock it from the Vault tab, then reload this page to view the media.');
+      showToast(
+        'Vault locked. Unlock it from the Vault tab, then reload this page to view the media.',
+      );
     } else if (selection && selection.enabled) {
       syncSelection(Boolean(selection.onToggle(file)));
     } else if (options.onOpen) {

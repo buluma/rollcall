@@ -11,10 +11,10 @@
 	let alive = true;
 	const timers = new Set();
 
-	async function loadFollowing(reset = false) {
+	async function loadFollowing(reset = false, refresh = false) {
 		if (loading) return;
 		loading = true;
-		const requestedCount = reset ? PAGE_SIZE : count + PAGE_SIZE;
+		const requestedCount = reset ? PAGE_SIZE : refresh ? count : count + PAGE_SIZE;
 		if (reset) {
 			activeUsername = username.trim();
 			if (!activeUsername) { try { activeUsername = localStorage.getItem(STORAGE_KEY) || ''; } catch { /* Optional preference. */ } }
@@ -65,7 +65,7 @@
 		} catch (err) { active = false; if (alive) setDownload(handle, { kind: 'error', text: `Download failed: ${err.message}` }); }
 		finally { clearInterval(timer); timers.delete(timer); if (alive) setDownload(handle, { busy: false }); }
 	}
-	onMount(() => { void loadFollowing(true); return () => { alive = false; for (const timer of timers) clearInterval(timer); }; });
+	onMount(() => { const mediaChanged = () => { if (loaded) void loadFollowing(false, true); }; window.addEventListener('rollcall-media-changed', mediaChanged); void loadFollowing(true); return () => { alive = false; window.removeEventListener('rollcall-media-changed', mediaChanged); for (const timer of timers) clearInterval(timer); }; });
 </script>
 
 <svelte:head><title>Following · Rollcall</title></svelte:head>

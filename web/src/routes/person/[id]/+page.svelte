@@ -1,6 +1,6 @@
 <script>
 	// @ts-nocheck
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import {
 		ApiError,
@@ -43,6 +43,7 @@
 	let tagFilter = $state(null);
 	let tagsExpanded = $state(false);
 	let facesExpanded = $state(false);
+	let focusedFaceIndex = $state(0);
 	let selectMode = $state(false);
 	let mediaSort = $state('date-desc');
 	let typeFilter = $state(null);
@@ -111,6 +112,7 @@
 		profile = null;
 		pageError = '';
 		facesExpanded = false;
+		focusedFaceIndex = 0;
 		pendingRejectIds = [];
 		editingName = false;
 		selectedUrls = [];
@@ -124,6 +126,9 @@
 			backToTopVisible = window.scrollY > 400;
 		};
 		window.addEventListener('scroll', updateScroll, { passive: true });
+		window.addEventListener('keydown', faceShortcuts);
+		const mediaChanged = () => { if (authReady) void loadPerson(); };
+		window.addEventListener('rollcall-media-changed', mediaChanged);
 		updateScroll();
 		const sentinel = document.getElementById('sticky-sentinel');
 		const stickyTop = document.getElementById('sticky-top');
@@ -137,6 +142,8 @@
 		return () => {
 			document.body.classList.remove('person-page');
 			window.removeEventListener('scroll', updateScroll);
+			window.removeEventListener('keydown', faceShortcuts);
+			window.removeEventListener('rollcall-media-changed', mediaChanged);
 			stickyObserver?.disconnect();
 			clearTimeout(toastTimer);
 		};
@@ -548,6 +555,19 @@
 			: [...expandedPosts, key];
 	}
 
+	function toggleFaceSelection(id) { pendingRejectIds = pendingRejectIds.includes(id) ? pendingRejectIds.filter((item) => item !== id) : [...pendingRejectIds, id]; }
+	async function focusFace(index) { focusedFaceIndex = index; await tick(); const card = document.querySelectorAll('.face-review-card')[index]; card?.focus(); card?.scrollIntoView({ block: 'nearest' }); }
+	function faceShortcuts(event) {
+		const target = event.target;
+		if (!facesExpanded || !person?.faces?.length || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) || document.querySelector('dialog[open], .lightbox:not([hidden])')) return;
+		const faces = person.faces; const index = Math.min(focusedFaceIndex, faces.length - 1);
+		if (['j', 'k', 'ArrowRight', 'ArrowLeft'].includes(event.key)) { event.preventDefault(); void focusFace((index + (event.key === 'j' || event.key === 'ArrowRight' ? 1 : -1) + faces.length) % faces.length); }
+		else if (event.key === 'x') { event.preventDefault(); toggleFaceSelection(faces[index].id); }
+		else if (event.key === 'm') { const input = document.querySelectorAll('.face-review-card')[index]?.querySelector('.face-move-input'); if (input) { event.preventDefault(); input.focus(); } }
+		else if (event.key === 'Escape' && pendingRejectIds.length) { event.preventDefault(); pendingRejectIds = []; }
+		else if (event.key === 'Enter' && pendingRejectIds.length && !(target instanceof HTMLElement && target.closest('.face-review-actions, button, a'))) { event.preventDefault(); void rejectFaces(); }
+	}
+
 	async function rejectFaces() {
 		if (!pendingRejectIds.length) return;
 		const ids = [...pendingRejectIds];
@@ -831,10 +851,10 @@
 			</div>
 			{#if facesExpanded}
 				<div class="face-review-grid">
-					{#each person.faces as face (face.id)}
-						<article class="face-review-card" class:is-cover={Boolean(face.isCover)}>
+					{#each person.faces as face, index (face.id)}
+						<article class="face-review-card" class:is-cover={Boolean(face.isCover)} class:keyboard-focused={focusedFaceIndex === index} tabindex="-1" onfocusin={() => (focusedFaceIndex = index)}>
 							<img src={face.cropUrl} alt="Detected face" loading="lazy" />
-							<label class="face-reject-select"><input type="checkbox" checked={pendingRejectIds.includes(face.id)} onchange={() => (pendingRejectIds = pendingRejectIds.includes(face.id) ? pendingRejectIds.filter((id) => id !== face.id) : [...pendingRejectIds, face.id])} /> Reject</label>
+							<label class="face-reject-select"><input type="checkbox" checked={pendingRejectIds.includes(face.id)} onchange={() => toggleFaceSelection(face.id)} /> Reject</label>
 							{#if nameChoices.length}
 								<input class="face-move-input" type="text" list="person-move-options" placeholder="Move to…" aria-label="Move this face to another person" value={moveDrafts[face.id] || ''} oninput={(event) => (moveDrafts = { ...moveDrafts, [face.id]: event.currentTarget.value })} onchange={(event) => void moveFace(face, event)} />
 							{/if}
@@ -844,7 +864,7 @@
 					{/each}
 				</div>
 				{#if pendingRejectIds.length}
-					<div class="bulk-bar">
+					<div class="bulk-bar face-review-actions">
 						<span>{pendingRejectIds.length} face(s) selected</span>
 						<button class="danger" type="button" onclick={rejectFaces}>Reject selected</button>
 						<button type="button" onclick={() => (pendingRejectIds = [])}>Cancel</button>
@@ -939,6 +959,7 @@
 </div>
 
 <style>
+	.face-review-card.keyboard-focused:focus-within, .face-review-card.keyboard-focused:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 	.person-page-view {
 		min-height: 100vh;
 	}

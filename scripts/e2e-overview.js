@@ -1,5 +1,5 @@
 'use strict';
-/* global window */
+/* global document, window */
 
 const assert = require('node:assert/strict');
 
@@ -30,6 +30,16 @@ async function runOverviewScenarios(browser, signIn, baseUrl) {
     await page.locator('#overview-image').waitFor();
     await page.locator('#overview-caption').getByText('@alice').waitFor();
     assert.equal(await page.locator('#overview-counter').textContent(), '1 / 3');
+    files.push({ url: '/media-files/new.jpg', type: 'image', author: { handle: '@new' } });
+    await page.evaluate(() => window.dispatchEvent(new Event('rollcall-media-changed')));
+    await page.waitForFunction(() =>
+      document.querySelector('#overview-counter')?.textContent.endsWith('/ 4'),
+    );
+    files.pop();
+    await page.evaluate(() => window.dispatchEvent(new Event('rollcall-media-changed')));
+    await page.waitForFunction(() =>
+      document.querySelector('#overview-counter')?.textContent.endsWith('/ 3'),
+    );
     await page.getByRole('button', { name: 'Shuffle' }).click();
     assert.equal(
       await page.getByRole('button', { name: 'Shuffle' }).getAttribute('aria-pressed'),

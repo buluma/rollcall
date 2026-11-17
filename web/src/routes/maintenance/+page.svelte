@@ -69,8 +69,8 @@
 	}
 	onMount(() => {
 		const locked = () => { similarRevision++; historyRevision++; clearTimeout(timer); groups = []; similar = null; history = []; similarMessage = lockedMessage; historyMessage = lockedMessage; };
-		window.addEventListener('rollcall-vault-locked', locked); refreshAll();
-		return () => { alive = false; jobsRevision++; similarRevision++; historyRevision++; clearTimeout(timer); window.removeEventListener('rollcall-vault-locked', locked); };
+		window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', refreshAll); refreshAll();
+		return () => { alive = false; jobsRevision++; similarRevision++; historyRevision++; clearTimeout(timer); window.removeEventListener('rollcall-vault-locked', locked); window.removeEventListener('rollcall-media-changed', refreshAll); };
 	});
 </script>
 

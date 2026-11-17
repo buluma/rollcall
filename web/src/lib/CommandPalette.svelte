@@ -65,6 +65,7 @@
 	<section><h3>Anywhere</h3><p><kbd>Ctrl/⌘ K</kbd> Open command palette</p><p><kbd>/</kbd> Focus page search, when available</p><p><kbd>?</kbd> Show shortcuts</p></section>
 	<section><h3>Command palette</h3><p><kbd>↑ / ↓</kbd> Move selection</p><p><kbd>Enter</kbd> Open selection</p><p><kbd>Esc</kbd> Close</p></section>
 	<section><h3>Media viewer</h3><p><kbd>← / →</kbd> or <kbd>p / n</kbd> Previous / next</p><p><kbd>Space / k</kbd> Play / pause</p><p><kbd>f</kbd> Favorite <kbd>i</kbd> Details <kbd>d</kbd> Delete</p><p><kbd>Esc</kbd> Close</p></section>
+	<section><h3>Person face review</h3><p><kbd>j / k</kbd> or <kbd>← / →</kbd> Move between faces</p><p><kbd>x</kbd> Select face <kbd>m</kbd> Move to person</p><p><kbd>Enter</kbd> Reject selected <kbd>Esc</kbd> Clear selection</p></section>
 	<section><h3>Slideshow</h3><p><kbd>← / →</kbd> or <kbd>p / n</kbd> Previous / next</p><p><kbd>Space / k</kbd> Play / pause <kbd>m</kbd> Mute <kbd>s</kbd> Shuffle</p></section>
 </dialog>
 <style>

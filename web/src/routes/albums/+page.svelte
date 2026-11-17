@@ -403,7 +403,9 @@
 
 	onMount(() => {
 		void initialize();
+		window.addEventListener('rollcall-media-changed', loadAlbums);
 		return () => {
+			window.removeEventListener('rollcall-media-changed', loadAlbums);
 			collectionRequestId++;
 			coverRequestId++;
 			clearTimeout(toastTimer);
