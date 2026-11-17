@@ -7,6 +7,7 @@
 	let { children } = $props();
 	let phase = $state('loading');
 	let configured = $state(false);
+	let authVia = $state('');
 	let password = $state('');
 	let token = $state('');
 	let error = $state('');
@@ -19,6 +20,7 @@
 			const status = await getAuthStatus();
 			if (current !== revision) return;
 			configured = Boolean(status.configured);
+			authVia = status.via || '';
 			phase = (status.required ?? status.configured) && !status.authenticated ? 'signin' : 'ready';
 			error = '';
 		} catch {
@@ -39,6 +41,7 @@
 			else setStoredToken(token.trim());
 			const status = await getAuthStatus();
 			if (!status.authenticated) throw new Error('Sign-in was not accepted.');
+			authVia = status.via || '';
 			password = '';
 			token = '';
 			revision++;
@@ -71,7 +74,7 @@
 </script>
 
 {#if phase === 'ready'}
-	<Sidebar />
+	<Sidebar {authVia} />
 	<div class="main-content" id="main-content">{@render children()}</div>
 {:else}
 	<main class="auth-screen">
