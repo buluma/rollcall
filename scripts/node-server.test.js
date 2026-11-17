@@ -10,7 +10,7 @@ const PASSWORD_HASH =
   'scrypt$131072$8$1$AQEBAQEBAQEBAQEBAQEBAQ$6bHynk0Kfuo1B8ocxCLEgrE144x6-SiXACNcjijD3dk';
 
 test(
-  'Node/Express preserves public counts, authentication, cookies, CSRF and vault contracts',
+  'Node/Express protects counts and preserves authentication, cookies, CSRF and vault contracts',
   { timeout: 30000 },
   async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-node-http-'));
@@ -69,11 +69,16 @@ test(
       }
       assert.equal(ready, true, logs);
       assert.equal((await request('/api/media/persons')).status, 401);
-      const counts = await request('/api/sidebar-counts');
+      assert.equal((await request('/api/sidebar-counts')).status, 401);
+      assert.equal((await request('/api/sidebar-counts', { method: 'HEAD' })).status, 401);
+      const tokenHeaders = { 'X-Indexer-Token': 'node-contract-token' };
+      const counts = await request('/api/sidebar-counts', { headers: tokenHeaders });
       assert.equal(counts.status, 200);
       assert.deepEqual(await counts.json(), { unknown: 1, review: 1, inbox: 0 });
-      assert.equal((await request('/api/sidebar-counts', { method: 'HEAD' })).status, 200);
-      const tokenHeaders = { 'X-Indexer-Token': 'node-contract-token' };
+      assert.equal(
+        (await request('/api/sidebar-counts', { method: 'HEAD', headers: tokenHeaders })).status,
+        200,
+      );
       assert.equal((await request('/api/media/persons', { headers: tokenHeaders })).status, 200);
       const login = await request('/api/auth/login', {
         method: 'POST',
@@ -85,6 +90,10 @@ test(
       assert.equal(cookies.length, 2);
       assert(cookies.some((value) => value.includes('HttpOnly')));
       const cookie = cookies.map((value) => value.split(';')[0]).join('; ');
+      assert.equal(
+        (await request('/api/sidebar-counts', { headers: { Cookie: cookie } })).status,
+        200,
+      );
       const csrf = cookies
         .find((value) => value.startsWith('rollcall_csrf='))
         .split(';')[0]
