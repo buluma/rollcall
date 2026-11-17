@@ -209,7 +209,7 @@
 						</span>
 						<span class="sidebar-label">{item.label}</span>
 						{#if item.tab === 'review' && reviewCount > 0}
-							<span class="sidebar-count" aria-label={`${reviewCount} items to review`}>{reviewCount}</span>
+							<span id="review-count" class="sidebar-count" aria-label={`${reviewCount} items to review`}>{reviewCount}</span>
 						{/if}
 					</a>
 				{/each}

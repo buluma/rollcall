@@ -136,6 +136,9 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Build SvelteKit frontend
+        run: npm ci --prefix web && npm run build --prefix web
+
       - name: Install Chromium
         run: bunx playwright install --with-deps chromium
 

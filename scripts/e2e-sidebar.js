@@ -103,14 +103,26 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
       await page.locator('#sidebar-toggle').tap();
       await drawer(page, true);
       await page.locator('.sidebar-item[data-tab="review"]').tap();
+      await page.waitForURL(/\/review/);
       await page
-        .locator('.sidebar-item[data-tab="review"][aria-current="page"]')
+        .locator('.sidebar-item[href="/review"][aria-current="page"]')
         .waitFor({ state: 'attached' });
-      await drawer(page, false);
-      if (url !== '/') assert.equal(new URL(page.url()).searchParams.get('tab'), 'review');
+      assert.equal(
+        await page
+          .locator('#sidebar')
+          .evaluate((element) => element.classList.contains('mobile-open')),
+        false,
+      );
       await page.reload();
-      await ready(page);
-      await drawer(page, false);
+      await page
+        .locator('.sidebar-item[href="/review"][aria-current="page"]')
+        .waitFor({ state: 'attached' });
+      assert.equal(
+        await page
+          .locator('#sidebar')
+          .evaluate((element) => element.classList.contains('mobile-open')),
+        false,
+      );
     }
   } finally {
     await mobile.close();
@@ -232,8 +244,8 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
     await page.waitForURL(/person\.html/);
     await ready(page);
     await page.locator('.sidebar-item[data-tab="review"]').click();
-    await page.waitForURL(/tab=review/);
-    await page.locator('.sidebar-item[data-tab="review"][aria-current="page"]').waitFor();
+    await page.waitForURL(/\/review/);
+    await page.locator('.sidebar-item[href="/review"][aria-current="page"]').waitFor();
     await page.goBack();
     await page.waitForURL(/person\.html/);
     await ready(page);
@@ -244,9 +256,8 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
     await page.waitForURL(/person\.html/);
     await ready(page);
     await page.goForward();
-    await page.waitForURL(/tab=review/);
-    await page.locator('.sidebar-item[data-tab="review"][aria-current="page"]').waitFor();
-    await ready(page);
+    await page.waitForURL(/\/review/);
+    await page.locator('.sidebar-item[href="/review"][aria-current="page"]').waitFor();
   } finally {
     await history.close();
   }

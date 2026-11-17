@@ -204,12 +204,50 @@ async function run() {
   await runBrowserScraperSmoke();
   const fixture = makeFixture();
   const port = 18000 + Math.floor(Math.random() * 1000);
-  const baseUrl = `http://127.0.0.1:${port}`;
+  const indexerUrl = `http://127.0.0.1:${port}`;
+  const webPort = port + 1000;
+  const web = spawn('node', ['build'], {
+    cwd: path.join(ROOT_DIR, 'web'),
+    env: { ...process.env, HOST: '127.0.0.1', PORT: String(webPort) },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const webOutput = [];
+  web.stdout.on('data', (chunk) => webOutput.push(chunk.toString()));
+  web.stderr.on('data', (chunk) => webOutput.push(chunk.toString()));
+  const proxy = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const isReview =
+      url.pathname === '/review' ||
+      url.pathname.startsWith('/_app/') ||
+      (url.pathname === '/' &&
+        ['review', 'unknown', 'inbox'].includes(url.searchParams.get('tab')));
+    const upstream = http.request(
+      {
+        hostname: '127.0.0.1',
+        port: isReview ? webPort : port,
+        path: req.url,
+        method: req.method,
+        headers: req.headers,
+      },
+      (response) => {
+        res.writeHead(response.statusCode, response.headers);
+        response.pipe(res);
+      },
+    );
+    upstream.on('error', (error) => {
+      res.writeHead(502);
+      res.end(error.message);
+    });
+    req.pipe(upstream);
+  });
+  await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${proxy.address().port}`;
   const { child, output } = startServer(fixture, port);
   let browser;
 
   try {
-    await waitForServer(baseUrl, child, output);
+    await waitForServer(indexerUrl, child, output);
+    await waitForServer(`http://127.0.0.1:${webPort}`, web, webOutput);
 
     const unauthorized = await fetch(`${baseUrl}/api/media/persons`);
     assert.strictEqual(unauthorized.status, 401, 'API should require the auth token');
@@ -269,10 +307,10 @@ async function run() {
       sidebarLabels,
     );
     await page.locator('.sidebar-item[data-tab="review"]').click();
-    await page.waitForURL(/tab=review/);
-    await page.locator('.sidebar-item[data-tab="review"][aria-current="page"]').waitFor();
+    await page.waitForURL(/\/review/);
+    await page.locator('.sidebar-item[href="/review"][aria-current="page"]').waitFor();
     assert.strictEqual(
-      await page.locator('.sidebar-item[data-tab="review"]').getAttribute('aria-current'),
+      await page.locator('.sidebar-item[href="/review"]').getAttribute('aria-current'),
       'page',
     );
     await page.goto(`${baseUrl}/person.html?id=p1`, { waitUntil: 'networkidle' });
@@ -305,25 +343,24 @@ async function run() {
     await signIn(inboxContext, baseUrl);
     const inboxPage = await inboxContext.newPage();
     await inboxPage.goto(`${baseUrl}/?tab=inbox`, { waitUntil: 'networkidle' });
-    await inboxPage.locator('#inbox-grid .media-card').first().waitFor();
-    assert.strictEqual(await inboxPage.locator('#inbox-grid .media-card').count(), 1);
-    assert.strictEqual(await inboxPage.locator('#inbox-count').textContent(), '1');
-    await inboxPage.locator('#inbox-grid .media-card .media-thumb').first().click();
+    await inboxPage.locator('[aria-label="New media"] .media-card').first().waitFor();
+    assert.strictEqual(await inboxPage.locator('[aria-label="New media"] .media-card').count(), 1);
+    await inboxPage.locator('[aria-label="New media"] .media-card .media-thumb').first().click();
     await inboxPage.locator('.lightbox-info').click();
     await inboxPage.locator('.lightbox-meta-provenance').waitFor({ state: 'visible' });
     await inboxPage.keyboard.press('Escape');
     assert.strictEqual(
-      await inboxPage.locator('#inbox-grid .media-card').count(),
+      await inboxPage.locator('[aria-label="New media"] .media-card').count(),
       1,
       'opening media must not review it',
     );
-    await inboxPage.locator('#inbox-review-page').click();
-    await inboxPage.locator('#inbox-grid .media-card').waitFor({ state: 'detached' });
-    await inboxPage.locator('#inbox-filter').selectOption('reviewed');
-    await inboxPage.locator('#inbox-grid .media-card').first().waitFor();
-    assert.strictEqual(await inboxPage.locator('#inbox-grid .media-card').count(), 1);
+    await inboxPage.getByRole('button', { name: 'Mark displayed items reviewed' }).click();
+    await inboxPage.locator('[aria-label="New media"] .media-card').waitFor({ state: 'detached' });
+    await inboxPage.getByLabel('Inbox review status').selectOption('reviewed');
+    await inboxPage.locator('[aria-label="New media"] .media-card').first().waitFor();
+    assert.strictEqual(await inboxPage.locator('[aria-label="New media"] .media-card').count(), 1);
     await inboxPage.reload({ waitUntil: 'networkidle' });
-    assert.strictEqual(await inboxPage.locator('#inbox-filter').inputValue(), 'reviewed');
+    assert.strictEqual(await inboxPage.getByLabel('Inbox review status').inputValue(), 'reviewed');
     await inboxContext.close();
 
     await runSidebarScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
@@ -332,17 +369,22 @@ async function run() {
     await signIn(reviewContext, baseUrl);
     const reviewPage = await reviewContext.newPage();
     await reviewPage.goto(`${baseUrl}/?tab=review`, { waitUntil: 'networkidle' });
-    await reviewPage.locator('#review-unknown-grid .review-person-action').waitFor();
-    await reviewPage.locator('#review-unknown-grid .review-person-action').click();
-    await reviewPage.locator('#review-unknown-grid .person-card').waitFor({ state: 'detached' });
+    await reviewPage.getByRole('button', { name: 'Mark reviewed', exact: true }).waitFor();
+    await reviewPage.getByRole('button', { name: 'Mark reviewed', exact: true }).click();
+    await reviewPage
+      .locator('[aria-label="Unknown people"] .person-card')
+      .waitFor({ state: 'detached' });
     await reviewPage.waitForFunction(
       () => document.getElementById('review-count').textContent === '1',
     );
     await reviewPage.reload({ waitUntil: 'networkidle' });
-    assert.strictEqual(await reviewPage.locator('#review-unknown-grid .person-card').count(), 0);
-    await reviewPage.locator('#review-person-filter').selectOption('reviewed');
-    await reviewPage.locator('#review-unknown-grid .review-person-action').waitFor();
-    await reviewPage.locator('#review-unknown-grid .review-person-action').click();
+    assert.strictEqual(
+      await reviewPage.locator('[aria-label="Unknown people"] .person-card').count(),
+      0,
+    );
+    await reviewPage.getByLabel('Unknown person review status').selectOption('reviewed');
+    await reviewPage.getByRole('button', { name: 'Mark unreviewed' }).waitFor();
+    await reviewPage.getByRole('button', { name: 'Mark unreviewed' }).click();
     await reviewPage.waitForFunction(
       () => document.getElementById('review-count').textContent === '2',
     );
@@ -354,6 +396,8 @@ async function run() {
   } finally {
     await browser?.close();
     child.kill('SIGTERM');
+    web.kill('SIGTERM');
+    await new Promise((resolve) => proxy.close(resolve));
     fs.rmSync(fixture.root, { recursive: true, force: true });
   }
 }
