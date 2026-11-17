@@ -1,6 +1,13 @@
 import { redirect } from '@sveltejs/kit';
 
 export function load({ url }) {
-	const tab = url.searchParams.get('tab');
-	if (tab && tab !== 'people') redirect(307, `/index.html${url.search}`);
+  const tab = url.searchParams.get('tab');
+  if (tab === 'photos') {
+    if (url.searchParams.get('addMedia') === '1') redirect(307, `/index.html${url.search}`);
+    const params = new URLSearchParams(url.searchParams);
+    params.delete('tab');
+    const query = params.toString();
+    redirect(307, `/library${query ? `?${query}` : ''}`);
+  }
+  if (tab && tab !== 'people') redirect(307, `/index.html${url.search}`);
 }

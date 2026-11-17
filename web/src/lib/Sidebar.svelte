@@ -1,5 +1,6 @@
 <script>
 	import { onMount } from 'svelte';
+	import { page } from '$app/state';
 
 	const groups = [
 		{
@@ -33,6 +34,25 @@
 	let mobile = $state(false);
 	let mobileOpen = $state(false);
 	let reviewCount = $state(0);
+
+	/** @param {{tab: string}} item */
+	function itemHref(item) {
+		if (item.tab === 'people') return '/';
+		if (item.tab === 'photos') return '/library';
+		return `/index.html?tab=${item.tab}`;
+	}
+
+	/** @param {{tab: string}} item */
+	function itemIsActive(item) {
+		const pathname = page.url.pathname;
+		if (item.tab === 'people') return pathname === '/' || pathname.startsWith('/person/');
+		return item.tab === 'photos' && pathname === '/library';
+	}
+
+	/** @param {{tab: string}} item */
+	function itemRequiresReload(item) {
+		return !['people', 'photos'].includes(item.tab);
+	}
 
 	onMount(() => {
 		const mediaQuery = window.matchMedia('(max-width: 768px)');
@@ -87,7 +107,7 @@
 	}
 
 	function focusPeopleSearch() {
-		document.getElementById('search')?.focus();
+		document.getElementById(page.url.pathname === '/library' ? 'photo-search' : 'search')?.focus();
 	}
 </script>
 
@@ -127,11 +147,11 @@
 				<p class="sidebar-group-label">{group.label}</p>
 				{#each group.items as item (item.tab)}
 					<a
-						href={item.tab === 'people' ? '/' : `/index.html?tab=${item.tab}`}
-						data-sveltekit-reload={item.tab === 'people' ? undefined : true}
+						href={itemHref(item)}
+						data-sveltekit-reload={itemRequiresReload(item) ? true : undefined}
 						class="sidebar-item"
-						class:active={item.tab === 'people'}
-						aria-current={item.tab === 'people' ? 'page' : undefined}
+						class:active={itemIsActive(item)}
+						aria-current={itemIsActive(item) ? 'page' : undefined}
 						title={item.label}
 						onclick={closeMobileSidebar}
 					>
