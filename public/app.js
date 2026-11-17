@@ -1567,6 +1567,10 @@ window.setReviewQueue = (queue) => {
 };
 
 function switchTab(tab) {
+  if (tab === 'favorites') {
+    window.location.href = '/favorites';
+    return;
+  }
   if (tab === 'unknown') {
     reviewQueue = 'unknown';
     tab = 'review';

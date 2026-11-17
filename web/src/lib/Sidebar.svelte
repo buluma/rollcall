@@ -39,6 +39,7 @@
 	function itemHref(item) {
 		if (item.tab === 'people') return '/';
 		if (item.tab === 'photos') return '/library';
+		if (item.tab === 'favorites') return '/favorites';
 		return `/index.html?tab=${item.tab}`;
 	}
 
@@ -46,12 +47,13 @@
 	function itemIsActive(item) {
 		const pathname = page.url.pathname;
 		if (item.tab === 'people') return pathname === '/' || pathname.startsWith('/person/');
-		return item.tab === 'photos' && pathname === '/library';
+		if (item.tab === 'photos') return pathname === '/library';
+		return item.tab === 'favorites' && pathname === '/favorites';
 	}
 
 	/** @param {{tab: string}} item */
 	function itemRequiresReload(item) {
-		return !['people', 'photos'].includes(item.tab);
+		return !['people', 'photos', 'favorites'].includes(item.tab);
 	}
 
 	onMount(() => {
@@ -107,8 +109,22 @@
 	}
 
 	function focusPeopleSearch() {
-		document.getElementById(page.url.pathname === '/library' ? 'photo-search' : 'search')?.focus();
+		const searchId =
+			page.url.pathname === '/library'
+				? 'photo-search'
+				: page.url.pathname === '/favorites'
+					? 'fav-person-filter'
+					: 'search';
+		document.getElementById(searchId)?.focus();
 	}
+
+	let searchTriggerLabel = $derived(
+		page.url.pathname === '/library'
+			? 'Search media…'
+			: page.url.pathname === '/favorites'
+				? 'Filter favorites…'
+				: 'Search people…'
+	);
 </script>
 
 <nav
@@ -138,7 +154,7 @@
 				<circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
 			</svg>
 		</span>
-		Search people… <kbd>⌘K</kbd>
+		{searchTriggerLabel} <kbd>⌘K</kbd>
 	</button>
 
 	<div class="sidebar-nav">

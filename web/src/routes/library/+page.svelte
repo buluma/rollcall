@@ -1031,7 +1031,7 @@
 				</select>
 			</div>
 			<div class="control-panel-content" id="library-panel-2" hidden={!collectionsPanelOpen}>
-				<a id="fav-pill" class="favorite-pill" href="/index.html?tab=favorites" data-sveltekit-reload>★ Favorites</a>
+				<a id="fav-pill" class="favorite-pill" href="/favorites">★ Favorites</a>
 				<label class="sr-only" for="saved-collection">Open a saved collection</label>
 				<select id="saved-collection" aria-label="Open a saved collection" bind:value={selectedCollectionId} onchange={applyCollection}>
 					<option value="">Saved collections</option>
