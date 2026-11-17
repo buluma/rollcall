@@ -6,6 +6,7 @@
 // lightbox.js), and a persisted, validated slideshow-interval preference.
 
 const { buildDomSandbox, loadScripts } = require('./helpers/browserStub');
+const vm = require('vm');
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -33,7 +34,7 @@ async function setUp(overrides = {}) {
   elements['overview-video'].pause = jest.fn();
   elements['overview-video'].play = jest.fn().mockResolvedValue(undefined);
   loadScripts(sandbox, 'common.js', 'lightbox.js', 'app.js', 'photos-tab.js', 'overview-tab.js');
-  sandbox.switchTab('overview');
+  vm.runInContext("activeTab = 'overview'; startOverview()", sandbox);
   await flush();
   await flush();
   return { sandbox, elements };

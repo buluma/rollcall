@@ -13,6 +13,7 @@ const dns = require('dns').promises;
 const { downloadToFile } = require('../lib/resilientDownloader');
 const { runSidebarScenarios } = require('./e2e-sidebar');
 const { runDuplicatesScenarios } = require('./e2e-duplicates');
+const { runOverviewScenarios } = require('./e2e-overview');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const AUTH_TOKEN = 'rollcall-e2e-smoke-token';
@@ -218,10 +219,10 @@ async function run() {
   const proxy = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const isReview =
-      ['/review', '/duplicates'].includes(url.pathname) ||
+      ['/review', '/duplicates', '/overview'].includes(url.pathname) ||
       url.pathname.startsWith('/_app/') ||
       (url.pathname === '/' &&
-        ['review', 'unknown', 'inbox', 'duplicates'].includes(url.searchParams.get('tab')));
+        ['review', 'unknown', 'inbox', 'duplicates', 'overview'].includes(url.searchParams.get('tab')));
     const upstream = http.request(
       {
         hostname: '127.0.0.1',
@@ -366,6 +367,7 @@ async function run() {
 
     await runSidebarScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runDuplicatesScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
+    await runOverviewScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
 
     const reviewContext = await browser.newContext();
     await signIn(reviewContext, baseUrl);

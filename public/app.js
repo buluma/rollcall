@@ -1568,6 +1568,10 @@ window.setReviewQueue = (queue) => {
 };
 
 function switchTab(tab) {
+  if (tab === 'overview') {
+    window.location.href = '/overview';
+    return;
+  }
   if (tab === 'duplicates') {
     window.location.href = '/duplicates';
     return;
@@ -1666,6 +1670,12 @@ function switchTab(tab) {
   const params = new URLSearchParams(window.location.search);
   const requestedCollectionId = params.get('collection');
   const reviewTab = params.get('tab');
+  if (reviewTab === 'overview') {
+    params.delete('tab');
+    const query = params.toString();
+    window.location.replace(`/overview${query ? `?${query}` : ''}`);
+    return;
+  }
   if (reviewTab === 'duplicates') {
     params.delete('tab');
     const query = params.toString();

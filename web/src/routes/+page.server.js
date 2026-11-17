@@ -41,5 +41,11 @@ export function load({ url }) {
     const query = params.toString();
     redirect(307, `/duplicates${query ? `?${query}` : ''}`);
   }
+  if (tab === 'overview') {
+    const params = new URLSearchParams(url.searchParams);
+    params.delete('tab');
+    const query = params.toString();
+    redirect(307, `/overview${query ? `?${query}` : ''}`);
+  }
   if (tab && tab !== 'people') redirect(307, `/index.html${url.search}`);
 }
