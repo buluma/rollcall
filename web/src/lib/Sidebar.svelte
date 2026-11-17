@@ -43,6 +43,7 @@
 	let statusText = $state('Loading status…');
 	let authError = $state('');
 	let signingOut = $state(false);
+	let shortcutHint = $state('Ctrl+K');
 
 	/** @param {number} bytes */
 	function formatBytes(bytes) {
@@ -103,6 +104,7 @@
 	}
 
 	onMount(() => {
+		shortcutHint = /Mac|iPhone|iPad|iPod/.test(navigator.platform || '') ? '⌘K' : 'Ctrl+K';
 		const mediaQuery = window.matchMedia('(max-width: 768px)');
 		const syncViewport = () => {
 			mobile = mediaQuery.matches;
@@ -170,27 +172,7 @@
 		mobileOpen = false;
 	}
 
-	function focusPeopleSearch() {
-		const searchId =
-			['/library', '/vault'].includes(page.url.pathname)
-				? 'photo-search'
-				: page.url.pathname === '/albums'
-					? 'album-search'
-				: page.url.pathname === '/favorites'
-					? 'fav-person-filter'
-					: 'search';
-		document.getElementById(searchId)?.focus();
-	}
 
-	let searchTriggerLabel = $derived(
-		['/library', '/vault'].includes(page.url.pathname)
-			? 'Search media…'
-			: page.url.pathname === '/albums'
-				? 'Search albums…'
-			: page.url.pathname === '/favorites'
-				? 'Filter favorites…'
-				: 'Search people…'
-	);
 </script>
 
 <nav
@@ -214,13 +196,13 @@
 		</button>
 	</div>
 
-	<button type="button" class="sidebar-search-trigger" onclick={focusPeopleSearch}>
+	<button type="button" class="sidebar-search-trigger" onclick={() => { closeMobileSidebar(); window.dispatchEvent(new Event('rollcall-open-palette')); }}>
 		<span class="sidebar-icon" aria-hidden="true">
 			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 				<circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
 			</svg>
 		</span>
-		{searchTriggerLabel} <kbd>⌘K</kbd>
+		Search Rollcall… <kbd>{shortcutHint}</kbd>
 	</button>
 
 	<div class="sidebar-nav">
@@ -272,10 +254,10 @@
 		{/each}
 	</div>
 
-	<a class="sidebar-add-media" href="/index.html?tab=photos&addMedia=1" data-sveltekit-reload onclick={closeMobileSidebar}>
+	<button type="button" class="sidebar-add-media" onclick={() => { closeMobileSidebar(); window.dispatchEvent(new Event('rollcall-add-media')); }}>
 		<span class="sidebar-icon" aria-hidden="true">+</span>
 		<span class="sidebar-label">Add media</span>
-	</a>
+	</button>
 
 	<details class="system-status" data-state={statusState}>
 		<summary title="Show system diagnostics"><span class="system-status-dot" aria-hidden="true"></span><span class="sidebar-label">System status</span><span class="sr-only">{statusState}</span></summary>

@@ -993,6 +993,8 @@
 		window.addEventListener('scroll', onScroll, { passive: true });
 		window.addEventListener('resize', onResize);
 		window.addEventListener('rollcall-vault-locked', handleVaultLocked);
+		const mediaChanged = () => { void loadMedia(true); void loadCoverageSummary(); };
+		window.addEventListener('rollcall-media-changed', mediaChanged);
 		void initialize(restoreScrollY, requestedCollectionId);
 		return () => {
 			mediaRequestId++;
@@ -1003,6 +1005,7 @@
 			window.removeEventListener('scroll', onScroll);
 			window.removeEventListener('resize', onResize);
 			window.removeEventListener('rollcall-vault-locked', handleVaultLocked);
+			window.removeEventListener('rollcall-media-changed', mediaChanged);
 			saveBrowseState();
 		};
 	});

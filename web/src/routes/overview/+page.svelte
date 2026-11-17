@@ -125,6 +125,7 @@
 	function changeFilters() { saveFilters(); applyFilters(); }
 	async function toggleFullscreen() { try { if (document.fullscreenElement === player) await document.exitFullscreen(); else await player?.requestFullscreen(); } catch { /* Fullscreen can be unavailable. */ } }
 	function handleKey(event) {
+		if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || document.querySelector('dialog[open]') || document.querySelector('.lightbox:not([hidden])')) return;
 		const target = event.target;
 		if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName))) return;
 		if (event.key === ' ' && target instanceof HTMLButtonElement) return;
