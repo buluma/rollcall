@@ -41,6 +41,12 @@ export function load({ url }) {
     const query = params.toString();
     redirect(307, `/duplicates${query ? `?${query}` : ''}`);
   }
+  if (tab === 'maintenance') {
+    const params = new URLSearchParams(url.searchParams);
+    params.delete('tab');
+    const query = params.toString();
+    redirect(307, `/maintenance${query ? `?${query}` : ''}`);
+  }
   if (tab === 'following') {
     const params = new URLSearchParams(url.searchParams);
     params.delete('tab');

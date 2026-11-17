@@ -1568,6 +1568,10 @@ window.setReviewQueue = (queue) => {
 };
 
 function switchTab(tab) {
+  if (tab === 'maintenance') {
+    window.location.href = '/maintenance';
+    return;
+  }
   if (tab === 'following') {
     window.location.href = '/following';
     return;
@@ -1674,6 +1678,12 @@ function switchTab(tab) {
   const params = new URLSearchParams(window.location.search);
   const requestedCollectionId = params.get('collection');
   const reviewTab = params.get('tab');
+  if (reviewTab === 'maintenance') {
+    params.delete('tab');
+    const query = params.toString();
+    window.location.replace(`/maintenance${query ? `?${query}` : ''}`);
+    return;
+  }
   if (reviewTab === 'following') {
     params.delete('tab');
     const query = params.toString();
