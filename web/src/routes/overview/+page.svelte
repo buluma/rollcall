@@ -143,9 +143,9 @@
 			else if (!document.hidden && pausedForVisibility) { pausedForVisibility = false; paused = false; if (current?.type === 'video') video?.play().catch(() => {}); scheduleAdvance(); }
 		};
 		const locked = () => { requestId++; clearTimer(); video?.pause(); allMedia = []; media = []; index = 0; void loadMedia(); };
-		document.addEventListener('fullscreenchange', fullscreenChanged); document.addEventListener('visibilitychange', visibilityChanged); document.addEventListener('keydown', handleKey); window.addEventListener('rollcall-vault-locked', locked);
+		document.addEventListener('fullscreenchange', fullscreenChanged); document.addEventListener('visibilitychange', visibilityChanged); document.addEventListener('keydown', handleKey); window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', loadMedia);
 		void initialize();
-		return () => { mounted = false; requestId++; itemRevision++; clearTimer(); video?.pause(); document.removeEventListener('fullscreenchange', fullscreenChanged); document.removeEventListener('visibilitychange', visibilityChanged); document.removeEventListener('keydown', handleKey); window.removeEventListener('rollcall-vault-locked', locked); saveFilters(); };
+		return () => { mounted = false; requestId++; itemRevision++; clearTimer(); video?.pause(); document.removeEventListener('fullscreenchange', fullscreenChanged); document.removeEventListener('visibilitychange', visibilityChanged); document.removeEventListener('keydown', handleKey); window.removeEventListener('rollcall-vault-locked', locked); window.removeEventListener('rollcall-media-changed', loadMedia); saveFilters(); };
 	});
 </script>
 

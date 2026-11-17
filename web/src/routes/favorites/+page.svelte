@@ -360,6 +360,7 @@
 		restoreBrowseState(savedBrowseState);
 		let mounted = true;
 		document.addEventListener('click', routePersonLink, true);
+		window.addEventListener('rollcall-media-changed', loadFavoriteMedia);
 		void (async () => {
 			await initialize();
 			await tick();
@@ -372,6 +373,7 @@
 			favoriteRequestId++;
 			clearTimeout(toastTimer);
 			document.removeEventListener('click', routePersonLink, true);
+			window.removeEventListener('rollcall-media-changed', loadFavoriteMedia);
 			saveBrowseState();
 		};
 	});

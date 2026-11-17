@@ -148,11 +148,13 @@
 		syncViewport();
 		mediaQuery.addEventListener('change', syncViewport);
 		window.addEventListener('inbox-reviewed', loadReviewCount);
+		const mediaChanged = () => { void loadReviewCount(); void refreshStorage(); void refreshStatus(); };
+		window.addEventListener('rollcall-media-changed', mediaChanged);
 		loadReviewCount();
 		refreshStatus();
 		refreshStorage();
 		const timer = window.setInterval(() => { if (!document.hidden) { loadReviewCount(); refreshStatus(); } }, 15000);
-		return () => { window.clearInterval(timer); mediaQuery.removeEventListener('change', syncViewport); window.removeEventListener('inbox-reviewed', loadReviewCount); };
+		return () => { window.clearInterval(timer); mediaQuery.removeEventListener('change', syncViewport); window.removeEventListener('inbox-reviewed', loadReviewCount); window.removeEventListener('rollcall-media-changed', mediaChanged); };
 	});
 
 	function toggleSidebar() {

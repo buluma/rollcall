@@ -18,6 +18,7 @@ const { runFollowingScenarios } = require('./e2e-following');
 const { runMaintenanceScenarios } = require('./e2e-maintenance');
 const { runAddMediaScenarios } = require('./e2e-add-media');
 const { runPaletteScenarios } = require('./e2e-palette');
+const { runMigrationGapScenarios } = require('./e2e-migration-gaps');
 const { runAuthShellScenarios } = require('./e2e-auth-shell');
 
 const ROOT_DIR = path.join(__dirname, '..');
@@ -402,6 +403,7 @@ async function run() {
     await runMaintenanceScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runAddMediaScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runPaletteScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
+    await runMigrationGapScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runAuthShellScenarios(browser, baseUrl);
 
     const reviewContext = await browser.newContext();

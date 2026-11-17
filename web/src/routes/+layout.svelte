@@ -1,5 +1,7 @@
 <script>
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
+	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
 	import Sidebar from '#lib/Sidebar.svelte';
 	import AddMediaDialog from '#lib/AddMediaDialog.svelte';
 	import CommandPalette from '#lib/CommandPalette.svelte';
@@ -15,6 +17,14 @@
 	let error = $state('');
 	let submitting = $state(false);
 	let revision = 0;
+	let handledAddMediaUrl = '';
+	$effect(() => {
+		const url = page.url;
+		if (phase !== 'ready' || url.searchParams.get('addMedia') !== '1' || handledAddMediaUrl === url.href) return;
+		handledAddMediaUrl = url.href;
+		const next = new URL(url.href); next.searchParams.delete('addMedia');
+		void tick().then(() => { window.dispatchEvent(new Event('rollcall-add-media')); return goto(`${next.pathname}${next.search}${next.hash}`, { replaceState: true }); });
+	});
 
 	async function checkAuth() {
 		const current = ++revision;
@@ -57,6 +67,7 @@
 	}
 
 	onMount(() => {
+		document.documentElement.dataset.rollcallSvelte = 'true';
 		const authLost = () => {
 			revision++;
 			phase = 'signin';
@@ -71,7 +82,7 @@
 		window.addEventListener('storage', storageChanged);
 		document.addEventListener('visibilitychange', recheck);
 		void checkAuth();
-		return () => { revision++; window.removeEventListener('rollcall-auth-lost', authLost); window.removeEventListener('storage', storageChanged); document.removeEventListener('visibilitychange', recheck); };
+		return () => { delete document.documentElement.dataset.rollcallSvelte; revision++; window.removeEventListener('rollcall-auth-lost', authLost); window.removeEventListener('storage', storageChanged); document.removeEventListener('visibilitychange', recheck); };
 	});
 </script>
 

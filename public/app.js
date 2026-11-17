@@ -1678,6 +1678,11 @@ function switchTab(tab) {
   const params = new URLSearchParams(window.location.search);
   const requestedCollectionId = params.get('collection');
   const reviewTab = params.get('tab');
+  if (reviewTab === 'photos' && params.get('addMedia') === '1') {
+    params.delete('tab');
+    window.location.replace(`/library?${params.toString()}`);
+    return;
+  }
   if (reviewTab === 'maintenance') {
     params.delete('tab');
     const query = params.toString();

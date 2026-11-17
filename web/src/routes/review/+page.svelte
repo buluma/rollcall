@@ -171,8 +171,8 @@
 		const requested = new URLSearchParams(window.location.search).get('queue');
 		if (['unknown', 'matches', 'inbox'].includes(requested)) queue = requested;
 		const locked = () => { if (inboxScope === 'vaulted') { requestId++; inbox = []; inboxTotal = 0; loading = false; error = 'Vault locked. Unlock it from Vault, then return to Inbox.'; } };
-		window.addEventListener('rollcall-vault-locked', locked); void initialize();
-		return () => { requestId++; window.removeEventListener('rollcall-vault-locked', locked); };
+		window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', refresh); void initialize();
+		return () => { requestId++; window.removeEventListener('rollcall-vault-locked', locked); window.removeEventListener('rollcall-media-changed', refresh); };
 	});
 </script>
 
