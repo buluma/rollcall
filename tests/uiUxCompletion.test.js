@@ -129,12 +129,12 @@ describe('UI/UX plan completion', () => {
   });
 
   test('restores scroll only after the selected tab loader settles', async () => {
-    let resolveCollections;
+    let resolveMaintenance;
     const scrollTo = jest.fn();
     const fetch = (url) => {
-      if (url.startsWith('/api/media/collections?')) {
+      if (url === '/api/media/duplicates/status') {
         return new Promise((resolve) => {
-          resolveCollections = resolve;
+          resolveMaintenance = resolve;
         });
       }
       return successfulFetch(url);
@@ -146,7 +146,7 @@ describe('UI/UX plan completion', () => {
     sandbox.sessionStorage.setItem(
       'rollcall-browse-context-v1',
       JSON.stringify({
-        activeTab: 'albums',
+        activeTab: 'maintenance',
         scrollY: 900,
       }),
     );
@@ -156,15 +156,15 @@ describe('UI/UX plan completion', () => {
       'lightbox.js',
       'app.js',
       'photos-tab.js',
-      'albums-tab.js',
+      'maintenance-tab.js',
       'overview-tab.js',
     );
     for (let i = 0; i < 8; i++) await flush();
 
-    expect(resolveCollections).toEqual(expect.any(Function));
+    expect(resolveMaintenance).toEqual(expect.any(Function));
     expect(scrollTo).not.toHaveBeenCalled();
 
-    resolveCollections({ ok: true, status: 200, json: async () => ({ collections: [] }) });
+    resolveMaintenance({ ok: true, status: 200, json: async () => ({}) });
     for (let i = 0; i < 4; i++) await flush();
     expect(scrollTo).toHaveBeenCalledWith(0, 900);
   });

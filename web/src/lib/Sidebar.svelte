@@ -39,6 +39,7 @@
 	function itemHref(item) {
 		if (item.tab === 'people') return '/';
 		if (item.tab === 'photos') return '/library';
+		if (item.tab === 'albums') return '/albums';
 		if (item.tab === 'favorites') return '/favorites';
 		return `/index.html?tab=${item.tab}`;
 	}
@@ -48,12 +49,13 @@
 		const pathname = page.url.pathname;
 		if (item.tab === 'people') return pathname === '/' || pathname.startsWith('/person/');
 		if (item.tab === 'photos') return pathname === '/library';
+		if (item.tab === 'albums') return pathname === '/albums';
 		return item.tab === 'favorites' && pathname === '/favorites';
 	}
 
 	/** @param {{tab: string}} item */
 	function itemRequiresReload(item) {
-		return !['people', 'photos', 'favorites'].includes(item.tab);
+		return !['people', 'photos', 'albums', 'favorites'].includes(item.tab);
 	}
 
 	onMount(() => {
@@ -112,6 +114,8 @@
 		const searchId =
 			page.url.pathname === '/library'
 				? 'photo-search'
+				: page.url.pathname === '/albums'
+					? 'album-search'
 				: page.url.pathname === '/favorites'
 					? 'fav-person-filter'
 					: 'search';
@@ -121,6 +125,8 @@
 	let searchTriggerLabel = $derived(
 		page.url.pathname === '/library'
 			? 'Search media…'
+			: page.url.pathname === '/albums'
+				? 'Search albums…'
 			: page.url.pathname === '/favorites'
 				? 'Filter favorites…'
 				: 'Search people…'
