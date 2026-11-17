@@ -1,5 +1,5 @@
 'use strict';
-/* global document, window, Event */
+/* global document, window */
 
 const assert = require('node:assert/strict');
 
