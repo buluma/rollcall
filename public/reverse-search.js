@@ -176,6 +176,11 @@
   });
   window.searchLibraryImage = async (file) => {
     const revision = ++searchRevision;
+    try {
+      window.sessionStorage.setItem('rollcall-reverse-search-media', file.url);
+    } catch {
+      // The legacy search still works when storage is unavailable.
+    }
     await window.switchTab('duplicates');
     if (revision !== searchRevision) return;
     results.replaceChildren();

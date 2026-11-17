@@ -1,0 +1,70 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+
+async function runDuplicatesScenarios(browser, signIn, baseUrl) {
+  const context = await browser.newContext();
+  try {
+    await signIn(context);
+    const page = await context.newPage();
+    const exact = [
+      { url: '/media-files/first.jpg', type: 'image', matchType: 'exact', similarity: 100 },
+      { url: '/media-files/second.jpg', type: 'image', matchType: 'exact', similarity: 100 },
+    ];
+    const visual = [
+      { url: '/media-files/visual-a.jpg', type: 'image', similarity: 91 },
+      { url: '/media-files/visual-b.jpg', type: 'image', similarity: 89 },
+    ];
+    await page.route('**/api/media/duplicates/status', (route) =>
+      route.fulfill({
+        json: {
+          state: 'complete',
+          total: 4,
+          scannedAt: 'fixture',
+          groups: [
+            { id: 'exact', files: exact },
+            { id: 'visual', files: visual },
+          ],
+        },
+      }),
+    );
+    let submitted;
+    await page.route('**/api/media/batch', async (route) => {
+      submitted = route.request().postDataJSON();
+      await route.fulfill({ json: { results: [{ url: exact[1].url, ok: false }] } });
+    });
+    await page.goto(`${baseUrl}/?tab=duplicates`);
+    await page.waitForURL(/\/duplicates/);
+    const exactGroup = page.locator('.dup-group').filter({ hasText: 'Exact duplicates' });
+    const visualGroup = page.locator('.dup-group').filter({ hasText: 'Possible duplicates' });
+    await exactGroup.waitFor();
+    assert.equal(await exactGroup.locator('input:checked').count(), 1);
+    assert.equal(await visualGroup.locator('input:checked').count(), 0);
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: 'Delete selected' }).click();
+    await page.getByRole('alert').filter({ hasText: 'could not be deleted' }).waitFor();
+    assert.deepEqual(submitted.urls, [exact[1].url]);
+    assert.equal(await exactGroup.locator('input:checked').count(), 1);
+    await page.route('**/api/media/reverse-search', (route) =>
+      route.fulfill({
+        json: {
+          matches: [
+            { sourceUrl: 'https://example.com/post', evidence: [{ kind: 'face', score: 0.8 }] },
+          ],
+          indexedCount: 1,
+        },
+      }),
+    );
+    await page
+      .locator('input[name="image"]')
+      .first()
+      .setInputFiles({ name: 'sample.png', mimeType: 'image/png', buffer: Buffer.from('fixture') });
+    await page.getByRole('button', { name: 'Search images' }).click();
+    await page.getByText('Possible face match: 80% similarity').waitFor();
+    assert.equal(await page.getByRole('link', { name: 'https://example.com/post' }).count(), 1);
+  } finally {
+    await context.close();
+  }
+}
+
+module.exports = { runDuplicatesScenarios };
