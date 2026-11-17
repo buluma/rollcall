@@ -14,6 +14,7 @@ const { downloadToFile } = require('../lib/resilientDownloader');
 const { runSidebarScenarios } = require('./e2e-sidebar');
 const { runDuplicatesScenarios } = require('./e2e-duplicates');
 const { runOverviewScenarios } = require('./e2e-overview');
+const { runFollowingScenarios } = require('./e2e-following');
 const { runAuthShellScenarios } = require('./e2e-auth-shell');
 
 const ROOT_DIR = path.join(__dirname, '..');
@@ -220,11 +221,22 @@ async function run() {
   const proxy = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const isReview =
-      ['/review', '/duplicates', '/overview', '/favorites', '/library', '/vault', '/albums'].includes(url.pathname) ||
+      [
+        '/review',
+        '/duplicates',
+        '/overview',
+        '/following',
+        '/favorites',
+        '/library',
+        '/vault',
+        '/albums',
+      ].includes(url.pathname) ||
       url.pathname.startsWith('/person/') ||
       url.pathname.startsWith('/_app/') ||
       (url.pathname === '/' &&
-        ['review', 'unknown', 'inbox', 'duplicates', 'overview'].includes(url.searchParams.get('tab')));
+        ['review', 'unknown', 'inbox', 'duplicates', 'overview', 'following'].includes(
+          url.searchParams.get('tab'),
+        ));
     const upstream = http.request(
       {
         hostname: '127.0.0.1',
@@ -281,11 +293,15 @@ async function run() {
       );
       assert.strictEqual(await page.locator('#auth-action-btn').isVisible(), true);
       await page.waitForFunction(
-        () => document.querySelector('#auth-action-btn .sidebar-label').textContent.trim() === 'Sign out',
+        () =>
+          document.querySelector('#auth-action-btn .sidebar-label').textContent.trim() ===
+          'Sign out',
       );
       await page.locator('#auth-action-btn').click();
       await page.waitForFunction(
-        () => document.querySelector('#auth-action-btn .sidebar-label').textContent.trim() === 'Sign in',
+        () =>
+          document.querySelector('#auth-action-btn .sidebar-label').textContent.trim() ===
+          'Sign in',
       );
       await page.locator('#auth-dialog').waitFor({ state: 'visible' });
       await page.locator('#auth-cancel-btn').click();
@@ -296,7 +312,9 @@ async function run() {
       await page.locator('#auth-password').fill('fixture-password');
       await page.locator('#auth-login-btn').click();
       await page.waitForFunction(
-        () => document.querySelector('#auth-action-btn .sidebar-label').textContent.trim() === 'Sign out',
+        () =>
+          document.querySelector('#auth-action-btn .sidebar-label').textContent.trim() ===
+          'Sign out',
       );
       assert.strictEqual(await page.locator('#auth-dialog').isVisible(), false);
       await page.waitForFunction(
@@ -370,6 +388,7 @@ async function run() {
     await runSidebarScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runDuplicatesScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runOverviewScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
+    await runFollowingScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runAuthShellScenarios(browser, baseUrl);
 
     const reviewContext = await browser.newContext();

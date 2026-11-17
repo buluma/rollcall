@@ -1568,6 +1568,10 @@ window.setReviewQueue = (queue) => {
 };
 
 function switchTab(tab) {
+  if (tab === 'following') {
+    window.location.href = '/following';
+    return;
+  }
   if (tab === 'overview') {
     window.location.href = '/overview';
     return;
@@ -1670,6 +1674,12 @@ function switchTab(tab) {
   const params = new URLSearchParams(window.location.search);
   const requestedCollectionId = params.get('collection');
   const reviewTab = params.get('tab');
+  if (reviewTab === 'following') {
+    params.delete('tab');
+    const query = params.toString();
+    window.location.replace(`/following${query ? `?${query}` : ''}`);
+    return;
+  }
   if (reviewTab === 'overview') {
     params.delete('tab');
     const query = params.toString();
