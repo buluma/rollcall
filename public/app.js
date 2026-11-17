@@ -6,6 +6,7 @@
 /* global loadDuplicateScanStatus */
 /* global loadFollowingIfNeeded */
 /* global refreshMedia, setTagFilter, updateMediaDateIndicator */
+/* global savedCollections, applySavedCollection */
 /* global startOverview, stopOverview, overviewIsPlaying */
 /* global loadMaintenanceStatus */
 /* exported dupScanBtn, dupScanStatusEl, dupBulkDeleteBtn */
