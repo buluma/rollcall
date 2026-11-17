@@ -1,6 +1,6 @@
 # Contributing
 
-Install dependencies and Chromium as described in the [README](../README.md). The frontend uses plain HTML/CSS/JS without a build step. `index.js` exports library APIs for host applications; `server.js` is the default standalone Express server under Bun, and `bun-server.js` is the native Bun adapter. Both share standalone route and authentication policy. Storage uses `bun:sqlite` under Bun and `better-sqlite3` under Node.
+Install dependencies and Chromium as described in the [README](../README.md). The current UI in `public/` uses plain HTML/CSS/JS; the new SvelteKit client is in `web/` and has a separate Node deployment. See [SvelteKit web client](SVELTEKIT.md) for its service boundary and proxy contract. `index.js` exports library APIs for host applications; `server.js` is the default standalone Express server under Bun, and `bun-server.js` is the native Bun adapter. Both share standalone route and authentication policy. Storage uses `bun:sqlite` under Bun and `better-sqlite3` under Node.
 
 Set environment variables before loading the package. Use a disposable data directory for development; run only one writer per directory. Face detection requires an external sidecar or test mocks. See [CLAUDE.md](../CLAUDE.md) for identity invariants and browser-global conventions.
 

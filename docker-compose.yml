@@ -1,4 +1,12 @@
 services:
+  web:
+    build:
+      context: ./web
+    ports:
+      # Keep this reachable from the existing reverse proxy host, as with the indexer port.
+      - '8013:3000'
+    restart: unless-stopped
+
   indexer:
     build: .
     ports:
