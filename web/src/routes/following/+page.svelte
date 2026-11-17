@@ -1,0 +1,93 @@
+<script>
+	// @ts-nocheck
+	import { onMount } from 'svelte';
+	import { requestJson } from '#lib/rollcall-api.js';
+
+	const PAGE_SIZE = 30;
+	const STORAGE_KEY = 'following-last-handle';
+	let username = $state(''), activeUsername = '', users = $state([]), count = PAGE_SIZE;
+	let loading = $state(false), loaded = $state(false), hasMore = $state(false), status = $state('');
+	let downloads = $state({});
+	let alive = true;
+	const timers = new Set();
+
+	async function loadFollowing(reset = false) {
+		if (loading) return;
+		loading = true;
+		const requestedCount = reset ? PAGE_SIZE : count + PAGE_SIZE;
+		if (reset) {
+			activeUsername = username.trim();
+			if (!activeUsername) { try { activeUsername = localStorage.getItem(STORAGE_KEY) || ''; } catch { /* Optional preference. */ } }
+			users = []; hasMore = false; loaded = false;
+		}
+		status = 'Loading…';
+		try {
+			const params = new URLSearchParams({ count: String(requestedCount) });
+			if (activeUsername) params.set('username', activeUsername);
+			const data = await requestJson(`/tiktok/following?${params}`);
+			if (!alive) return;
+			count = requestedCount; activeUsername = data.username;
+			if (!username.trim()) username = activeUsername;
+			try { if (activeUsername) localStorage.setItem(STORAGE_KEY, activeUsername); } catch { /* Optional preference. */ }
+			users = data.users || []; hasMore = Boolean(data.hasMore); loaded = true;
+			const total = typeof data.total === 'number' ? ` of ${data.total}` : '';
+			status = `@${activeUsername}: showing ${users.length}${total} followed account${users.length === 1 ? '' : 's'}, ${users.filter((user) => user.inLibrary).length} already in library.`;
+		} catch (err) { if (alive) status = `Load failed: ${err.message}`; }
+		finally { if (alive) loading = false; }
+	}
+	function setDownload(handle, patch) { downloads = { ...downloads, [handle]: { ...downloads[handle], ...patch } }; }
+	async function pollIndexing(handle, retries = 0) {
+		if (!alive) return;
+		try {
+			const result = await requestJson('/api/media/index-status');
+			if (!alive) return;
+			if (!result.running) { setDownload(handle, { kind: result.error ? 'error' : 'success', text: result.error ? `Indexing failed: ${result.error}` : 'Indexing complete — see People.' }); return; }
+			retries = 0;
+		} catch { if (++retries > 5) { if (alive) setDownload(handle, { kind: 'error', text: 'Could not confirm indexing finished — check status.' }); return; } }
+		const timer = setTimeout(() => { timers.delete(timer); void pollIndexing(handle, retries); }, 2000);
+		timers.add(timer);
+	}
+	async function downloadProfile(handle) {
+		if (downloads[handle]?.busy) return;
+		setDownload(handle, { busy: true, text: 'Downloading…', kind: '' });
+		let active = true;
+		const timer = setInterval(async () => {
+			try {
+				const progress = await requestJson('/tiktok/download-profile/status');
+				if (alive && active && progress.running && progress.username === handle) setDownload(handle, { text: `Downloading @${progress.username}'s profile… ${progress.done}/${progress.total} (${progress.downloaded} new, ${progress.skipped} skipped${progress.failed ? `, ${progress.failed} failed` : ''})` });
+			} catch { /* The download request reports errors. */ }
+		}, 1000);
+		timers.add(timer);
+		try {
+			const result = await requestJson('/tiktok/download-profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: handle }) });
+			active = false;
+			if (alive) { setDownload(handle, { kind: 'success', text: `Downloaded ${result.downloaded}, skipped ${result.skipped}${result.failed?.length ? `, ${result.failed.length} failed` : ''}.${result.downloaded > 0 ? ' Indexing started.' : ''}` }); if (result.downloaded > 0) void pollIndexing(handle); }
+		} catch (err) { active = false; if (alive) setDownload(handle, { kind: 'error', text: `Download failed: ${err.message}` }); }
+		finally { clearInterval(timer); timers.delete(timer); if (alive) setDownload(handle, { busy: false }); }
+	}
+	onMount(() => { void loadFollowing(true); return () => { alive = false; for (const timer of timers) clearInterval(timer); }; });
+</script>
+
+<svelte:head><title>Following · Rollcall</title></svelte:head>
+<main>
+	<header class="workspace-heading"><h1>Following</h1><p>Accounts a TikTok handle follows, and which ones are already in your library.</p></header>
+	<form class="tab-toolbar" onsubmit={(event) => { event.preventDefault(); void loadFollowing(true); }}>
+		<input id="following-username" class="search-input" type="text" placeholder="TikTok handle…" aria-label="TikTok handle" bind:value={username} />
+		<button id="following-load-btn" disabled={loading}>Load following</button>
+		<span id="following-status" class="dup-scan-status" role="status">{status}</span>
+	</form>
+	<div id="following-list" class="following-list">
+		{#each users as user (user.uniqueId)}
+			<article class="following-card" class:in-library={Boolean(user.inLibrary)}>
+				<span class="following-badge">{user.inLibrary ? 'In library' : 'New'}</span>
+				{#if user.avatar}<img class="following-avatar" src={user.avatar} alt={user.nickname || user.uniqueId || ''} loading="lazy" />{:else}<div class="following-avatar" aria-hidden="true"></div>{/if}
+				<div class="following-nickname">{user.nickname || user.uniqueId || 'Unknown'}</div>
+				<a class="following-handle" href={`https://www.tiktok.com/@${encodeURIComponent(user.uniqueId)}`} target="_blank" rel="noopener noreferrer">@{user.uniqueId}</a>
+				{#if user.personId}<a class="following-person-link" href={`/person/${encodeURIComponent(user.personId)}`}>{user.personName || 'View person'}</a>
+				{:else if !user.inLibrary}<button class="following-download-btn" type="button" disabled={downloads[user.uniqueId]?.busy} onclick={() => downloadProfile(user.uniqueId)}>Download profile</button><span class="following-download-status" class:success={downloads[user.uniqueId]?.kind === 'success'} class:error={downloads[user.uniqueId]?.kind === 'error'} role="status">{downloads[user.uniqueId]?.text || ''}</span>{/if}
+			</article>
+		{/each}
+	</div>
+	{#if hasMore}<button id="following-more-btn" type="button" disabled={loading} onclick={() => loadFollowing(false)}>Load more</button>{/if}
+	{#if loaded && !users.length}<p class="empty-state">No followed accounts found.</p>{/if}
+</main>
