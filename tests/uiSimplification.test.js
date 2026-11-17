@@ -56,16 +56,13 @@ describe('simplified workspaces', () => {
     expect(elements['media-empty-state'].textContent).toContain('Your vault is empty');
   });
 
-  test('legacy Unknown routes reach the consolidated review and matches have their own empty state', async () => {
-    const { sandbox, elements } = page();
+  test('legacy Unknown and review queue links reach the new review route', async () => {
+    const { sandbox } = page();
     await flush();
     await sandbox.switchTab('unknown');
-    expect(vm.runInContext('activeTab', sandbox)).toBe('review');
-    expect(elements['review-workspace'].hidden).toBe(false);
+    expect(sandbox.window.location.href).toBe('/review?queue=unknown');
     await sandbox.window.setReviewQueue('matches');
-    expect(elements['tab-review'].dataset.queue).toBe('matches');
-    expect(elements['review-empty-state'].textContent).toContain('No possible matches');
-    expect(sandbox.readBrowseContext().reviewQueue).toBe('matches');
+    expect(sandbox.window.location.href).toBe('/review?queue=matches');
   });
 
   test('upload is first and recovery lives inside gated Vault content', () => {

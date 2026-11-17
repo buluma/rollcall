@@ -40,6 +40,7 @@
 		if (item.tab === 'people') return '/';
 		if (item.tab === 'photos') return '/library';
 		if (item.tab === 'vault') return '/vault';
+		if (item.tab === 'review') return '/review';
 		if (item.tab === 'albums') return '/albums';
 		if (item.tab === 'favorites') return '/favorites';
 		return `/index.html?tab=${item.tab}`;
@@ -51,13 +52,14 @@
 		if (item.tab === 'people') return pathname === '/' || pathname.startsWith('/person/');
 		if (item.tab === 'photos') return pathname === '/library';
 		if (item.tab === 'vault') return pathname === '/vault';
+		if (item.tab === 'review') return pathname === '/review';
 		if (item.tab === 'albums') return pathname === '/albums';
 		return item.tab === 'favorites' && pathname === '/favorites';
 	}
 
 	/** @param {{tab: string}} item */
 	function itemRequiresReload(item) {
-		return !['people', 'photos', 'vault', 'albums', 'favorites'].includes(item.tab);
+		return !['people', 'photos', 'vault', 'albums', 'favorites', 'review'].includes(item.tab);
 	}
 
 	onMount(() => {
@@ -91,8 +93,9 @@
 
 		syncViewport();
 		mediaQuery.addEventListener('change', syncViewport);
+		window.addEventListener('inbox-reviewed', loadReviewCount);
 		loadReviewCount();
-		return () => mediaQuery.removeEventListener('change', syncViewport);
+		return () => { mediaQuery.removeEventListener('change', syncViewport); window.removeEventListener('inbox-reviewed', loadReviewCount); };
 	});
 
 	function toggleSidebar() {
