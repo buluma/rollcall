@@ -1568,6 +1568,11 @@ window.setReviewQueue = (queue) => {
 };
 
 function switchTab(tab) {
+  if (['review', 'unknown', 'inbox'].includes(tab)) {
+    const queue = tab === 'review' ? reviewQueue : tab;
+    window.location.href = `/review?queue=${encodeURIComponent(queue)}`;
+    return;
+  }
   if (tab === 'vault') {
     window.location.href = '/vault';
     return;
@@ -1656,6 +1661,14 @@ function switchTab(tab) {
 (async function init() {
   const params = new URLSearchParams(window.location.search);
   const requestedCollectionId = params.get('collection');
+  const reviewTab = params.get('tab');
+  if (['review', 'unknown', 'inbox'].includes(reviewTab)) {
+    params.delete('tab');
+    if (reviewTab === 'unknown' || reviewTab === 'inbox') params.set('queue', reviewTab);
+    const query = params.toString();
+    window.location.replace(`/review${query ? `?${query}` : ''}`);
+    return;
+  }
   if (params.get('tab') === 'vault') {
     params.delete('tab');
     const query = params.toString();
