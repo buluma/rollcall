@@ -192,15 +192,17 @@
 		</nav>
 		{#if error}<p role="alert">{error}</p>{/if}{#if message}<p role="status">{message}</p>{/if}
 		{#if queue === 'unknown'}
-			<section class="review-header"><div><h2>Unknown people</h2><p>Name people, mark them reviewed, or merge them into someone you know.</p></div><button type="button" disabled={busy} onclick={refresh}>Refresh</button><select aria-label="Unknown person review status" value={statusFilter} onchange={(event) => { statusFilter = event.currentTarget.value; void loadUnknown(); }}><option value="unreviewed">Unreviewed people</option><option value="reviewed">Reviewed people</option><option value="all">All unknown people</option></select></section>
+			<section class="review-header"><div class="review-header-text"><h2>Unknown people</h2><p>Name people, mark them reviewed, or merge them into someone you know.</p></div><div class="review-header-controls"><select aria-label="Unknown person review status" value={statusFilter} onchange={(event) => { statusFilter = event.currentTarget.value; void loadUnknown(); }}><option value="unreviewed">Unreviewed people</option><option value="reviewed">Reviewed people</option><option value="all">All unknown people</option></select><button type="button" class="secondary" disabled={busy} onclick={refresh}>Refresh</button></div></section>
 			<div class="review-bulk-actions"><label><input type="checkbox" checked={people.length > 0 && selected.length === people.length} disabled={busy || !people.length} onchange={(event) => (selected = event.currentTarget.checked ? people.map((person) => person.id) : [])} /> Select displayed</label><span>{selected.length} selected</span><input list="review-person-options" placeholder="Merge into person" aria-label="Bulk merge target" bind:value={targetLabel} /><button disabled={busy || !selected.length} onclick={() => previewMerge(selected, nameChoices.find((item) => item.label === targetLabel)?.id)}>Merge selected</button><button class="danger" disabled={busy || !selected.length} onclick={() => deletePeople(selected)}>Delete selected</button></div>
 			{#if !loading && !people.length}<p class="empty-state">No people match this review filter.</p>{/if}
 			<section class="persons-grid" aria-label="Unknown people">{#each people as person (person.id)}<article class="person-card">
-				<label><input type="checkbox" checked={selected.includes(person.id)} disabled={busy} onchange={(event) => (selected = event.currentTarget.checked ? [...selected, person.id] : selected.filter((id) => id !== person.id))} /> Select</label>
-				<a href={`/person/${encodeURIComponent(person.id)}`}>{#if person.faceUrl}<img src={person.faceUrl} alt="" loading="lazy" />{/if}<h3>{person.name || person.id}</h3></a>
-				<p>{person.count ?? 0} faces</p><button type="button" aria-pressed={Boolean(person.favorite)} aria-label={person.favorite ? 'Remove from favorites' : 'Add to favorites'} onclick={() => togglePersonFavorite(person)}>{person.favorite ? '★' : '☆'}</button><label>Name <input value={renameDrafts[person.id] || ''} oninput={(event) => (renameDrafts[person.id] = event.currentTarget.value)} /></label><button disabled={busy} onclick={() => renamePerson(person)}>Rename</button>
-				<label>Merge into <input list="review-person-options" value={mergeDrafts[person.id] || ''} oninput={(event) => (mergeDrafts[person.id] = event.currentTarget.value)} /></label><button disabled={busy} onclick={() => previewMerge([person.id], nameChoices.find((item) => item.label === mergeDrafts[person.id])?.id)}>Preview merge</button>
-				<button disabled={busy} onclick={() => markPerson(person)}>{person.qualityReviewedAt ? 'Mark unreviewed' : 'Mark reviewed'}</button><button class="danger" disabled={busy} onclick={() => deletePeople([person.id])}>Delete</button>
+				<label class="review-select"><input type="checkbox" checked={selected.includes(person.id)} disabled={busy} onchange={(event) => (selected = event.currentTarget.checked ? [...selected, person.id] : selected.filter((id) => id !== person.id))} /> Select</label>
+				<div class="review-photo"><a href={`/person/${encodeURIComponent(person.id)}`} aria-label={`View ${person.name || person.id}`}>{#if person.faceUrl}<img src={person.faceUrl} alt="" loading="lazy" />{/if}</a><button class="review-favorite" type="button" aria-pressed={Boolean(person.favorite)} aria-label={person.favorite ? 'Remove from favorites' : 'Add to favorites'} onclick={() => togglePersonFavorite(person)}>{person.favorite ? '★' : '☆'}</button></div>
+				<a class="review-person-name" href={`/person/${encodeURIComponent(person.id)}`}>{person.name || person.id}</a>
+				<p class="review-face-count">{person.count ?? 0} faces</p>
+				<div class="review-field"><label for={`rename-${person.id}`}>Name</label><div class="review-input-row"><input id={`rename-${person.id}`} value={renameDrafts[person.id] || ''} oninput={(event) => (renameDrafts[person.id] = event.currentTarget.value)} /><button class="secondary" disabled={busy} onclick={() => renamePerson(person)}>Rename</button></div></div>
+				<div class="review-field"><label for={`merge-${person.id}`}>Merge into</label><div class="review-input-row"><input id={`merge-${person.id}`} list="review-person-options" value={mergeDrafts[person.id] || ''} oninput={(event) => (mergeDrafts[person.id] = event.currentTarget.value)} /><button class="secondary" disabled={busy} onclick={() => previewMerge([person.id], nameChoices.find((item) => item.label === mergeDrafts[person.id])?.id)}>Preview</button></div></div>
+				<div class="review-card-actions"><button disabled={busy} onclick={() => markPerson(person)}>{person.qualityReviewedAt ? 'Mark unreviewed' : 'Mark reviewed'}</button><button class="danger" disabled={busy} onclick={() => deletePeople([person.id])}>Delete</button></div>
 			</article>{/each}</section>
 			{#if people.length < total}<button class="load-more" disabled={loading || busy} onclick={() => loadUnknown(false)}>Load more unknown people</button>{/if}
 		{:else if queue === 'matches'}
@@ -220,8 +222,26 @@
 </main>
 <style>
 	.review-tabs { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0; }
-	.review-tabs button[aria-pressed='true'] { border-color:var(--accent); color:var(--accent); }
+	.review-tabs button { background:var(--card-bg); border-color:var(--border); color:var(--text); }
+	.review-tabs button[aria-pressed='true'] { background:var(--accent); border-color:var(--accent); color:#fff; }
+	.review-header { flex-wrap:wrap; align-items:center; }
+	.review-header-text { flex:1 1 300px; }
+	.review-header-controls { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+	.review-header-controls select, .review-input-row input { min-height:40px; padding:8px; border:1px solid var(--border); border-radius:6px; background:var(--bg); color:var(--text); }
 	.person-card { display:flex; flex-direction:column; gap:8px; padding:12px; }
-	.person-card img { max-width:100%; max-height:180px; object-fit:contain; }
+	.review-select { display:flex; align-items:center; gap:8px; }
+	.review-photo { position:relative; }
+	.review-photo a { display:block; }
+	.review-photo img { display:block; width:100%; aspect-ratio:1; max-height:220px; object-fit:cover; }
+	.review-favorite { position:absolute; top:8px; right:8px; width:40px; height:40px; padding:0; border:0; border-radius:50%; background:rgba(0,0,0,.72); color:#fff; font-size:18px; }
+	.review-favorite[aria-pressed='true'] { color:var(--favorite-on-dark); }
+	.review-person-name { color:var(--text); font-weight:600; overflow-wrap:anywhere; }
+	.review-face-count { margin:0; color:var(--muted); font-size:12px; }
+	.review-field { display:grid; gap:4px; font-size:12px; color:var(--muted); }
+	.review-input-row { display:flex; gap:6px; align-items:stretch; }
+	.review-input-row input { width:0; flex:1 1 auto; }
+	.review-input-row button { flex:0 0 auto; }
+	.review-card-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:auto; }
+	.review-card-actions button { flex:1 1 auto; }
 	.library-auth-panel form { display:grid; gap:10px; }
 </style>
