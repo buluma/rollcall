@@ -39,6 +39,7 @@
 	function itemHref(item) {
 		if (item.tab === 'people') return '/';
 		if (item.tab === 'photos') return '/library';
+		if (item.tab === 'vault') return '/vault';
 		if (item.tab === 'albums') return '/albums';
 		if (item.tab === 'favorites') return '/favorites';
 		return `/index.html?tab=${item.tab}`;
@@ -49,13 +50,14 @@
 		const pathname = page.url.pathname;
 		if (item.tab === 'people') return pathname === '/' || pathname.startsWith('/person/');
 		if (item.tab === 'photos') return pathname === '/library';
+		if (item.tab === 'vault') return pathname === '/vault';
 		if (item.tab === 'albums') return pathname === '/albums';
 		return item.tab === 'favorites' && pathname === '/favorites';
 	}
 
 	/** @param {{tab: string}} item */
 	function itemRequiresReload(item) {
-		return !['people', 'photos', 'albums', 'favorites'].includes(item.tab);
+		return !['people', 'photos', 'vault', 'albums', 'favorites'].includes(item.tab);
 	}
 
 	onMount(() => {
@@ -112,7 +114,7 @@
 
 	function focusPeopleSearch() {
 		const searchId =
-			page.url.pathname === '/library'
+			['/library', '/vault'].includes(page.url.pathname)
 				? 'photo-search'
 				: page.url.pathname === '/albums'
 					? 'album-search'
@@ -123,7 +125,7 @@
 	}
 
 	let searchTriggerLabel = $derived(
-		page.url.pathname === '/library'
+		['/library', '/vault'].includes(page.url.pathname)
 			? 'Search media…'
 			: page.url.pathname === '/albums'
 				? 'Search albums…'

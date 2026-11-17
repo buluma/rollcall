@@ -1568,6 +1568,10 @@ window.setReviewQueue = (queue) => {
 };
 
 function switchTab(tab) {
+  if (tab === 'vault') {
+    window.location.href = '/vault';
+    return;
+  }
   if (tab === 'favorites') {
     window.location.href = '/favorites';
     return;
@@ -1652,6 +1656,12 @@ function switchTab(tab) {
 (async function init() {
   const params = new URLSearchParams(window.location.search);
   const requestedCollectionId = params.get('collection');
+  if (params.get('tab') === 'vault') {
+    params.delete('tab');
+    const query = params.toString();
+    window.location.replace(`/vault${query ? `?${query}` : ''}`);
+    return;
+  }
   if (params.get('tab') === 'photos' && params.get('addMedia') !== '1') {
     params.delete('tab');
     const query = params.toString();

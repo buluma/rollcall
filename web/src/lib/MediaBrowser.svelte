@@ -1,0 +1,1300 @@
+<script>
+	// @ts-nocheck
+	import { goto } from '$app/navigation';
+	import { onMount, tick } from 'svelte';
+	import {
+		ApiError,
+		getAuthStatus,
+		getStoredToken,
+		passwordLogin,
+		requestJson,
+		setStoredToken
+	} from '#lib/rollcall-api.js';
+
+	let { scope = 'library' } = $props();
+	let isVault = $derived(scope === 'vault');
+
+	const PAGE_SIZE = 60;
+	const BROWSE_CONTEXT_KEY = 'rollcall-browse-context-v1';
+	const DATE_OPTIONS = [
+		{ value: '', label: 'Any date' },
+		{ value: 'today', label: 'Today' },
+		{ value: 'week', label: 'Last 7 days' },
+		{ value: 'month', label: 'Last 30 days' },
+		{ value: 'older', label: 'Older' }
+	];
+	const TYPE_OPTIONS = [
+		{ value: '', label: 'All types' },
+		{ value: 'image', label: 'Photos' },
+		{ value: 'video', label: 'Videos' }
+	];
+	const COVERAGE_OPTIONS = [
+		{ value: '', label: 'All' },
+		{ value: 'faces', label: 'Has faces' },
+		{ value: 'no-faces', label: 'No faces' },
+		{ value: 'unscanned', label: 'Unscanned' }
+	];
+	const DENSITY = {
+		compact: { minWidth: 150, gap: 10, rowHeight: 310 },
+		standard: { minWidth: 200, gap: 14, rowHeight: 405 },
+		comfortable: { minWidth: 260, gap: 18, rowHeight: 510 }
+	};
+
+	let auth = $state({ loading: true, configured: false, authenticated: false, via: null });
+	let authRequired = $state(false);
+	let authPassword = $state('');
+	let authToken = $state('');
+	let authError = $state('');
+	let authSubmitting = $state(false);
+	let pageError = $state('');
+	let toastMessage = $state('');
+	let toastIsError = $state(false);
+	let toastTimer;
+
+	let filters = $state({
+		search: '',
+		tag: null,
+		coverage: null,
+		type: null,
+		date: '',
+		view: 'date',
+		sort: 'date-desc',
+		density: 'standard',
+		vault: 'unvaulted'
+	});
+	let mediaFiles = $state([]);
+	let mediaOffset = $state(0);
+	let mediaTotal = $state(0);
+	let typeCounts = $state({});
+	let mediaTags = $state([]);
+	let tagsExpanded = $state(false);
+	let favoriteUrls = $state([]);
+	let personIdsByName = $state({});
+	let personNamesPromise;
+	let savedCollections = $state([]);
+	let selectedCollectionId = $state('');
+	let requestedCollectionId = '';
+	let selectedUrls = $state([]);
+	let selectMode = $state(false);
+	let filtersPanelOpen = $state(false);
+	let displayPanelOpen = $state(false);
+	let collectionsPanelOpen = $state(false);
+	let loading = $state(false);
+	let loadingMore = $state(false);
+	let mediaRequestId = 0;
+	let searchTimer;
+
+	let vaultConfigured = $state(false);
+	let vaultUnlocked = $state(false);
+	let vaultLocked = $state(false);
+	let vaultPassword = $state('');
+	let vaultError = $state('');
+	let vaultSubmitting = $state(false);
+	let trashOpen = $state(false);
+	let trashItems = $state([]);
+	let trashStatus = $state('');
+	let restoringId = $state('');
+	let trashRequestId = 0;
+	let coverageSummary = $state('');
+
+	let gridElement;
+	let scrollState = $state({ y: 0, height: 900, gridTop: 0 });
+	let columns = $state(3);
+	let rowMeasurements = $state({});
+	let scrollRaf = 0;
+	let gridGap = $derived(DENSITY[filters.density]?.gap || DENSITY.standard.gap);
+	let hasMore = $derived(mediaOffset < mediaTotal);
+	let selectedFiles = $derived(mediaFiles.filter((file) => selectedUrls.includes(file.url)));
+	let selectedHasLibraryFiles = $derived(selectedFiles.some((file) => !file.vaultId));
+	let activeFilters = $derived.by(() => {
+		const result = [];
+		if (filters.search.trim()) result.push(`Search: ${filters.search.trim()}`);
+		if (filters.date) result.push(`Date: ${DATE_OPTIONS.find((item) => item.value === filters.date)?.label || filters.date}`);
+		if (filters.tag) result.push(`Tag: ${filters.tag}`);
+		if (filters.type) result.push(filters.type === 'image' ? 'Photos' : 'Videos');
+		if (filters.coverage) result.push(`Face status: ${filters.coverage}`);
+		return result;
+	});
+	let visibleTags = $derived.by(() => {
+		if (tagsExpanded || mediaTags.length <= 10) return mediaTags;
+		const first = mediaTags.slice(0, 10);
+		if (filters.tag && !first.some((item) => item.tag === filters.tag)) {
+			const selected = mediaTags.find((item) => item.tag === filters.tag);
+			return selected ? [...first, selected] : first;
+		}
+		return first;
+	});
+	let typeSummary = $derived.by(() => {
+		const images = Number.isFinite(typeCounts.image) ? typeCounts.image : 0;
+		const videos = Number.isFinite(typeCounts.video) ? typeCounts.video : 0;
+		return `This view: ${images} ${images === 1 ? 'photo' : 'photos'} · ${videos} ${videos === 1 ? 'video' : 'videos'}`;
+	});
+
+	function buildVirtualRows(files, view, sort, columnCount) {
+		const rows = [];
+		let currentFiles = [];
+		let lastDay = null;
+		const flush = () => {
+			if (!currentFiles.length) return;
+			rows.push({ type: 'cards', key: `cards:${currentFiles[0].url}`, files: currentFiles });
+			currentFiles = [];
+		};
+		for (const file of files) {
+			const timestamp = Number(file.createdAt);
+			const date = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : null;
+			const day = date ? `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}` : null;
+			if (view === 'date' && sort !== 'name' && day !== null && day !== lastDay) {
+				flush();
+				rows.push({
+					type: 'header',
+					key: `date:${day}`,
+					label: date.toLocaleDateString(undefined, {
+						weekday: 'long', month: 'short', day: 'numeric', year: 'numeric'
+					}),
+					month: date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+				});
+			}
+			lastDay = day;
+			currentFiles.push(file);
+			if (currentFiles.length >= columnCount) flush();
+		}
+		flush();
+		return rows;
+	}
+
+	function rowEstimate(row, measured, density) {
+		if (measured[row.key]) return measured[row.key];
+		return row.type === 'header' ? 50 : (DENSITY[density]?.rowHeight || DENSITY.standard.rowHeight);
+	}
+
+	function extent(rows, from, to, measured, density, gap) {
+		let height = 0;
+		for (let index = from; index < to; index++) height += rowEstimate(rows[index], measured, density) + gap;
+		return height;
+	}
+
+	function findVisibleWindow(rows, measured, viewport, density, gap) {
+		if (!rows.length) return { start: 0, end: -1, top: 0, bottom: 0, month: '' };
+		const visibleTop = Math.max(0, viewport.y - viewport.gridTop);
+		const startAt = Math.max(0, visibleTop - viewport.height * 1.25);
+		const endAt = visibleTop + viewport.height * 2.25;
+		let first = 0;
+		let cursor = 0;
+		while (first < rows.length && cursor + rowEstimate(rows[first], measured, density) + gap < startAt) {
+			cursor += rowEstimate(rows[first], measured, density) + gap;
+			first++;
+		}
+		let after = first;
+		let endCursor = cursor;
+		while (after < rows.length && endCursor < endAt) {
+			endCursor += rowEstimate(rows[after], measured, density) + gap;
+			after++;
+		}
+		const start = Math.max(0, first - 4);
+		const end = Math.min(rows.length - 1, Math.max(first, after - 1) + 4);
+		let month = '';
+		let datePosition = 0;
+		const dateThreshold = viewport.y - viewport.gridTop + 80;
+		for (const row of rows) {
+			if (datePosition > dateThreshold) break;
+			if (row.type === 'header') month = row.month;
+			datePosition += rowEstimate(row, measured, density) + gap;
+		}
+		return {
+			start,
+			end,
+			top: extent(rows, 0, start, measured, density, gap),
+			bottom: extent(rows, end + 1, rows.length, measured, density, gap),
+			month
+		};
+	}
+
+	let virtualRows = $derived.by(() => buildVirtualRows(mediaFiles, filters.view, filters.sort, columns));
+	let virtualWindow = $derived.by(() => findVisibleWindow(
+		virtualRows,
+		rowMeasurements,
+		scrollState,
+		filters.density,
+		gridGap
+	));
+	let visibleRows = $derived(virtualRows.slice(virtualWindow.start, virtualWindow.end + 1));
+	let showDateIndicator = $derived(
+		filters.view === 'date' && filters.sort !== 'name' && Boolean(virtualWindow.month)
+	);
+
+	function readBrowseState() {
+		try {
+			const value = JSON.parse(sessionStorage.getItem(BROWSE_CONTEXT_KEY) || '{}');
+			return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+		} catch {
+			return {};
+		}
+	}
+
+	function restoreBrowseState() {
+		const saved = readBrowseState();
+		filters = {
+			search: typeof saved.photoSearchTerm === 'string' ? saved.photoSearchTerm : '',
+			tag: typeof saved.mediaTagFilter === 'string' ? saved.mediaTagFilter : null,
+			coverage: COVERAGE_OPTIONS.some((item) => item.value === saved.mediaCoverageFilter && item.value)
+				? saved.mediaCoverageFilter : null,
+			type: TYPE_OPTIONS.some((item) => item.value === saved.mediaTypeFilter && item.value)
+				? saved.mediaTypeFilter : null,
+			date: DATE_OPTIONS.some((item) => item.value === saved.mediaDateFilter)
+				? saved.mediaDateFilter : '',
+			view: ['date', 'grid'].includes(saved.mediaView) ? saved.mediaView : 'date',
+			sort: ['date-desc', 'date-asc', 'name'].includes(saved.mediaSort) ? saved.mediaSort : 'date-desc',
+			density: ['compact', 'standard', 'comfortable'].includes(saved.mediaDensity) ? saved.mediaDensity : 'standard',
+			vault: isVault ? 'vaulted' : 'unvaulted'
+		};
+		return saved;
+	}
+
+	function saveBrowseState() {
+		const next = {
+			...readBrowseState(),
+			activeTab: isVault ? 'vault' : 'photos',
+			photoSearchTerm: filters.search,
+			mediaTagFilter: filters.tag,
+			mediaCoverageFilter: filters.coverage,
+			mediaVaultFilter: filters.vault,
+			mediaTypeFilter: filters.type,
+			mediaDateFilter: filters.date,
+			mediaView: filters.view,
+			mediaSort: filters.sort,
+			mediaDensity: filters.density,
+			scrollY: window.scrollY || 0
+		};
+		try {
+			sessionStorage.setItem(BROWSE_CONTEXT_KEY, JSON.stringify(next));
+		} catch {
+			// The view still works if session storage is unavailable.
+		}
+	}
+
+	function resetMeasurements() {
+		rowMeasurements = {};
+	}
+
+	function syncViewport() {
+		if (typeof window === 'undefined') return;
+		const width = gridElement?.clientWidth || document.querySelector('.main-content')?.clientWidth || window.innerWidth;
+		const size = DENSITY[filters.density] || DENSITY.standard;
+		const nextColumns = Math.max(1, Math.floor((width + size.gap) / (size.minWidth + size.gap)));
+		if (nextColumns !== columns) {
+			columns = nextColumns;
+			resetMeasurements();
+		}
+		scrollState = {
+			y: window.scrollY || 0,
+			height: window.innerHeight || 900,
+			gridTop: gridElement ? gridElement.getBoundingClientRect().top + window.scrollY : 0
+		};
+	}
+
+	function scheduleViewportSync() {
+		requestAnimationFrame(syncViewport);
+	}
+
+	function observeGrid(node) {
+		gridElement = node;
+		const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncViewport);
+		observer?.observe(node);
+		syncViewport();
+		return {
+			destroy() {
+				observer?.disconnect();
+				if (gridElement === node) gridElement = null;
+			}
+		};
+	}
+
+	function measureRow(node, key) {
+		if (typeof ResizeObserver === 'undefined') return;
+		let rowKey = key;
+		const measure = () => {
+			const height = Math.ceil(node.getBoundingClientRect().height);
+			if (!height || Math.abs((rowMeasurements[rowKey] || 0) - height) < 2) return;
+			rowMeasurements = { ...rowMeasurements, [rowKey]: height };
+		};
+		const observer = new ResizeObserver(measure);
+		observer.observe(node);
+		measure();
+		return {
+			update(nextKey) {
+				rowKey = nextKey;
+				measure();
+			},
+			destroy() {
+				observer.disconnect();
+			}
+		};
+	}
+
+	function previewVideo(video) {
+		let hoverToken = 0;
+		const onEnter = () => {
+			if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+			const token = ++hoverToken;
+			video.muted = true;
+			video.play().then(() => {
+				if (token !== hoverToken) video.pause();
+			}).catch(() => {});
+		};
+		const onLeave = () => {
+			hoverToken++;
+			video.pause();
+			video.currentTime = 0;
+			video.muted = true;
+		};
+		video.addEventListener('mouseenter', onEnter);
+		video.addEventListener('mouseleave', onLeave);
+		return {
+			destroy() {
+				video.removeEventListener('mouseenter', onEnter);
+				video.removeEventListener('mouseleave', onLeave);
+			}
+		};
+	}
+
+	function observeLoadMore(node) {
+		if (typeof IntersectionObserver === 'undefined') return;
+		const observer = new IntersectionObserver(([entry]) => {
+			if (entry.isIntersecting && hasMore && !loading && !loadingMore && !vaultLocked) {
+				void loadMedia(false);
+			}
+		}, { rootMargin: '400px' });
+		observer.observe(node);
+		return { destroy: () => observer.disconnect() };
+	}
+
+	function handleApiError(error) {
+		if (error instanceof ApiError && error.status === 401) {
+			authRequired = true;
+			pageError = '';
+			return;
+		}
+		pageError = error?.message || 'Rollcall could not complete the request.';
+	}
+
+	function notify(message, isError = false) {
+		clearTimeout(toastTimer);
+		toastMessage = message;
+		toastIsError = isError;
+		toastTimer = setTimeout(() => (toastMessage = ''), 3600);
+	}
+
+	function formatDate(value) {
+		const timestamp = Number(value);
+		if (!Number.isFinite(timestamp) || timestamp <= 0) return 'Undated';
+		return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(timestamp * 1000));
+	}
+
+	function formatCount(value) {
+		if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+		if (value < 1000) return String(value);
+		if (value < 1_000_000) return `${(value / 1000).toFixed(value < 10_000 ? 1 : 0)}K`;
+		return `${(value / 1_000_000).toFixed(value < 10_000_000 ? 1 : 0)}M`;
+	}
+
+	function filename(url) {
+		try {
+			return decodeURIComponent(url.split('/').pop() || url);
+		} catch {
+			return url.split('/').pop() || url;
+		}
+	}
+
+	function thumbnailUrl(url) {
+		return url.replace(/^\/media-files\//, '/api/media/thumb/');
+	}
+
+	function fileHashtags(description = '') {
+		return [...new Set(description.match(/#[\p{L}\p{N}_]+/gu) || [])];
+	}
+
+	function plainCaption(description = '') {
+		return description.replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s+/g, ' ').trim();
+	}
+
+	function authorHref(handle) {
+		const personId = personIdsByName[handle.toLowerCase()];
+		return personId
+			? `/person/${encodeURIComponent(personId)}`
+			: `https://www.tiktok.com/${handle.startsWith('@') ? handle : `@${handle}`}`;
+	}
+
+	function rowStyle() {
+		return `--library-columns:${columns};--library-gap:${gridGap}px`;
+	}
+
+	async function loadMediaTags() {
+		try {
+			const result = await requestJson('/api/media/tags');
+			mediaTags = result.tags || [];
+		} catch (error) {
+			mediaTags = [];
+			if (error instanceof ApiError && error.status === 401) handleApiError(error);
+		}
+	}
+
+	function loadPersonNames() {
+		if (!personNamesPromise) {
+			personNamesPromise = requestJson('/api/media/persons-names')
+				.then((result) => {
+					const next = {};
+					for (const person of result.persons || []) {
+						if (person.name && person.id) next[person.name.toLowerCase()] = person.id;
+					}
+					personIdsByName = next;
+					return next;
+				})
+				.catch((error) => {
+					if (error instanceof ApiError && error.status === 401) handleApiError(error);
+					return {};
+				});
+		}
+		return personNamesPromise;
+	}
+
+	async function refreshVaultStatus() {
+		try {
+			const status = await requestJson('/api/vault/status');
+			vaultConfigured = Boolean(status.configured);
+			vaultUnlocked = Boolean(status.unlocked);
+		} catch (error) {
+			vaultConfigured = true;
+			vaultUnlocked = false;
+			if (error instanceof ApiError && error.status === 401) handleApiError(error);
+			else pageError = error?.message || 'Could not check Vault status.';
+		}
+	}
+
+	async function loadMedia(reset = true) {
+		const requestId = ++mediaRequestId;
+		const offset = reset ? 0 : mediaOffset;
+		pageError = '';
+		if (reset) {
+			loading = true;
+			selectedUrls = [];
+			resetMeasurements();
+		} else {
+			loadingMore = true;
+		}
+		try {
+			if (filters.vault === 'vaulted') {
+				await refreshVaultStatus();
+				if (requestId !== mediaRequestId) return;
+				if (vaultConfigured && !vaultUnlocked) {
+					vaultLocked = true;
+					mediaFiles = [];
+					mediaOffset = 0;
+					mediaTotal = 0;
+					typeCounts = {};
+					return;
+				}
+			} else {
+				vaultConfigured = false;
+				vaultUnlocked = false;
+			}
+			vaultLocked = false;
+			const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+			if (filters.search.trim()) params.set('search', filters.search.trim());
+			if (filters.tag) params.set('tag', filters.tag);
+			if (filters.coverage) params.set('coverage', filters.coverage);
+			if (filters.vault) params.set('vault', filters.vault);
+			if (filters.type) params.set('type', filters.type);
+			if (filters.sort !== 'date-desc') params.set('sort', filters.sort);
+			if (filters.date) {
+				params.set('date', filters.date);
+				if (filters.date === 'today') params.set('dateOffset', String(new Date().getTimezoneOffset()));
+			}
+			const result = await requestJson(`/api/media/media-list?${params}`);
+			if (requestId !== mediaRequestId) return;
+			const pageFiles = result.files || [];
+			mediaFiles = reset ? pageFiles : [...mediaFiles, ...pageFiles];
+			if (pageFiles.some((file) => file.author?.handle)) void loadPersonNames();
+			mediaOffset = offset + pageFiles.length;
+			mediaTotal = typeof result.total === 'number' ? result.total : mediaFiles.length;
+			typeCounts = result.typeCounts || {};
+			if (reset) await loadMediaTags();
+			await tick();
+			syncViewport();
+		} catch (error) {
+			if (requestId !== mediaRequestId) return;
+			if (reset) {
+				mediaFiles = [];
+				mediaOffset = 0;
+				mediaTotal = 0;
+				typeCounts = {};
+			}
+			handleApiError(error);
+		} finally {
+			if (requestId === mediaRequestId) {
+				loading = false;
+				loadingMore = false;
+			}
+		}
+	}
+
+	async function loadFavorites() {
+		try {
+			const result = await requestJson('/api/media/favorites');
+			favoriteUrls = result.favorites || [];
+		} catch (error) {
+			favoriteUrls = [];
+			if (error instanceof ApiError && error.status === 401) handleApiError(error);
+		}
+	}
+
+	async function loadSavedCollections() {
+		try {
+			const result = await requestJson('/api/media/collections');
+			savedCollections = result.collections || [];
+		} catch (error) {
+			savedCollections = [];
+			if (error instanceof ApiError && error.status === 401) handleApiError(error);
+		}
+	}
+
+	async function loadCoverageSummary() {
+		try {
+			const [coverage, totals] = await Promise.all([
+				requestJson('/api/media/face-coverage'),
+				requestJson('/api/media/media-list?limit=1&offset=0')
+			]);
+			const indexed = (coverage.indexed || []).length;
+			const detected = (coverage.detected || []).length;
+			const total = Number.isFinite(totals.total) ? totals.total : null;
+			const parts = [
+				total === null ? `${indexed} indexed` : `${total} total`,
+				`${detected} with faces`,
+				`${Math.max(0, indexed - detected)} without faces`
+			];
+			if (total !== null) parts.push(`${Math.max(0, total - indexed)} unscanned`);
+			coverageSummary = `All media: ${parts.join(' · ')}`;
+		} catch (error) {
+			coverageSummary = '';
+			if (error instanceof ApiError && error.status === 401) handleApiError(error);
+		}
+	}
+
+	async function loadInitialData(collectionId = '') {
+		if (!collectionId) {
+			await Promise.all([loadMedia(true), loadFavorites(), loadSavedCollections(), loadCoverageSummary()]);
+			return;
+		}
+		await Promise.all([loadFavorites(), loadSavedCollections(), loadCoverageSummary()]);
+		selectedCollectionId = collectionId;
+		if (!applyCollection(false)) selectedCollectionId = '';
+		await loadMedia(true);
+	}
+
+	async function initialize(restoreScrollY, collectionId = '') {
+		const token = getStoredToken();
+		if (token) setStoredToken(token);
+		try {
+			const status = await getAuthStatus();
+			auth = { loading: false, ...status };
+			authRequired = Boolean(status.configured && !status.authenticated);
+			if (authRequired) return;
+			await loadInitialData(collectionId);
+			await tick();
+			syncViewport();
+			if (restoreScrollY > 0) window.scrollTo(0, restoreScrollY);
+		} catch (error) {
+			auth = { loading: false, configured: false, authenticated: false, via: null };
+			authRequired = true;
+			authError = error?.message || 'Could not connect to Rollcall.';
+		}
+	}
+
+	async function submitLogin(event) {
+		event.preventDefault();
+		authSubmitting = true;
+		authError = '';
+		try {
+			if (auth.configured) await passwordLogin(authPassword);
+			else setStoredToken(authToken.trim());
+			const status = await getAuthStatus();
+			auth = { loading: false, ...status };
+			authRequired = Boolean(status.configured && !status.authenticated);
+			if (authRequired) {
+				authError = 'Sign-in was not accepted.';
+				return;
+			}
+			authPassword = '';
+			authToken = '';
+			await loadInitialData(requestedCollectionId);
+		} catch (error) {
+			authError = error?.message || 'Sign-in failed.';
+		} finally {
+			authSubmitting = false;
+		}
+	}
+
+	function scheduleSearch(event) {
+		filters.search = event.currentTarget.value;
+		saveBrowseState();
+		clearTimeout(searchTimer);
+		searchTimer = setTimeout(() => void loadMedia(true), 300);
+	}
+
+	function changeFilter(key, value) {
+		filters[key] = value || null;
+		if (key === 'date') filters.date = value;
+		selectedCollectionId = '';
+		saveBrowseState();
+		void loadMedia(true);
+	}
+
+	function changeDisplay(key, value) {
+		filters[key] = value;
+		selectedCollectionId = '';
+		resetMeasurements();
+		saveBrowseState();
+		void tick().then(syncViewport);
+		if (key === 'sort') void loadMedia(true);
+	}
+
+	function setTagFilter(tag) {
+		filters.tag = filters.tag === tag ? null : tag;
+		selectedCollectionId = '';
+		saveBrowseState();
+		void loadMedia(true);
+	}
+
+	function clearFilters() {
+		clearTimeout(searchTimer);
+		filters = { ...filters, search: '', tag: null, coverage: null, type: null, date: '' };
+		selectedCollectionId = '';
+		saveBrowseState();
+		void loadMedia(true);
+		document.getElementById('photo-search')?.focus();
+	}
+
+	function collectionFilters() {
+		return {
+			search: filters.search.trim(),
+			tag: filters.tag,
+			coverage: filters.coverage,
+			vault: filters.vault,
+			type: filters.type,
+			sort: filters.sort,
+			date: filters.date
+		};
+	}
+
+	async function saveCollection() {
+		const name = window.prompt('Name this collection');
+		if (name === null) return;
+		try {
+			const result = await requestJson('/api/media/collections', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ name, filters: collectionFilters() })
+			});
+			savedCollections = [...savedCollections, result.collection];
+			selectedCollectionId = result.collection.id;
+			notify('Collection saved.');
+		} catch (error) {
+			handleApiError(error);
+		}
+	}
+
+	async function deleteCollection() {
+		const id = selectedCollectionId;
+		if (!id || !window.confirm('Delete this saved collection?')) return;
+		try {
+			await requestJson(`/api/media/collections/${encodeURIComponent(id)}`, { method: 'DELETE' });
+			savedCollections = savedCollections.filter((item) => item.id !== id);
+			selectedCollectionId = '';
+			notify('Collection deleted.');
+		} catch (error) {
+			handleApiError(error);
+		}
+	}
+
+	function applyCollection(refresh = true) {
+		const collection = savedCollections.find((item) => item.id === selectedCollectionId);
+		if (!collection) return false;
+		const saved = collection.filters || {};
+		const targetScope = saved.vault === 'vaulted' ? 'vault' : 'library';
+		if (targetScope !== scope) {
+			void goto(`/${targetScope}?collection=${encodeURIComponent(collection.id)}`);
+			return true;
+		}
+		filters = {
+			...filters,
+			search: saved.search || '',
+			tag: typeof saved.tag === 'string' ? saved.tag : null,
+			coverage: COVERAGE_OPTIONS.some((item) => item.value === saved.coverage && item.value) ? saved.coverage : null,
+			vault: ['vaulted', 'unvaulted'].includes(saved.vault) ? saved.vault : 'unvaulted',
+			type: TYPE_OPTIONS.some((item) => item.value === saved.type && item.value) ? saved.type : null,
+			sort: ['date-desc', 'date-asc', 'name'].includes(saved.sort) ? saved.sort : 'date-desc',
+			date: DATE_OPTIONS.some((item) => item.value === saved.date) ? saved.date : ''
+		};
+		resetMeasurements();
+		saveBrowseState();
+		if (refresh) void loadMedia(true);
+		return true;
+	}
+
+	function setSelectMode(value) {
+		selectMode = value;
+		if (!value) selectedUrls = [];
+	}
+
+	function toggleSelected(url) {
+		selectedUrls = selectedUrls.includes(url)
+			? selectedUrls.filter((item) => item !== url)
+			: [...selectedUrls, url];
+	}
+
+	async function toggleFavorite(url) {
+		try {
+			const result = await requestJson('/api/media/favorites', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ url })
+			});
+			favoriteUrls = result.favorited
+				? [...new Set([...favoriteUrls, url])]
+				: favoriteUrls.filter((item) => item !== url);
+			return true;
+		} catch (error) {
+			handleApiError(error);
+			notify(`Favorite toggle failed: ${error.message}`, true);
+			return false;
+		}
+	}
+
+	async function bulkFavorite() {
+		const urls = selectedUrls.filter((url) => !favoriteUrls.includes(url));
+		const results = await Promise.all(urls.map((url) => toggleFavorite(url)));
+		const failed = results.filter((result) => !result).length;
+		setSelectMode(false);
+		if (failed) notify(`${failed} file(s) could not be favorited.`, true);
+	}
+
+	async function bulkAdopt() {
+		const urls = selectedFiles.filter((file) => !file.vaultId).map((file) => file.url);
+		if (!urls.length) return;
+		try {
+			const result = await requestJson('/api/media/vault/adopt', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ urls })
+			});
+			setSelectMode(false);
+			await loadMedia(true);
+			const adopted = result.adopted?.length || 0;
+			const duplicates = result.duplicates?.length || 0;
+			notify(`Added ${adopted} file${adopted === 1 ? '' : 's'} to the Vault${duplicates ? `; skipped ${duplicates} duplicate${duplicates === 1 ? '' : 's'}` : ''}.`);
+		} catch (error) {
+			handleApiError(error);
+			notify(`Could not add media to the Vault: ${error.message}`, true);
+		}
+	}
+
+	async function bulkDelete() {
+		const urls = [...selectedUrls];
+		if (!urls.length || !window.confirm(`Delete ${urls.length} file${urls.length === 1 ? '' : 's'}? This removes them from disk and cannot be undone.`)) return;
+		try {
+			const result = await requestJson('/api/media/batch', {
+				method: 'DELETE',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ urls })
+			});
+			const byUrl = new Map((result.results || []).map((item) => [item.url, item]));
+			const failed = Array.isArray(result.results)
+				? urls.filter((url) => !byUrl.get(url)?.ok)
+				: result.deleted === urls.length ? [] : urls;
+			await Promise.all([loadCoverageSummary(), loadFavorites(), loadMedia(true)]);
+			selectedUrls = failed.filter((url) => mediaFiles.some((file) => file.url === url));
+			selectMode = selectedUrls.length > 0;
+			if (selectedUrls.length) notify(`${selectedUrls.length} file(s) could not be deleted and remain selected.`, true);
+		} catch (error) {
+			handleApiError(error);
+			notify(`Bulk delete failed: ${error.message}`, true);
+		}
+	}
+
+	async function deleteMediaFile(url) {
+		const label = filename(url);
+		if (!window.confirm(`Delete "${label}"? This removes the file from disk and cannot be undone.`)) return false;
+		try {
+			await requestJson('/api/media/media', {
+				method: 'DELETE',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ url })
+			});
+			selectedUrls = selectedUrls.filter((item) => item !== url);
+			await Promise.all([loadCoverageSummary(), loadFavorites(), loadMedia(true)]);
+			return true;
+		} catch (error) {
+			handleApiError(error);
+			notify(`Delete failed: ${error.message}`, true);
+			return false;
+		}
+	}
+
+	async function ensureMediaHelpers() {
+		if (!window.__rollcallDetailHelpers) {
+			window.__rollcallDetailHelpers = (async () => {
+				for (const src of ['/common.js', '/lightbox.js']) {
+					await new Promise((resolve, reject) => {
+						const script = document.createElement('script');
+						script.src = src;
+						script.onload = resolve;
+						script.onerror = () => reject(new Error(`Could not load ${src}`));
+						document.body.appendChild(script);
+					});
+				}
+			})();
+		}
+		await window.__rollcallDetailHelpers;
+	}
+
+	async function openMedia(file) {
+		if (file.vaultLocked) {
+			notify('Vault locked. Unlock it from a Vault collection before opening this media.');
+			return;
+		}
+		try {
+			await ensureMediaHelpers();
+			const index = mediaFiles.findIndex((item) => item.url === file.url);
+			window.openLightbox([...mediaFiles], Math.max(0, index), {
+				favorite: {
+					isFavorite: (url) => favoriteUrls.includes(url),
+					onToggleFavorite: toggleFavorite
+				},
+				delete: { onDelete: deleteMediaFile }
+			});
+		} catch (error) {
+			notify(`Media viewer could not load: ${error.message}`, true);
+		}
+	}
+
+	function cookieValue(name) {
+		const prefix = `${name}=`;
+		const part = document.cookie.split(';').map((item) => item.trim()).find((item) => item.startsWith(prefix));
+		if (!part) return '';
+		try {
+			return decodeURIComponent(part.slice(prefix.length));
+		} catch {
+			return '';
+		}
+	}
+
+	async function unlockVault(event) {
+		event.preventDefault();
+		vaultSubmitting = true;
+		vaultError = '';
+		const headers = { 'Content-Type': 'application/json' };
+		const token = getStoredToken();
+		if (token) headers['X-Indexer-Token'] = token;
+		const csrf = cookieValue('rollcall_csrf');
+		if (csrf) headers['X-Rollcall-CSRF'] = csrf;
+		try {
+			const response = await fetch('/api/vault/unlock', {
+				method: 'POST',
+				headers,
+				body: JSON.stringify({ password: vaultPassword }),
+				credentials: 'same-origin'
+			});
+			const result = await response.json().catch(() => ({}));
+			if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+			vaultPassword = '';
+			vaultUnlocked = true;
+			await loadMedia(true);
+		} catch (error) {
+			vaultError = error?.message || 'Unlock failed.';
+		} finally {
+			vaultSubmitting = false;
+		}
+	}
+
+	async function lockVault() {
+		try {
+			await requestJson('/api/vault/lock', { method: 'POST' });
+			window.dispatchEvent(new Event('rollcall-vault-locked'));
+		} catch (error) {
+			handleApiError(error);
+			notify(`Could not lock the Vault: ${error.message}`, true);
+		}
+	}
+
+	function handleVaultLocked() {
+		if (filters.vault !== 'vaulted') return;
+		mediaRequestId++;
+		loading = false;
+		loadingMore = false;
+		vaultUnlocked = false;
+		vaultLocked = true;
+		mediaFiles = [];
+		mediaOffset = 0;
+		mediaTotal = 0;
+		typeCounts = {};
+		trashOpen = false;
+		trashItems = [];
+		trashStatus = '';
+		trashRequestId++;
+	}
+
+	async function toggleVaultTrash() {
+		trashOpen = !trashOpen;
+		const requestId = ++trashRequestId;
+		if (!trashOpen) return;
+		trashStatus = 'Loading deleted items…';
+		try {
+			const result = await requestJson('/api/media/vault/items?deleted=true');
+			if (requestId !== trashRequestId) return;
+			trashItems = result.items || [];
+			trashStatus = trashItems.length ? '' : 'No recently deleted uploads.';
+		} catch (error) {
+			if (requestId !== trashRequestId) return;
+			trashItems = [];
+			trashStatus = `Could not load deleted items: ${error.message}`;
+			handleApiError(error);
+		}
+	}
+
+	async function restoreVaultItem(id) {
+		restoringId = id;
+		try {
+			await requestJson(`/api/media/vault/items/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+			await loadMedia(true);
+			trashItems = trashItems.filter((item) => item.id !== id);
+			trashStatus = 'Item restored and queued for indexing.';
+		} catch (error) {
+			trashStatus = `Could not restore item: ${error.message}`;
+			handleApiError(error);
+		} finally {
+			restoringId = '';
+		}
+	}
+
+	onMount(() => {
+		const saved = restoreBrowseState();
+		const params = new URLSearchParams(window.location.search);
+		requestedCollectionId = params.get('collection') || '';
+		const requestedTag = params.get('tag');
+		if (requestedTag) filters = { ...filters, tag: requestedTag };
+		const restoreScrollY = !requestedCollectionId && saved.activeTab === (isVault ? 'vault' : 'photos') && Number.isFinite(saved.scrollY) ? saved.scrollY : 0;
+		const onScroll = () => {
+			if (scrollRaf) return;
+			scrollRaf = requestAnimationFrame(() => {
+				scrollRaf = 0;
+				scrollState = { ...scrollState, y: window.scrollY || 0 };
+			});
+		};
+		const onResize = () => syncViewport();
+		window.addEventListener('scroll', onScroll, { passive: true });
+		window.addEventListener('resize', onResize);
+		window.addEventListener('rollcall-vault-locked', handleVaultLocked);
+		void initialize(restoreScrollY, requestedCollectionId);
+		return () => {
+			mediaRequestId++;
+			trashRequestId++;
+			clearTimeout(searchTimer);
+			clearTimeout(toastTimer);
+			if (scrollRaf) cancelAnimationFrame(scrollRaf);
+			window.removeEventListener('scroll', onScroll);
+			window.removeEventListener('resize', onResize);
+			window.removeEventListener('rollcall-vault-locked', handleVaultLocked);
+			saveBrowseState();
+		};
+	});
+</script>
+
+<svelte:head>
+	<title>{isVault ? 'Vault' : 'Library'} · Rollcall</title>
+	<meta name="description" content={isVault ? 'Browse your Rollcall Vault.' : 'Browse photos and videos in your Rollcall media library.'} />
+</svelte:head>
+
+<main class="library-page">
+	{#if auth.loading}
+		<p class="empty-state" role="status">Connecting to Rollcall…</p>
+	{:else if authRequired}
+		<section class="auth-panel library-auth-panel" aria-labelledby="library-auth-title">
+			<h1 id="library-auth-title">Sign in to view your {isVault ? 'Vault' : 'Library'}</h1>
+			<p>Use your Rollcall credentials to browse photos and videos.</p>
+			<form onsubmit={submitLogin}>
+				{#if auth.configured}
+					<label for="library-auth-password">App password</label>
+					<input id="library-auth-password" type="password" autocomplete="current-password" bind:value={authPassword} required />
+				{:else}
+					<label for="library-auth-token">API token</label>
+					<input id="library-auth-token" type="password" autocomplete="current-password" bind:value={authToken} required />
+				{/if}
+				{#if authError}<p class="auth-error" role="alert">{authError}</p>{/if}
+				<button class="primary-action" type="submit" disabled={authSubmitting}>{authSubmitting ? 'Signing in…' : 'Sign in'}</button>
+			</form>
+		</section>
+	{:else}
+		<header class="workspace-heading">
+			<h1 id="library-heading">{filters.vault === 'vaulted' ? 'Vault' : 'Library'}</h1>
+			<span id="media-scope-label" class="sr-only">{filters.vault === 'vaulted' ? 'Vault · Vaulted' : 'Library · Unvaulted'}</span>
+			<p>{filters.vault === 'vaulted' ? 'Media you have moved out of your main library.' : 'Your photos and videos, organized around the people in them.'}</p>
+		</header>
+
+		<div class="tab-toolbar library-primary-toolbar">
+			<input
+				id="photo-search"
+				type="search"
+				class="search-input"
+				placeholder="Search media…"
+				aria-label="Search media"
+				value={filters.search}
+				oninput={scheduleSearch}
+			/>
+			<div class="tab-toolbar-right">
+				{#if filters.vault === 'vaulted' && vaultUnlocked}<button id="vault-lock-btn" type="button" onclick={lockVault}>Lock Vault</button>{/if}
+				<button id="media-select-toggle" class:active={selectMode} class="select-toggle" type="button" aria-pressed={selectMode} onclick={() => setSelectMode(!selectMode)}>{selectMode ? 'Cancel' : 'Select'}</button>
+			</div>
+		</div>
+
+		<div class="library-options">
+			<details class="control-panel" bind:open={filtersPanelOpen} ontoggle={scheduleViewportSync}>
+				<summary aria-controls="library-panel-0">Filters {#if activeFilters.length}<span>({activeFilters.length})</span>{/if}</summary>
+			</details>
+			<details class="control-panel" bind:open={displayPanelOpen} ontoggle={scheduleViewportSync}>
+				<summary aria-controls="library-panel-1">Display</summary>
+			</details>
+			<details class="control-panel" bind:open={collectionsPanelOpen} ontoggle={scheduleViewportSync}>
+				<summary aria-controls="library-panel-2">Collections</summary>
+			</details>
+			<div class="control-panel-content" id="library-panel-0" hidden={!filtersPanelOpen}>
+				<label class="sr-only" for="media-date-filter">Filter media by date</label>
+				<select id="media-date-filter" aria-label="Filter media by date" value={filters.date} onchange={(event) => changeFilter('date', event.currentTarget.value)}>
+					{#each DATE_OPTIONS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
+				</select>
+				<div id="media-type-filter" class="tag-list-bar" aria-label="Filter by media type">
+					{#each TYPE_OPTIONS as option (option.value)}<button class="tag-chip" class:active={filters.type === (option.value || null)} type="button" aria-pressed={filters.type === (option.value || null)} onclick={() => changeFilter('type', option.value)}>{option.label}</button>{/each}
+				</div>
+				<div id="media-coverage-filter" class="tag-list-bar" aria-label="Filter by face coverage">
+					{#each COVERAGE_OPTIONS as option (option.value)}<button class="tag-chip" class:active={filters.coverage === (option.value || null)} type="button" aria-pressed={filters.coverage === (option.value || null)} onclick={() => changeFilter('coverage', option.value)}>{option.label}</button>{/each}
+				</div>
+				{#if mediaTags.length}
+					<div id="media-tag-list" class="tag-list-bar">
+						{#each visibleTags as item (item.tag)}<button class="tag-chip" class:active={filters.tag === item.tag} type="button" title={`${item.tag} (${item.count})`} onclick={() => setTagFilter(item.tag)}>{item.tag} ({item.count})</button>{/each}
+						{#if mediaTags.length > 10}<button class="tag-list-toggle" type="button" aria-expanded={tagsExpanded} onclick={() => { tagsExpanded = !tagsExpanded; void tick().then(syncViewport); }}>{tagsExpanded ? 'Show fewer tags' : `Show all ${mediaTags.length} tags`}</button>{/if}
+					</div>
+				{/if}
+			</div>
+			<div class="control-panel-content" id="library-panel-1" hidden={!displayPanelOpen}>
+				<label class="sr-only" for="media-view">Library media layout</label>
+				<select id="media-view" aria-label="Library media layout" value={filters.view} onchange={(event) => changeDisplay('view', event.currentTarget.value)}>
+					<option value="date">Date</option><option value="grid">Grid</option>
+				</select>
+				<label class="sr-only" for="media-sort">Sort library media</label>
+				<select id="media-sort" aria-label="Sort library media" value={filters.sort} onchange={(event) => changeDisplay('sort', event.currentTarget.value)}>
+					<option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="name">Filename A–Z</option>
+				</select>
+				<label class="sr-only" for="media-density">Library grid density</label>
+				<select id="media-density" aria-label="Library grid density" value={filters.density} onchange={(event) => changeDisplay('density', event.currentTarget.value)}>
+					<option value="compact">Compact</option><option value="standard">Standard</option><option value="comfortable">Comfortable</option>
+				</select>
+			</div>
+			<div class="control-panel-content" id="library-panel-2" hidden={!collectionsPanelOpen}>
+				<a id="fav-pill" class="favorite-pill" href="/favorites">★ Favorites</a>
+				<label class="sr-only" for="saved-collection">Open a saved collection</label>
+				<select id="saved-collection" aria-label="Open a saved collection" bind:value={selectedCollectionId} onchange={applyCollection}>
+					<option value="">Saved collections</option>
+					{#each savedCollections as collection (collection.id)}<option value={collection.id}>{collection.name}</option>{/each}
+				</select>
+				<button id="save-collection-btn" type="button" title="Save the current Library filters" onclick={saveCollection}>Save collection</button>
+				{#if selectedCollectionId}<button id="delete-collection-btn" type="button" onclick={deleteCollection}>Delete collection</button>{/if}
+			</div>
+		</div>
+
+		<div class="active-filter-summary">
+			<span id="library-active-filters" role="status">{activeFilters.join(' · ')}</span>
+			{#if activeFilters.length}<button id="library-clear-filters" type="button" onclick={clearFilters}>Clear filters</button>{/if}
+		</div>
+		{#if showDateIndicator}<div id="media-date-indicator" class="date-sticky-indicator" aria-hidden="true">{virtualWindow.month}</div>{/if}
+		{#if coverageSummary}<section class="toolbar"><span id="coverage" class="coverage">{coverageSummary}</span></section>{/if}
+		<p id="media-type-summary" class="vault-summary" aria-live="polite">{typeSummary}</p>
+
+		{#if filters.tag}
+			<div id="media-tag-filter" class="tag-filter-bar"><span>Filtering by {filters.tag}</span><button type="button" onclick={() => setTagFilter(filters.tag)}>Clear</button></div>
+		{/if}
+		{#if selectMode && selectedUrls.length}
+			<div id="media-bulk-bar" class="bulk-bar">
+				<span id="media-bulk-count">{selectedUrls.length} selected</span>
+				<button id="media-bulk-favorite" type="button" onclick={bulkFavorite}>★ Favorite</button>
+				{#if selectedHasLibraryFiles}<button id="media-bulk-vault" type="button" onclick={bulkAdopt}>Add to Vault</button>{/if}
+				<button id="media-bulk-delete" type="button" class="danger" onclick={bulkDelete}>Delete</button>
+			</div>
+		{/if}
+
+		{#if vaultLocked}
+			<div id="vault-lock-screen" class="app-dialog" role="dialog" aria-modal="true" aria-labelledby="vault-lock-title">
+				<div class="app-dialog-box vault-lock-box">
+					<div class="app-dialog-header"><div><h2 id="vault-lock-title">Vault locked</h2><p>Enter the Vault password to view this collection.</p></div></div>
+					<form id="vault-unlock-form" onsubmit={unlockVault}>
+						<label for="vault-unlock-password">Vault password</label>
+						<input id="vault-unlock-password" type="password" autocomplete="current-password" bind:value={vaultPassword} required />
+						{#if vaultError}<span id="vault-unlock-status" class="download-status" role="alert">{vaultError}</span>{/if}
+						<div class="auth-dialog-actions"><button class="primary-action" type="submit" disabled={vaultSubmitting}>{vaultSubmitting ? 'Unlocking…' : 'Unlock'}</button></div>
+					</form>
+				</div>
+			</div>
+		{:else if loading && !mediaFiles.length}
+			<section class="media-grid" aria-label="Loading Library media" aria-busy="true">
+				{#each Array.from({ length: 8 }) as _, index (index)}<div class="media-card skeleton-card" aria-hidden="true"><div class="skeleton-block skeleton-thumb"></div><div class="skeleton-block skeleton-line"></div></div>{/each}
+			</section>
+		{:else if !mediaFiles.length}
+			<p id="media-empty-state" class="empty-state" role="status">{activeFilters.length ? 'No matching media. Clear filters or try another search.' : filters.vault === 'vaulted' ? 'Your Vault is empty. Select media in Library and choose Add to Vault.' : 'Your library is empty. Use Add media to upload photos or videos.'}</p>
+		{:else}
+			<section
+				id="media-grid"
+				class="media-grid library-virtual-grid"
+				data-density={filters.density}
+				aria-label="Library media"
+				aria-busy={loading || loadingMore}
+				style={`--library-gap:${gridGap}px`}
+				use:observeGrid
+			>
+				{#if virtualWindow.top > 0}<div class="media-grid-spacer" style={`height:${virtualWindow.top}px`} aria-hidden="true"></div>{/if}
+				{#each visibleRows as row (row.key)}
+					{#if row.type === 'header'}
+						<div class="media-date-header library-virtual-item" use:measureRow={row.key}>{row.label}</div>
+					{:else}
+						<div class="library-media-row library-virtual-item" style={rowStyle()} use:measureRow={row.key}>
+							{#each row.files as file (file.url)}
+								<article class="media-card" class:selected={selectedUrls.includes(file.url)} data-url={file.url}>
+									<div class="media-thumb-wrap">
+										{#if selectMode}<input class="media-select-checkbox" type="checkbox" checked={selectedUrls.includes(file.url)} aria-label={`Select ${filename(file.url)}`} onchange={() => toggleSelected(file.url)} />{/if}
+										<div class="media-thumb" class:is-video={file.type === 'video'} class:is-vault-locked={file.vaultLocked} role="button" tabindex="0" aria-label={selectMode ? `Select ${filename(file.url)}` : file.vaultLocked ? `Vault locked. Unlock the Vault to view ${filename(file.url)}` : `Open ${file.type} ${filename(file.url)}`} onclick={() => selectMode ? toggleSelected(file.url) : void openMedia(file)} onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectMode ? toggleSelected(file.url) : void openMedia(file); } }}>
+											{#if file.vaultLocked}<span class="media-locked-message">Vault locked</span>
+												{:else if file.type === 'video'}<video src={file.url} poster={thumbnailUrl(file.url)} preload="metadata" muted playsinline use:previewVideo></video>
+											{:else}<img src={thumbnailUrl(file.url)} alt={filename(file.url)} loading="lazy" />{/if}
+										</div>
+									</div>
+									<div class="media-card-actions">
+										<button class="fav-btn" type="button" disabled={file.vaultLocked} aria-label={favoriteUrls.includes(file.url) ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={favoriteUrls.includes(file.url)} onclick={() => void toggleFavorite(file.url)}>{favoriteUrls.includes(file.url) ? '★' : '☆'}</button>
+									</div>
+									<div class="media-card-meta">
+										<span>{file.type === 'video' ? 'Video' : 'Photo'} · {formatDate(file.createdAt)}</span>
+										{#if file.author || file.stats || file.description}
+											<details class="person-card-details"><summary>Details &amp; tags</summary>
+												{#if file.author}<div class="media-author">{#if file.author.avatarUrl}<img class="media-author-avatar" src={file.author.avatarUrl} alt="" loading="lazy" />{/if}{#if file.author.handle}<a href={authorHref(file.author.handle)} target="_blank" rel="noopener noreferrer">{file.author.handle}</a>{:else}<span>{file.author.name}</span>{/if}</div>{/if}
+												{#if file.stats}<div class="media-stats">{#if formatCount(file.stats.likes)}❤ {formatCount(file.stats.likes)} {/if}{#if formatCount(file.stats.comments)}💬 {formatCount(file.stats.comments)} {/if}{#if formatCount(file.stats.shares)}↻ {formatCount(file.stats.shares)} {/if}{#if formatCount(file.stats.plays)}▶ {formatCount(file.stats.plays)}{/if}</div>{/if}
+												{#if file.description}<div class="media-description" title={file.description}>{plainCaption(file.description)}</div>{/if}
+												{#if fileHashtags(file.description).length}<div class="media-tags">{#each fileHashtags(file.description) as tag (tag)}<button class="tag-chip" type="button" title={tag} onclick={(event) => { event.stopPropagation(); setTagFilter(tag); }}>{tag}</button>{/each}</div>{/if}
+											</details>
+										{/if}
+									</div>
+								</article>
+							{/each}
+						</div>
+					{/if}
+				{/each}
+				{#if virtualWindow.bottom > 0}<div class="media-grid-spacer" style={`height:${virtualWindow.bottom}px`} aria-hidden="true"></div>{/if}
+			</section>
+		{/if}
+		{#if hasMore}<button id="media-load-more" class="load-more" type="button" disabled={loadingMore} use:observeLoadMore onclick={() => void loadMedia(false)}>{loadingMore ? 'Loading…' : 'Load more media'}</button>{/if}
+		{#if isVault && !vaultLocked && !loading}
+			<section id="vault-recovery" class="vault-recovery">
+				<details class="add-media-section">
+					<summary>Recently deleted</summary>
+					<p>Uploaded vault items can be restored from their recovery copy.</p>
+					<button id="vault-trash-toggle" type="button" aria-expanded={trashOpen} onclick={toggleVaultTrash}>{trashOpen ? 'Hide recently deleted' : 'Show recently deleted'}</button>
+					{#if trashOpen && trashItems.length}
+						<ul id="vault-trash-list" class="vault-trash-list">
+							{#each trashItems as item (item.id)}
+								<li class="vault-trash-item"><span>{item.originalName}</span><button type="button" disabled={Boolean(restoringId)} onclick={() => restoreVaultItem(item.id)}>{restoringId === item.id ? 'Restoring…' : 'Restore'}</button></li>
+							{/each}
+						</ul>
+					{/if}
+					<span id="vault-trash-status" class="download-status" role="status">{trashStatus}</span>
+				</details>
+			</section>
+		{/if}
+	{/if}
+
+	{#if toastMessage}<div class="toast-container"><div class:toast-error={toastIsError} class="toast" role={toastIsError ? 'alert' : 'status'}><span>{toastMessage}</span><button type="button" class="toast-dismiss" aria-label="Dismiss" onclick={() => (toastMessage = '')}>×</button></div></div>{/if}
+</main>
+
+<style>
+	.library-page {
+		padding: 22px 26px 48px;
+	}
+
+	.library-auth-panel {
+		max-width: 520px;
+		margin: 48px auto;
+	}
+
+	.library-auth-panel form,
+	.library-auth-panel label {
+		display: grid;
+		gap: 10px;
+	}
+
+	.library-auth-panel input {
+		width: 100%;
+	}
+
+	.library-primary-toolbar .search-input {
+		flex: 1;
+		max-width: 560px;
+		min-width: 160px;
+	}
+
+	.library-virtual-grid {
+		display: flex;
+		flex-direction: column;
+		gap: 0;
+	}
+
+	.library-virtual-item {
+		margin-bottom: var(--library-gap);
+	}
+
+	.library-media-row {
+		display: grid;
+		grid-template-columns: repeat(var(--library-columns), minmax(0, 1fr));
+		gap: var(--library-gap);
+	}
+
+	.library-page .media-thumb {
+		display: grid;
+		place-items: center;
+		overflow: hidden;
+		border: 0;
+		padding: 0;
+		width: 100%;
+		background: var(--bg);
+	}
+
+	.library-page .media-thumb img,
+	.library-page .media-thumb video {
+		display: block;
+		width: 100%;
+		aspect-ratio: 9 / 16;
+		object-fit: cover;
+	}
+
+	.library-page .media-tags {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 5px;
+	}
+
+	.library-page .media-tags .tag-chip {
+		padding: 2px 6px;
+	}
+
+	.vault-lock-box {
+		max-width: 520px;
+	}
+
+	@media (max-width: 768px) {
+		.library-page {
+			padding: 16px 16px 36px;
+		}
+	}
+</style>

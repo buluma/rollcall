@@ -327,7 +327,7 @@
 	async function openCollection(collection) {
 		const id = encodeURIComponent(collection.id);
 		if (collection.filters?.vault === 'vaulted') {
-			window.location.assign(`/index.html?tab=vault&collection=${id}`);
+			await goto(`/vault?collection=${id}`);
 			return;
 		}
 		await goto(`/library?collection=${id}`);
