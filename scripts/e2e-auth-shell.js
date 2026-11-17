@@ -36,11 +36,15 @@ async function runAuthShellScenarios(browser, baseUrl) {
     await page.getByRole('button', { name: 'Sign in' }).click();
     await page.locator('#sidebar').waitFor({ state: 'visible' });
     await page.getByRole('heading', { name: 'Favorites' }).waitFor();
+    await page.getByRole('button', { name: 'Sign out' }).waitFor();
+    await page.getByText(/^Media: (?!…)/).waitFor();
+    await page.locator('.system-status[data-state="healthy"]').waitFor();
     const csrf = (await context.cookies()).find((cookie) => cookie.name === 'rollcall_csrf')?.value;
     assert(csrf, 'A successful sign-in supplies a CSRF cookie');
     const secondTab = await context.newPage();
     await secondTab.goto(`${baseUrl}/person/p1`);
-    await secondTab.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await secondTab.getByRole('heading', { name: 'Welcome back' }).waitFor();
     await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
     assert.equal(await page.locator('#sidebar').count(), 0);
     assert.equal((await context.request.get(`${baseUrl}/api/sidebar-counts`)).status(), 401);
@@ -84,6 +88,12 @@ async function runAuthShellScenarios(browser, baseUrl) {
     await page.route('**/api/media/favorites/media', (route) =>
       route.fulfill({ json: { media: [] } }),
     );
+    await page.route('**/api/media/index-status', (route) =>
+      route.fulfill({ json: { sidecar: 'ok', model: 'test', running: false } }),
+    );
+    await page.route('**/api/media/storage-stats', (route) =>
+      route.fulfill({ json: { mediaBytes: 1024 } }),
+    );
     await page.goto(`${baseUrl}/favorites`);
     await page.getByLabel('API token').fill('wrong-token');
     await page.getByRole('button', { name: 'Sign in' }).click();
@@ -96,6 +106,10 @@ async function runAuthShellScenarios(browser, baseUrl) {
       await page.evaluate(() => window.localStorage.getItem('indexerToken')),
       'fixture-token',
     );
+    await page.getByText('Media: 1.0 KB').waitFor();
+    await page.getByRole('button', { name: 'Forget token' }).click();
+    await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
+    assert.equal(await page.evaluate(() => window.localStorage.getItem('indexerToken')), null);
   } finally {
     await tokenContext.close();
   }
@@ -103,6 +117,12 @@ async function runAuthShellScenarios(browser, baseUrl) {
   const openContext = await browser.newContext();
   try {
     const page = await openContext.newPage();
+    await page.route('**/api/media/index-status', (route) =>
+      route.fulfill({ json: { sidecar: 'ok', model: 'test', running: false } }),
+    );
+    await page.route('**/api/media/storage-stats', (route) =>
+      route.fulfill({ json: { mediaBytes: 1024 } }),
+    );
     await page.route('**/api/auth/status', (route) =>
       route.fulfill({
         json: { configured: false, required: false, authenticated: false, via: null },
@@ -117,6 +137,7 @@ async function runAuthShellScenarios(browser, baseUrl) {
     await page.goto(`${baseUrl}/favorites`);
     await page.locator('#sidebar').waitFor({ state: 'visible' });
     assert.equal(await page.getByRole('heading', { name: 'Welcome back' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Sign out' }).count(), 0);
   } finally {
     await openContext.close();
   }

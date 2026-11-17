@@ -1,6 +1,10 @@
 <script>
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import { clearStoredToken, passwordLogout, requestJson } from '#lib/rollcall-api.js';
+
+	/** @type {{authVia: string}} */
+	let { authVia } = $props();
 
 	const groups = [
 		{
@@ -34,6 +38,34 @@
 	let mobile = $state(false);
 	let mobileOpen = $state(false);
 	let reviewCount = $state(0);
+	let storage = $state('…');
+	let statusState = $state('loading');
+	let statusText = $state('Loading status…');
+	let authError = $state('');
+	let signingOut = $state(false);
+
+	/** @param {number} bytes */
+	function formatBytes(bytes) {
+		if (!Number.isFinite(bytes) || bytes < 0) return '?';
+		const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+		let unit = 0;
+		while (bytes >= 1024 && unit < units.length - 1) { bytes /= 1024; unit++; }
+		return `${bytes.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+	}
+
+	async function signOut() {
+		if (signingOut) return;
+		signingOut = true;
+		authError = '';
+		try {
+			if (authVia === 'token') clearStoredToken();
+			else await passwordLogout();
+		} catch {
+			authError = 'Sign-out failed. Please try again.';
+		} finally {
+			signingOut = false;
+		}
+	}
 
 	/** @param {{tab: string}} item */
 	function itemHref(item) {
@@ -83,14 +115,7 @@
 		};
 		const loadReviewCount = async () => {
 			try {
-				const response = await fetch('/api/sidebar-counts', { credentials: 'same-origin' });
-				if (response.status === 401) {
-					reviewCount = 0;
-					window.dispatchEvent(new Event('rollcall-auth-lost'));
-					return;
-				}
-				if (!response.ok) return;
-				const counts = await response.json();
+				const counts = await requestJson('/api/sidebar-counts');
 				reviewCount = ['unknown', 'review', 'inbox'].reduce(
 					(total, key) => total + (Number.isFinite(counts[key]) ? counts[key] : 0),
 					0
@@ -99,12 +124,29 @@
 				reviewCount = 0;
 			}
 		};
+		const refreshStatus = async () => {
+			try {
+				const status = await requestJson('/api/media/index-status');
+				statusState = status.error ? 'warning' : 'healthy';
+				statusText = [`sidecar: ${status.sidecar}`, `model: ${status.model}`, status.running ? `indexing: ${status.done}/${status.total} (${status.phase})` : 'idle', ...(status.error ? [`last error: ${status.error}`] : [])].join(' · ');
+			} catch {
+				statusState = 'error';
+				statusText = 'Status unavailable';
+			}
+		};
+		const refreshStorage = async () => {
+			try { storage = formatBytes((await requestJson('/api/media/storage-stats')).mediaBytes); }
+			catch { storage = 'unknown'; }
+		};
 
 		syncViewport();
 		mediaQuery.addEventListener('change', syncViewport);
 		window.addEventListener('inbox-reviewed', loadReviewCount);
 		loadReviewCount();
-		return () => { mediaQuery.removeEventListener('change', syncViewport); window.removeEventListener('inbox-reviewed', loadReviewCount); };
+		refreshStatus();
+		refreshStorage();
+		const timer = window.setInterval(() => { if (!document.hidden) { loadReviewCount(); refreshStatus(); } }, 15000);
+		return () => { window.clearInterval(timer); mediaQuery.removeEventListener('change', syncViewport); window.removeEventListener('inbox-reviewed', loadReviewCount); };
 	});
 
 	function toggleSidebar() {
@@ -231,10 +273,17 @@
 		<span class="sidebar-label">Add media</span>
 	</a>
 
-	<a class="sidebar-status-link" href="/index.html?tab=maintenance" data-sveltekit-reload onclick={closeMobileSidebar}>
-		<span class="system-status-dot" aria-hidden="true"></span>
-		<span class="sidebar-label">System status</span>
-	</a>
+	<details class="system-status" data-state={statusState}>
+		<summary title="Show system diagnostics"><span class="system-status-dot" aria-hidden="true"></span><span class="sidebar-label">System status</span><span class="sr-only">{statusState}</span></summary>
+		<div class="status-bar">{statusText}</div>
+	</details>
+	<div class="sidebar-footer">
+		<div class="sidebar-storage-row"><span class="sidebar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="2.5" /><path d="M5 6v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6" /></svg></span><span class="sidebar-label">Media: {storage}</span></div>
+		{#if authVia === 'token' || authVia === 'session'}
+			<button type="button" class="sidebar-auth-action" onclick={signOut} disabled={signingOut} aria-label={authVia === 'token' ? 'Forget token' : 'Sign out'}><span class="sidebar-icon" aria-hidden="true">→</span><span class="sidebar-label">{authVia === 'token' ? 'Forget token' : 'Sign out'}</span></button>
+		{/if}
+		{#if authError}<span role="alert">{authError}</span>{/if}
+	</div>
 </nav>
 
 {#if mobileOpen}
@@ -242,30 +291,7 @@
 {/if}
 
 <style>
-	.sidebar-status-link {
-		display: flex;
-		align-items: center;
-		gap: 9px;
-		min-height: var(--control-size);
-		margin: 0 8px 8px;
-		padding: 7px 12px;
-		border-radius: 8px;
-		color: var(--muted);
-		font-size: 10px;
-		text-decoration: none;
-	}
-
-	.sidebar-status-link:hover {
-		background: var(--bg);
-		color: var(--text);
-	}
-
-	.sidebar.collapsed .sidebar-status-link {
-		justify-content: center;
-		padding-inline: 0;
-	}
-
-	.sidebar-status-link .system-status-dot {
-		flex: 0 0 auto;
-	}
+	.sidebar-nav { min-height: 0; overflow-y: auto; }
+	.sidebar-header, .sidebar-search-trigger, .sidebar-add-media, .system-status, .sidebar-footer { flex-shrink: 0; }
+	.sidebar-add-media { text-decoration: none; }
 </style>
