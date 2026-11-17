@@ -246,6 +246,30 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
     await page.locator('.sidebar-item[data-tab="review"]').click();
     await page.waitForURL(/\/review/);
     await page.locator('.sidebar-item[href="/review"][aria-current="page"]').waitFor();
+    for (const name of ['New media', 'Unknown people', 'Possible matches']) {
+      const tab = page.getByRole('button', { name, exact: true });
+      await tab.click();
+      const colors = await tab.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { color: style.color, background: style.backgroundColor };
+      });
+      assert.notEqual(
+        colors.color,
+        colors.background,
+        `${name} text must contrast with its background`,
+      );
+      assert.equal(await tab.getAttribute('aria-pressed'), 'true');
+    }
+    await page.getByRole('button', { name: 'Unknown people', exact: true }).click();
+    const row = page.locator('.review-input-row').first();
+    await row.waitFor();
+    const alignment = await row.evaluate((element) => {
+      const [input, button] = element.children;
+      const a = input.getBoundingClientRect(),
+        b = button.getBoundingClientRect();
+      return { top: Math.abs(a.top - b.top), bottom: Math.abs(a.bottom - b.bottom) };
+    });
+    assert(alignment.top < 2 && alignment.bottom < 2, 'Review inputs and buttons should align');
     await page.goBack();
     await page.waitForURL(/person\.html/);
     await ready(page);
