@@ -86,6 +86,15 @@ module.exports = [
     },
   },
   {
+    // SvelteKit browser-side modules use standard Web APIs.
+    files: ['web/src/lib/**/*.js', 'web/src/routes/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      globals: globals.browser,
+    },
+  },
+  {
     // app.js/person.js/command-palette.js/lightbox.js/
     // shortcuts-cheatsheet.js consume common.js's functions as
     // globals — lightbox.js also uses renderMediaCardMeta/fetchJson
