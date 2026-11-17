@@ -526,10 +526,6 @@
 </div>
 
 <style>
-	:global(.main-content) {
-		margin-left: 0;
-	}
-
 	.people-shell {
 		min-height: 100vh;
 	}
