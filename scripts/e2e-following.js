@@ -1,4 +1,5 @@
 'use strict';
+/* global document, localStorage */
 
 const assert = require('assert');
 
