@@ -23,6 +23,7 @@ const { runOverviewScenarios } = require('./e2e-overview');
 const { runFollowingScenarios } = require('./e2e-following');
 const { runMaintenanceScenarios } = require('./e2e-maintenance');
 const { runAddMediaScenarios } = require('./e2e-add-media');
+const { runMediaPolishScenarios } = require('./e2e-media-polish');
 const { runPaletteScenarios } = require('./e2e-palette');
 const { runMigrationGapScenarios } = require('./e2e-migration-gaps');
 const { runVaultExitScenarios } = require('./e2e-vault-exit');
@@ -430,6 +431,7 @@ async function run() {
     await runFollowingScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runMaintenanceScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runAddMediaScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
+    await runMediaPolishScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runPaletteScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runMigrationGapScenarios(
       browser,

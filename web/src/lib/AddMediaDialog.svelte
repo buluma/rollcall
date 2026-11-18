@@ -15,11 +15,23 @@
 		catch { if (++retries > 5) { scanBusy = false; scanStatus = 'Could not confirm indexing finished. Check system status.'; return; } }
 		indexTimer = setTimeout(() => void pollIndex(retries), 2000);
 	}
+	// Says whether face detection can start, as the legacy upload did: the
+	// media is browsable either way, but People only fill in once it runs.
+	async function indexingNote(saved) {
+		try {
+			const status = await requestJson('/api/media/index-status');
+			if (status.sidecar !== 'ok') return `${saved} Waiting for the face detection service. Your media is available to browse.`;
+			if (status.running) return `${saved} Face detection is running. People will appear as indexing completes.`;
+			return `${saved} Queued for face detection.`;
+		} catch {
+			return `${saved} Face detection status is unavailable. Your media is available to browse.`;
+		}
+	}
 	function watchIndex() { clearTimeout(indexTimer); scanBusy = true; scanStatus = 'Indexing…'; void pollIndex(); }
 	async function upload() {
 		const files = Array.from(uploadInput?.files || []); if (!files.length) { uploadStatus = 'Choose at least one image or video first.'; return; }
 		uploadBusy = true; uploadStatus = `Uploading ${files.length} file${files.length === 1 ? '' : 's'}…`;
-		try { const body = new FormData(); for (const file of files) body.append('files', file, file.name); const result = await requestJson('/api/media/upload', { method: 'POST', body }); uploadStatus = `${result.total} file${result.total === 1 ? '' : 's'} uploaded and saved. Queued for face detection.`; uploadInput.value = ''; changed(); watchIndex(); }
+		try { const body = new FormData(); for (const file of files) body.append('files', file, file.name); const result = await requestJson('/api/media/upload', { method: 'POST', body }); const saved = `${result.total} file${result.total === 1 ? '' : 's'} uploaded and saved.`; uploadStatus = `${saved} Queued for face detection.`; uploadInput.value = ''; changed(); uploadStatus = await indexingNote(saved); watchIndex(); }
 		catch (err) { uploadStatus = `Upload failed: ${err.message}`; } finally { uploadBusy = false; }
 	}
 	async function download() {
