@@ -5,6 +5,7 @@
 	import Sidebar from '#lib/Sidebar.svelte';
 	import AddMediaDialog from '#lib/AddMediaDialog.svelte';
 	import CommandPalette from '#lib/CommandPalette.svelte';
+	import MediaViewer from '#lib/MediaViewer.svelte';
 	import { clearStoredToken, getAuthStatus, passwordLogin, setStoredToken } from '#lib/rollcall-api.js';
 
 	/** @type {{children: import('svelte').Snippet}} */
@@ -91,6 +92,7 @@
 	<div class="main-content" id="main-content">{@render children()}</div>
 	<AddMediaDialog />
 	<CommandPalette />
+	<MediaViewer />
 {:else}
 	<main class="auth-screen">
 		<div class="auth-brand" aria-label="Rollcall">rollcall<span>.</span></div>
