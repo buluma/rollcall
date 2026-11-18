@@ -1,0 +1,146 @@
+'use strict';
+/* global document, window */
+const assert = require('assert');
+
+// Small People and person-page behaviors the legacy pages had: infinite
+// scroll, an empty-state shortcut to the Library, Escape handling, "/" from a
+// person, reported bulk-favorite failures, cleared unknown "Move to" names,
+// and busy/result states on the Favorite and Download buttons.
+async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    await signIn(context);
+    const page = await context.newPage();
+    // The smoke proxy still serves the legacy People page at "/".
+    await page.route(
+      (url) => url.pathname === '/' || url.pathname === '/__data.json',
+      async (route) => {
+        const url = new URL(route.request().url());
+        return route.fulfill({
+          response: await route.fetch({ url: `${webUrl}${url.pathname}${url.search}` }),
+        });
+      },
+    );
+    let ids = Array.from({ length: 130 }, (_, i) => `p${String(130 - i).padStart(3, '0')}`);
+    const person = (id) => ({ id, name: `Person ${id.slice(1)}`, count: 3, confidence: 0.9 });
+    await page.route(/\/api\/media\/persons\?/, (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      const offset = Number(params.get('offset') || 0);
+      const limit = Number(params.get('limit') || 60);
+      return route.fulfill({
+        json: { persons: ids.slice(offset, offset + limit).map(person), total: ids.length },
+      });
+    });
+    await page.route('**/api/media/persons-names', (route) =>
+      route.fulfill({ json: { persons: [person('p001'), person('p002')] } }),
+    );
+    const files = ['/media-files/a.jpg', '/media-files/b.jpg'].map((url) => ({
+      url,
+      type: 'image',
+    }));
+    await page.route(/\/api\/media\/persons\/p001(\?|$)/, async (route) => {
+      if (route.request().method() === 'PATCH') {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        return route.fulfill({ json: { favorite: true } });
+      }
+      return route.fulfill({
+        json: {
+          ...person('p001'),
+          identityHandle: 'alice',
+          faces: [{ id: 'f1', cropUrl: '/favicon.svg' }],
+          files,
+          total: files.length,
+          tags: [],
+        },
+      });
+    });
+    await page.route('**/api/media/favorites', (route) => {
+      if (route.request().method() !== 'POST') return route.fulfill({ json: { favorites: [] } });
+      const { url } = route.request().postDataJSON();
+      return url.endsWith('b.jpg')
+        ? route.fulfill({ status: 500, json: { error: 'favorites store busy' } })
+        : route.fulfill({ json: { favorited: true } });
+    });
+    // The handle below makes the person page ask for a TikTok profile summary;
+    // left unmocked it would start the indexer's real browser scraper.
+    await page.route('**/tiktok/profile-summary/*', (route) =>
+      route.fulfill({ json: { ok: true, username: 'alice', stats: {} } }),
+    );
+    await page.route('**/tiktok/download-profile', (route) =>
+      route.fulfill({ status: 502, json: { error: 'tikwm unavailable' } }),
+    );
+
+    // Infinite scroll: reaching the bottom loads the next page by itself.
+    await page.goto(`${baseUrl}/`);
+    await page.locator('.persons-grid .person-card').first().waitFor();
+    assert.equal(await page.locator('.persons-grid .person-card').count(), 60);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForFunction(
+      () => document.querySelectorAll('.persons-grid .person-card').length >= 120,
+    );
+
+    // Escape cancels a rename.
+    await page.getByRole('button', { name: 'Rename Person 130' }).click();
+    const nameInput = page.getByRole('textbox', { name: 'Name for Person 130' });
+    await nameInput.waitFor();
+    await nameInput.press('Escape');
+    await nameInput.waitFor({ state: 'detached' });
+
+    // The card's ⋯ menu closes on Escape and on a click outside it.
+    const menu = page.locator('details.person-actions-menu').first();
+    await menu.locator('summary').click();
+    assert.equal(await menu.evaluate((node) => node.open), true);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('details.person-actions-menu[open]'));
+    await menu.locator('summary').click();
+    await page.getByRole('heading', { name: 'People', exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector('details.person-actions-menu[open]'));
+
+    // An empty People view offers a way into the Library.
+    ids = [];
+    await page.reload();
+    await page.getByRole('button', { name: 'Open Library' }).click();
+    await page.waitForURL((url) => url.pathname === '/library');
+
+    // "/" on a person page jumps to the People search.
+    await page.goto(`${baseUrl}/person/p001`);
+    await page.getByRole('heading', { name: 'Person 001' }).waitFor();
+    await page.keyboard.press('/');
+    await page.waitForURL(
+      (url) => url.pathname === '/' && url.searchParams.get('focus') === 'search',
+    );
+    await page.waitForFunction(() => document.activeElement?.id === 'search');
+
+    // Person page: bulk favorite reports the file that failed.
+    await page.goto(`${baseUrl}/person/p001`);
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await page.locator('#person-select-all').click();
+    await page.getByRole('button', { name: '★ Favorite' }).click();
+    await page.getByText('1 file(s) could not be favorited.').waitFor();
+
+    // An unrecognised "Move to" name is cleared rather than left behind.
+    await page.getByRole('button', { name: 'Review 1 detected face' }).click();
+    const move = page.getByRole('combobox', { name: 'Move this face to another person' });
+    await move.fill('Nobody');
+    await move.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.face-move-input')?.value === '');
+
+    // Favorite is disabled while its request runs.
+    const favorite = page.getByRole('button', { name: '☆ Favorite' });
+    await favorite.click();
+    await page.waitForFunction(() => document.querySelector('.favorite-btn')?.disabled === true);
+    await page.getByRole('button', { name: '★ Favorited' }).waitFor();
+    assert.equal(await page.locator('.favorite-btn').isDisabled(), false);
+
+    // A failed profile download is styled as an error.
+    await page.getByText('More actions').click();
+    await page.getByRole('button', { name: 'Download profile media' }).click();
+    await page
+      .locator('.download-status.error')
+      .getByText('tikwm unavailable', { exact: false })
+      .waitFor();
+  } finally {
+    await context.close();
+  }
+}
+module.exports = { runPeoplePolishScenarios };

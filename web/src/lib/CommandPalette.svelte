@@ -42,6 +42,8 @@
 		if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || typing(event.target) || document.querySelector('dialog[open]') || document.querySelector('.lightbox:not([hidden])')) return;
 		if (event.key === '?') { event.preventDefault(); help.showModal(); }
 		else if (event.key === '/') {
+			// The person page has no search of its own; jump to People's.
+			if (page.url.pathname.startsWith('/person/')) { event.preventDefault(); void goto('/?focus=search'); return; }
 			const ids = page.url.pathname === '/' ? ['search'] : ['/library', '/vault'].includes(page.url.pathname) ? ['photo-search'] : page.url.pathname === '/albums' ? ['album-search'] : page.url.pathname === '/favorites' ? ['fav-person-filter'] : [];
 			const input = ids.map((id) => document.getElementById(id)).find(Boolean); if (input) { event.preventDefault(); input.focus(); }
 		}

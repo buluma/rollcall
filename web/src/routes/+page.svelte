@@ -1,6 +1,6 @@
 <script>
 	// @ts-nocheck
-	import { beforeNavigate } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import {
@@ -110,15 +110,46 @@
 	// Saved before navigating, while the grid and its scroll position are intact.
 	beforeNavigate(saveBrowseState);
 
+	// The Load more button doubles as the sentinel for incremental paging.
+	// Paused while a returning visit reloads its earlier pages.
+	let restoring = false;
+	function autoLoadMore(node) {
+		const observer = new IntersectionObserver(
+			([entry]) => {
+				if (entry.isIntersecting && !restoring && !loading && !loadingMore && peopleOffset < peopleTotal) void loadPeople(false);
+			},
+			{ rootMargin: '400px' }
+		);
+		observer.observe(node);
+		return { destroy: () => observer.disconnect() };
+	}
+
+	// Escape or a click elsewhere closes an open card ⋯ menu.
+	function closeCardMenus(event) {
+		for (const menu of document.querySelectorAll('details.person-actions-menu[open]')) {
+			if (event.type === 'keydown' ? event.key === 'Escape' : !menu.contains(event.target)) menu.open = false;
+		}
+	}
+
 	onMount(() => {
 		const saved = restoreBrowseState();
-		initialize(saved.activeTab === 'people' ? saved : null);
+		const focusSearch = new URLSearchParams(window.location.search).get('focus') === 'search';
+		void initialize(saved.activeTab === 'people' ? saved : null).then(async () => {
+			// "/" from a person page lands here to search People.
+			if (!focusSearch) return;
+			await tick();
+			document.getElementById('search')?.focus();
+		});
 		const mediaChanged = () => { void loadPeople(true); void loadPersonNames(); };
 		window.addEventListener('rollcall-media-changed', mediaChanged);
 		window.addEventListener('pagehide', saveBrowseState);
+		document.addEventListener('keydown', closeCardMenus);
+		document.addEventListener('click', closeCardMenus);
 		return () => {
 			window.removeEventListener('rollcall-media-changed', mediaChanged);
 			window.removeEventListener('pagehide', saveBrowseState);
+			document.removeEventListener('keydown', closeCardMenus);
+			document.removeEventListener('click', closeCardMenus);
 			clearTimeout(searchTimer);
 			clearTimeout(toastTimer);
 		};
@@ -130,10 +161,13 @@
 			apiOnline = true;
 			authMode = auth.configured ? 'password' : 'token';
 			if (auth.configured && !auth.authenticated) return;
+			restoring = Boolean(returning);
 			await loadPeople(true);
 			if (returning) await restorePosition(returning);
+			restoring = false;
 			if (!authRequired) await loadPersonNames();
 		} catch (error) {
+			restoring = false;
 			auth = { loading: false, configured: false, authenticated: false, via: null };
 			apiOnline = false;
 			pageError = error.message || 'Could not connect to the Rollcall API.';
@@ -459,11 +493,12 @@
 				<p class="empty-state" role="status">
 					{dateFilterActive() ? 'No people match the current filters.' : 'No people yet. Add media to your Library to get started.'}
 				</p>
-				{#if filters.search.trim() || filters.hideSingles || filters.favoritesOnly || filters.date}
-					<div class="empty-state-actions">
+				<div class="empty-state-actions">
+					<button type="button" class="primary-action" onclick={() => goto('/library')}>Open Library</button>
+					{#if filters.search.trim() || filters.hideSingles || filters.favoritesOnly || filters.date}
 						<button type="button" onclick={clearFilters}>Clear filters</button>
-					</div>
-				{/if}
+					{/if}
+				</div>
 			{:else}
 				<p class="people-count" aria-live="polite">Showing {people.length} of {peopleTotal} {peopleTotal === 1 ? 'person' : 'people'}</p>
 				<section class="persons-grid" aria-label="People" aria-busy={loading || loadingMore}>
@@ -487,7 +522,10 @@
 										aria-label={`Name for ${personName(person)}`}
 										placeholder={person.id}
 										bind:value={renameDrafts[person.id]}
-										onkeydown={(event) => event.key === 'Enter' && saveRename(person)}
+										onkeydown={(event) => {
+											if (event.key === 'Enter') saveRename(person);
+											else if (event.key === 'Escape') cancelRename();
+										}}
 									/>
 									<button type="button" onclick={() => saveRename(person)}>Save</button>
 									<button type="button" class="secondary-action" onclick={cancelRename}>Cancel</button>
@@ -521,7 +559,7 @@
 					{/each}
 				</section>
 				{#if peopleOffset < peopleTotal}
-					<button class="load-more" type="button" disabled={loadingMore} onclick={() => loadPeople(false)}>
+					<button class="load-more" type="button" disabled={loadingMore} onclick={() => loadPeople(false)} use:autoLoadMore>
 						{loadingMore ? 'Loading…' : 'Load more people'}
 					</button>
 				{/if}
