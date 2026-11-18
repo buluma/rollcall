@@ -2,6 +2,7 @@
 	// @ts-nocheck
 	import { beforeNavigate } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
+	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import {
 		ApiError,
 		clearStoredToken,
@@ -43,9 +44,7 @@
 	let renameDrafts = $state({});
 	let mergeDrafts = $state({});
 	let personNames = $state([]);
-	let mergeDialog;
-	let mergePlan = $state(null);
-	let mergeSubmitting = $state(false);
+	let mergePreview;
 	let listRequestId = 0;
 	let searchTimer;
 	let toastTimer;
@@ -301,50 +300,19 @@
 		}
 	}
 
-	async function startMerge(source) {
+	function startMerge(source) {
 		const selection = mergeChoices.find((item) => item.label === mergeDrafts[source.id]);
 		if (!selection || selection.id === source.id) {
 			notify('Choose another person from the suggestions.', true);
 			return;
 		}
-		const target = personNames.find((item) => item.id === selection.id);
-		mergePlan = { source, target, sourceDetails: null, targetDetails: null, loading: true, error: '' };
-		await tick();
-		mergeDialog?.showModal();
-		try {
-			const [sourceDetails, targetDetails] = await Promise.all([
-				requestJson(`/api/media/persons/${encodeURIComponent(source.id)}?limit=1`),
-				requestJson(`/api/media/persons/${encodeURIComponent(selection.id)}?limit=1`)
-			]);
-			mergePlan = { ...mergePlan, sourceDetails, targetDetails, loading: false };
-		} catch (error) {
-			mergePlan = { ...mergePlan, loading: false, error: error.message || 'Could not load the merge preview.' };
-		}
+		void mergePreview.open(source.id, selection.id);
 	}
 
-	function closeMerge() {
-		mergeDialog?.close();
-		mergePlan = null;
-		mergeSubmitting = false;
-	}
-
-	async function confirmMerge() {
-		if (!mergePlan || !mergePlan.sourceDetails || !mergePlan.targetDetails) return;
-		mergeSubmitting = true;
-		try {
-			await requestJson(`/api/media/persons/${encodeURIComponent(mergePlan.source.id)}`, {
-				method: 'PATCH',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ mergeInto: mergePlan.target.id })
-			});
-			closeMerge();
-			await loadPeople(true);
-			await loadPersonNames();
-			notify('People merged. Media files were not deleted.');
-		} catch (error) {
-			mergePlan = { ...mergePlan, error: error.message || 'Could not merge people.' };
-			mergeSubmitting = false;
-		}
+	async function mergeCompleted() {
+		await loadPeople(true);
+		await loadPersonNames();
+		notify('People merged. Media files were not deleted.');
 	}
 
 	async function submitAuth(event) {
@@ -569,39 +537,7 @@
 		{#each mergeChoices as choice (choice.id)}<option value={choice.label}></option>{/each}
 	</datalist>
 
-	<dialog class="merge-preview" bind:this={mergeDialog} onclose={() => (mergePlan = null)}>
-		<h2>Preview person merge</h2>
-		{#if mergePlan?.loading}
-			<p role="status">Loading faces and merge impact…</p>
-		{:else if mergePlan?.error}
-			<p class="auth-error" role="alert">{mergePlan.error}</p>
-		{:else if mergePlan?.sourceDetails && mergePlan?.targetDetails}
-			<div class="merge-preview-people">
-				{#each [{ label: 'Keep', person: mergePlan.targetDetails }, { label: 'Merge into target', person: mergePlan.sourceDetails }] as item, index (`${index}-${item.person.id}`)}
-					<section>
-						<h3>{item.label}: {item.person.name || item.person.id}</h3>
-						<p>{item.person.faces?.length || 0} faces · {item.person.total || 0} media items</p>
-						<div class="merge-preview-faces">
-							{#each (item.person.faces || []).slice(0, 12) as face (face.id || face.cropUrl)}
-								{#if face.cropUrl}<img src={face.cropUrl} alt={`Face from ${item.person.name || item.person.id}`} loading="lazy" />{/if}
-							{/each}
-							{#if !item.person.faces?.length && item.person.faceUrl}<img src={item.person.faceUrl} alt={item.person.name || item.person.id} loading="lazy" />{/if}
-						</div>
-					</section>
-				{/each}
-			</div>
-			<p>
-				{mergePlan.sourceDetails.faces?.length || 0} source faces will be added to {mergePlan.targetDetails.name || mergePlan.targetDetails.id}.
-				Media links and favorites are combined; no media files are deleted. This cannot be undone.
-			</p>
-		{/if}
-		<div class="merge-preview-actions">
-			<button type="button" class="secondary-action" onclick={closeMerge} disabled={mergeSubmitting}>Cancel</button>
-			<button type="button" onclick={confirmMerge} disabled={mergeSubmitting || mergePlan?.loading || !mergePlan?.sourceDetails || Boolean(mergePlan?.error)}>
-				{mergeSubmitting ? 'Merging…' : 'Confirm merge'}
-			</button>
-		</div>
-	</dialog>
+	<MergePreviewDialog bind:this={mergePreview} onmerged={mergeCompleted} />
 </div>
 
 <style>

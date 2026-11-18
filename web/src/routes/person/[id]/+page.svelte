@@ -2,6 +2,7 @@
 	// @ts-nocheck
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
+	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import {
 		ApiError,
 		clearStoredToken,
@@ -58,6 +59,8 @@
 	let downloadStatus = $state('');
 	let downloadingProfile = $state(false);
 	let moveDrafts = $state({});
+	let mergeDraft = $state('');
+	let mergePreview;
 	let backToTopVisible = $state(false);
 	let stickyObserver;
 
@@ -394,29 +397,17 @@
 		}
 	}
 
-	async function mergePerson(targetId) {
-		if (!person || !targetId || targetId === person.id) return;
-		const target = personNames.find((item) => item.id === targetId);
-		if (!target) return;
-		try {
-			const [sourceDetails, targetDetails] = await Promise.all([
-				requestJson(`/api/media/persons/${encodeURIComponent(person.id)}?limit=1`),
-				requestJson(`/api/media/persons/${encodeURIComponent(targetId)}?limit=1`)
-			]);
-			const approved = window.confirm(
-				`Merge ${sourceDetails.name || sourceDetails.id} (${sourceDetails.faces.length} faces, ${sourceDetails.total} media items) into ${targetDetails.name || targetDetails.id} (${targetDetails.faces.length} faces, ${targetDetails.total} media items)? Media files are not deleted. This cannot be undone.`
-			);
-			if (!approved) return;
-			await requestJson(`/api/media/persons/${encodeURIComponent(person.id)}`, {
-				method: 'PATCH',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ mergeInto: targetId })
-			});
-			notify('People merged. Media files were not deleted.');
-			await goto(`/person/${encodeURIComponent(targetId)}`);
-		} catch (error) {
-			handleApiError(error);
-		}
+	// Opens the preview only for an exact suggestion; anything else is cleared,
+	// as the legacy page did, rather than guessing which person was meant.
+	function chooseMergeTarget(event) {
+		const targetId = nameChoices.find((item) => item.label === event.currentTarget.value)?.id;
+		if (person && targetId && targetId !== person.id) void mergePreview.open(person.id, targetId);
+		else mergeDraft = '';
+	}
+
+	async function mergeCompleted(targetId) {
+		notify('People merged. Media files were not deleted.');
+		await goto(`/person/${encodeURIComponent(targetId)}`);
 	}
 
 	async function downloadProfile() {
@@ -786,10 +777,7 @@
 									<button class="autoname-btn" type="button" disabled={downloadingProfile} onclick={downloadProfile}>Download profile media</button>
 								{/if}
 								<label>Merge into another person
-									<select aria-label="Merge this person into another person" value="" onchange={(event) => { if (event.currentTarget.value) void mergePerson(event.currentTarget.value); }} disabled={!nameChoices.length}>
-										<option value="">Choose person…</option>
-										{#each nameChoices as choice (choice.id)}<option value={choice.id}>{choice.label}</option>{/each}
-									</select>
+									<input type="text" list="person-move-options" placeholder="Choose person…" aria-label="Merge this person into another person" title={nameChoices.length ? 'Merge this person into another person' : 'No other people to merge into yet'} bind:value={mergeDraft} onchange={chooseMergeTarget} disabled={!nameChoices.length} />
 								</label>
 							</div>
 						</details>
@@ -966,6 +954,7 @@
 	<datalist id="person-move-options">
 		{#each nameChoices as choice (choice.id)}<option value={choice.label}></option>{/each}
 	</datalist>
+	<MergePreviewDialog bind:this={mergePreview} onmerged={mergeCompleted} onclosed={() => (mergeDraft = '')} />
 
 	{#if toastMessage}<div class="toast-container"><div class:toast-error={toastIsError} class="toast" role={toastIsError ? 'alert' : 'status'}><span>{toastMessage}</span><button type="button" class="toast-dismiss" aria-label="Dismiss" onclick={() => (toastMessage = '')}>×</button></div></div>{/if}
 	<button class="back-to-top" type="button" aria-label="Back to top" title="Back to top" hidden={!backToTopVisible} onclick={() => window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>
