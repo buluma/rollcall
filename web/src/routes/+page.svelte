@@ -1,5 +1,6 @@
 <script>
 	// @ts-nocheck
+	import { beforeNavigate } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
 	import {
 		ApiError,
@@ -13,6 +14,12 @@
 	} from '#lib/rollcall-api.js';
 
 	const PAGE_SIZE = 60;
+	// Session-scoped browse context shared with the legacy page and the person
+	// page, which reads personOrder for prev/next. Opening a person and coming
+	// back returns to the same grid; a new browser session starts at defaults.
+	const BROWSE_CONTEXT_KEY = 'rollcall-browse-context-v1';
+	const SORT_VALUES = ['', 'count', 'latest'];
+	const DATE_VALUES = ['', 'today', 'week', 'month', 'older'];
 
 	let auth = $state({ loading: true, configured: false, authenticated: false, via: null });
 	let authRequired = $state(false);
@@ -59,30 +66,92 @@
 		});
 	});
 
+	function readBrowseContext() {
+		try {
+			const value = JSON.parse(sessionStorage.getItem(BROWSE_CONTEXT_KEY) || '{}');
+			return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+		} catch {
+			return {};
+		}
+	}
+
+	function restoreBrowseState() {
+		const saved = readBrowseContext();
+		filters = {
+			search: typeof saved.searchTerm === 'string' ? saved.searchTerm : filters.search,
+			hideSingles: typeof saved.hideSingles === 'boolean' ? saved.hideSingles : filters.hideSingles,
+			favoritesOnly: typeof saved.favoritesOnly === 'boolean' ? saved.favoritesOnly : filters.favoritesOnly,
+			sort: SORT_VALUES.includes(saved.personsSort) ? saved.personsSort : filters.sort,
+			date: DATE_VALUES.includes(saved.personsDateFilter) ? saved.personsDateFilter : filters.date
+		};
+		return saved;
+	}
+
+	function saveBrowseState() {
+		try {
+			sessionStorage.setItem(
+				BROWSE_CONTEXT_KEY,
+				JSON.stringify({
+					...readBrowseContext(),
+					activeTab: 'people',
+					searchTerm: filters.search,
+					hideSingles: filters.hideSingles,
+					favoritesOnly: filters.favoritesOnly,
+					personsSort: filters.sort,
+					personsDateFilter: filters.date,
+					scrollY: window.scrollY || 0,
+					personOrder: people.map((person) => person.id)
+				})
+			);
+		} catch {
+			// Storage may be disabled. Navigation still works, just without restore.
+		}
+	}
+
+	// Saved before navigating, while the grid and its scroll position are intact.
+	beforeNavigate(saveBrowseState);
+
 	onMount(() => {
-		initialize();
+		const saved = restoreBrowseState();
+		initialize(saved.activeTab === 'people' ? saved : null);
 		const mediaChanged = () => { void loadPeople(true); void loadPersonNames(); };
 		window.addEventListener('rollcall-media-changed', mediaChanged);
+		window.addEventListener('pagehide', saveBrowseState);
 		return () => {
 			window.removeEventListener('rollcall-media-changed', mediaChanged);
+			window.removeEventListener('pagehide', saveBrowseState);
 			clearTimeout(searchTimer);
 			clearTimeout(toastTimer);
 		};
 	});
 
-	async function initialize() {
+	async function initialize(returning = null) {
 		try {
 			auth = { loading: false, ...(await getAuthStatus()) };
 			apiOnline = true;
 			authMode = auth.configured ? 'password' : 'token';
 			if (auth.configured && !auth.authenticated) return;
 			await loadPeople(true);
+			if (returning) await restorePosition(returning);
 			if (!authRequired) await loadPersonNames();
 		} catch (error) {
 			auth = { loading: false, configured: false, authenticated: false, via: null };
 			apiOnline = false;
 			pageError = error.message || 'Could not connect to the Rollcall API.';
 		}
+	}
+
+	// Coming back to People: load as many pages as were showing, then scroll
+	// back to where the grid was left.
+	async function restorePosition(saved) {
+		const target = Array.isArray(saved.personOrder) ? saved.personOrder.length : 0;
+		while (people.length < target && peopleOffset < peopleTotal && !pageError && !authRequired) {
+			const before = people.length;
+			await loadPeople(false);
+			if (people.length === before) break;
+		}
+		await tick();
+		if (Number.isFinite(saved.scrollY) && saved.scrollY > 0) window.scrollTo(0, saved.scrollY);
 	}
 
 	function setAuthStatus(status) {
