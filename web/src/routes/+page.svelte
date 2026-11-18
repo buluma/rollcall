@@ -113,6 +113,7 @@
 	// The Load more button doubles as the sentinel for incremental paging.
 	// Paused while a returning visit reloads its earlier pages.
 	let restoring = false;
+	let recheckLoadMore = null;
 	function autoLoadMore(node) {
 		const observer = new IntersectionObserver(
 			([entry]) => {
@@ -121,7 +122,19 @@
 			{ rootMargin: '400px' }
 		);
 		observer.observe(node);
-		return { destroy: () => observer.disconnect() };
+		// The observer only reports changes: a button already in view when a
+		// load finishes would never fire again, stalling auto-loading.
+		// Observing afresh reports its current state once more.
+		recheckLoadMore = () => {
+			observer.unobserve(node);
+			observer.observe(node);
+		};
+		return {
+			destroy: () => {
+				recheckLoadMore = null;
+				observer.disconnect();
+			}
+		};
 	}
 
 	// Escape or a click elsewhere closes an open card ⋯ menu.
@@ -238,6 +251,7 @@
 			if (requestId === listRequestId) {
 				loading = false;
 				loadingMore = false;
+				void tick().then(() => recheckLoadMore?.());
 			}
 		}
 	}
