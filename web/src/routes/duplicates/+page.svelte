@@ -1,6 +1,7 @@
 <script>
 	// @ts-nocheck
 	import { onMount } from 'svelte';
+	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { ApiError, getAuthStatus, getStoredToken, notifyMediaChanged, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
 
 	let auth = $state({ loading: true, configured: false, authenticated: false });
@@ -116,14 +117,7 @@
 		try { const parsed = new URL(url, window.location.origin); return ['http:', 'https:'].includes(parsed.protocol) && (!url.startsWith('/') || (parsed.origin === window.location.origin && parsed.pathname.startsWith('/media-files/'))) ? parsed.href : ''; }
 		catch { return ''; }
 	}
-	async function ensureMediaHelpers() {
-		if (!window.__rollcallDetailHelpers) window.__rollcallDetailHelpers = (async () => { for (const src of ['/common.js', '/lightbox.js']) await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.body.appendChild(script); }); })();
-		await window.__rollcallDetailHelpers;
-	}
-	async function openMatch(match) {
-		try { await ensureMediaHelpers(); window.openLightbox([{ url: match.mediaUrl, type: match.mediaType, sourceUrl: match.sourceUrl }], 0); }
-		catch { error = 'Could not open the media viewer.'; }
-	}
+	function openMatch(match) { openViewer([{ url: match.mediaUrl, type: match.mediaType, sourceUrl: match.sourceUrl }], 0); }
 	async function runSearch(body) {
 		const revision = ++searchRevision; searchBusy = true; matches = []; searchStatus = 'Searching…';
 		try {

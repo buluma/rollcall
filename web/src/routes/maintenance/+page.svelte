@@ -1,6 +1,7 @@
 <script>
 	// @ts-nocheck
 	import { onMount } from 'svelte';
+	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { requestJson } from '#lib/rollcall-api.js';
 
 	let jobs = $state([]), refreshing = $state(false), history = $state([]), historyMessage = $state('');
@@ -61,12 +62,7 @@
 	}
 	async function startScan() { if (scanBusy) return; scanBusy = true; groups = []; try { await post('/api/media/similar-shots/scan', { threshold: Number(threshold) }); await loadSimilar(); } catch (err) { similarMessage = err.message; } finally { scanBusy = false; } }
 	async function cancelScan() { if (cancelBusy) return; cancelBusy = true; try { await post('/api/media/similar-shots/cancel'); await loadSimilar(); } catch (err) { similarMessage = err.message; } finally { cancelBusy = false; } }
-	async function openGroup(group, index) {
-		try {
-			if (!window.__rollcallDetailHelpers) window.__rollcallDetailHelpers = (async () => { for (const src of ['/common.js', '/lightbox.js']) await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.body.appendChild(script); }); })();
-			await window.__rollcallDetailHelpers; window.openLightbox(group.files, index);
-		} catch { similarMessage = 'Could not open the media viewer.'; }
-	}
+	function openGroup(group, index) { openViewer(group.files, index); }
 	onMount(() => {
 		const locked = () => { similarRevision++; historyRevision++; clearTimeout(timer); groups = []; similar = null; history = []; similarMessage = lockedMessage; historyMessage = lockedMessage; };
 		window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', refreshAll); refreshAll();
