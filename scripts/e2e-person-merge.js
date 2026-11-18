@@ -1,0 +1,119 @@
+'use strict';
+/* global document */
+const assert = require('assert');
+
+// "Merge into…" must be a searchable input (a <select> of hundreds of people is
+// unusable) and must show the face preview before merging, on both the person
+// page and the People grid.
+async function runPersonMergeScenarios(browser, signIn, baseUrl, webUrl) {
+  const context = await browser.newContext();
+  try {
+    await signIn(context);
+    const page = await context.newPage();
+    // The smoke proxy still serves the legacy People page at "/".
+    await page.route(
+      (url) => url.pathname === '/' || url.pathname === '/__data.json',
+      async (route) => {
+        const url = new URL(route.request().url());
+        return route.fulfill({
+          response: await route.fetch({ url: `${webUrl}${url.pathname}${url.search}` }),
+        });
+      },
+    );
+    const faces = (id, count) =>
+      Array.from({ length: count }, (_, i) => ({ id: `${id}-f${i}`, cropUrl: '/favicon.svg' }));
+    const people = {
+      p1: { id: 'p1', name: 'Alice', faces: faces('p1', 2), total: 4 },
+      p2: { id: 'p2', name: 'Bob', faces: faces('p2', 13), total: 9 },
+    };
+    await page.route('**/api/media/persons-names', (route) =>
+      route.fulfill({
+        json: { persons: Object.values(people).map(({ id, name }) => ({ id, name })) },
+      }),
+    );
+    await page.route('**/api/media/persons?*', (route) =>
+      route.fulfill({
+        json: {
+          persons: Object.values(people).map(({ id, name, faces: list }) => ({
+            id,
+            name,
+            count: list.length,
+          })),
+          total: 2,
+        },
+      }),
+    );
+    const merges = [];
+    await page.route(/\/api\/media\/persons\/p\d(\?|$)/, (route) => {
+      const id = new URL(route.request().url()).pathname.split('/').pop();
+      if (route.request().method() === 'PATCH') {
+        merges.push({ id, body: route.request().postDataJSON() });
+        return route.fulfill({ json: { ok: true } });
+      }
+      return route.fulfill({ json: { ...people[id], files: [], tags: [] } });
+    });
+
+    const dialog = page.getByRole('dialog', { name: 'Preview person merge' });
+
+    // Person page: unmatched text is cleared without opening anything.
+    await page.goto(`${baseUrl}/person/p1`);
+    await page.getByText('More actions').click();
+    const mergeInput = page.getByRole('combobox', {
+      name: 'Merge this person into another person',
+    });
+    await mergeInput.fill('Nobody');
+    await mergeInput.press('Enter');
+    await page.waitForFunction(
+      () =>
+        document.querySelector('input[aria-label="Merge this person into another person"]')
+          ?.value === '',
+    );
+    assert.equal(await dialog.count(), 0);
+
+    // A matching name opens the preview with both people's faces.
+    await mergeInput.fill('Bob');
+    await mergeInput.press('Enter');
+    await dialog.getByRole('heading', { name: 'Keep: Bob' }).waitFor();
+    await dialog.getByRole('heading', { name: 'Merge into target: Alice' }).waitFor();
+    await dialog.getByText('Showing 12 of 13 faces.').waitFor();
+    await dialog.getByText('the cover may change unless pinned', { exact: false }).waitFor();
+    assert.equal(await dialog.getByRole('img').count(), 14);
+
+    // Cancel merges nothing and clears the input.
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    // The dialog's close event, which clears the input, is dispatched async.
+    await page.waitForFunction(
+      () =>
+        document.querySelector('input[aria-label="Merge this person into another person"]')
+          ?.value === '',
+    );
+    assert.equal(merges.length, 0);
+
+    // Confirm merges into the chosen person and opens them.
+    await mergeInput.fill('Bob');
+    await mergeInput.press('Enter');
+    await dialog.getByRole('button', { name: 'Confirm merge' }).click();
+    await page.waitForURL((url) => url.pathname === '/person/p2');
+    assert.deepEqual(merges, [{ id: 'p1', body: { mergeInto: 'p2' } }]);
+
+    // People grid uses the same preview.
+    await page.goto(`${baseUrl}/`);
+    await page.locator('summary[aria-label="More actions for Alice"]').click();
+    await page
+      .locator('.person-card', { hasText: 'Alice' })
+      .getByPlaceholder('Choose a person')
+      .fill('Bob');
+    await page
+      .locator('.person-card', { hasText: 'Alice' })
+      .getByRole('button', { name: 'Preview merge' })
+      .click();
+    await dialog.getByText('Showing 12 of 13 faces.').waitFor();
+    await dialog.getByRole('button', { name: 'Confirm merge' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(merges[1], { id: 'p1', body: { mergeInto: 'p2' } });
+  } finally {
+    await context.close();
+  }
+}
+module.exports = { runPersonMergeScenarios };
