@@ -516,14 +516,23 @@
 	async function bulkDelete() {
 		const urls = [...selectedUrls];
 		if (!urls.length) return;
-		if (!window.confirm(`Delete ${urls.length} selected file(s) from disk? This cannot be undone.`)) return;
+		// A collapsed stack selects every file in its post, including ones the user
+		// never saw individually, so name the post count when it differs.
+		const selectedPosts = new Set((person?.files || []).filter((file) => urls.includes(file.url)).map(postKey)).size;
+		const scope = selectedPosts > 0 && selectedPosts < urls.length ? ` from ${selectedPosts} post${selectedPosts === 1 ? '' : 's'}` : '';
+		if (!window.confirm(`Delete ${urls.length} selected file(s)${scope} from disk? This cannot be undone.`)) return;
 		try {
 			const result = await requestJson('/api/media/batch', {
 				method: 'DELETE',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ urls })
 			});
-			selectedUrls = result.failedUrls || [];
+			// The batch is partial-success and reports per-file results, so failed
+			// files stay selected instead of being reported as gone.
+			const byUrl = new Map((result.results || []).map((item) => [item.url, item]));
+			selectedUrls = Array.isArray(result.results)
+				? urls.filter((url) => !byUrl.get(url)?.ok)
+				: result.deleted === urls.length ? [] : urls;
 			await loadPerson();
 			if (selectedUrls.length) notify(`${selectedUrls.length} file(s) could not be deleted and remain selected.`, true);
 			else setSelectMode(false);

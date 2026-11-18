@@ -457,17 +457,12 @@
 		return personNamesPromise;
 	}
 
+	// Throws when the status is unknown: loadMedia reports that as a load error,
+	// since a failed check says nothing about whether the Vault is locked.
 	async function refreshVaultStatus() {
-		try {
-			const status = await requestJson('/api/vault/status');
-			vaultConfigured = Boolean(status.configured);
-			vaultUnlocked = Boolean(status.unlocked);
-		} catch (error) {
-			vaultConfigured = true;
-			vaultUnlocked = false;
-			if (error instanceof ApiError && error.status === 401) handleApiError(error);
-			else pageError = error?.message || 'Could not check Vault status.';
-		}
+		const status = await requestJson('/api/vault/status');
+		vaultConfigured = Boolean(status.configured);
+		vaultUnlocked = Boolean(status.unlocked);
 	}
 
 	async function loadMedia(reset = true) {
@@ -528,6 +523,7 @@
 				mediaTotal = 0;
 				typeCounts = {};
 			}
+			vaultLocked = false;
 			handleApiError(error);
 		} finally {
 			if (requestId === mediaRequestId) {
@@ -1148,6 +1144,9 @@
 			<section class="media-grid" aria-label="Loading Library media" aria-busy="true">
 				{#each Array.from({ length: 8 }) as _, index (index)}<div class="media-card skeleton-card" aria-hidden="true"><div class="skeleton-block skeleton-thumb"></div><div class="skeleton-block skeleton-line"></div></div>{/each}
 			</section>
+		{:else if pageError && !mediaFiles.length}
+			<p class="empty-state" role="alert">Could not load media: {pageError}</p>
+			<div class="empty-state-actions"><button type="button" onclick={() => void loadMedia(true)}>Try again</button></div>
 		{:else if !mediaFiles.length}
 			<p id="media-empty-state" class="empty-state" role="status">{activeFilters.length ? 'No matching media. Clear filters or try another search.' : filters.vault === 'vaulted' ? 'Your Vault is empty. Select media in Library and choose Add to Vault.' : 'Your library is empty. Use Add media to upload photos or videos.'}</p>
 		{:else}
