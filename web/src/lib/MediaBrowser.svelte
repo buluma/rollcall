@@ -6,6 +6,8 @@
 		ApiError,
 		getAuthStatus,
 		getStoredToken,
+		isOwnMediaChange,
+		notifyMediaChanged,
 		passwordLogin,
 		requestJson,
 		setStoredToken
@@ -15,6 +17,8 @@
 	let isVault = $derived(scope === 'vault');
 
 	const PAGE_SIZE = 60;
+	// Tags this instance's media-changed announcements; it reloads itself.
+	const MEDIA_CHANGE_SOURCE = Symbol('media-browser');
 	const BROWSE_CONTEXT_KEY = 'rollcall-browse-context-v1';
 	const DATE_OPTIONS = [
 		{ value: '', label: 'Any date' },
@@ -806,6 +810,7 @@
 			const failed = Array.isArray(result.results)
 				? urls.filter((url) => !byUrl.get(url)?.ok)
 				: result.deleted === urls.length ? [] : urls;
+			if (failed.length < urls.length) notifyMediaChanged(MEDIA_CHANGE_SOURCE);
 			await Promise.all([loadCoverageSummary(), loadFavorites(), loadMedia(true)]);
 			selectedUrls = failed.filter((url) => mediaFiles.some((file) => file.url === url));
 			selectMode = selectedUrls.length > 0;
@@ -826,6 +831,7 @@
 				body: JSON.stringify({ url })
 			});
 			selectedUrls = selectedUrls.filter((item) => item !== url);
+			notifyMediaChanged(MEDIA_CHANGE_SOURCE);
 			await Promise.all([loadCoverageSummary(), loadFavorites(), loadMedia(true)]);
 			return true;
 		} catch (error) {
@@ -1029,7 +1035,11 @@
 		window.addEventListener('scroll', onScroll, { passive: true });
 		window.addEventListener('resize', onResize);
 		window.addEventListener('rollcall-vault-locked', handleVaultLocked);
-		const mediaChanged = () => { void loadMedia(true); void loadCoverageSummary(); };
+		const mediaChanged = (event) => {
+			if (isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) return;
+			void loadMedia(true);
+			void loadCoverageSummary();
+		};
 		window.addEventListener('rollcall-media-changed', mediaChanged);
 		void initialize(restoreScrollY, requestedCollectionId);
 		return () => {
