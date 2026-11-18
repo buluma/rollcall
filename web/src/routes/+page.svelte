@@ -100,6 +100,13 @@
 		}
 	}
 
+	// Card actions report failures as toasts; pageError replaces the grid and
+	// is reserved for a failed list load.
+	function handleActionError(error, prefix) {
+		if (error instanceof ApiError && error.status === 401) authRequired = true;
+		else notify(`${prefix}: ${error.message || 'Rollcall could not complete the request.'}`, true);
+	}
+
 	async function loadPeople(reset = true) {
 		const requestId = ++listRequestId;
 		const offset = reset ? 0 : peopleOffset;
@@ -194,7 +201,7 @@
 			await loadPersonNames();
 			notify('Person renamed.');
 		} catch (error) {
-			handleApiError(error);
+			handleActionError(error, 'Rename failed');
 		}
 	}
 
@@ -208,7 +215,7 @@
 			if (filters.favoritesOnly && !result.favorite) await loadPeople(true);
 			else people = people.map((item) => (item.id === person.id ? { ...item, favorite: result.favorite } : item));
 		} catch (error) {
-			handleApiError(error);
+			handleActionError(error, 'Could not update favorite');
 		}
 	}
 
@@ -221,7 +228,7 @@
 			await loadPersonNames();
 			notify('Person deleted.');
 		} catch (error) {
-			handleApiError(error);
+			handleActionError(error, 'Delete failed');
 		}
 	}
 

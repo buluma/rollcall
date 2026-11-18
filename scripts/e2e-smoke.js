@@ -404,7 +404,12 @@ async function run() {
     await runMaintenanceScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runAddMediaScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runPaletteScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runMigrationGapScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
+    await runMigrationGapScenarios(
+      browser,
+      (context) => signIn(context, baseUrl),
+      baseUrl,
+      `http://127.0.0.1:${webPort}`,
+    );
     await runVaultExitScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runAuthShellScenarios(browser, baseUrl);
 

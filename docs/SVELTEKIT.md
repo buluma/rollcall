@@ -42,9 +42,11 @@ The proxy configuration is maintained outside this repository, so adding the Com
 
 ```bash
 cd web
-bun install --frozen-lockfile
-bun run dev
+npm ci
+npm run dev
 ```
+
+`web/package-lock.json` is the only lockfile for the web client; the Docker image and CI both install with `npm ci`. Run `npm run check` for the Svelte type check that CI runs.
 
 The page calls `/api/auth/status` on the same origin. For local UI development, run the indexer on port `8012`; the Vite dev server proxies API, media, health, and legacy person-page requests to it. Production routing is handled by the host reverse proxy.
 

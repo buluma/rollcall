@@ -139,6 +139,9 @@ jobs:
       - name: Build SvelteKit frontend
         run: npm ci --prefix web && npm run build --prefix web
 
+      - name: Type-check SvelteKit frontend
+        run: npm run check --prefix web
+
       - name: Install Chromium
         run: bunx playwright install --with-deps chromium
 
