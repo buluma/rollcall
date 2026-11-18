@@ -266,7 +266,12 @@
 	}
 
 	onMount(() => {
-		const fullscreenChanged = () => (fullscreen = Boolean(root) && document.fullscreenElement === root);
+		const fullscreenChanged = () => {
+			fullscreen = Boolean(root) && document.fullscreenElement === root;
+			// Entering fullscreen is async: a close that lands first finds
+			// nothing to exit, so leave fullscreen if it arrives after closing.
+			if (fullscreen && !viewer.open) document.exitFullscreen().catch(() => {});
+		};
 		document.addEventListener('keydown', onKeydown, { capture: true });
 		document.addEventListener('fullscreenchange', fullscreenChanged);
 		return () => {
