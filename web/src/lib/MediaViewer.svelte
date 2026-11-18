@@ -1,7 +1,9 @@
 <script>
 	// @ts-nocheck
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { closeViewer, viewer } from '#lib/media-viewer.svelte.js';
+	import { requestJson } from '#lib/rollcall-api.js';
+	import MediaMeta from '#lib/MediaMeta.svelte';
 
 	// Full-screen media viewer ported from public/lightbox.js. It keeps that
 	// file's markup and classes (.lightbox, .lightbox-stage, …) so app.css
@@ -33,6 +35,136 @@
 	function navigate(step) {
 		const next = viewer.index + step;
 		if (next >= 0 && next < viewer.files.length) viewer.index = next;
+	}
+
+	const SPEEDS = [0.5, 1, 1.5, 2];
+	const itemKey = $derived(file ? `${viewer.session}:${viewer.index}:${file.url}` : '');
+	const isImage = $derived(Boolean(file) && !file.vaultLocked && !isVideo);
+	// Per-item view state, reset whenever the shown item changes: a new
+	// file's own dimensions make the previous zoom meaningless.
+	let actualSize = $state(false);
+	let zoom = $state(1);
+	let speed = $state(1);
+	let zoomMessage = $state('');
+	// Per-open state.
+	let metaOpen = $state(false);
+	let deleteInFlight = $state(false);
+	// The page owns favorites; bumped after a toggle so the star re-reads it.
+	let favoriteTick = $state(0);
+	// Persons for the item the info panel last loaded, keyed by itemKey.
+	let faces = $state(null);
+
+	$effect(() => {
+		void itemKey;
+		actualSize = false;
+		zoom = 1;
+		speed = 1;
+		zoomMessage = '';
+	});
+	$effect(() => {
+		void viewer.session;
+		metaOpen = false;
+		deleteInFlight = false;
+	});
+
+	const favoriteOptions = $derived(viewer.options.favorite || null);
+	const deleteOptions = $derived(viewer.options.delete || null);
+	const reverseSearch = $derived(typeof viewer.options.onReverseSearch === 'function' ? viewer.options.onReverseSearch : null);
+	const favorite = $derived(favoriteOptions && file && !file.vaultLocked ? (void favoriteTick, Boolean(favoriteOptions.isFavorite(file.url))) : null);
+
+	async function toggleFavorite() {
+		const current = file;
+		const options = favoriteOptions;
+		if (!current || current.vaultLocked || !options) return;
+		await options.onToggleFavorite(current.url);
+		favoriteTick += 1;
+	}
+
+	// The page's own onDelete confirms and deletes, resolving true only once
+	// the file is gone; the viewer then drops it from its copy of the list.
+	async function deleteCurrent() {
+		const current = file;
+		const options = deleteOptions;
+		const session = viewer.session;
+		if (!current || current.vaultLocked || !options || deleteInFlight) return;
+		deleteInFlight = true;
+		let deleted = false;
+		try {
+			deleted = await options.onDelete(current.url);
+		} finally {
+			if (session === viewer.session) deleteInFlight = false;
+		}
+		// The viewer was closed or reopened on another list while the
+		// confirm or request was pending; that list isn't this one.
+		if (!deleted || session !== viewer.session || !viewer.open) return;
+		// By identity, since the user may have navigated meanwhile.
+		const removeAt = viewer.files.indexOf(current);
+		if (removeAt === -1) return;
+		viewer.files.splice(removeAt, 1);
+		if (!viewer.files.length) {
+			closeViewer();
+			return;
+		}
+		if (removeAt < viewer.index) viewer.index -= 1;
+		else if (viewer.index >= viewer.files.length) viewer.index = viewer.files.length - 1;
+	}
+
+	function searchSimilar() {
+		const current = file;
+		const handler = reverseSearch;
+		if (!current || current.type !== 'image' || !handler) return;
+		closeViewer();
+		handler(current);
+	}
+
+	function toggleActualSize() {
+		if (!isImage) return;
+		zoom = 1;
+		actualSize = !actualSize;
+	}
+
+	function setZoom(next) {
+		if (!isImage) return;
+		zoom = Math.max(0.5, Math.min(3, next));
+		actualSize = false;
+		zoomMessage = `Zoom ${Math.round(zoom * 100)} percent`;
+	}
+
+	function cycleSpeed() {
+		speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+		const video = stage?.querySelector('video');
+		if (video) video.playbackRate = speed;
+	}
+
+	// Faces are fetched only once the info panel is open, so browsing with it
+	// closed never asks the server for them.
+	$effect(() => {
+		if (!metaOpen || !file || file.vaultLocked) return;
+		const key = itemKey;
+		const url = file.url;
+		if (untrack(() => faces?.key) === key) return;
+		faces = { key, persons: [] };
+		void requestJson(`/api/media/media-faces?url=${encodeURIComponent(url)}`)
+			.then((data) => {
+				if (untrack(() => faces?.key) === key) faces = { key, persons: data?.persons || [] };
+			})
+			.catch(() => {
+				// Best effort: the rest of the panel is useful without it.
+			});
+	});
+
+	const METHODS = { upload: 'Upload', download: 'Download', filesystem: 'Filesystem discovery' };
+	function provenanceRows(item) {
+		const provenance = item.provenance || {};
+		return [
+			provenance.arrivedAt
+				? `Arrival: ${new Date(provenance.arrivedAt * 1000).toLocaleString()}${provenance.arrivalBasis === 'discovered' ? ' (first discovered)' : ''}`
+				: 'Arrival date unknown',
+			`Method: ${METHODS[provenance.method] || 'Unknown'}`,
+			provenance.sourceAccount && `Source account: ${provenance.sourceAccount}`,
+			(provenance.originalName || item.originalName) && `Original filename: ${provenance.originalName || item.originalName}`,
+			provenance.importJobId && `Import ID: ${provenance.importJobId}`
+		].filter(Boolean);
 	}
 
 	// Open/close side effects, re-run for every open (session) so reopening
@@ -126,7 +258,11 @@
 		if ((event.key === ' ' || event.key === 'k') && isVideo) {
 			event.preventDefault();
 			togglePlay();
+			return;
 		}
+		if (event.key === 'f' && favoriteOptions) void toggleFavorite();
+		else if (event.key === 'i') metaOpen = !metaOpen;
+		else if (event.key === 'd' && deleteOptions) void deleteCurrent();
 	}
 
 	onMount(() => {
@@ -151,11 +287,12 @@
 	aria-label="Media viewer"
 	tabindex="-1"
 	hidden={!file}
+	class:has-meta={metaOpen}
 	bind:this={root}
 	onclick={(event) => { if (event.target === root || event.target === stage) closeViewer(); }}
 >
 	{#if count > 1}<button type="button" class="lightbox-nav lightbox-prev" aria-label="Previous" disabled={viewer.index <= 0} onclick={() => navigate(-1)}>‹</button>{/if}
-	<div class="lightbox-stage" bind:this={stage}>
+	<div class="lightbox-stage" class:is-actual-size={actualSize} class:is-zoomed={zoom !== 1} bind:this={stage}>
 		{#if file}
 			{#key `${viewer.session}:${viewer.index}:${file.url}`}
 				{#if file.vaultLocked}
@@ -164,7 +301,7 @@
 					<!-- svelte-ignore a11y_media_has_caption -->
 					<video class="lightbox-media" src={file.url} poster={file.coverUrl || undefined} controls playsinline use:playback onended={() => navigate(1)}></video>
 				{:else}
-					<img class="lightbox-media" src={file.url} alt={file.url} />
+					<img class="lightbox-media" src={file.url} alt={file.url} style:width={zoom === 1 ? null : `${zoom * 100}%`} />
 				{/if}
 			{/key}
 		{/if}
@@ -172,14 +309,47 @@
 	{#if count > 1}<button type="button" class="lightbox-nav lightbox-next" aria-label="Next" disabled={viewer.index >= count - 1} onclick={() => navigate(1)}>›</button>{/if}
 	<div class="lightbox-counter" hidden={count <= 1}>{viewer.index + 1} / {count}</div>
 	<div class="lightbox-actions">
+		{#if favorite !== null}
+			<button type="button" class="lightbox-action-btn lightbox-fav" aria-pressed={favorite} aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'} onclick={toggleFavorite}>{favorite ? '★' : '☆'}</button>
+		{/if}
+		{#if file}
+			<button type="button" class="lightbox-action-btn lightbox-info" aria-pressed={metaOpen} aria-label={metaOpen ? 'Hide details' : 'Show details'} onclick={() => (metaOpen = !metaOpen)}>ⓘ</button>
+		{/if}
 		{#if file && !file.vaultLocked}
 			<a class="lightbox-action-btn lightbox-download" href={file.url} download={filename} aria-label="Download" title="Download">⬇</a>
 			<a class="lightbox-action-btn lightbox-source" href={file.sourceUrl || file.url} target="_blank" rel="noopener noreferrer" aria-label="Open original or source" title="Open original or source">↗</a>
 			<!-- Client-side navigation keeps the page, so close before revealing. -->
 			<a class="lightbox-action-btn lightbox-reveal" href={`/library?reveal=${encodeURIComponent(file.url)}`} aria-label="Reveal in Library" title="Reveal in Library" onclick={closeViewer}>⌖</a>
+			{#if reverseSearch && file.type === 'image'}<button type="button" class="lightbox-action-btn lightbox-reverse-search" aria-label="Find similar images" title="Find similar images" onclick={searchSimilar}>⌕</button>{/if}
+			{#if deleteOptions}<button type="button" class="lightbox-action-btn lightbox-delete is-danger" aria-label="Delete media" title="Delete media" disabled={deleteInFlight} onclick={deleteCurrent}>⌫</button>{/if}
+			{#if isImage}
+				<button type="button" class="lightbox-action-btn lightbox-zoom-out" aria-label="Zoom out" title="Zoom out" disabled={zoom <= 0.5} onclick={() => setZoom(zoom - 0.25)}>−</button>
+				<button type="button" class="lightbox-action-btn lightbox-fit" aria-pressed={actualSize} aria-label={actualSize ? 'Fit to screen' : 'Actual size'} title={actualSize ? 'Fit to screen' : 'Actual size'} onclick={toggleActualSize}>⤢</button>
+				<button type="button" class="lightbox-action-btn lightbox-zoom-in" aria-label="Zoom in" title="Zoom in" disabled={zoom >= 3} onclick={() => setZoom(zoom + 0.25)}>+</button>
+			{/if}
+			{#if isVideo}<button type="button" class="lightbox-action-btn lightbox-speed" aria-label={`Playback speed ${speed} times`} title="Change playback speed" onclick={cycleSpeed}>{speed}×</button>{/if}
 			<button type="button" class="lightbox-action-btn lightbox-fullscreen" aria-pressed={fullscreen} aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} onclick={toggleFullscreen}>⛶</button>
 		{/if}
 		<button type="button" class="lightbox-action-btn lightbox-close" aria-label="Close" bind:this={closeButton} onclick={closeViewer}>×</button>
 	</div>
-	<div class="sr-only" aria-live="polite">{announcement}</div>
+	<div class="sr-only" aria-live="polite">{zoomMessage || announcement}</div>
+	<div class="lightbox-meta" hidden={!metaOpen}>
+		{#if file && metaOpen}
+			<MediaMeta {file} />
+			{#if file.sourceUrl}<a class="lightbox-meta-source" href={file.sourceUrl} target="_blank" rel="noopener noreferrer">View on TikTok ↗</a>{/if}
+			<section class="lightbox-meta-provenance">
+				<div class="lightbox-meta-heading">Import details</div>
+				{#each provenanceRows(file) as row (row)}<div>{row}</div>{/each}
+			</section>
+			<div class="lightbox-meta-faces">
+				{#if faces?.key === itemKey && faces.persons.length}
+					<div class="lightbox-meta-heading">Faces in this file</div>
+					<div class="lightbox-meta-face-chips">
+						<!-- Client-side navigation keeps the page, so close first. -->
+						{#each faces.persons as person (person.id)}<a class="tag-chip" href={`/person/${encodeURIComponent(person.id)}`} onclick={closeViewer}>{person.name || 'Unnamed'}</a>{/each}
+					</div>
+				{/if}
+			</div>
+		{/if}
+	</div>
 </div>

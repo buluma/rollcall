@@ -24,6 +24,7 @@ const { runMediaMetaScenarios } = require('./e2e-media-meta');
 const { runFollowingScenarios } = require('./e2e-following');
 const { runMaintenanceScenarios } = require('./e2e-maintenance');
 const { runMediaViewerScenarios } = require('./e2e-media-viewer');
+const { runMediaViewerActionScenarios } = require('./e2e-media-viewer-actions');
 const { runAddMediaScenarios } = require('./e2e-add-media');
 const { runMediaPolishScenarios } = require('./e2e-media-polish');
 const { runPaletteScenarios } = require('./e2e-palette');
@@ -435,6 +436,7 @@ async function run() {
     await runFollowingScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runMaintenanceScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runMediaViewerScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
+    await runMediaViewerActionScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runAddMediaScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runMediaPolishScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runPaletteScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
