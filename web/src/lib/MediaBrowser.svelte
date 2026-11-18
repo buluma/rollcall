@@ -1133,17 +1133,17 @@
 		{/if}
 
 		{#if vaultLocked}
-			<div id="vault-lock-screen" class="app-dialog" role="dialog" aria-modal="true" aria-labelledby="vault-lock-title">
+			<section id="vault-locked-panel" class="vault-lock-panel" aria-labelledby="vault-lock-title">
 				<div class="app-dialog-box vault-lock-box">
 					<div class="app-dialog-header"><div><h2 id="vault-lock-title">Vault locked</h2><p>Enter the Vault password to view this collection.</p></div></div>
 					<form id="vault-unlock-form" onsubmit={unlockVault}>
 						<label for="vault-unlock-password">Vault password</label>
 						<input id="vault-unlock-password" type="password" autocomplete="current-password" bind:value={vaultPassword} required />
 						{#if vaultError}<span id="vault-unlock-status" class="download-status" role="alert">{vaultError}</span>{/if}
-						<div class="auth-dialog-actions"><button class="primary-action" type="submit" disabled={vaultSubmitting}>{vaultSubmitting ? 'Unlocking…' : 'Unlock'}</button></div>
+						<div class="auth-dialog-actions"><a class="vault-leave" href="/library">Back to library</a><button class="primary-action" type="submit" disabled={vaultSubmitting}>{vaultSubmitting ? 'Unlocking…' : 'Unlock'}</button></div>
 					</form>
 				</div>
-			</div>
+			</section>
 		{:else if loading && !mediaFiles.length}
 			<section class="media-grid" aria-label="Loading Library media" aria-busy="true">
 				{#each Array.from({ length: 8 }) as _, index (index)}<div class="media-card skeleton-card" aria-hidden="true"><div class="skeleton-block skeleton-thumb"></div><div class="skeleton-block skeleton-line"></div></div>{/each}
@@ -1222,6 +1222,9 @@
 </main>
 
 <style>
+	.vault-lock-panel { position: static; display: flex; justify-content: center; padding: 32px 0; }
+	.vault-lock-panel .vault-lock-box { padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-bg); }
+	.vault-leave { align-self: center; color: var(--text); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
 	.library-page {
 		padding: 22px 26px 48px;
 	}

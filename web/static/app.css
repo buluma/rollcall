@@ -3907,8 +3907,23 @@ select,
   max-width: 560px;
 }
 .person-gallery-controls select {
-  appearance: auto;
+  min-height: 38px;
   max-width: 100%;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--card-bg);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.person-gallery-controls select:hover {
+  border-color: var(--muted);
+}
+.person-gallery-controls select option {
+  background: var(--card-bg);
+  color: var(--text);
 }
 .person-group-control {
   display: inline-flex;
