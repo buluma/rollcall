@@ -28,6 +28,7 @@ const { runPaletteScenarios } = require('./e2e-palette');
 const { runMigrationGapScenarios } = require('./e2e-migration-gaps');
 const { runVaultExitScenarios } = require('./e2e-vault-exit');
 const { runAuthShellScenarios } = require('./e2e-auth-shell');
+const { runReviewPolishScenarios } = require('./e2e-review-polish');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const AUTH_TOKEN = 'rollcall-e2e-smoke-token';
@@ -441,6 +442,7 @@ async function run() {
     );
     await runVaultExitScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runAuthShellScenarios(browser, baseUrl);
+    await runReviewPolishScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
 
     const reviewContext = await browser.newContext();
     await signIn(reviewContext, baseUrl);
