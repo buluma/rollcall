@@ -63,4 +63,15 @@ The production Node server listens on port `3000` in its container. `/healthz` i
 
 ## Migration boundary
 
-Keep the current `public/` pages available while replacing their UI areas incrementally in `web/src/routes/`. Do not move data access, authentication decisions, or media processing into SvelteKit. Every section now has a SvelteKit route and the proxy's page fallback has moved to port `8013`. Keep `/index.html`, `/person.html`, and the legacy scripts as explicit indexer routes: SvelteKit pages still load `/common.js` and `/lightbox.js` for the media viewer, and the legacy pages remain the rollback path. They can be retired once the media viewer is ported to SvelteKit.
+Keep the current `public/` pages available while replacing their UI areas incrementally in `web/src/routes/`. Do not move data access, authentication decisions, or media processing into SvelteKit. Every section now has a SvelteKit route and the proxy's page fallback has moved to port `8013`. No SvelteKit page loads the legacy scripts any more. Keep `/index.html`, `/person.html`, and the legacy scripts as explicit indexer routes only because the legacy pages remain the rollback path; retiring them is a separate step, and it removes that rollback.
+
+## Media viewer
+
+The media viewer is `web/src/lib/MediaViewer.svelte`, mounted once in the root layout. Pages open it with `openViewer(files, startIndex, options)` from `web/src/lib/media-viewer.svelte.js`; the arguments match the legacy `window.openLightbox`:
+
+- `files`: the page's media list (`[{ url, type, ... }]`). The viewer works on its own copy.
+- `options.favorite`: `{ isFavorite(url), onToggleFavorite(url) }`, which adds the star and the `f` key. The page keeps its own favorites state; the viewer re-reads it after each toggle.
+- `options.delete`: `{ onDelete(url) }`, which adds the delete button and the `d` key. `onDelete` confirms and deletes, and resolves `true` only once the file is gone.
+- `options.onReverseSearch(file)`: adds "Find similar images" for images.
+
+Grid cards and captions use `MediaCard.svelte` and `MediaMeta.svelte`, with formatting in `media-format.js`. The viewer keeps the legacy `.lightbox` markup and classes, so `app.css` applies to both, and shortcuts elsewhere can check `.lightbox:not([hidden])` to stay out of its way.
