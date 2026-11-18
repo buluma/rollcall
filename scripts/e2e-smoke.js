@@ -17,6 +17,7 @@ const { runLibraryViewerScenarios } = require('./e2e-library-viewer');
 const { runMediaChangedScenarios } = require('./e2e-media-changed');
 const { runPeopleBrowseStateScenarios } = require('./e2e-people-browse-state');
 const { runPersonMergeScenarios } = require('./e2e-person-merge');
+const { runFaceRejectScenarios } = require('./e2e-face-reject');
 const { runOverviewScenarios } = require('./e2e-overview');
 const { runFollowingScenarios } = require('./e2e-following');
 const { runMaintenanceScenarios } = require('./e2e-maintenance');
@@ -405,6 +406,7 @@ async function run() {
     await runDuplicatesScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runLibraryViewerScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runMediaChangedScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
+    await runFaceRejectScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runPeopleBrowseStateScenarios(
       browser,
       (context) => signIn(context, baseUrl),

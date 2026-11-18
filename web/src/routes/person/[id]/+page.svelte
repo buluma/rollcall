@@ -35,6 +35,9 @@
 	let favoriteUrls = $state([]);
 	let selectedUrls = $state([]);
 	let pendingRejectIds = $state([]);
+	// Blocks a second Enter/click from sending overlapping DELETEs for the same
+	// faces while a batch is still in flight.
+	let rejectInFlight = $state(false);
 	let profile = $state(null);
 	let loading = $state(true);
 	let pageError = $state('');
@@ -575,17 +578,38 @@
 	}
 
 	async function rejectFaces() {
-		if (!pendingRejectIds.length) return;
+		if (rejectInFlight || !pendingRejectIds.length) return;
 		const ids = [...pendingRejectIds];
-		const confirmed = window.confirm(`Remove ${ids.length} selected face detection(s) from this person?`);
-		if (!confirmed) return;
-		const results = await Promise.allSettled(
-			ids.map((id) => requestJson(`/api/media/faces/${encodeURIComponent(id)}`, { method: 'DELETE' }))
-		);
-		const failed = results.filter((result) => result.status === 'rejected').length;
-		pendingRejectIds = [];
-		await loadPerson();
-		if (failed) notify(`${failed} face(s) could not be removed.`, true);
+		const plural = ids.length === 1 ? '' : 's';
+		if (!window.confirm(`Remove ${ids.length} face detection${plural}? This cannot be undone (they won't come back on a rescan).`)) return;
+		rejectInFlight = true;
+		try {
+			// allSettled: one failed DELETE must not stop the rest from being removed.
+			const results = await Promise.allSettled(
+				ids.map((id) => requestJson(`/api/media/faces/${encodeURIComponent(id)}`, { method: 'DELETE' }))
+			);
+			const failed = ids.filter((_, index) => results[index].status === 'rejected');
+			// Failed faces stay marked for a retry, alongside any marked meanwhile.
+			pendingRejectIds = [...failed, ...pendingRejectIds.filter((id) => !ids.includes(id))];
+			if (failed.length < ids.length) await loadPerson();
+			if (failed.length) {
+				notify(`Could not remove ${failed.length} face detection${failed.length === 1 ? '' : 's'} — still marked for removal, try again.`, true);
+			}
+		} finally {
+			rejectInFlight = false;
+		}
+	}
+
+	async function rejectFace(face) {
+		if (!window.confirm("Remove this face detection? This cannot be undone (it won't come back on a rescan).")) return;
+		try {
+			await requestJson(`/api/media/faces/${encodeURIComponent(face.id)}`, { method: 'DELETE' });
+			pendingRejectIds = pendingRejectIds.filter((id) => id !== face.id);
+			await loadPerson();
+		} catch (error) {
+			if (error instanceof ApiError && error.status === 401) handleApiError(error);
+			else notify(`Could not remove face: ${error.message}`, true);
+		}
 	}
 
 	async function moveFace(face, event) {
@@ -857,6 +881,7 @@
 					{#each person.faces as face, index (face.id)}
 						<article class="face-review-card" class:is-cover={Boolean(face.isCover)} class:keyboard-focused={focusedFaceIndex === index} tabindex="-1" onfocusin={() => (focusedFaceIndex = index)}>
 							<img src={face.cropUrl} alt="Detected face" loading="lazy" />
+							<button type="button" class="face-reject-btn" aria-label="Remove this face detection" title="Not this person — remove this face detection" onclick={() => rejectFace(face)}>×</button>
 							<label class="face-reject-select"><input type="checkbox" checked={pendingRejectIds.includes(face.id)} onchange={() => toggleFaceSelection(face.id)} /> Reject</label>
 							{#if nameChoices.length}
 								<input class="face-move-input" type="text" list="person-move-options" placeholder="Move to…" aria-label="Move this face to another person" value={moveDrafts[face.id] || ''} oninput={(event) => (moveDrafts = { ...moveDrafts, [face.id]: event.currentTarget.value })} onchange={(event) => void moveFace(face, event)} />
@@ -869,7 +894,7 @@
 				{#if pendingRejectIds.length}
 					<div class="bulk-bar face-review-actions">
 						<span>{pendingRejectIds.length} face(s) selected</span>
-						<button class="danger" type="button" onclick={rejectFaces}>Reject selected</button>
+						<button class="danger" type="button" disabled={rejectInFlight} onclick={rejectFaces}>Reject selected</button>
 						<button type="button" onclick={() => (pendingRejectIds = [])}>Cancel</button>
 					</div>
 				{/if}
