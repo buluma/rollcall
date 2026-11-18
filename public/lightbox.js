@@ -148,6 +148,9 @@
     revealBtn.textContent = '⌖';
     revealBtn.setAttribute('aria-label', 'Reveal in Library');
     revealBtn.setAttribute('title', 'Reveal in Library');
+    // The SvelteKit client navigates without a page load, which would leave
+    // this overlay open on top of the revealed Library.
+    revealBtn.addEventListener('click', () => closeLightbox());
 
     deleteBtn = document.createElement('button');
     deleteBtn.className = 'lightbox-action-btn lightbox-delete is-danger';
@@ -619,7 +622,10 @@
     downloadBtn.href = file.url;
     downloadBtn.download = filename;
     sourceBtn.href = file.sourceUrl || file.url;
-    revealBtn.href = `/?tab=photos&reveal=${encodeURIComponent(file.url)}`;
+    revealBtn.href =
+      document.documentElement.dataset.rollcallSvelte === 'true'
+        ? `/library?reveal=${encodeURIComponent(file.url)}`
+        : `/?tab=photos&reveal=${encodeURIComponent(file.url)}`;
     deleteBtn.hidden = file.vaultLocked || !deleteOptions;
     downloadBtn.hidden = Boolean(file.vaultLocked);
     sourceBtn.hidden = Boolean(file.vaultLocked);

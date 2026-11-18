@@ -1,6 +1,6 @@
 <script>
 	// @ts-nocheck
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
 	import {
 		ApiError,
@@ -852,6 +852,44 @@
 		await window.__rollcallDetailHelpers;
 	}
 
+	// Duplicates reads and clears this key, so reloading it doesn't rerun the search.
+	function searchSimilarImages(file) {
+		try {
+			sessionStorage.setItem('rollcall-reverse-search-media', file.url);
+			void goto('/duplicates');
+		} catch {
+			void goto(`/duplicates?media=${encodeURIComponent(file.url)}`);
+		}
+	}
+
+	// "Reveal in Library" links carry the file URL in ?reveal=. Search for that
+	// file name with every filter that could hide it cleared, then drop the
+	// parameter (and any ?tag=) so a reload doesn't reapply it.
+	function applyReveal(url) {
+		const reveal = url.searchParams.get('reveal');
+		if (!reveal) return false;
+		let name = reveal.split('/').pop() || reveal;
+		try {
+			name = decodeURIComponent(name);
+		} catch {
+			// Keep the name as given when it isn't valid percent-encoding.
+		}
+		clearTimeout(searchTimer);
+		filters = { ...filters, search: name, tag: null, coverage: null, type: null, date: '' };
+		const next = new URL(url.href);
+		next.searchParams.delete('reveal');
+		next.searchParams.delete('tag');
+		void goto(`${next.pathname}${next.search}${next.hash}`, { replaceState: true, keepFocus: true, noScroll: true });
+		return true;
+	}
+
+	// Revealing from within the Library keeps this component mounted, so the
+	// mount-time check in onMount doesn't see the new URL.
+	afterNavigate(({ from, to }) => {
+		if (!from || !to || from.url.pathname !== to.url.pathname) return;
+		if (applyReveal(to.url)) void loadMedia(true);
+	});
+
 	async function openMedia(file) {
 		if (file.vaultLocked) {
 			notify('Vault locked. Unlock it from a Vault collection before opening this media.');
@@ -865,7 +903,8 @@
 					isFavorite: (url) => favoriteUrls.includes(url),
 					onToggleFavorite: toggleFavorite
 				},
-				delete: { onDelete: deleteMediaFile }
+				delete: { onDelete: deleteMediaFile },
+				onReverseSearch: searchSimilarImages
 			});
 		} catch (error) {
 			notify(`Media viewer could not load: ${error.message}`, true);
@@ -977,7 +1016,8 @@
 		requestedCollectionId = params.get('collection') || '';
 		const requestedTag = params.get('tag');
 		if (requestedTag) filters = { ...filters, tag: requestedTag };
-		const restoreScrollY = !requestedCollectionId && saved.activeTab === (isVault ? 'vault' : 'photos') && Number.isFinite(saved.scrollY) ? saved.scrollY : 0;
+		const revealed = applyReveal(new URL(window.location.href));
+		const restoreScrollY = !requestedCollectionId && !revealed && saved.activeTab === (isVault ? 'vault' : 'photos') && Number.isFinite(saved.scrollY) ? saved.scrollY : 0;
 		const onScroll = () => {
 			if (scrollRaf) return;
 			scrollRaf = requestAnimationFrame(() => {
