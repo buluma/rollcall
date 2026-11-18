@@ -2,6 +2,7 @@
 	// @ts-nocheck
 	import { onMount } from 'svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
+	import { hoverPlay } from '#lib/hover-play.js';
 	import { ApiError, getAuthStatus, getStoredToken, notifyMediaChanged, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
 
 	let auth = $state({ loading: true, configured: false, authenticated: false });
@@ -17,22 +18,6 @@
 	function handleError(err) {
 		if (err instanceof ApiError && err.status === 401) { authRequired = true; return; }
 		error = err?.message || 'Could not complete the request.';
-	}
-	// Muted preview while hovering a video, as the legacy grid did. Skipped for
-	// reduced motion; the token stops a play() that settles after mouseleave
-	// from restarting a card the pointer has already left.
-	function hoverPlay(video) {
-		let token = 0;
-		const enter = () => {
-			if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-			const current = ++token;
-			video.muted = true;
-			video.play().then(() => { if (current !== token) video.pause(); }).catch(() => { /* Not playable yet; keep the poster frame. */ });
-		};
-		const leave = () => { token++; video.pause(); video.currentTime = 0; };
-		video.addEventListener('mouseenter', enter);
-		video.addEventListener('mouseleave', leave);
-		return { destroy: () => { video.removeEventListener('mouseenter', enter); video.removeEventListener('mouseleave', leave); } };
 	}
 	function formatBytes(bytes) {
 		if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';

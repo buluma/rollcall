@@ -3,6 +3,7 @@
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
+	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import {
 		ApiError,
 		clearStoredToken,
@@ -162,9 +163,6 @@
 	});
 
 	async function initialize() {
-		void ensureDetailHelpers().catch((error) => {
-			notify(`Media viewer could not load: ${error.message}`, true);
-		});
 		try {
 			const token = getStoredToken();
 			if (token) setStoredToken(token);
@@ -178,23 +176,6 @@
 			authRequired = true;
 			authReady = true;
 		}
-	}
-
-	async function ensureDetailHelpers() {
-		if (!window.__rollcallDetailHelpers) {
-			window.__rollcallDetailHelpers = (async () => {
-				for (const src of ['/common.js', '/lightbox.js']) {
-					await new Promise((resolve, reject) => {
-						const script = document.createElement('script');
-						script.src = src;
-						script.onload = resolve;
-						script.onerror = () => reject(new Error(`Could not load ${src}`));
-						document.body.appendChild(script);
-					});
-				}
-			})();
-		}
-		await window.__rollcallDetailHelpers;
 	}
 
 	function restoreBrowseState(id) {
@@ -558,15 +539,13 @@
 			return;
 		}
 		const index = visibleFiles.findIndex((item) => item.url === file.url);
-		if (typeof window.openLightbox === 'function') {
-			window.openLightbox(visibleFiles, Math.max(index, 0), {
-				favorite: {
-					isFavorite: (url) => favoriteUrls.includes(url),
-					onToggleFavorite: toggleFavorite
-				},
-				delete: { onDelete: deleteMedia }
-			});
-		}
+		openViewer(visibleFiles, Math.max(index, 0), {
+			favorite: {
+				isFavorite: (url) => favoriteUrls.includes(url),
+				onToggleFavorite: toggleFavorite
+			},
+			delete: { onDelete: deleteMedia }
+		});
 	}
 
 	function togglePost(key) {

@@ -2,6 +2,8 @@
 	// @ts-nocheck
 	import { goto } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
+	import MediaCard from '#lib/MediaCard.svelte';
+	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import {
 		ApiError,
 		getAuthStatus,
@@ -159,59 +161,6 @@
 		toastTimer = setTimeout(() => (toastMessage = ''), 3600);
 	}
 
-	async function ensureMediaHelpers() {
-		if (!window.__rollcallDetailHelpers) {
-			window.__rollcallDetailHelpers = (async () => {
-				for (const src of ['/common.js', '/lightbox.js']) {
-					await new Promise((resolve, reject) => {
-						const script = document.createElement('script');
-						script.src = src;
-						script.onload = resolve;
-						script.onerror = () => reject(new Error(`Could not load ${src}`));
-						document.body.appendChild(script);
-					});
-				}
-			})();
-		}
-		await window.__rollcallDetailHelpers;
-	}
-
-	function routePersonLink(event) {
-		const target = event.target;
-		if (!(target instanceof Element)) return;
-		const link = target.closest('a[href^="/person.html?id="]');
-		if (!link) return;
-		const personId = new URL(link.href, window.location.origin).searchParams.get('id');
-		if (personId) link.href = `/person/${encodeURIComponent(personId)}`;
-	}
-
-	function renderFavoriteCard(node, file) {
-		let currentFile = file;
-		const render = () => {
-			if (typeof window.buildMediaCard !== 'function') return;
-			const card = window.buildMediaCard(currentFile, {
-				onOpen: (selectedFile) => void openMedia(selectedFile),
-				favorite: {
-					isFavorite: (selectedFile) => favoriteUrls.includes(selectedFile.url),
-					onToggle: (selectedFile) => toggleFavorite(selectedFile.url)
-				},
-				onTagClick: (tag) => void openLibraryTag(tag)
-			});
-			node.className = card.className;
-			node.dataset.url = currentFile.url;
-			node.replaceChildren(...Array.from(card.childNodes));
-		};
-		render();
-		return {
-			update(nextFile) {
-				currentFile = nextFile;
-				render();
-			},
-			destroy() {
-				node.replaceChildren();
-			}
-		};
-	}
 
 	async function openLibraryTag(tag) {
 		const saved = readBrowseState();
@@ -237,7 +186,6 @@
 		loading = true;
 		pageError = '';
 		try {
-			await ensureMediaHelpers();
 			const result = await requestJson('/api/media/favorites/media');
 			if (requestId !== favoriteRequestId) return;
 			allFavoriteFiles = result.media || [];
@@ -344,27 +292,21 @@
 		}
 	}
 
-	async function openMedia(file) {
-		try {
-			await ensureMediaHelpers();
-			const index = visibleFiles.findIndex((item) => item.url === file.url);
-			window.openLightbox([...visibleFiles], Math.max(0, index), {
-				favorite: {
-					isFavorite: (url) => favoriteUrls.includes(url),
-					onToggleFavorite: toggleFavorite
-				},
-				delete: { onDelete: deleteMediaFile }
-			});
-		} catch (error) {
-			notify(`Media viewer could not load: ${error.message}`, true);
-		}
+	function openMedia(file) {
+		const index = visibleFiles.findIndex((item) => item.url === file.url);
+		openViewer(visibleFiles, Math.max(0, index), {
+			favorite: {
+				isFavorite: (url) => favoriteUrls.includes(url),
+				onToggleFavorite: toggleFavorite
+			},
+			delete: { onDelete: deleteMediaFile }
+		});
 	}
 
 	onMount(() => {
 		const savedBrowseState = readBrowseState();
 		restoreBrowseState(savedBrowseState);
 		let mounted = true;
-		document.addEventListener('click', routePersonLink, true);
 		const mediaChanged = (event) => {
 			if (!isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void loadFavoriteMedia();
 		};
@@ -380,7 +322,6 @@
 			mounted = false;
 			favoriteRequestId++;
 			clearTimeout(toastTimer);
-			document.removeEventListener('click', routePersonLink, true);
 			window.removeEventListener('rollcall-media-changed', mediaChanged);
 			saveBrowseState();
 		};
@@ -465,7 +406,13 @@
 		{:else}
 			<section id="fav-media-grid" class="media-grid" aria-label="Favorite media" aria-busy={loading}>
 				{#each visibleFiles as file (file.url)}
-					<article class="media-card" use:renderFavoriteCard={file}></article>
+					<MediaCard
+						{file}
+						onOpen={openMedia}
+						favorite={{ isFavorite: (item) => favoriteUrls.includes(item.url), onToggle: (item) => toggleFavorite(item.url) }}
+						onTagClick={(tag) => void openLibraryTag(tag)}
+						onLocked={() => notify('Vault locked. Unlock it from the Vault tab, then reload this page to view the media.')}
+					/>
 				{/each}
 			</section>
 		{/if}

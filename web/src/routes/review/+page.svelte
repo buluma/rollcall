@@ -1,6 +1,7 @@
 <script>
 	// @ts-nocheck
 	import { onMount, tick } from 'svelte';
+	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { ApiError, getAuthStatus, getStoredToken, isOwnMediaChange, notifyMediaChanged, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
 	// Tags this page's media-changed announcements; it reloads its own inbox.
 	const MEDIA_CHANGE_SOURCE = Symbol('review');
@@ -149,15 +150,11 @@
 			window.dispatchEvent(new Event('inbox-reviewed')); await loadInbox();
 		} catch (err) { apiError(err); } finally { busy = false; }
 	}
-	async function openMedia(file) {
-		try {
-			if (!window.__rollcallDetailHelpers) window.__rollcallDetailHelpers = (async () => { for (const src of ['/common.js', '/lightbox.js']) await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.body.appendChild(script); }); })();
-			await window.__rollcallDetailHelpers;
-			window.openLightbox([...inbox], inbox.findIndex((item) => item.url === file.url), {
-				favorite: { isFavorite: (url) => favorites.includes(url), onToggleFavorite: toggleFavorite },
-				delete: { onDelete: deleteMedia }
-			});
-		} catch { error = 'Could not open the media viewer.'; }
+	function openMedia(file) {
+		openViewer(inbox, inbox.findIndex((item) => item.url === file.url), {
+			favorite: { isFavorite: (url) => favorites.includes(url), onToggleFavorite: toggleFavorite },
+			delete: { onDelete: deleteMedia }
+		});
 	}
 	async function toggleFavorite(url) {
 		try {
