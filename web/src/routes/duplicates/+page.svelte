@@ -1,7 +1,7 @@
 <script>
 	// @ts-nocheck
 	import { onMount } from 'svelte';
-	import { ApiError, getAuthStatus, getStoredToken, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
+	import { ApiError, getAuthStatus, getStoredToken, notifyMediaChanged, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
 
 	let auth = $state({ loading: true, configured: false, authenticated: false });
 	let authRequired = $state(false), password = $state(''), token = $state(''), authError = $state(''), authBusy = $state(false);
@@ -68,7 +68,7 @@
 	async function deleteOne(url) {
 		if (!window.confirm(`Delete "${url.split('/').pop() || url}"? This removes the file from disk and cannot be undone.`)) return;
 		busy = true; error = '';
-		try { await requestJson('/api/media/media', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }); removeDeleted([url]); selected = selected.filter((item) => item !== url && groups.some((group) => group.files.some((file) => file.url === item))); }
+		try { await requestJson('/api/media/media', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }); notifyMediaChanged(); removeDeleted([url]); selected = selected.filter((item) => item !== url && groups.some((group) => group.files.some((file) => file.url === item))); }
 		catch (err) { handleError(err); } finally { busy = false; }
 	}
 	async function deleteSelected() {
@@ -80,6 +80,7 @@
 			const byUrl = new Map((result.results || []).map((item) => [item.url, item]));
 			const deleted = Array.isArray(result.results) ? urls.filter((url) => byUrl.get(url)?.ok) : result.deleted === urls.length ? urls : [];
 			const failed = urls.filter((url) => !deleted.includes(url));
+			if (deleted.length) notifyMediaChanged();
 			removeDeleted(deleted, failed); selected = failed;
 			if (failed.length) error = `${failed.length} file${failed.length === 1 ? '' : 's'} could not be deleted and remain selected.`;
 			else message = `Deleted ${deleted.length} file${deleted.length === 1 ? '' : 's'}.`;

@@ -12,6 +12,17 @@ function notifyAuthLost() {
   }
 }
 
+// Announces that media was added, deleted or downloaded so the sidebar and any
+// mounted views refresh. `source` lets the announcing page recognize its own
+// event and skip reloading what it has already updated.
+export function notifyMediaChanged(source) {
+  window.dispatchEvent(new CustomEvent('rollcall-media-changed', { detail: { source } }));
+}
+
+export function isOwnMediaChange(event, source) {
+  return event?.detail?.source === source;
+}
+
 function cookieValue(name) {
   const prefix = `${name}=`;
   const pair = document.cookie

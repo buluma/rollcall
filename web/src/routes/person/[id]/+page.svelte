@@ -7,6 +7,8 @@
 		clearStoredToken,
 		getAuthStatus,
 		getStoredToken,
+		isOwnMediaChange,
+		notifyMediaChanged,
 		passwordLogin,
 		passwordLogout,
 		requestJson,
@@ -18,6 +20,8 @@
 	const BROWSE_CONTEXT_KEY = 'rollcall-browse-context-v1';
 
 	let { data } = $props();
+	// Tags this page's media-changed announcements; it reloads itself.
+	const MEDIA_CHANGE_SOURCE = Symbol('person');
 	let auth = $state({ loading: true, configured: false, authenticated: false, via: null });
 	let authRequired = $state(false);
 	let authPassword = $state('');
@@ -127,7 +131,7 @@
 		};
 		window.addEventListener('scroll', updateScroll, { passive: true });
 		window.addEventListener('keydown', faceShortcuts);
-		const mediaChanged = () => { if (authReady) void loadPerson(); };
+		const mediaChanged = (event) => { if (authReady && !isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void loadPerson(); };
 		window.addEventListener('rollcall-media-changed', mediaChanged);
 		updateScroll();
 		const sentinel = document.getElementById('sticky-sentinel');
@@ -505,6 +509,7 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ url })
 			});
+			notifyMediaChanged(MEDIA_CHANGE_SOURCE);
 			await loadPerson();
 			return true;
 		} catch (error) {
@@ -533,6 +538,7 @@
 			selectedUrls = Array.isArray(result.results)
 				? urls.filter((url) => !byUrl.get(url)?.ok)
 				: result.deleted === urls.length ? [] : urls;
+			if (selectedUrls.length < urls.length) notifyMediaChanged(MEDIA_CHANGE_SOURCE);
 			await loadPerson();
 			if (selectedUrls.length) notify(`${selectedUrls.length} file(s) could not be deleted and remain selected.`, true);
 			else setSelectMode(false);

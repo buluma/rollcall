@@ -1,7 +1,7 @@
 <script>
 	// @ts-nocheck
 	import { onMount } from 'svelte';
-	import { requestJson } from '#lib/rollcall-api.js';
+	import { notifyMediaChanged, requestJson } from '#lib/rollcall-api.js';
 
 	const PAGE_SIZE = 30;
 	const STORAGE_KEY = 'following-last-handle';
@@ -41,7 +41,7 @@
 		try {
 			const result = await requestJson('/api/media/index-status');
 			if (!alive) return;
-			if (!result.running) { setDownload(handle, { kind: result.error ? 'error' : 'success', text: result.error ? `Indexing failed: ${result.error}` : 'Indexing complete — see People.' }); return; }
+			if (!result.running) { setDownload(handle, { kind: result.error ? 'error' : 'success', text: result.error ? `Indexing failed: ${result.error}` : 'Indexing complete — see People.' }); notifyMediaChanged(); return; }
 			retries = 0;
 		} catch { if (++retries > 5) { if (alive) setDownload(handle, { kind: 'error', text: 'Could not confirm indexing finished — check status.' }); return; } }
 		const timer = setTimeout(() => { timers.delete(timer); void pollIndexing(handle, retries); }, 2000);
@@ -61,7 +61,7 @@
 		try {
 			const result = await requestJson('/tiktok/download-profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: handle }) });
 			active = false;
-			if (alive) { setDownload(handle, { kind: 'success', text: `Downloaded ${result.downloaded}, skipped ${result.skipped}${result.failed?.length ? `, ${result.failed.length} failed` : ''}.${result.downloaded > 0 ? ' Indexing started.' : ''}` }); if (result.downloaded > 0) void pollIndexing(handle); }
+			if (alive) { setDownload(handle, { kind: 'success', text: `Downloaded ${result.downloaded}, skipped ${result.skipped}${result.failed?.length ? `, ${result.failed.length} failed` : ''}.${result.downloaded > 0 ? ' Indexing started.' : ''}` }); if (result.downloaded > 0) { notifyMediaChanged(); void pollIndexing(handle); } }
 		} catch (err) { active = false; if (alive) setDownload(handle, { kind: 'error', text: `Download failed: ${err.message}` }); }
 		finally { clearInterval(timer); timers.delete(timer); if (alive) setDownload(handle, { busy: false }); }
 	}

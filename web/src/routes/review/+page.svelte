@@ -1,7 +1,9 @@
 <script>
 	// @ts-nocheck
 	import { onMount, tick } from 'svelte';
-	import { ApiError, getAuthStatus, getStoredToken, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
+	import { ApiError, getAuthStatus, getStoredToken, isOwnMediaChange, notifyMediaChanged, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
+	// Tags this page's media-changed announcements; it reloads its own inbox.
+	const MEDIA_CHANGE_SOURCE = Symbol('review');
 
 	const PAGE_SIZE = 60;
 	let auth = $state({ loading: true, configured: false, authenticated: false });
@@ -159,7 +161,7 @@
 	}
 	async function deleteMedia(url) {
 		if (!window.confirm(`Delete "${url.split('/').pop()}"? This removes the file from disk and cannot be undone.`)) return false;
-		try { await requestJson('/api/media/media', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }); await loadInbox(); return true; }
+		try { await requestJson('/api/media/media', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }); notifyMediaChanged(MEDIA_CHANGE_SOURCE); window.dispatchEvent(new Event('inbox-reviewed')); await loadInbox(); return true; }
 		catch (err) { apiError(err); return false; }
 	}
 	onMount(() => {
@@ -171,8 +173,9 @@
 		const requested = new URLSearchParams(window.location.search).get('queue');
 		if (['unknown', 'matches', 'inbox'].includes(requested)) queue = requested;
 		const locked = () => { if (inboxScope === 'vaulted') { requestId++; inbox = []; inboxTotal = 0; loading = false; error = 'Vault locked. Unlock it from Vault, then return to Inbox.'; } };
-		window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', refresh); void initialize();
-		return () => { requestId++; window.removeEventListener('rollcall-vault-locked', locked); window.removeEventListener('rollcall-media-changed', refresh); };
+		const mediaChanged = (event) => { if (!isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void refresh(); };
+		window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', mediaChanged); void initialize();
+		return () => { requestId++; window.removeEventListener('rollcall-vault-locked', locked); window.removeEventListener('rollcall-media-changed', mediaChanged); };
 	});
 </script>
 

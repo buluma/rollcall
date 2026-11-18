@@ -6,12 +6,16 @@
 		ApiError,
 		getAuthStatus,
 		getStoredToken,
+		isOwnMediaChange,
+		notifyMediaChanged,
 		passwordLogin,
 		requestJson,
 		setStoredToken
 	} from '#lib/rollcall-api.js';
 
 	const BROWSE_CONTEXT_KEY = 'rollcall-browse-context-v1';
+	// Tags this page's media-changed announcements; it updates its own list.
+	const MEDIA_CHANGE_SOURCE = Symbol('favorites');
 	const DATE_OPTIONS = [
 		{ value: '', label: 'Any date' },
 		{ value: 'today', label: 'Today' },
@@ -330,6 +334,7 @@
 			});
 			allFavoriteFiles = allFavoriteFiles.filter((file) => file.url !== url);
 			favoriteUrls = favoriteUrls.filter((item) => item !== url);
+			notifyMediaChanged(MEDIA_CHANGE_SOURCE);
 			notify('Media deleted.');
 			return true;
 		} catch (error) {
@@ -360,7 +365,10 @@
 		restoreBrowseState(savedBrowseState);
 		let mounted = true;
 		document.addEventListener('click', routePersonLink, true);
-		window.addEventListener('rollcall-media-changed', loadFavoriteMedia);
+		const mediaChanged = (event) => {
+			if (!isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void loadFavoriteMedia();
+		};
+		window.addEventListener('rollcall-media-changed', mediaChanged);
 		void (async () => {
 			await initialize();
 			await tick();
@@ -373,7 +381,7 @@
 			favoriteRequestId++;
 			clearTimeout(toastTimer);
 			document.removeEventListener('click', routePersonLink, true);
-			window.removeEventListener('rollcall-media-changed', loadFavoriteMedia);
+			window.removeEventListener('rollcall-media-changed', mediaChanged);
 			saveBrowseState();
 		};
 	});
