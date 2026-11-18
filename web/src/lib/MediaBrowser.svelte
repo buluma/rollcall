@@ -2,6 +2,7 @@
 	// @ts-nocheck
 	import { afterNavigate, goto } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
+	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import {
 		ApiError,
 		getAuthStatus,
@@ -849,23 +850,6 @@
 		}
 	}
 
-	async function ensureMediaHelpers() {
-		if (!window.__rollcallDetailHelpers) {
-			window.__rollcallDetailHelpers = (async () => {
-				for (const src of ['/common.js', '/lightbox.js']) {
-					await new Promise((resolve, reject) => {
-						const script = document.createElement('script');
-						script.src = src;
-						script.onload = resolve;
-						script.onerror = () => reject(new Error(`Could not load ${src}`));
-						document.body.appendChild(script);
-					});
-				}
-			})();
-		}
-		await window.__rollcallDetailHelpers;
-	}
-
 	// Duplicates reads and clears this key, so reloading it doesn't rerun the search.
 	function searchSimilarImages(file) {
 		try {
@@ -922,25 +906,20 @@
 		if (applyReveal(to.url) || applyTagLink(to.url)) void loadMedia(true);
 	});
 
-	async function openMedia(file) {
+	function openMedia(file) {
 		if (file.vaultLocked) {
 			notify('Vault locked. Unlock it from a Vault collection before opening this media.');
 			return;
 		}
-		try {
-			await ensureMediaHelpers();
-			const index = mediaFiles.findIndex((item) => item.url === file.url);
-			window.openLightbox([...mediaFiles], Math.max(0, index), {
-				favorite: {
-					isFavorite: (url) => favoriteUrls.includes(url),
-					onToggleFavorite: toggleFavorite
-				},
-				delete: { onDelete: deleteMediaFile },
-				onReverseSearch: searchSimilarImages
-			});
-		} catch (error) {
-			notify(`Media viewer could not load: ${error.message}`, true);
-		}
+		const index = mediaFiles.findIndex((item) => item.url === file.url);
+		openViewer(mediaFiles, Math.max(0, index), {
+			favorite: {
+				isFavorite: (url) => favoriteUrls.includes(url),
+				onToggleFavorite: toggleFavorite
+			},
+			delete: { onDelete: deleteMediaFile },
+			onReverseSearch: searchSimilarImages
+		});
 	}
 
 	function cookieValue(name) {
