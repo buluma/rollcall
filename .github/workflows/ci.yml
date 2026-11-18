@@ -62,6 +62,7 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
       - run: bun run sidebar:check
+      - run: bun run assets:check
       - run: bun run lint
       - name: Bun suite, Express/Bun parity and coverage
         run: bun run test
