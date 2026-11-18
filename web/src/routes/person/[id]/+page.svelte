@@ -60,6 +60,8 @@
 	let groupPosts = $state(true);
 	let expandedPosts = $state([]);
 	let downloadStatus = $state('');
+	let downloadOutcome = $state('');
+	let favoriteBusy = $state(false);
 	let downloadingProfile = $state(false);
 	let moveDrafts = $state({});
 	let mergeDraft = $state('');
@@ -387,7 +389,8 @@
 	}
 
 	async function togglePersonFavorite() {
-		if (!person) return;
+		if (!person || favoriteBusy) return;
+		favoriteBusy = true;
 		try {
 			const result = await requestJson(`/api/media/persons/${encodeURIComponent(person.id)}`, {
 				method: 'PATCH',
@@ -397,6 +400,8 @@
 			person = { ...person, favorite: result.favorite };
 		} catch (error) {
 			handleApiError(error);
+		} finally {
+			favoriteBusy = false;
 		}
 	}
 
@@ -417,6 +422,7 @@
 		if (!currentHandle) return;
 		const username = currentHandle.replace(/^@/, '');
 		downloadingProfile = true;
+		downloadOutcome = '';
 		downloadStatus = `Downloading @${username}'s profile…`;
 		try {
 			const result = await requestJson('/tiktok/download-profile', {
@@ -424,8 +430,10 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ username })
 			});
+			downloadOutcome = 'success';
 			downloadStatus = `@${result.username}: downloaded ${result.downloaded}, skipped ${result.skipped} already saved${result.failed?.length ? `, ${result.failed.length} failed` : ''}.`;
 		} catch (error) {
+			downloadOutcome = 'error';
 			downloadStatus = `Profile download failed: ${error.message}`;
 		} finally {
 			downloadingProfile = false;
@@ -481,15 +489,18 @@
 			favoriteUrls = result.favorited
 				? [...new Set([...favoriteUrls, url])]
 				: favoriteUrls.filter((item) => item !== url);
+			return true;
 		} catch (error) {
 			handleApiError(error);
+			return false;
 		}
 	}
 
 	async function bulkFavorite() {
 		const urls = selectedUrls.filter((url) => !favoriteUrls.includes(url));
-		const results = await Promise.allSettled(urls.map((url) => toggleFavorite(url)));
-		const failed = results.filter((result) => result.status === 'rejected').length;
+		// toggleFavorite reports its own errors and resolves false on failure.
+		const results = await Promise.all(urls.map((url) => toggleFavorite(url)));
+		const failed = results.filter((ok) => !ok).length;
 		setSelectMode(false);
 		if (failed) notify(`${failed} file(s) could not be favorited.`, true);
 	}
@@ -615,7 +626,10 @@
 	async function moveFace(face, event) {
 		const label = event.currentTarget.value;
 		const targetId = nameChoices.find((item) => item.label === label)?.id;
-		if (!targetId) return;
+		if (!targetId) {
+			moveDrafts = { ...moveDrafts, [face.id]: '' };
+			return;
+		}
 		try {
 			await requestJson(`/api/media/faces/${encodeURIComponent(face.id)}`, {
 				method: 'PATCH',
@@ -805,12 +819,12 @@
 								</label>
 							</div>
 						</details>
-						<button class="autoname-btn favorite-btn" type="button" aria-pressed={Boolean(person.favorite)} onclick={togglePersonFavorite}>{person.favorite ? '★ Favorited' : '☆ Favorite'}</button>
+						<button class="autoname-btn favorite-btn" type="button" aria-pressed={Boolean(person.favorite)} disabled={favoriteBusy} onclick={togglePersonFavorite}>{person.favorite ? '★ Favorited' : '☆ Favorite'}</button>
 						<button class="select-toggle" type="button" aria-pressed={selectMode} class:active={selectMode} onclick={() => setSelectMode(!selectMode)}>{selectMode ? 'Cancel' : 'Select'}</button>
 						{#if auth.authenticated}<button class="secondary-action" type="button" onclick={signOut}>{auth.via === 'token' ? 'Forget token' : 'Sign out'}</button>{/if}
 					</div>
 				</div>
-				{#if downloadStatus}<p class="download-status" role="status">{downloadStatus}</p>{/if}
+				{#if downloadStatus}<p class="download-status" class:success={downloadOutcome === 'success'} class:error={downloadOutcome === 'error'} role="status">{downloadStatus}</p>{/if}
 				{#if editingName}
 					<form class="title-row person-rename-row" onsubmit={(event) => { event.preventDefault(); void renamePerson(renameDraft); }}>
 						<input type="text" aria-label="Rename this person" bind:value={renameDraft} />

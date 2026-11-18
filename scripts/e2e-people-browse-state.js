@@ -46,8 +46,9 @@ async function runPeopleBrowseStateScenarios(browser, signIn, baseUrl, webUrl) {
     await page.getByRole('combobox', { name: 'Sort people by' }).selectOption('latest');
     await page.getByRole('searchbox', { name: 'Search people' }).fill('Person');
     const cards = page.locator('.persons-grid .person-card');
+    // Reaching the bottom of the grid loads the next page.
     for (const expected of [120, 130]) {
-      await page.getByRole('button', { name: 'Load more people' }).click();
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await page.waitForFunction(
         (count) => document.querySelectorAll('.persons-grid .person-card').length >= count,
         expected,
