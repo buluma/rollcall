@@ -76,10 +76,17 @@
 		const id = ++requestId; loading = true; error = '';
 		try {
 			const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(reset ? 0 : inbox.length), inbox: inboxFilter, vault: inboxScope });
-			const [data, favoriteData] = await Promise.all([requestJson(`/api/media/media-list?${params}`), requestJson('/api/media/favorites')]);
+			// Favorites only decorate the cards; failing to load them must not empty the inbox.
+			const [data, favoriteData] = await Promise.all([requestJson(`/api/media/media-list?${params}`), requestJson('/api/media/favorites').catch(() => null)]);
 			if (id !== requestId) return;
-			inbox = reset ? data.files || [] : [...inbox, ...(data.files || [])]; inboxTotal = data.total ?? inbox.length; favorites = favoriteData.favorites || [];
-		} catch (err) { if (id === requestId) { inbox = []; inboxTotal = 0; apiError(err); } }
+			inbox = reset ? data.files || [] : [...inbox, ...(data.files || [])]; inboxTotal = data.total ?? inbox.length; if (favoriteData) favorites = favoriteData.favorites || [];
+		} catch (err) {
+			if (id !== requestId) return;
+			// Never leave previously unlocked Vault cards visible after a locked response.
+			inbox = []; inboxTotal = 0;
+			if (/vault locked/i.test(err.message)) error = 'Vault locked. Unlock it from Vault, then return to Inbox.';
+			else apiError(err);
+		}
 		finally { if (id === requestId) loading = false; }
 	}
 	async function refresh() {
@@ -197,13 +204,16 @@
 		{#if queue === 'unknown'}
 			<section class="review-header"><div class="review-header-text"><h2>Unknown people</h2><p>Name people, mark them reviewed, or merge them into someone you know.</p></div><div class="review-header-controls"><select aria-label="Unknown person review status" value={statusFilter} onchange={(event) => { statusFilter = event.currentTarget.value; void loadUnknown(); }}><option value="unreviewed">Unreviewed people</option><option value="reviewed">Reviewed people</option><option value="all">All unknown people</option></select><button type="button" class="secondary" disabled={busy} onclick={refresh}>Refresh</button></div></section>
 			<div class="review-bulk-actions"><label><input type="checkbox" checked={people.length > 0 && selected.length === people.length} disabled={busy || !people.length} onchange={(event) => (selected = event.currentTarget.checked ? people.map((person) => person.id) : [])} /> Select displayed</label><span>{selected.length} selected</span><input list="review-person-options" placeholder="Merge into person" aria-label="Bulk merge target" bind:value={targetLabel} /><button disabled={busy || !selected.length} onclick={() => previewMerge(selected, nameChoices.find((item) => item.label === targetLabel)?.id)}>Merge selected</button><button class="danger" disabled={busy || !selected.length} onclick={() => deletePeople(selected)}>Delete selected</button></div>
-			{#if !loading && !people.length}<p class="empty-state">No people match this review filter.</p>{/if}
+			{#if !loading && !people.length}
+				<p class="empty-state">No people match this review filter.{statusFilter === 'all' ? '' : ' Try All unknown people to see the full queue.'}</p>
+				{#if statusFilter !== 'all'}<div class="empty-state-actions"><button type="button" onclick={() => { statusFilter = 'all'; void loadUnknown(); }}>Show all unknown people</button></div>{/if}
+			{:else if people.length}<p class="review-count" role="status">{total} {total === 1 ? 'person' : 'people'} to review</p>{/if}
 			<section class="persons-grid" aria-label="Unknown people">{#each people as person (person.id)}<article class="person-card">
 				<label class="review-select"><input type="checkbox" checked={selected.includes(person.id)} disabled={busy} onchange={(event) => (selected = event.currentTarget.checked ? [...selected, person.id] : selected.filter((id) => id !== person.id))} /> Select</label>
 				<div class="review-photo"><a href={`/person/${encodeURIComponent(person.id)}`} aria-label={`View ${person.name || person.id}`}>{#if person.faceUrl}<img src={person.faceUrl} alt="" loading="lazy" />{/if}</a><button class="review-favorite" type="button" aria-pressed={Boolean(person.favorite)} aria-label={person.favorite ? 'Remove from favorites' : 'Add to favorites'} onclick={() => togglePersonFavorite(person)}>{person.favorite ? '★' : '☆'}</button></div>
 				<a class="review-person-name" href={`/person/${encodeURIComponent(person.id)}`}>{person.name || person.id}</a>
 				<p class="review-face-count">{person.count ?? 0} faces</p>
-				<div class="review-field"><label for={`rename-${person.id}`}>Name</label><div class="review-input-row"><input id={`rename-${person.id}`} value={renameDrafts[person.id] || ''} oninput={(event) => (renameDrafts[person.id] = event.currentTarget.value)} /><button class="secondary" disabled={busy} onclick={() => renamePerson(person)}>Rename</button></div></div>
+				<div class="review-field"><label for={`rename-${person.id}`}>Name</label><div class="review-input-row"><input id={`rename-${person.id}`} value={renameDrafts[person.id] || ''} oninput={(event) => (renameDrafts[person.id] = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void renamePerson(person); } else if (event.key === 'Escape') renameDrafts[person.id] = ''; }} /><button class="secondary" disabled={busy} onclick={() => renamePerson(person)}>Rename</button></div></div>
 				<div class="review-field"><label for={`merge-${person.id}`}>Merge into</label><div class="review-input-row"><input id={`merge-${person.id}`} list="review-person-options" value={mergeDrafts[person.id] || ''} oninput={(event) => (mergeDrafts[person.id] = event.currentTarget.value)} /><button class="secondary" disabled={busy} onclick={() => previewMerge([person.id], nameChoices.find((item) => item.label === mergeDrafts[person.id])?.id)}>Preview</button></div></div>
 				<div class="review-card-actions"><button disabled={busy} onclick={() => markPerson(person)}>{person.qualityReviewedAt ? 'Mark unreviewed' : 'Mark reviewed'}</button><button class="danger" disabled={busy} onclick={() => deletePeople([person.id])}>Delete</button></div>
 			</article>{/each}</section>
@@ -214,7 +224,7 @@
 			{#each matches as match (`${match.personA.id}:${match.personB.id}`)}<div class="duplicate-suggestion-row">{#if match.personA.faceUrl}<img src={match.personA.faceUrl} alt="" />{/if}{#if match.personB.faceUrl}<img src={match.personB.faceUrl} alt="" />{/if}<span>{match.personA.name} ↔ {match.personB.name}</span><span>{Math.round(match.confidence * 100)}% match · {match.personA.faceCount} vs {match.personB.faceCount} faces</span><button disabled={busy} onclick={() => previewMerge([match.personB.id], match.personA.id)}>Keep {match.personA.name}</button><button disabled={busy} onclick={() => previewMerge([match.personA.id], match.personB.id)}>Keep {match.personB.name}</button><button disabled={busy} onclick={() => dismissMatch(match)}>Keep separate</button></div>{/each}
 		{:else}
 			<section class="toolbar"><h2>New media inbox</h2><select aria-label="Inbox media scope" value={inboxScope} onchange={(event) => { inboxScope = event.currentTarget.value; void loadInbox(); }}><option value="unvaulted">Library</option><option value="vaulted">Vault</option></select><select aria-label="Inbox review status" value={inboxFilter} onchange={(event) => { inboxFilter = event.currentTarget.value; void loadInbox(); }}><option value="unreviewed">Unreviewed</option><option value="reviewed">Reviewed</option><option value="all">All arrivals</option></select><button disabled={loading || busy} onclick={() => loadInbox()}>Refresh</button><button disabled={busy || !inbox.some((file) => !file.inboxReviewedAt)} onclick={() => reviewInbox(inbox.filter((file) => !file.inboxReviewedAt).map((file) => file.url), true)}>Mark displayed items reviewed</button></section>
-			<p>Newest arrivals first. Opening media does not mark it reviewed.</p><p role="status">{inboxTotal} arrivals</p>
+			<p>Newest arrivals first. Opening media does not mark it reviewed.</p><p role="status">{inboxTotal ? `${inboxTotal} ${inboxFilter === 'unreviewed' ? 'unreviewed ' : ''}arrival${inboxTotal === 1 ? '' : 's'}` : loading ? '' : `No ${inboxFilter === 'unreviewed' ? 'unreviewed ' : ''}arrivals in this scope.`}</p>
 			<section class="media-grid" aria-label="New media">{#each inbox as file (file.url)}<article class="media-card"><button class="media-thumb" disabled={file.vaultLocked} onclick={() => openMedia(file)} aria-label={`Open ${file.url.split('/').pop()}`}>{#if file.vaultLocked}Vault locked{:else if file.type === 'video'}<video src={file.url} preload="metadata" muted playsinline></video>{:else}<img src={file.url.replace(/^\/media-files\//, '/api/media/thumb/')} alt="" loading="lazy" />{/if}</button><p>{file.provenance?.arrivalBasis === 'discovered' ? 'Discovered' : 'Arrived'} {new Date(file.provenance?.arrivedAt * 1000).toLocaleDateString()}</p><button disabled={busy} onclick={() => reviewInbox([file.url], !file.inboxReviewedAt)}>{file.inboxReviewedAt ? 'Mark unreviewed' : 'Mark reviewed'}</button></article>{/each}</section>
 			{#if inbox.length < inboxTotal}<button class="load-more" disabled={loading || busy} onclick={() => loadInbox(false)}>Load more arrivals</button>{/if}
 		{/if}

@@ -41,6 +41,9 @@
 	let storage = $state('…');
 	let statusState = $state('loading');
 	let statusText = $state('Loading status…');
+	// Shown on every page so an indexing run started elsewhere (another tab,
+	// a cron download's auto-index) is visible, not only from the Library.
+	let indexingProgress = $state('');
 	let authError = $state('');
 	let signingOut = $state(false);
 	let shortcutHint = $state('Ctrl+K');
@@ -135,9 +138,11 @@
 				const status = await requestJson('/api/media/index-status');
 				statusState = status.error ? 'warning' : 'healthy';
 				statusText = [`sidecar: ${status.sidecar}`, `model: ${status.model}`, status.running ? `indexing: ${status.done}/${status.total} (${status.phase})` : 'idle', ...(status.error ? [`last error: ${status.error}`] : [])].join(' · ');
-			} catch {
+				indexingProgress = status.running ? `Indexing ${status.done}/${status.total}` : '';
+			} catch (error) {
 				statusState = 'error';
-				statusText = 'Status unavailable';
+				statusText = `Status unavailable: ${error instanceof Error ? error.message : 'unknown error'}`;
+				indexingProgress = '';
 			}
 		};
 		const refreshStorage = async () => {
@@ -206,6 +211,7 @@
 		</span>
 		Search Rollcall… <kbd>{shortcutHint}</kbd>
 	</button>
+	{#if indexingProgress}<div class="sidebar-jobs" role="status">{indexingProgress}</div>{/if}
 
 	<div class="sidebar-nav">
 		{#each groups as group (group.label)}

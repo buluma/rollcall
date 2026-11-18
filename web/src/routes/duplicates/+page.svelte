@@ -17,6 +17,22 @@
 		if (err instanceof ApiError && err.status === 401) { authRequired = true; return; }
 		error = err?.message || 'Could not complete the request.';
 	}
+	// Muted preview while hovering a video, as the legacy grid did. Skipped for
+	// reduced motion; the token stops a play() that settles after mouseleave
+	// from restarting a card the pointer has already left.
+	function hoverPlay(video) {
+		let token = 0;
+		const enter = () => {
+			if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+			const current = ++token;
+			video.muted = true;
+			video.play().then(() => { if (current !== token) video.pause(); }).catch(() => { /* Not playable yet; keep the poster frame. */ });
+		};
+		const leave = () => { token++; video.pause(); video.currentTime = 0; };
+		video.addEventListener('mouseenter', enter);
+		video.addEventListener('mouseleave', leave);
+		return { destroy: () => { video.removeEventListener('mouseenter', enter); video.removeEventListener('mouseleave', leave); } };
+	}
 	function formatBytes(bytes) {
 		if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
 		const unit = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), 4);
@@ -172,7 +188,7 @@
 		{#if error}<p role="alert">{error}</p>{/if}{#if message}<p role="status">{message}</p>{/if}
 		{#if selected.length}<div class="bulk-bar"><span>{selected.length} selected{selectedBytes ? ` · ${formatBytes(selectedBytes)}` : ''}</span><button class="danger" disabled={busy || scanning} onclick={deleteSelected}>Delete selected</button></div>{/if}
 		{#if !groups.length && !scanning}<p class="empty-state">{scanned ? 'No duplicates found.' : 'Run a scan to check for duplicate media.'}</p>{/if}
-		{#each groups as group (group.id)}<section class="dup-group"><h2>{group.files.every((file) => file.matchType === 'exact') ? 'Exact duplicates' : 'Possible duplicates'} ({group.files.length})</h2><div class="media-grid dup-group-grid">{#each group.files as file (file.url)}<article class="media-card" class:selected={selected.includes(file.url)}><label class="duplicate-thumb"><input type="checkbox" checked={selected.includes(file.url)} disabled={busy || scanning} aria-label={`Select ${file.url} for deletion`} onchange={(event) => selectFile(file.url, event.currentTarget.checked)} />{#if file.type === 'video'}<video src={file.url} preload="metadata" muted playsinline></video>{:else}<img src={file.url} alt="" loading="lazy" />{/if}</label>{#if typeof file.similarity === 'number'}<p class="dup-similarity">{file.matchType === 'exact' ? 'Exact file match' : `${file.similarity}% visual similarity`}</p>{/if}<div class="media-row"><button class="secondary" type="button" disabled={busy || scanning} onclick={() => keepFile(file, group)}>Keep this one</button><button class="danger" type="button" disabled={busy || scanning} onclick={() => deleteOne(file.url)}>Delete</button></div></article>{/each}</div></section>{/each}
+		{#each groups as group (group.id)}<section class="dup-group"><h2>{group.files.every((file) => file.matchType === 'exact') ? 'Exact duplicates' : 'Possible duplicates'} ({group.files.length})</h2><div class="media-grid dup-group-grid">{#each group.files as file (file.url)}<article class="media-card" class:selected={selected.includes(file.url)}><label class="duplicate-thumb"><input type="checkbox" checked={selected.includes(file.url)} disabled={busy || scanning} aria-label={`Select ${file.url} for deletion`} onchange={(event) => selectFile(file.url, event.currentTarget.checked)} />{#if file.type === 'video'}<video src={file.url} preload="metadata" muted playsinline use:hoverPlay></video>{:else}<img src={file.url} alt="" loading="lazy" />{/if}</label>{#if typeof file.similarity === 'number'}<p class="dup-similarity">{file.matchType === 'exact' ? 'Exact file match' : `${file.similarity}% visual similarity`}</p>{/if}<div class="media-row"><button class="secondary" type="button" disabled={busy || scanning} onclick={() => keepFile(file, group)}>Keep this one</button><button class="danger" type="button" disabled={busy || scanning} onclick={() => deleteOne(file.url)}>Delete</button></div></article>{/each}</div></section>{/each}
 		<section class="reverse-search" aria-labelledby="reverse-search-heading"><h2 id="reverse-search-heading">Reverse image search</h2><p>Search your library and authorized images. Locked Vault items are excluded. Face matches are possible matches, not confirmed identities. The first search may take longer.</p>
 			<form class="reverse-form" bind:this={queryForm} onsubmit={submitSearch}><label>Image <input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/gif" required /></label><label><input name="includeFaces" type="checkbox" value="true" bind:checked={includeFaces} /> Compare faces</label><button disabled={searchBusy}>Search images</button></form><p role="status">{searchStatus}</p>
 			{#each matches as match, index (index)}<article class="reverse-result">{#if typeof match.mediaUrl === 'string' && match.mediaUrl.startsWith('/media-files/') && ['image', 'video'].includes(match.mediaType)}<button class="reverse-result-preview" type="button" aria-label={`Open matched ${match.mediaType}`} onclick={() => openMatch(match)}><img src={match.mediaUrl.replace(/^\/media-files\//, '/api/media/thumb/')} alt="" loading="lazy" />{#if match.mediaType === 'video'}<span class="reverse-video-badge">▶ Video</span>{/if}</button>{/if}<div class="reverse-result-details">{#if validSource(match.sourceUrl)}<a href={validSource(match.sourceUrl)} target="_blank" rel="noopener noreferrer">{match.sourceUrl}</a>{:else}Invalid source link{/if}<p>{[match.context?.caption, match.context?.postedAt].filter(Boolean).join(' · ')}</p><ul>{#each match.evidence || [] as evidence}<li>{evidence.kind === 'exact' ? 'Exact file match' : evidence.kind === 'face' ? 'Possible face match' : 'Visual similarity'}: {Math.round(evidence.score * 100)}% similarity{evidence.region ? `; matched region x ${evidence.region.x}, y ${evidence.region.y}, ${evidence.region.w} × ${evidence.region.h}` : ''}</li>{/each}</ul></div></article>{/each}
