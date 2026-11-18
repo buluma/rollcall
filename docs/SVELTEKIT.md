@@ -36,7 +36,7 @@ Send page routes and SvelteKit assets to the web service. Keep both services und
 
 Keep `/index.html` and `/person.html` routed to the indexer for remaining legacy views and direct legacy links. The SvelteKit sidebar sends unported sections to `/index.html?tab=...`; SvelteKit People cards use the `/person/[id]` detail route. Legacy views continue linking to `/person.html` while they remain on the indexer.
 
-The proxy configuration is maintained outside this repository, so adding the Compose service does not switch public traffic. Until that route change is made, the current indexer continues to serve the existing UI on port `8012`.
+The proxy configuration is maintained outside this repository. Production has made this switch: the page fallback goes to the web service on port `8013`, and the backend paths above go to the indexer on port `8012`. To roll back to the legacy UI, point the proxy's page fallback back at port `8012`; the indexer still serves `/` and the legacy pages, and no data or API change is involved.
 
 ## Local development
 
@@ -63,4 +63,4 @@ The production Node server listens on port `3000` in its container. `/healthz` i
 
 ## Migration boundary
 
-Keep the current `public/` pages available while replacing their UI areas incrementally in `web/src/routes/`. Do not move data access, authentication decisions, or media processing into SvelteKit. Keep `/index.html`, `/person.html`, and the legacy scripts as explicit indexer routes until their views have migrated. When the migrated routes cover the existing UI, switch the proxy's page fallback to port `8013`; API and file paths continue to go to port `8012`.
+Keep the current `public/` pages available while replacing their UI areas incrementally in `web/src/routes/`. Do not move data access, authentication decisions, or media processing into SvelteKit. Every section now has a SvelteKit route and the proxy's page fallback has moved to port `8013`. Keep `/index.html`, `/person.html`, and the legacy scripts as explicit indexer routes: SvelteKit pages still load `/common.js` and `/lightbox.js` for the media viewer, and the legacy pages remain the rollback path. They can be retired once the media viewer is ported to SvelteKit.
