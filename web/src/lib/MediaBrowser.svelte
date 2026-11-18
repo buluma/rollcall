@@ -372,6 +372,14 @@
 		return { destroy: () => observer.disconnect() };
 	}
 
+	function formatBytes(bytes) {
+		if (!Number.isFinite(bytes) || bytes < 0) return '?';
+		const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+		let unit = 0;
+		while (bytes >= 1024 && unit < units.length - 1) { bytes /= 1024; unit++; }
+		return `${bytes.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+	}
+
 	function handleApiError(error) {
 		if (error instanceof ApiError && error.status === 401) {
 			authRequired = true;
@@ -882,6 +890,7 @@
 		}
 		clearTimeout(searchTimer);
 		filters = { ...filters, search: name, tag: null, coverage: null, type: null, date: '' };
+		saveBrowseState();
 		const next = new URL(url.href);
 		next.searchParams.delete('reveal');
 		next.searchParams.delete('tag');
@@ -889,11 +898,28 @@
 		return true;
 	}
 
-	// Revealing from within the Library keeps this component mounted, so the
-	// mount-time check in onMount doesn't see the new URL.
+	// Tag links (Albums, the command palette) carry ?tag=. Show everything with
+	// that tag: a leftover search would silently narrow it. The tag lives in the
+	// browse state from here on, so drop the parameter; otherwise clearing the
+	// tag and reloading would bring it back.
+	function applyTagLink(url) {
+		const tag = url.searchParams.get('tag');
+		if (!tag) return false;
+		clearTimeout(searchTimer);
+		filters = { ...filters, search: '', tag };
+		selectedCollectionId = '';
+		saveBrowseState();
+		const next = new URL(url.href);
+		next.searchParams.delete('tag');
+		void goto(`${next.pathname}${next.search}${next.hash}`, { replaceState: true, keepFocus: true, noScroll: true });
+		return true;
+	}
+
+	// Reveal and tag links from within the Library keep this component
+	// mounted, so the mount-time check in onMount doesn't see the new URL.
 	afterNavigate(({ from, to }) => {
 		if (!from || !to || from.url.pathname !== to.url.pathname) return;
-		if (applyReveal(to.url)) void loadMedia(true);
+		if (applyReveal(to.url) || applyTagLink(to.url)) void loadMedia(true);
 	});
 
 	async function openMedia(file) {
@@ -1020,10 +1046,8 @@
 		const saved = restoreBrowseState();
 		const params = new URLSearchParams(window.location.search);
 		requestedCollectionId = params.get('collection') || '';
-		const requestedTag = params.get('tag');
-		if (requestedTag) filters = { ...filters, tag: requestedTag };
-		const revealed = applyReveal(new URL(window.location.href));
-		const restoreScrollY = !requestedCollectionId && !revealed && saved.activeTab === (isVault ? 'vault' : 'photos') && Number.isFinite(saved.scrollY) ? saved.scrollY : 0;
+		const linked = applyReveal(new URL(window.location.href)) || applyTagLink(new URL(window.location.href));
+		const restoreScrollY = !requestedCollectionId && !linked && saved.activeTab === (isVault ? 'vault' : 'photos') && Number.isFinite(saved.scrollY) ? saved.scrollY : 0;
 		const onScroll = () => {
 			if (scrollRaf) return;
 			scrollRaf = requestAnimationFrame(() => {
@@ -1257,7 +1281,7 @@
 					{#if trashOpen && trashItems.length}
 						<ul id="vault-trash-list" class="vault-trash-list">
 							{#each trashItems as item (item.id)}
-								<li class="vault-trash-item"><span>{item.originalName}</span><button type="button" disabled={Boolean(restoringId)} onclick={() => restoreVaultItem(item.id)}>{restoringId === item.id ? 'Restoring…' : 'Restore'}</button></li>
+								<li class="vault-trash-item"><span>{item.originalName} ({formatBytes(item.size)})</span><button type="button" disabled={Boolean(restoringId)} onclick={() => restoreVaultItem(item.id)}>{restoringId === item.id ? 'Restoring…' : 'Restore'}</button></li>
 							{/each}
 						</ul>
 					{/if}
