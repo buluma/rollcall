@@ -17,6 +17,8 @@
     "prepare": "if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then lefthook install; fi",
     "sidebar:sync": "bun scripts/sync-sidebar.js",
     "sidebar:check": "bun scripts/sync-sidebar.js --check",
+    "assets:sync": "bun scripts/sync-static-assets.js",
+    "assets:check": "bun scripts/sync-static-assets.js --check",
     "test:node": "node --test scripts/node-server.test.js",
     "storage:recovery": "bun scripts/storage-recovery.js"
   },

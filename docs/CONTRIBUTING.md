@@ -11,6 +11,7 @@ bun run test             # isolated unit/parity suites, followed by coverage smo
 bun run lint
 bun run format:check
 bun run sidebar:check
+bun run assets:check
 bun run test:node        # Node/Express HTTP contract; requires Node and its SQLite addon
 bun run e2e:smoke        # creates its own fixture/server and checks the UI in Chromium
 ```
@@ -28,6 +29,10 @@ bun run test:watch
 ## Shared sidebar changes
 
 Edit `public/sidebar.html` and `public/auth-dialog.html`, then run `bun run sidebar:sync` to update both standalone pages. `bun run sidebar:check` fails if the generated sections drift. `public/sidebar.js` owns navigation, authentication controls, queue counts, status polling, and polling cleanup.
+
+## Shared stylesheet, favicon and fonts
+
+`web/static/` holds the source copies of `app.css`, `favicon.svg` and `fonts/`; production serves them from the web service. The legacy pages in `public/` use copies of the same files. Edit `web/static/`, then run `bun run assets:sync` to update `public/`. `bun run assets:check`, which CI runs, fails if they drift.
 
 CI runs the Node/Express HTTP contract under Node 22, 24, and 26. A separate Bun job runs the full suite, cross-runtime parity checks, and coverage; browser smoke checks exercise badges, authentication controls, status, and navigation on both pages.
 

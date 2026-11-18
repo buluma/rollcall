@@ -66,6 +66,10 @@
   box-sizing: border-box;
 }
 
+html.auth-pending #sidebar {
+  visibility: hidden;
+}
+
 /* Visually hidden but still reachable by screen readers — used where a
    status is conveyed by color/icon alone (e.g. the sidebar's system-status
    dot) and needs a text equivalent that doesn't clutter the visible UI. */
