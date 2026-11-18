@@ -20,6 +20,7 @@ const { runPersonMergeScenarios } = require('./e2e-person-merge');
 const { runFaceRejectScenarios } = require('./e2e-face-reject');
 const { runPeoplePolishScenarios } = require('./e2e-people-polish');
 const { runOverviewScenarios } = require('./e2e-overview');
+const { runMediaMetaScenarios } = require('./e2e-media-meta');
 const { runFollowingScenarios } = require('./e2e-following');
 const { runMaintenanceScenarios } = require('./e2e-maintenance');
 const { runAddMediaScenarios } = require('./e2e-add-media');
@@ -429,6 +430,7 @@ async function run() {
       `http://127.0.0.1:${webPort}`,
     );
     await runOverviewScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
+    await runMediaMetaScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runFollowingScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runMaintenanceScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runAddMediaScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);

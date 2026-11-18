@@ -2,6 +2,8 @@
 	// @ts-nocheck
 	import { onMount, tick } from 'svelte';
 	import { ApiError, getAuthStatus, getStoredToken, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
+	import MediaMeta from '#lib/MediaMeta.svelte';
+	import { hasMediaMeta } from '#lib/media-format.js';
 
 	const PAGE_SIZE = 200, VIDEO_TIMEOUT = 15000, INTERVALS = [3000, 5000, 8000, 12000];
 	const BROWSE_KEY = 'rollcall-browse-context-v1';
@@ -12,7 +14,7 @@
 	let muted = $state(true), shuffled = $state(false), interval = $state(5000), paused = $state(false), fullscreen = $state(false);
 	let loading = $state(false), error = $state(''), current = $derived(media[index] || null);
 	let personOptions = $derived([...new Set(allMedia.map(personLabel))].sort((a, b) => a.localeCompare(b)));
-	let player = $state(), video = $state(), caption = $state();
+	let player = $state(), video = $state();
 	let displayTimer, requestId = 0, itemRevision = 0, mounted = false, pausedForVisibility = false;
 
 	function personLabel(file) { return file.author?.handle || file.author?.name || 'Unknown'; }
@@ -97,15 +99,6 @@
 		if (video) video.pause();
 		await tick();
 		if (!mounted || revision !== itemRevision || !current) return;
-		if (caption) {
-			try {
-				if (!window.__rollcallDetailHelpers) window.__rollcallDetailHelpers = (async () => { for (const src of ['/common.js', '/lightbox.js']) await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.body.appendChild(script); }); })();
-				await window.__rollcallDetailHelpers;
-				if (!mounted || revision !== itemRevision || !caption) return;
-				const fragment = window.renderMediaCardMeta(current, null);
-				caption.replaceChildren(fragment); caption.hidden = !caption.children.length;
-			} catch { if (caption) caption.hidden = true; }
-		}
 		if (document.hidden && !paused) { pausedForVisibility = true; paused = true; }
 		if (current.type === 'video' && video && !paused && !document.hidden) video.play().catch(() => {});
 		scheduleAdvance();
@@ -159,7 +152,7 @@
 		{#if error}<p role="alert">Could not load media: {error}</p>{/if}{#if loading}<p role="status">Loading slideshow…</p>{/if}
 		<div class="overview-player" id="overview-player" bind:this={player}><div class="overview-media-container media-viewer-stage" id="overview-media-container">
 			{#if current?.type === 'video'}<video id="overview-video" src={current.url} muted={muted} playsinline bind:this={video} onended={() => { if (!paused) advance(1); }}></video>{:else if current}<img id="overview-image" src={current.url.replace(/^\/media-files\//, '/api/media/thumb/')} alt={filename(current.url)} />{/if}
-			<div id="overview-caption" class="overview-caption media-viewer-meta" bind:this={caption} hidden></div>
+			{#if current && hasMediaMeta(current)}<div id="overview-caption" class="overview-caption media-viewer-meta"><MediaMeta file={current} /></div>{/if}
 			<button id="overview-prev" type="button" class="overview-nav overview-prev-btn" aria-label="Previous" onclick={() => advance(-1)}>◀</button><button id="overview-next" type="button" class="overview-nav overview-next-btn" aria-label="Next" onclick={() => advance(1)}>▶</button>
 		</div><div class="overview-controls"><button id="overview-shuffle-btn" type="button" aria-label="Shuffle" aria-pressed={shuffled} class:active={shuffled} onclick={toggleShuffle}>🔀</button><button id="overview-play-btn" type="button" aria-label={paused ? 'Play slideshow' : 'Pause slideshow'} aria-pressed={!paused} onclick={togglePause}>{paused ? '▶' : '❚❚'}</button><button id="overview-mute-btn" type="button" aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onclick={toggleMute}>{muted ? '🔇' : '🔊'}</button><button id="overview-fullscreen-btn" type="button" aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} aria-pressed={fullscreen} onclick={toggleFullscreen}>⛶</button><label class="overview-interval-label">Interval <select id="overview-interval" aria-label="Slideshow interval per image" value={interval} onchange={(event) => { const value = Number(event.currentTarget.value); if (INTERVALS.includes(value)) { interval = value; savePreference('overview-interval-ms', value); } }}>{#each INTERVALS as value (value)}<option value={value}>{value / 1000}s</option>{/each}</select></label><span id="overview-counter">{media.length ? index + 1 : 0} / {media.length}</span></div></div>
 		{#if !loading && !media.length && !error}<p id="overview-empty-state" class="empty-state">{allMedia.length ? 'No media matches the selected slideshow filters.' : 'No media to play yet — add media to your library.'}</p>{/if}
