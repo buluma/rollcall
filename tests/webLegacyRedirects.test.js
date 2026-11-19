@@ -1,11 +1,12 @@
 'use strict';
 
 // Old bookmarks to the retired legacy pages (/index.html, /person.html) must
-// land on the matching SvelteKit route (web/src/hooks.server.js).
+// land on the matching SvelteKit route (web/src/lib/legacy-redirects.js,
+// used by web/src/hooks.server.js).
 
 const path = require('path');
 
-const MODULE_PATH = path.join(__dirname, '..', 'web', 'src', 'hooks.server.js');
+const MODULE_PATH = path.join(__dirname, '..', 'web', 'src', 'lib', 'legacy-redirects.js');
 
 describe('web legacy page redirects', () => {
   let legacyPageRedirect;
