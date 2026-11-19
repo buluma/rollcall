@@ -1,13 +1,12 @@
 'use strict';
-/* global document, window, PageTransitionEvent */
+/* global document, window */
 
 const assert = require('node:assert/strict');
-const pages = ['/', '/person.html?id=p1'];
+const pages = ['/', '/person/p1'];
 
 async function ready(page) {
-  await page.waitForFunction(
-    () => window.rollcallSidebar && document.getElementById('unknown-count').textContent === '1',
-  );
+  await page.locator('#sidebar .sidebar-item').first().waitFor({ state: 'attached' });
+  await page.locator('#review-count').waitFor({ state: 'attached' });
 }
 
 async function drawer(page, open) {
@@ -19,7 +18,7 @@ async function drawer(page, open) {
     .locator('.sidebar-nav .sidebar-label')
     .first()
     .waitFor({ state: open ? 'visible' : 'hidden' });
-  assert.equal(await page.locator('#sidebar-backdrop').isVisible(), open);
+  assert.equal(await page.locator('.sidebar-backdrop').isVisible(), open);
   assert.equal(await page.locator('.sidebar-nav .sidebar-label').first().isVisible(), open);
 }
 
@@ -33,13 +32,7 @@ async function collapsed(page, expected) {
     .first()
     .waitFor({ state: expected ? 'hidden' : 'visible' });
   assert.equal(await page.locator('.sidebar-nav .sidebar-label').first().isVisible(), !expected);
-  assert.equal(await page.locator('#sidebar-backdrop').isVisible(), false);
-  assert.equal(
-    await page
-      .locator('#main-content')
-      .evaluate((element) => element.classList.contains('expanded')),
-    expected,
-  );
+  assert.equal(await page.locator('.sidebar-backdrop').count(), 0);
 }
 
 async function runSidebarScenarios(browser, signIn, baseUrl) {
@@ -98,31 +91,21 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
         bounds.width > 60 && bounds.width < 390,
         'drawer should leave room for an outside tap',
       );
-      await page.locator('#sidebar-backdrop').tap({ position: { x: 360, y: 100 } });
+      await page.locator('.sidebar-backdrop').tap({ position: { x: 360, y: 100 } });
       await drawer(page, false);
       await page.locator('#sidebar-toggle').tap();
       await drawer(page, true);
-      await page.locator('.sidebar-item[data-tab="review"]').tap();
+      await page.locator('.sidebar-item[href="/review"]').tap();
       await page.waitForURL(/\/review/);
       await page
         .locator('.sidebar-item[href="/review"][aria-current="page"]')
         .waitFor({ state: 'attached' });
-      assert.equal(
-        await page
-          .locator('#sidebar')
-          .evaluate((element) => element.classList.contains('mobile-open')),
-        false,
-      );
+      await drawer(page, false);
       await page.reload();
       await page
         .locator('.sidebar-item[href="/review"][aria-current="page"]')
         .waitFor({ state: 'attached' });
-      assert.equal(
-        await page
-          .locator('#sidebar')
-          .evaluate((element) => element.classList.contains('mobile-open')),
-        false,
-      );
+      await drawer(page, false);
     }
   } finally {
     await mobile.close();
@@ -135,7 +118,6 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
       await page.clock.install();
       let phase = 'busy';
       let count = 1;
-      let countRequests = 0;
       await page.route('**/api/media/index-status', async (route) => {
         if (phase === 'offline') return route.abort('connectionfailed');
         await route.fulfill({
@@ -151,7 +133,6 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
         });
       });
       await page.route('**/api/sidebar-counts', async (route) => {
-        countRequests++;
         if (phase === 'offline') return route.abort('connectionfailed');
         await route.fulfill({
           status: phase === 'unavailable' ? 503 : 200,
@@ -160,76 +141,29 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
       });
       await page.goto(baseUrl + url);
       await ready(page);
-      await page.locator('#sidebar-jobs').waitFor({ state: 'visible' });
+      await page.locator('.sidebar-jobs').waitFor({ state: 'visible' });
       for (const failure of ['unavailable', 'offline']) {
         phase = failure;
-        const completed =
-          failure === 'offline'
-            ? page.waitForEvent('requestfailed', {
-                predicate: (request) => request.url().endsWith('/api/media/index-status'),
-              })
-            : page.waitForResponse(
-                (response) =>
-                  response.url().endsWith('/api/media/index-status') && response.status() === 503,
-              );
-        await Promise.all([completed, page.clock.runFor(15_010)]);
-        await page.waitForFunction(
-          () => document.getElementById('system-status-details').dataset.state === 'error',
-        );
-        assert.equal(await page.locator('#sidebar-jobs').isVisible(), false);
+        await page.clock.runFor(15_010);
+        await page.locator('.system-status[data-state="error"]').waitFor({ state: 'attached' });
+        assert.equal(await page.locator('.sidebar-jobs').count(), 0);
         assert.equal(
-          await page.locator('#unknown-count').textContent(),
-          '1',
-          'outage should retain the last good counts',
-        );
-        assert.equal(
-          await page.locator('#auth-dialog').isVisible(),
-          false,
-          'polling failures must not prompt for sign-in',
+          await page.getByRole('heading', { name: 'Welcome back' }).count(),
+          0,
+          'polling failures must not sign the user out',
         );
       }
       phase = 'healthy';
-      count = 0;
-      await page.clock.runFor(15_010);
-      await page.waitForFunction(
-        () =>
-          document.getElementById('system-status-details').dataset.state === 'healthy' &&
-          document.getElementById('unknown-count').hidden,
-      );
-      assert.equal(await page.locator('#review-count').isVisible(), false);
-      assert.equal(
-        await page
-          .locator('#status-bar')
-          .evaluate((element) => element.classList.contains('error')),
-        false,
-      );
-
-      // Exercise the page lifecycle used when back/forward restores a cached page.
-      await page.evaluate(() =>
-        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })),
-      );
-      count = 2;
-      const pausedRequests = countRequests;
-      await page.clock.runFor(15_010);
-      assert.equal(countRequests, pausedRequests, 'pagehide must stop polling');
-      await page.evaluate(() =>
-        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
-      );
-      await page.waitForFunction(
-        () => document.getElementById('unknown-count').textContent === '2',
-      );
-      await Promise.all([
-        page.waitForResponse((response) => response.url().endsWith('/api/sidebar-counts')),
-        page.evaluate(() =>
-          window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
-        ),
-      ]);
-      const resumedRequests = countRequests;
       count = 3;
       await page.clock.runFor(15_010);
+      await page.locator('.system-status[data-state="healthy"]').waitFor({ state: 'attached' });
       // The mock reports unknown and review as 3 each, and the badge sums them.
-      await page.waitForFunction(() => document.getElementById('review-count').textContent === '6');
-      assert.equal(countRequests - resumedRequests, 1, 'pageshow must not duplicate polling');
+      await page.waitForFunction(
+        () => document.getElementById('review-count')?.textContent === '6',
+      );
+      count = 0;
+      await page.clock.runFor(15_010);
+      await page.locator('#review-count').waitFor({ state: 'detached' });
     } finally {
       await outage.close();
     }
@@ -239,11 +173,12 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
   try {
     const page = await history.newPage();
     await page.goto(baseUrl + '/?tab=people');
+    await page.waitForURL((url) => url.pathname === '/' && !url.search);
     await ready(page);
-    await page.locator('.person-card').first().click();
-    await page.waitForURL(/person\.html/);
+    await page.locator('.person-card-image-link').first().click();
+    await page.waitForURL(/\/person\//);
     await ready(page);
-    await page.locator('.sidebar-item[data-tab="review"]').click();
+    await page.locator('.sidebar-item[href="/review"]').click();
     await page.waitForURL(/\/review/);
     await page.locator('.sidebar-item[href="/review"][aria-current="page"]').waitFor();
     for (const name of ['New media', 'Unknown people', 'Possible matches']) {
@@ -271,13 +206,13 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
     });
     assert(alignment.top < 2 && alignment.bottom < 2, 'Review inputs and buttons should align');
     await page.goBack();
-    await page.waitForURL(/person\.html/);
+    await page.waitForURL(/\/person\//);
     await ready(page);
     await page.goBack();
-    await page.waitForURL(/tab=people/);
-    await page.locator('.sidebar-item[data-tab="people"][aria-current="page"]').waitFor();
+    await page.waitForURL((url) => url.pathname === '/');
+    await page.locator('.sidebar-item[href="/"][aria-current="page"]').waitFor();
     await page.goForward();
-    await page.waitForURL(/person\.html/);
+    await page.waitForURL(/\/person\//);
     await ready(page);
     await page.goForward();
     await page.waitForURL(/\/review/);

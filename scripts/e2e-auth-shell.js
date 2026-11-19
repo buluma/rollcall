@@ -1,5 +1,5 @@
 'use strict';
-/* global document, window */
+/* global window */
 
 const assert = require('node:assert/strict');
 
@@ -54,17 +54,18 @@ async function runAuthShellScenarios(browser, baseUrl) {
     await context.close();
   }
 
+  // Old bookmarks to the retired legacy pages land on the signed-out shell.
   const legacyContext = await browser.newContext();
   try {
     const page = await legacyContext.newPage();
-    for (const path of ['/index.html', '/person.html?id=p1']) {
-      await page.goto(`${baseUrl}${path}`, { waitUntil: 'domcontentloaded' });
-      await page.waitForFunction(() => document.documentElement.classList.contains('auth-pending'));
-      assert.equal(
-        await page.locator('#sidebar').isVisible(),
-        false,
-        `Legacy sidebar must be hidden on ${path}`,
-      );
+    for (const [path, pathname] of [
+      ['/index.html', '/'],
+      ['/person.html?id=p1', '/person/p1'],
+    ]) {
+      await page.goto(`${baseUrl}${path}`);
+      await page.waitForURL((url) => url.pathname === pathname);
+      await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
+      assert.equal(await page.locator('#sidebar').count(), 0, `Sidebar must be absent on ${path}`);
     }
   } finally {
     await legacyContext.close();
