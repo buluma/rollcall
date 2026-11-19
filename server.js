@@ -3,13 +3,12 @@
 // Standalone HTTP server for this package — meant to run on a Tailscale node
 // and be hit directly by clients like clipboard-vault-android, with no
 // WhatsApp/MessageForge hop in between. Serves the TikTok resolver routes,
-// and (when ROLLCALL_MEDIA_DIR is set) the face-indexing API plus a small
-// built-in persons management UI at "/".
+// and (when ROLLCALL_MEDIA_DIR is set) the face-indexing API and media files.
+// It serves no UI: the browser client is the separate SvelteKit service in web/.
 //
 // Host apps that already have their own media scanner should keep embedding
 // createFaceRoutes() themselves via index.js instead of running this server.
 
-const path = require('path');
 const fs = require('fs');
 const { createTiktokRoutes } = require('./lib/tiktokRoutes');
 const { createFaceRoutes } = require('./lib/faceRoutes');
@@ -230,7 +229,7 @@ function createApp() {
       getSidebarCounts,
     }),
   );
-  for (const mount of serverMounts(ROLLCALL_MEDIA_DIR, path.join(__dirname, 'public'))) {
+  for (const mount of serverMounts(ROLLCALL_MEDIA_DIR)) {
     const handlers = [];
     if (mount.protected)
       handlers.push((req, res, next) => {
@@ -280,7 +279,7 @@ if (require.main === module) {
         logger.warn('No browser or token auth configured — routes are unauthenticated.');
       }
       if (!ROLLCALL_MEDIA_DIR) {
-        logger.warn('ROLLCALL_MEDIA_DIR not set — face-indexing API and UI are disabled.');
+        logger.warn('ROLLCALL_MEDIA_DIR not set — face-indexing API and media files are disabled.');
       }
     });
   }

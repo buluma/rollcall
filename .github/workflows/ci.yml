@@ -61,8 +61,6 @@ jobs:
       - run: bun install --frozen-lockfile
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-      - run: bun run sidebar:check
-      - run: bun run assets:check
       - run: bun run lint
       - name: Bun suite, Express/Bun parity and coverage
         run: bun run test
@@ -96,7 +94,9 @@ jobs:
             rollcall:ci
 
           for attempt in $(seq 1 30); do
-            if curl --fail --silent --show-error http://127.0.0.1:8012/ >/dev/null; then
+            # Any HTTP response means the listener is up; /health itself is
+            # 503 here because the sidecar is deliberately unreachable.
+            if curl --silent --output /dev/null http://127.0.0.1:8012/health; then
               break
             fi
             sleep 1
@@ -114,7 +114,10 @@ jobs:
           grep -q '"ok":false' /tmp/rollcall-health.json
           grep -q '"sidecar":false' /tmp/rollcall-health.json
 
-          # The static shell is public, but media APIs must remain token-gated.
+          # The indexer is API-only: no UI at "/", and media APIs stay token-gated.
+          root_status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            http://127.0.0.1:8012/)
+          test "$root_status" = 404
           unauthenticated_status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
             http://127.0.0.1:8012/api/media/index-status)
           test "$unauthenticated_status" = 401

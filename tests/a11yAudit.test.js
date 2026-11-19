@@ -9,9 +9,11 @@
 
 const fs = require('fs');
 const path = require('path');
-const { buildDomSandbox, loadScripts } = require('./helpers/browserStub');
 
-const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+// The SvelteKit web app (web/) is the only UI, so these checks read its
+// stylesheet and components.
+const WEB_DIR = path.join(__dirname, '..', 'web');
+const CSS_PATH = path.join(WEB_DIR, 'static', 'app.css');
 
 function contrast(hexA, hexB) {
   const lum = (hex) => {
@@ -26,7 +28,7 @@ function contrast(hexA, hexB) {
 }
 
 describe('color contrast (WCAG AA)', () => {
-  const css = fs.readFileSync(path.join(PUBLIC_DIR, 'app.css'), 'utf8');
+  const css = fs.readFileSync(CSS_PATH, 'utf8');
 
   test('--favorite passes 4.5:1 text contrast against --card-bg in both themes', () => {
     // Two real definitions exist (:root, then the dark override) — take
@@ -50,45 +52,67 @@ describe('color contrast (WCAG AA)', () => {
       /\.lightbox-fav\[aria-pressed=['"]true['"]\]\s*{\s*color:\s*var\(--favorite-on-dark\)/,
     );
   });
+
+  test('focus ring meets non-text contrast against the card background', () => {
+    // #60a5fa was only 2.54:1 against --card-bg (#fff), below the 3:1
+    // WCAG non-text contrast minimum; #dc2626 is 4.83:1.
+    expect(css).toContain('--focus-ring: #dc2626');
+  });
 });
 
 describe('reduced motion', () => {
-  function loadCommon(prefersReduced) {
-    const { sandbox, elements } = buildDomSandbox('index.html', {
-      window: {
-        matchMedia: () => ({
-          matches: prefersReduced,
-          addEventListener() {},
-          removeEventListener() {},
-        }),
+  let hoverPlay;
+  let savedWindow;
+
+  beforeAll(async () => {
+    ({ hoverPlay } = await import(path.join(WEB_DIR, 'src', 'lib', 'hover-play.js')));
+  });
+
+  beforeEach(() => {
+    savedWindow = globalThis.window;
+  });
+
+  afterEach(() => {
+    globalThis.window = savedWindow;
+  });
+
+  function hoverVideo(prefersReduced) {
+    globalThis.window = { matchMedia: () => ({ matches: prefersReduced }) };
+    const listeners = {};
+    const video = {
+      muted: false,
+      paused: true,
+      currentTime: 0,
+      addEventListener: (type, listener) => (listeners[type] = listener),
+      removeEventListener() {},
+      play() {
+        this.paused = false;
+        return Promise.resolve();
       },
-    });
-    loadScripts(sandbox, 'common.js');
-    void elements;
-    return sandbox;
+      pause() {
+        this.paused = true;
+      },
+      fire: (type) => listeners[type](),
+    };
+    hoverPlay(video);
+    return video;
   }
 
-  test('wireHoverPlay skips autoplay when the user prefers reduced motion', () => {
-    const sandbox = loadCommon(true);
-    const video = sandbox.document.createElement('video');
-    sandbox.wireHoverPlay(video);
-
-    video.fireEvent('mouseenter');
+  test('hoverPlay skips autoplay when the user prefers reduced motion', () => {
+    const video = hoverVideo(true);
+    video.fire('mouseenter');
     expect(video.paused).toBe(true); // never started
   });
 
-  test('wireHoverPlay still autoplays on hover by default', () => {
-    const sandbox = loadCommon(false);
-    const video = sandbox.document.createElement('video');
-    sandbox.wireHoverPlay(video);
-
-    video.fireEvent('mouseenter');
+  test('hoverPlay still autoplays on hover by default', () => {
+    const video = hoverVideo(false);
+    video.fire('mouseenter');
     expect(video.paused).toBe(false);
     expect(video.muted).toBe(true);
   });
 
   test('the lightbox stage-slide transition is disabled under prefers-reduced-motion', () => {
-    const css = fs.readFileSync(path.join(PUBLIC_DIR, 'app.css'), 'utf8');
+    const css = fs.readFileSync(CSS_PATH, 'utf8');
     const block = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
     expect(block).toMatch(/\.lightbox-stage\s*{\s*transition:\s*none/);
   });
@@ -96,12 +120,15 @@ describe('reduced motion', () => {
 
 describe('accessible names and hit targets', () => {
   test('the person-detail rename button has an explicit accessible name', () => {
-    const html = fs.readFileSync(path.join(PUBLIC_DIR, 'person.html'), 'utf8');
-    expect(html).toMatch(/id="person-rename-btn"[^>]*aria-label="Rename this person"/);
+    const page = fs.readFileSync(
+      path.join(WEB_DIR, 'src', 'routes', 'person', '[id]', '+page.svelte'),
+      'utf8',
+    );
+    expect(page).toMatch(/<button class="rename-btn"[^>]*aria-label="Rename this person"/);
   });
 
   test('sidebar toggle, header rename, and person-nav buttons meet the 40x40 minimum', () => {
-    const css = fs.readFileSync(path.join(PUBLIC_DIR, 'app.css'), 'utf8');
+    const css = fs.readFileSync(CSS_PATH, 'utf8');
     for (const selector of ['.sidebar-toggle', '.rename-btn', '.person-nav-btns button']) {
       const rule = css.match(new RegExp(`${selector.replace(/[.]/g, '\\.')}\\s*{([^}]*)}`));
       expect(rule).not.toBeNull();
@@ -113,7 +140,7 @@ describe('accessible names and hit targets', () => {
 
 describe('responsive: Overview control row', () => {
   test('wraps instead of overflowing at phone width', () => {
-    const css = fs.readFileSync(path.join(PUBLIC_DIR, 'app.css'), 'utf8');
+    const css = fs.readFileSync(CSS_PATH, 'utf8');
     const rule = css.match(/\.overview-controls\s*{([^}]*)}/);
     expect(rule).not.toBeNull();
     expect(rule[1]).toMatch(/flex-wrap:\s*wrap/);

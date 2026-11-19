@@ -1,11 +1,34 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import { hoverPlay } from '../web/src/lib/hover-play.js';
 
-const require = createRequire(import.meta.url);
-const { buildDomSandbox, loadScripts } = require('../tests/helpers/browserStub.js');
-const PUBLIC_DIR = path.join(import.meta.dir, '..', 'public');
+// The SvelteKit web app (web/) is the only UI, so these checks read its
+// stylesheet and components.
+const WEB_DIR = path.join(import.meta.dir, '..', 'web');
+const savedWindow = globalThis.window;
+
+function hoverVideo(prefersReduced) {
+  globalThis.window = { matchMedia: () => ({ matches: prefersReduced }) };
+  const listeners = {};
+  const video = {
+    muted: false,
+    paused: true,
+    currentTime: 0,
+    addEventListener: (type, listener) => (listeners[type] = listener),
+    removeEventListener() {},
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    },
+    pause() {
+      this.paused = true;
+    },
+    fire: (type) => listeners[type](),
+  };
+  hoverPlay(video);
+  return video;
+}
 
 function contrast(hexA, hexB) {
   const lum = (hex) => {
@@ -20,7 +43,11 @@ function contrast(hexA, hexB) {
 }
 
 describe('accessibility audit under bun:test', () => {
-  const css = fs.readFileSync(path.join(PUBLIC_DIR, 'app.css'), 'utf8');
+  const css = fs.readFileSync(path.join(WEB_DIR, 'static', 'app.css'), 'utf8');
+
+  afterEach(() => {
+    globalThis.window = savedWindow;
+  });
 
   test('--favorite passes text contrast against --card-bg in both themes', () => {
     const [light, dark] = [...css.matchAll(/^\s*--favorite:\s*(#[0-9a-f]{6});/gim)].map(
@@ -39,37 +66,15 @@ describe('accessibility audit under bun:test', () => {
     );
   });
 
-  test('wireHoverPlay skips autoplay when reduced motion is preferred', () => {
-    const { sandbox } = buildDomSandbox('index.html', {
-      window: {
-        matchMedia: () => ({
-          matches: true,
-          addEventListener() {},
-          removeEventListener() {},
-        }),
-      },
-    });
-    loadScripts(sandbox, 'common.js');
-    const video = sandbox.document.createElement('video');
-    sandbox.wireHoverPlay(video);
-    video.fireEvent('mouseenter');
+  test('hoverPlay skips autoplay when reduced motion is preferred', () => {
+    const video = hoverVideo(true);
+    video.fire('mouseenter');
     expect(video.paused).toBe(true);
   });
 
-  test('wireHoverPlay autoplays on hover by default', () => {
-    const { sandbox } = buildDomSandbox('index.html', {
-      window: {
-        matchMedia: () => ({
-          matches: false,
-          addEventListener() {},
-          removeEventListener() {},
-        }),
-      },
-    });
-    loadScripts(sandbox, 'common.js');
-    const video = sandbox.document.createElement('video');
-    sandbox.wireHoverPlay(video);
-    video.fireEvent('mouseenter');
+  test('hoverPlay autoplays on hover by default', () => {
+    const video = hoverVideo(false);
+    video.fire('mouseenter');
     expect(video.paused).toBe(false);
     expect(video.muted).toBe(true);
   });
@@ -80,8 +85,11 @@ describe('accessibility audit under bun:test', () => {
   });
 
   test('the person-detail rename button has an explicit accessible name', () => {
-    const html = fs.readFileSync(path.join(PUBLIC_DIR, 'person.html'), 'utf8');
-    expect(html).toMatch(/id="person-rename-btn"[^>]*aria-label="Rename this person"/);
+    const page = fs.readFileSync(
+      path.join(WEB_DIR, 'src', 'routes', 'person', '[id]', '+page.svelte'),
+      'utf8',
+    );
+    expect(page).toMatch(/<button class="rename-btn"[^>]*aria-label="Rename this person"/);
   });
 
   test('sidebar and person navigation controls meet the 40x40 minimum', () => {

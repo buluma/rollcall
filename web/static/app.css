@@ -1696,7 +1696,7 @@ button.tag-chip:hover {
   color: #f0f0f2;
 }
 
-/* Media lightbox — public/lightbox.js. Built once, reused on every open(). */
+/* Media lightbox — web/src/lib/MediaViewer.svelte. */
 .lightbox {
   position: fixed;
   inset: 0;
@@ -3051,7 +3051,7 @@ button.tag-chip:hover {
   font-size: 11px;
 }
 
-/* ── Overview tab — rolling media player (public/app.js overview*) ── */
+/* ── Overview tab — rolling media player (web/src/routes/overview) ── */
 .overview-intro {
   color: var(--muted);
   font-size: 11px;
