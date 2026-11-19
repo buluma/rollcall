@@ -24,7 +24,7 @@ The full suite runs under Bun's test runner with per-file isolation and the repo
 
 ## Two ways this code runs
 
-This is a library (`index.js` exports `faceIndexer`, `createFaceRoutes`, `createTiktokRoutes`, etc. for a host app like MessageForge to mount) that also ships its own standalone server (`server.js`, `bun run start`) for clients that talk to it directly with no host app in between (e.g. over Tailscale). Most feature work touches `lib/` + `public/`, which both entry points share; `server.js` itself is mostly wiring (auth, an index-queue drain loop, static file serving) — read its top-of-file comment before touching it, it explains the loopback-only/`INDEXER_AUTH_TOKEN` gating.
+This is a library (`index.js` exports `faceIndexer`, `createFaceRoutes`, `createTiktokRoutes`, etc. for a host app like MessageForge to mount) that also ships its own standalone server (`server.js`, `bun run start`) for clients that talk to it directly with no host app in between (e.g. over Tailscale). Most backend work touches `lib/`, which both entry points share; `server.js` itself is mostly wiring (auth, an index-queue drain loop, media file serving). The standalone server is API-only — the browser UI is the separate SvelteKit service in `web/` (see below) — read its top-of-file comment before touching it, it explains the loopback-only/`INDEXER_AUTH_TOKEN` gating.
 
 This package does **not** run face detection itself — it talks HTTP to an externally managed ArcFace sidecar (the `tgdl-faces` contract: `GET /health`, `POST /detect`, `POST /cluster`). `lib/faceSidecarClient.js` is the HTTP client; `ROLLCALL_SIDECAR_URL` points at it. Nothing in this repo can be exercised end-to-end without one running (or mocked).
 
@@ -50,13 +50,13 @@ Deleting media records its TikTok id as a durable exclusion so subsequent
 profile/favorites downloads do not silently fetch it again. See
 [operations](docs/OPERATIONS.md) for migration and recovery rules.
 
-## Frontend: plain scripts, no bundler
+## Frontend: SvelteKit in `web/`
 
-`public/` is plain HTML/CSS/JS loaded as `<script>` tags in a fixed order — no bundler, no modules. `common.js` and `lightbox.js` define functions that `app.js`, `person.js` (the per-person page), and every `<tab>-tab.js` consume as implicit globals. `app.js` is index.html's SPA-ish shell — `init()`/`switchTab()`, the DOM-element consts every tab needs, and state genuinely shared across tabs (`favoriteUrls`, `deleteMediaFile`, the persisted browse-state fields) — while each tab's own state and render logic lives in its own `public/<tab>-tab.js` (`people-tab.js`, `photos-tab.js`, `favorites-tab.js`, `duplicates-tab.js`, `following-tab.js`, `albums-tab.js`, `overview-tab.js`, `review-tab.js`), consuming those app.js-owned pieces as globals the same way `person.js` does.
+The browser UI is a SvelteKit app in `web/`, run as its own Node process (adapter-node, Compose service `web` on 8013) behind the same-origin reverse proxy that sends `/api`, `/tiktok`, `/media-files` and `/health` to the indexer. It has its own `package.json`/`package-lock.json` (install with `npm ci` in `web/`); run `npm run check` there for svelte-check and `bun run e2e:smoke` from the root for the browser suite, which needs `web/build` (`npm run build` in `web/`). Each sidebar section is a route under `web/src/routes/`; shared pieces (`Sidebar`, `MediaBrowser`, `MediaCard`, `MediaViewer`, `rollcall-api.js`) live in `web/src/lib/`, imported as `#lib/…`. Styles are `web/static/app.css`. See [docs/SVELTEKIT.md](docs/SVELTEKIT.md) for the proxy contract and the viewer API.
 
-**Gotcha that will break CI silently until you look at the right file**: those shared globals are enumerated explicitly in `eslint.config.js`'s `sharedBrowserGlobals` list, and `common.js` itself has a matching `/* exported ... */` comment at its top. Add a function to `common.js` meant for `app.js`/`person.js` to call, and forget either of those two places, and `bun run lint` fails with `no-undef` (in the consumer) or `no-unused-vars` (in `common.js`) — a real trap, easy to hit, easy to fix once you know both spots exist.
+The old `public/` plain-script frontend has been removed. `web/src/hooks.server.js` redirects old `/index.html?tab=…` and `/person.html?id=…` bookmarks to the matching routes.
 
-`app.js` and `person.js` duplicate a fair amount of near-identical UI (person cards, media cards, bulk-select bars, keyboard shortcuts) rather than sharing a component layer — that's a deliberate consequence of "no bundler," not an oversight; changes to one often need the mirrored change in the other (grep the other file for the same function/comment before assuming a fix is complete).
+**Gotcha that will break CI but pass locally**: the root test suite (`tests/`, `bun-tests/`) may import pure modules from `web/src/lib/` (e.g. `media-format.js`, `legacy-redirects.js`, `hover-play.js`), but CI's test jobs install only the root dependencies. Such a module must not import `@sveltejs/kit`, `svelte` or `$app/*` — keep the pure logic in its own file and import it from the Svelte/SvelteKit file. Locally it passes anyway because `web/node_modules` exists.
 
 ## Auth
 

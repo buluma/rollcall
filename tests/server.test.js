@@ -54,7 +54,7 @@ describe('standalone server', () => {
     delete process.env.ROLLCALL_COOKIE_SECURE;
   });
 
-  it('does not mount /api/media or the UI when ROLLCALL_MEDIA_DIR is unset', async () => {
+  it('does not mount /api/media when ROLLCALL_MEDIA_DIR is unset', async () => {
     const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
@@ -69,15 +69,17 @@ describe('standalone server', () => {
     expect(persons.status).toBe(404);
   });
 
-  it('mounts the UI and /api/media when ROLLCALL_MEDIA_DIR is set', async () => {
+  it('mounts /api/media but no browser UI when ROLLCALL_MEDIA_DIR is set', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
     const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
 
-    const ui = await request(app).get('/');
-    expect(ui.status).toBe(200);
+    // The UI is the separate SvelteKit web service; the indexer is API-only.
+    for (const page of ['/', '/index.html', '/person.html', '/app.js']) {
+      expect((await request(app).get(page)).status).toBe(404);
+    }
     expect((await request(app).get('/api/auth/status')).body.required).toBe(false);
     expect((await request(app).get('/api/sidebar-counts')).status).toBe(200);
 
@@ -861,16 +863,13 @@ describe('standalone server', () => {
     expect(Buffer.from(res.body).toString()).toBe('fake-jpeg-bytes');
   });
 
-  it('gates /api/media and /media-files behind INDEXER_AUTH_TOKEN but leaves the UI open', async () => {
+  it('gates /api/media and /media-files behind INDEXER_AUTH_TOKEN', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
     process.env.INDEXER_AUTH_TOKEN = 'secret123';
     const request = require('./helpers/nativeFetchRequest');
     const { createApp } = require('../server');
     const app = createApp();
-
-    const uiNoToken = await request(app).get('/');
-    expect(uiNoToken.status).toBe(200);
 
     const noToken = await request(app).get('/api/media/persons');
     expect(noToken.status).toBe(401);

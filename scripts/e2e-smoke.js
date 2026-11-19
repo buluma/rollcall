@@ -127,7 +127,7 @@ function makeFixture() {
 
   // The smoke test exercises the rendered cards, not image decoding. Reuse a
   // valid SVG for both media files so the browser has real static requests.
-  const favicon = fs.readFileSync(path.join(ROOT_DIR, 'public/favicon.svg'));
+  const favicon = fs.readFileSync(path.join(ROOT_DIR, 'web/static/favicon.svg'));
   fs.writeFileSync(path.join(mediaDir, 'first.jpg'), favicon);
   fs.writeFileSync(path.join(mediaDir, 'second.jpg'), favicon);
   fs.writeFileSync(
@@ -205,13 +205,13 @@ function startServer(fixture, port) {
   return { child, output };
 }
 
-async function waitForServer(baseUrl, child, output) {
+async function waitForServer(readyUrl, child, output) {
   for (let attempt = 0; attempt < 150; attempt++) {
     if (child.exitCode !== null) {
       throw new Error(`server exited early (${child.exitCode}):\n${output.join('')}`);
     }
     try {
-      const response = await fetch(`${baseUrl}/`);
+      const response = await fetch(readyUrl);
       if (response.ok) return;
     } catch {
       // The listener may not be ready yet.
@@ -268,8 +268,9 @@ async function run() {
   let browser;
 
   try {
-    await waitForServer(indexerUrl, child, output);
-    await waitForServer(`http://127.0.0.1:${webPort}`, web, webOutput);
+    // The indexer is API-only, so readiness is an always-open API route.
+    await waitForServer(`${indexerUrl}/api/auth/status`, child, output);
+    await waitForServer(`http://127.0.0.1:${webPort}/`, web, webOutput);
 
     const unauthorized = await fetch(`${baseUrl}/api/media/persons`);
     assert.strictEqual(unauthorized.status, 401, 'API should require the auth token');

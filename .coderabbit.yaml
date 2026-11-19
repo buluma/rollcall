@@ -22,9 +22,6 @@ reviews:
       instructions: |
         A Person is a known TikTok handle, not a face cluster. Clustering only decides identity for handle-less files and never merges two handles automatically.
         matchExistingPerson() overlap rules are fragile: a match needs a majority of both sides' distinct files. Flag any simplification. buildIndex() must re-read favorites, favoritePersons and savedCollections before saveIndex.
-    - path: 'public/**/*.js'
-      instructions: |
-        Plain scripts, no bundler. New shared globals must be added to sharedBrowserGlobals in eslint.config.js and to common.js's exported comment. Watch for stale async responses (request-id guards) and mirrored changes needed in app.js and person.js.
     - path: 'tests/**'
       instructions: |
         Tests must not depend on a live sidecar (mock faceSidecar.health and detectFaces) or on media files existing on disk.

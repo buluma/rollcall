@@ -30,7 +30,7 @@ The 1.4.5 release is currently a canary: CI tracks Bun's rolling canary, while t
 
 ## Quick start (standalone server)
 
-The standalone server needs a writable media directory and a reachable `tgdl-faces` sidecar. This creates a local data layout, starts Rollcall on loopback, and serves the People UI at <http://127.0.0.1:8012>:
+The standalone server needs a writable media directory and a reachable `tgdl-faces` sidecar. This creates a local data layout and starts the Rollcall API on loopback at <http://127.0.0.1:8012>. The standalone server is API-only; the browser UI is the SvelteKit client in `web/` (see [Browser UI](#browser-ui)):
 
 ```bash
 mkdir -p data/media
@@ -61,7 +61,7 @@ The supplied Compose file mounts host `./data` at `/data`, with media in `/data/
    curl -i http://127.0.0.1:8012/health
    ```
 
-Open <http://127.0.0.1:8012> and sign in using the configured token or browser password. Compose publishes port 8012 on host interfaces by default. It reads `.env` for interpolation, but only forwards variables listed in `docker-compose.yml`; add other overrides to its `environment` section. For browser access over plain local HTTP, set `ROLLCALL_COOKIE_SECURE=false`; use `true` behind HTTPS. See [operations](docs/OPERATIONS.md) before upgrades.
+Compose publishes the API on port 8012 and the web UI on port 8013, on host interfaces by default. Put a same-origin reverse proxy in front of both, as described in [SvelteKit web client](docs/SVELTEKIT.md), then sign in using the configured token or browser password. It reads `.env` for interpolation, but only forwards variables listed in `docker-compose.yml`; add other overrides to its `environment` section. For browser access over plain local HTTP, set `ROLLCALL_COOKIE_SECURE=false`; use `true` behind HTTPS. See [operations](docs/OPERATIONS.md) before upgrades.
 
 ## Usage
 
@@ -201,17 +201,27 @@ Deleting a media file (`DELETE /api/media/media` or `/media/batch`) moves upload
 
 The Library shows only unvaulted media, while the dedicated Vault section shows only vaulted media. The underlying filters use `GET /api/media/media-list?vault=vaulted` or `vault=unvaulted`; each response also includes `vaultCounts` for the current search/tag/coverage scope. Files without a `vaultId` are legacy or externally downloaded media that has not been registered in the vault.
 
-`lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` are ported from MessageForge's `plugins/tiktok.js` / `lib/tiktokProfileScraper.js`, stripped of the WhatsApp-send / Telegram-relay / local-download bits — those two modules (and the `/tiktok/resolve` / `/tiktok/profile` routes built on them) never write to disk, they only resolve URLs. `lib/tiktokDownload.js` and `/tiktok/download` are the one exception: they deliberately do download and save into `ROLLCALL_MEDIA_DIR`, see "Face-indexing UI" below.
+`lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` are ported from MessageForge's `plugins/tiktok.js` / `lib/tiktokProfileScraper.js`, stripped of the WhatsApp-send / Telegram-relay / local-download bits — those two modules (and the `/tiktok/resolve` / `/tiktok/profile` routes built on them) never write to disk, they only resolve URLs. `lib/tiktokDownload.js` and `/tiktok/download` are the one exception: they deliberately do download and save into `ROLLCALL_MEDIA_DIR`, see "Face-indexing API" below.
 
-### Face-indexing UI
+### Face-indexing API
 
-Set `ROLLCALL_MEDIA_DIR` to a directory of photos/videos to also mount the face routes (under `/api/media`, matching `faceIndexer.js`'s baked-in crop-URL prefix) plus a small built-in persons management page at `/`:
+Set `ROLLCALL_MEDIA_DIR` to a directory of photos/videos to also mount the face routes (under `/api/media`, matching `faceIndexer.js`'s baked-in crop-URL prefix) and media files (under `/media-files`):
 
 ```bash
 ROLLCALL_MEDIA_DIR=/path/to/media ROLLCALL_DATA_DIR=/path/to/data bun run start
 ```
 
-The page (`public/`, plain HTML/CSS/JS, no build step) lets you trigger a scan, browse detected persons as a grid of face crops, rename/merge/delete them, and search by name. The static HTML/JS shell is public; API and media requests require authentication when configured. Browser password login uses an HttpOnly session cookie and CSRF protection. Token login stores the token in `localStorage` and a same-origin cookie for media requests. An optional separate Vault password controls access to registered vault items.
+### Browser UI
+
+The UI is a SvelteKit app in `web/`, deployed as its own service and served from the same origin as the API through a reverse proxy ([SvelteKit web client](docs/SVELTEKIT.md)). For local development, run the API as above and start the Vite dev server, which proxies API and media requests to port 8012:
+
+```bash
+cd web
+npm ci
+npm run dev
+```
+
+It lets you trigger a scan, browse detected persons as a grid of face crops, rename/merge/delete them, and search by name. API and media requests require authentication when configured. Browser password login uses an HttpOnly session cookie and CSRF protection. Token login stores the token in `localStorage` and a same-origin cookie for media requests. An optional separate Vault password controls access to registered vault items.
 
 It also has a "paste a TikTok link" bar wired to `/tiktok/download`: submitting it downloads the resolved video (or photo-post images) into `ROLLCALL_MEDIA_DIR` and automatically kicks off indexing on the new file(s), same as clicking "Scan & index media".
 

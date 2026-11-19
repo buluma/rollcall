@@ -38,7 +38,7 @@ async function waitFor(base, child, output) {
 }
 
 describe('Bun standalone HTTP contract', () => {
-  test('serves the UI and keeps auth, JSON bounds, and uploads intact', async () => {
+  test('serves no UI and keeps auth, JSON bounds, and uploads intact', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-bun-server-'));
     const media = path.join(root, 'media');
     const data = path.join(root, 'data');
@@ -66,7 +66,7 @@ describe('Bun standalone HTTP contract', () => {
     child.stderr.on('data', (chunk) => output.push(chunk.toString()));
     try {
       await waitFor(base, child, output);
-      expect((await fetch(base)).status).toBe(200);
+      expect((await fetch(base)).status).toBe(404);
       expect((await fetch(`${base}/health`, { method: 'HEAD' })).status).toBe(503);
       expect((await fetch(`${base}/api/media/persons`)).status).toBe(401);
       expect((await fetch(`${base}/api/sidebar-counts`)).status).toBe(401);

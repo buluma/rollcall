@@ -1,6 +1,5 @@
 'use strict';
 
-const path = require('node:path');
 const { createFaceRoutes } = require('./lib/faceRoutes');
 const { createTiktokRoutes } = require('./lib/tiktokRoutes');
 const {
@@ -32,7 +31,7 @@ function createHandler() {
     mediaDir: MEDIA_DIR,
     getSidebarCounts,
   });
-  const mounts = serverMounts(MEDIA_DIR, path.join(__dirname, 'public')).map((mount) => ({
+  const mounts = serverMounts(MEDIA_DIR).map((mount) => ({
     ...mount,
     router:
       mount.kind === 'tiktok'
@@ -60,12 +59,7 @@ function createHandler() {
       response = parsed.error || (await core.dispatch(request, server, '', true));
       if (!response) {
         for (const mount of mounts) {
-          if (
-            mount.prefix !== '/' &&
-            routePath !== mount.prefix &&
-            !routePath.startsWith(mount.prefix + '/')
-          )
-            continue;
+          if (routePath !== mount.prefix && !routePath.startsWith(mount.prefix + '/')) continue;
           const denied =
             mount.protected &&
             authorizeRequest(httpAuth, request.headers, request.method, {
@@ -77,15 +71,9 @@ function createHandler() {
           else if (mount.router)
             response = await mount.router.dispatch(request, server, mount.prefix);
           else if (['GET', 'HEAD'].includes(request.method)) {
-            const relative =
-              mount.prefix === '/'
-                ? pathname === '/'
-                  ? '/index.html'
-                  : pathname
-                : pathname.slice(mount.prefix.length);
-            response = await staticResponse(mount.root, relative);
+            response = await staticResponse(mount.root, pathname.slice(mount.prefix.length));
           }
-          if (response || mount.prefix !== '/') break;
+          break;
         }
       }
       response ||= notFound(request);
@@ -118,7 +106,7 @@ function start() {
   if (!AUTH_TOKEN && !AUTH_CONFIGURED)
     logger.warn('No browser or token auth configured — routes are unauthenticated.');
   if (!MEDIA_DIR)
-    logger.warn('ROLLCALL_MEDIA_DIR not set — face-indexing API and UI are disabled.');
+    logger.warn('ROLLCALL_MEDIA_DIR not set — face-indexing API and media files are disabled.');
   return server;
 }
 
