@@ -83,7 +83,7 @@
 		if (item.tab === 'maintenance') return '/maintenance';
 		if (item.tab === 'albums') return '/albums';
 		if (item.tab === 'favorites') return '/favorites';
-		return `/index.html?tab=${item.tab}`;
+		return '/';
 	}
 
 	/** @param {{tab: string}} item */

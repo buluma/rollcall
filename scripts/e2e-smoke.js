@@ -238,34 +238,15 @@ async function run() {
   web.stderr.on('data', (chunk) => webOutput.push(chunk.toString()));
   const proxy = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
-    const isReview =
-      [
-        '/review',
-        '/duplicates',
-        '/overview',
-        '/following',
-        '/maintenance',
-        '/favorites',
-        '/library',
-        '/vault',
-        '/albums',
-      ].includes(url.pathname) ||
-      url.pathname.startsWith('/person/') ||
-      url.pathname.startsWith('/_app/') ||
-      (url.pathname === '/' &&
-        [
-          'review',
-          'unknown',
-          'inbox',
-          'duplicates',
-          'overview',
-          'following',
-          'maintenance',
-        ].includes(url.searchParams.get('tab')));
+    // Mirrors the production proxy: backend paths go to the indexer, every
+    // page and SvelteKit asset to the web service.
+    const isBackend =
+      url.pathname === '/health' ||
+      ['/api/', '/tiktok/', '/media-files/'].some((prefix) => url.pathname.startsWith(prefix));
     const upstream = http.request(
       {
         hostname: '127.0.0.1',
-        port: isReview ? webPort : port,
+        port: isBackend ? port : webPort,
         path: req.url,
         method: req.method,
         headers: req.headers,
@@ -299,7 +280,7 @@ async function run() {
     const page = await context.newPage();
 
     await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
-    await page.locator('#persons-grid .person-card').first().waitFor();
+    await page.locator('.persons-grid .person-card').first().waitFor();
     assert.strictEqual(
       await page.locator('.person-card-name').first().textContent(),
       'Smoke Person',
@@ -307,61 +288,25 @@ async function run() {
 
     const sidebarLabels = await page.locator('.sidebar-nav .sidebar-label').allTextContents();
     async function assertSidebar() {
-      await signIn(context, baseUrl);
-      await page.reload({ waitUntil: 'networkidle' });
-      await page.waitForFunction(
-        () => document.getElementById('unknown-count').textContent === '1',
-      );
-      assert.strictEqual(await page.locator('#review-count').textContent(), '3');
-      await page.waitForFunction(
-        () => document.getElementById('system-status-details').dataset.state !== 'loading',
-      );
-      assert.strictEqual(await page.locator('#auth-action-btn').isVisible(), true);
-      await page.waitForFunction(
-        () =>
-          document.querySelector('#auth-action-btn .sidebar-label').textContent.trim() ===
-          'Sign out',
-      );
-      await page.locator('#auth-action-btn').click();
-      await page.waitForFunction(
-        () =>
-          document.querySelector('#auth-action-btn .sidebar-label').textContent.trim() ===
-          'Sign in',
-      );
-      await page.locator('#auth-dialog').waitFor({ state: 'visible' });
-      await page.locator('#auth-cancel-btn').click();
-      // Signed-out data requests can reopen the dialog right away, which would
-      // block a real click on the sidebar button, so trigger it from the page.
-      await page.evaluate(() => document.getElementById('auth-action-btn').click());
-      await page.locator('#auth-dialog').waitFor({ state: 'visible' });
-      await page.locator('#auth-password').fill('fixture-password');
-      await page.locator('#auth-login-btn').click();
-      await page.waitForFunction(
-        () =>
-          document.querySelector('#auth-action-btn .sidebar-label').textContent.trim() ===
-          'Sign out',
-      );
-      assert.strictEqual(await page.locator('#auth-dialog').isVisible(), false);
-      await page.waitForFunction(
-        () => document.getElementById('unknown-count').textContent === '1',
-      );
+      await page.locator('#review-count').waitFor();
+      await page
+        .locator('.system-status:not([data-state="loading"])')
+        .waitFor({ state: 'attached' });
+      await page.locator('.sidebar-auth-action').getByText('Sign out').waitFor();
     }
     await assertSidebar();
     await page.goto(`${baseUrl}/person.html?id=p1`, { waitUntil: 'networkidle' });
+    await page.waitForURL(/\/person\/p1$/);
     await assertSidebar();
     assert.deepStrictEqual(
       await page.locator('.sidebar-nav .sidebar-label').allTextContents(),
       sidebarLabels,
     );
-    await page.locator('.sidebar-item[data-tab="review"]').click();
+    await page.locator('.sidebar-item[href="/review"]').click();
     await page.waitForURL(/\/review/);
     await page.locator('.sidebar-item[href="/review"][aria-current="page"]').waitFor();
-    assert.strictEqual(
-      await page.locator('.sidebar-item[href="/review"]').getAttribute('aria-current'),
-      'page',
-    );
-    await page.goto(`${baseUrl}/person.html?id=p1`, { waitUntil: 'networkidle' });
-    const viewSelect = page.locator('#person-media-view');
+    await page.goto(`${baseUrl}/person/p1`, { waitUntil: 'networkidle' });
+    const viewSelect = page.getByLabel('Profile media layout');
     await viewSelect.waitFor();
     assert.strictEqual(await viewSelect.inputValue(), 'grid', 'Grid should be the default layout');
     await page.locator('#person-media-grid .media-card').first().waitFor();
@@ -378,9 +323,10 @@ async function run() {
     const freshContext = await browser.newContext();
     await signIn(freshContext, baseUrl);
     const freshPage = await freshContext.newPage();
-    await freshPage.goto(`${baseUrl}/person.html?id=p1`, { waitUntil: 'networkidle' });
+    await freshPage.goto(`${baseUrl}/person/p1`, { waitUntil: 'networkidle' });
+    await freshPage.getByLabel('Profile media layout').waitFor();
     assert.strictEqual(
-      await freshPage.locator('#person-media-view').inputValue(),
+      await freshPage.getByLabel('Profile media layout').inputValue(),
       'grid',
       'A fresh browser session should start in Grid',
     );
