@@ -21,6 +21,9 @@ const { createHttpAuth } = require('./lib/httpAuth');
 const { scanMediaDir, MEDIA_EXTS } = require('./lib/mediaScanner');
 const logger = require('./lib/logger');
 const sqliteStore = require('./lib/sqliteStore');
+const path = require('path');
+const thumbnailer = require('./lib/thumbnailer');
+const { createClipIndex, runBackfillRound } = require('./lib/clipIndex');
 
 const PORT = Number(process.env.PORT || 8012);
 const ROLLCALL_MEDIA_DIR = process.env.ROLLCALL_MEDIA_DIR || null;
@@ -76,6 +79,45 @@ function tiktokRouteOptions() {
   };
 }
 
+// CLIP semantic search (RC-39). Embeds each file's grid thumbnail, the same
+// image the Library shows, so a video is represented by its thumbnail frame.
+const clipIndex = ROLLCALL_MEDIA_DIR
+  ? createClipIndex({
+      resolvePath: (url) =>
+        path.join(ROLLCALL_MEDIA_DIR, decodeURIComponent(url.slice('/media-files/'.length))),
+      thumbPath: async (absPath, relPath, type) => {
+        const thumbUrl = await thumbnailer.getOrCreateThumb(absPath, relPath, type);
+        return thumbUrl ? path.join(mediaMeta.THUMBS_DIR, path.basename(thumbUrl)) : null;
+      },
+    })
+  : null;
+
+const CLIP_BACKFILL_FIRST_RUN_MS = 60_000;
+const CLIP_BACKFILL_INTERVAL_MS = 10 * 60_000;
+
+// Keeps the CLIP index in step with the media dir: new downloads get
+// embedded within one interval, deleted files lose their vectors. A round
+// that is still running when the next tick fires is left to finish.
+function startClipBackfill() {
+  if (!clipIndex || process.env.ROLLCALL_CLIP_SEARCH === 'false') return;
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const files = [];
+      scanMediaDir(ROLLCALL_MEDIA_DIR, ROLLCALL_MEDIA_DIR, files);
+      await runBackfillRound(clipIndex, files, { logger });
+    } catch (err) {
+      logger.warn(`clip search: backfill round failed: ${err.message}`);
+    } finally {
+      running = false;
+    }
+  };
+  setTimeout(tick, CLIP_BACKFILL_FIRST_RUN_MS).unref?.();
+  setInterval(tick, CLIP_BACKFILL_INTERVAL_MS).unref?.();
+}
+
 function faceRouteOptions() {
   return {
     mediaDataDir: ROLLCALL_MEDIA_DIR,
@@ -118,6 +160,8 @@ function faceRouteOptions() {
     },
     vaultConfigured: VAULT_CONFIGURED,
     vaultSessionSecret: VAULT_SESSION_SECRET,
+    clipSearch: clipIndex ? clipIndex.search : undefined,
+    clipStatus: clipIndex ? clipIndex.status : undefined,
   };
 }
 
@@ -271,7 +315,13 @@ function createApp() {
   return app;
 }
 
-module.exports = { createApp, faceRouteOptions, tiktokRouteOptions, getSidebarCounts };
+module.exports = {
+  createApp,
+  faceRouteOptions,
+  tiktokRouteOptions,
+  getSidebarCounts,
+  startClipBackfill,
+};
 
 if (require.main === module) {
   if (typeof Bun !== 'undefined') {
@@ -286,6 +336,7 @@ if (require.main === module) {
     }
 
     const app = createApp();
+    startClipBackfill();
     app.listen(PORT, HOST, () => {
       logger.info(`Rollcall standalone server listening on ${HOST}:${PORT}`);
       if (!AUTH_TOKEN && !AUTH_CONFIGURED) {

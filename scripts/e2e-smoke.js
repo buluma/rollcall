@@ -29,6 +29,7 @@ const { runMediaViewerPageScenarios } = require('./e2e-media-viewer-pages');
 const { runMediaViewerDetailScenarios } = require('./e2e-media-viewer-details');
 const { runAddMediaScenarios } = require('./e2e-add-media');
 const { runMediaPolishScenarios } = require('./e2e-media-polish');
+const { runSmartSearchScenarios } = require('./e2e-smart-search');
 const { runPaletteScenarios } = require('./e2e-palette');
 const { runMigrationGapScenarios } = require('./e2e-migration-gaps');
 const { runVaultExitScenarios } = require('./e2e-vault-exit');
@@ -196,6 +197,9 @@ function startServer(fixture, port) {
       ROLLCALL_DATA_DIR: fixture.dataDir,
       ROLLCALL_MEDIA_DIR: fixture.mediaDir,
       ROLLCALL_SIDECAR_URL: 'http://127.0.0.1:9',
+      // No sidecar here, so skip the background CLIP embedding; smart
+      // search itself stays wired and reports the sidecar as unavailable.
+      ROLLCALL_CLIP_SEARCH: 'false',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -395,6 +399,7 @@ async function run() {
     );
     await runAddMediaScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runMediaPolishScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
+    await runSmartSearchScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runPaletteScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
     await runMigrationGapScenarios(
       browser,

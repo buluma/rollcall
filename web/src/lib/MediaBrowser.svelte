@@ -65,7 +65,8 @@
 		view: 'date',
 		sort: 'date-desc',
 		density: 'standard',
-		vault: 'unvaulted'
+		vault: 'unvaulted',
+		smart: false
 	});
 	let mediaFiles = $state([]);
 	let mediaOffset = $state(0);
@@ -101,6 +102,18 @@
 	let restoringId = $state('');
 	let trashRequestId = 0;
 	let coverageSummary = $state('');
+	// Smart search (CLIP): how much of the library has been embedded so far,
+	// and the last reason it could not run.
+	let smartCoverage = $state(null);
+	let smartError = $state('');
+	let smartActive = $derived(filters.smart && Boolean(filters.search.trim()));
+	let smartStatus = $derived.by(() => {
+		if (!smartActive) return '';
+		if (smartError) return smartError;
+		if (smartCoverage && smartCoverage.embedded < smartCoverage.total)
+			return `Smart search covers ${smartCoverage.embedded.toLocaleString()} of ${smartCoverage.total.toLocaleString()} items so far; the rest are still being indexed.`;
+		return '';
+	});
 
 	let gridElement;
 	let scrollState = $state({ y: 0, height: 900, gridTop: 0 });
@@ -113,7 +126,7 @@
 	let selectedHasLibraryFiles = $derived(selectedFiles.some((file) => !file.vaultId));
 	let activeFilters = $derived.by(() => {
 		const result = [];
-		if (filters.search.trim()) result.push(`Search: ${filters.search.trim()}`);
+		if (filters.search.trim()) result.push(`${smartActive ? 'Smart search' : 'Search'}: ${filters.search.trim()}`);
 		if (filters.date) result.push(`Date: ${DATE_OPTIONS.find((item) => item.value === filters.date)?.label || filters.date}`);
 		if (filters.tag) result.push(`Tag: ${filters.tag}`);
 		if (filters.type) result.push(filters.type === 'image' ? 'Photos' : 'Videos');
@@ -214,7 +227,9 @@
 		};
 	}
 
-	let virtualRows = $derived.by(() => buildVirtualRows(mediaFiles, filters.view, filters.sort, columns));
+	// Smart results are in similarity order; date grouping would scatter them.
+	let effectiveView = $derived(smartActive ? 'grid' : filters.view);
+	let virtualRows = $derived.by(() => buildVirtualRows(mediaFiles, effectiveView, filters.sort, columns));
 	let virtualWindow = $derived.by(() => findVisibleWindow(
 		virtualRows,
 		rowMeasurements,
@@ -224,7 +239,7 @@
 	));
 	let visibleRows = $derived(virtualRows.slice(virtualWindow.start, virtualWindow.end + 1));
 	let showDateIndicator = $derived(
-		filters.view === 'date' && filters.sort !== 'name' && Boolean(virtualWindow.month)
+		effectiveView === 'date' && filters.sort !== 'name' && Boolean(virtualWindow.month)
 	);
 
 	function readBrowseState() {
@@ -250,7 +265,8 @@
 			view: ['date', 'grid'].includes(saved.mediaView) ? saved.mediaView : 'date',
 			sort: ['date-desc', 'date-asc', 'name'].includes(saved.mediaSort) ? saved.mediaSort : 'date-desc',
 			density: ['compact', 'standard', 'comfortable'].includes(saved.mediaDensity) ? saved.mediaDensity : 'standard',
-			vault: isVault ? 'vaulted' : 'unvaulted'
+			vault: isVault ? 'vaulted' : 'unvaulted',
+			smart: saved.mediaSmartSearch === true
 		};
 		return saved;
 	}
@@ -260,6 +276,7 @@
 			...readBrowseState(),
 			activeTab: isVault ? 'vault' : 'photos',
 			photoSearchTerm: filters.search,
+			mediaSmartSearch: filters.smart,
 			mediaTagFilter: filters.tag,
 			mediaCoverageFilter: filters.coverage,
 			mediaVaultFilter: filters.vault,
@@ -508,11 +525,12 @@
 			vaultLocked = false;
 			const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
 			if (filters.search.trim()) params.set('search', filters.search.trim());
+			if (smartActive) params.set('smart', '1');
 			if (filters.tag) params.set('tag', filters.tag);
 			if (filters.coverage) params.set('coverage', filters.coverage);
 			if (filters.vault) params.set('vault', filters.vault);
 			if (filters.type) params.set('type', filters.type);
-			if (filters.sort !== 'date-desc') params.set('sort', filters.sort);
+			if (filters.sort !== 'date-desc' && !smartActive) params.set('sort', filters.sort);
 			if (filters.date) {
 				params.set('date', filters.date);
 				if (filters.date === 'today') params.set('dateOffset', String(new Date().getTimezoneOffset()));
@@ -525,6 +543,8 @@
 			mediaOffset = offset + pageFiles.length;
 			mediaTotal = typeof result.total === 'number' ? result.total : mediaFiles.length;
 			typeCounts = result.typeCounts || {};
+			smartCoverage = result.smart || null;
+			smartError = '';
 			if (reset) await loadMediaTags();
 			await tick();
 			syncViewport();
@@ -537,6 +557,13 @@
 				typeCounts = {};
 			}
 			vaultLocked = false;
+			smartCoverage = null;
+			// The sidecar being down only breaks smart search: say so next to
+			// the search box instead of replacing the page with an error.
+			if (smartActive && error instanceof ApiError && error.status === 503) {
+				smartError = 'Smart search is unavailable right now: the faces sidecar did not respond. Turn Smart off to search captions and names.';
+				return;
+			}
 			handleApiError(error);
 		} finally {
 			if (requestId === mediaRequestId) {
@@ -647,6 +674,16 @@
 		saveBrowseState();
 		clearTimeout(searchTimer);
 		searchTimer = setTimeout(() => void loadMedia(true), 300);
+	}
+
+	function toggleSmartSearch() {
+		filters.smart = !filters.smart;
+		smartError = '';
+		selectedCollectionId = '';
+		saveBrowseState();
+		resetMeasurements();
+		if (filters.search.trim()) void loadMedia(true);
+		document.getElementById('photo-search')?.focus();
 	}
 
 	function changeFilter(key, value) {
@@ -1096,11 +1133,13 @@
 				id="photo-search"
 				type="search"
 				class="search-input"
-				placeholder="Search media…"
+				placeholder={filters.smart ? 'Describe what is in the picture…' : 'Search media…'}
 				aria-label="Search media"
+				aria-describedby={smartStatus ? 'smart-search-status' : undefined}
 				value={filters.search}
 				oninput={scheduleSearch}
 			/>
+			<button id="smart-search-toggle" class="select-toggle" class:active={filters.smart} type="button" aria-pressed={filters.smart} title="Search by what is in the picture instead of captions and names" onclick={toggleSmartSearch}>Smart</button>
 			<div class="tab-toolbar-right">
 				{#if filters.vault === 'vaulted' && vaultUnlocked}<button id="vault-lock-btn" type="button" onclick={lockVault}>Lock Vault</button>{/if}
 				<button id="media-select-toggle" class:active={selectMode} class="select-toggle" type="button" aria-pressed={selectMode} onclick={() => setSelectMode(!selectMode)}>{selectMode ? 'Cancel' : 'Select'}</button>
@@ -1167,6 +1206,7 @@
 		</div>
 		{#if showDateIndicator}<div id="media-date-indicator" class="date-sticky-indicator" aria-hidden="true">{virtualWindow.month}</div>{/if}
 		{#if coverageSummary}<section class="toolbar"><span id="coverage" class="coverage">{coverageSummary}</span></section>{/if}
+		{#if smartStatus}<p id="smart-search-status" class="coverage" role="status">{smartStatus}</p>{/if}
 		<p id="media-type-summary" class="vault-summary" aria-live="polite">{typeSummary}</p>
 
 		{#if filters.tag}

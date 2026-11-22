@@ -1,0 +1,229 @@
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { createClipIndex, runBackfillRound, MIN_MARGIN_OVER_MEDIAN } = require('../lib/clipIndex');
+
+// Unit vector pointing mostly along `axis`, so dot products are predictable.
+function vec(axis, strength = 1) {
+  const v = new Float32Array(512).fill(0);
+  v[axis] = strength;
+  v[511] = Math.sqrt(Math.max(0, 1 - strength * strength));
+  return v;
+}
+
+// Store rows are plain JSON, so a JSON round trip stands in for a real copy.
+const clone = (value) => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
+
+function memoryStore() {
+  const rows = new Map();
+  return {
+    rows,
+    set: (ns, value, key) => rows.set(`${ns}/${key}`, clone(value)),
+    get: (ns, key) => clone(rows.get(`${ns}/${key}`)),
+    remove: (ns, key) => rows.delete(`${ns}/${key}`),
+    listAll: (ns) =>
+      [...rows.entries()].filter(([k]) => k.startsWith(`${ns}/`)).map(([, v]) => clone(v)),
+  };
+}
+
+describe('clipIndex', () => {
+  let dir;
+  let store;
+  let sidecar;
+  let thumbPath;
+  const files = [
+    { url: '/media-files/a.jpg', type: 'image' },
+    { url: '/media-files/b.mp4', type: 'video' },
+    { url: '/media-files/c.jpg', type: 'image' },
+  ];
+
+  function index(overrides = {}) {
+    return createClipIndex({
+      store,
+      sidecar,
+      thumbPath,
+      resolvePath: (url) => path.join(dir, url.slice('/media-files/'.length)),
+      ...overrides,
+    });
+  }
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clip-index-'));
+    for (const f of files) fs.writeFileSync(path.join(dir, f.url.split('/').pop()), f.url);
+    store = memoryStore();
+    const vectors = { 'a.jpg': vec(0), 'b.mp4': vec(1), 'c.jpg': vec(2) };
+    sidecar = {
+      embedImage: mock(async (buf) => ({ ok: true, embedding: vectors[buf.toString()] })),
+      embedText: mock(async () => ({ ok: true, embedding: vec(0) })),
+    };
+    // The thumbnail is "the file name" so the fake sidecar knows which vector to return.
+    thumbPath = mock(async (absPath) => {
+      const out = `${absPath}.thumb`;
+      fs.writeFileSync(out, path.basename(absPath));
+      return out;
+    });
+  });
+
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  test('backfill embeds every file from its thumbnail and status reflects it', async () => {
+    const clip = index();
+    expect(clip.status(files)).toEqual({ total: 3, embedded: 0 });
+
+    const result = await clip.backfill(files, { pauseMs: 0 });
+
+    expect(result).toEqual({ embedded: 3, failed: 0, stoppedEarly: false });
+    expect(clip.status(files)).toEqual({ total: 3, embedded: 3 });
+    expect(thumbPath).toHaveBeenCalledWith(path.join(dir, 'b.mp4'), 'b.mp4', 'video');
+    expect(store.rows.size).toBe(3);
+  });
+
+  test('vectors survive a new index instance (they live in the store)', async () => {
+    await index().backfill(files, { pauseMs: 0 });
+    sidecar.embedImage.mockClear();
+
+    const reloaded = index();
+    expect(reloaded.status(files)).toEqual({ total: 3, embedded: 3 });
+    expect(await reloaded.backfill(files, { pauseMs: 0 })).toEqual({
+      embedded: 0,
+      failed: 0,
+      stoppedEarly: false,
+    });
+    expect(sidecar.embedImage).not.toHaveBeenCalled();
+  });
+
+  test('a changed file is re-embedded', async () => {
+    const clip = index();
+    await clip.backfill(files, { pauseMs: 0 });
+    const changed = path.join(dir, 'c.jpg');
+    fs.writeFileSync(changed, 'a longer replacement body');
+
+    expect(clip.pendingFiles(files).map((f) => f.url)).toEqual(['/media-files/c.jpg']);
+  });
+
+  test('stops a backfill after repeated sidecar failures', async () => {
+    sidecar.embedImage.mockResolvedValue({ ok: false, error: 'tagger_not_ready' });
+    const many = Array.from({ length: 6 }, (_, i) => ({
+      url: `/media-files/a.jpg?${i}`,
+      type: 'image',
+    }));
+    const clip = index({ resolvePath: () => path.join(dir, 'a.jpg') });
+
+    const result = await clip.backfill(many, { pauseMs: 0, maxConsecutiveFailures: 3 });
+
+    expect(result).toEqual({
+      embedded: 0,
+      failed: 3,
+      stoppedEarly: true,
+      lastError: 'tagger_not_ready',
+    });
+  });
+
+  test('a missing thumbnail counts as a failure, not a crash', async () => {
+    thumbPath.mockResolvedValue(null);
+    const result = await index().backfill(files.slice(0, 1), { pauseMs: 0 });
+    expect(result).toEqual({
+      embedded: 0,
+      failed: 1,
+      stoppedEarly: false,
+      lastError: 'thumbnail_failed',
+    });
+  });
+
+  test('prune drops vectors for files that are gone', async () => {
+    const clip = index();
+    await clip.backfill(files, { pauseMs: 0 });
+
+    expect(clip.prune(files.slice(0, 2))).toBe(1);
+    expect(clip.status(files)).toEqual({ total: 3, embedded: 2 });
+    expect(store.rows.size).toBe(2);
+  });
+
+  test('search ranks by similarity and drops results near the median', async () => {
+    const clip = index();
+    // a: strong match, c: weak match, the rest orthogonal to the query (axis 0).
+    const vectors = {
+      'a.jpg': vec(0, 0.9),
+      'b.mp4': vec(1),
+      'c.jpg': vec(0, 0.5),
+      'd.jpg': vec(3),
+      'e.jpg': vec(4),
+    };
+    const more = [
+      ...files,
+      { url: '/media-files/d.jpg', type: 'image' },
+      { url: '/media-files/e.jpg', type: 'image' },
+    ];
+    for (const f of more.slice(3)) fs.writeFileSync(path.join(dir, f.url.split('/').pop()), f.url);
+    sidecar.embedImage.mockImplementation(async (buf) => ({
+      ok: true,
+      embedding: vectors[buf.toString()],
+    }));
+    await clip.backfill(more, { pauseMs: 0 });
+
+    const result = await clip.search('anything', more);
+
+    expect(result.ok).toBe(true);
+    expect(result.results.map((r) => r.file.url)).toEqual([
+      '/media-files/a.jpg',
+      '/media-files/c.jpg',
+    ]);
+    expect(result.results[0].score).toBeCloseTo(0.9, 5);
+    expect(result.results.every((r) => r.score >= result.median + MIN_MARGIN_OVER_MEDIAN)).toBe(
+      true,
+    );
+  });
+
+  test('search only considers the files it is given (callers apply vault and filters first)', async () => {
+    const clip = index();
+    await clip.backfill(files, { pauseMs: 0 });
+
+    const result = await clip.search('anything', files.slice(1));
+
+    expect(result.results.map((r) => r.file.url)).not.toContain('/media-files/a.jpg');
+  });
+
+  test('search surfaces a sidecar failure', async () => {
+    sidecar.embedText.mockResolvedValue({ ok: false, error: 'tagger_not_ready' });
+    await expect(index().search('x', files)).resolves.toEqual({
+      ok: false,
+      error: 'tagger_not_ready',
+    });
+  });
+
+  test('a backfill round prunes, embeds and logs a summary only when something changed', async () => {
+    const clip = index();
+    const logger = { info: mock(), warn: mock() };
+    await clip.backfill(files, { pauseMs: 0 });
+
+    // c.jpg is gone and d.jpg is new.
+    fs.writeFileSync(path.join(dir, 'd.jpg'), 'd');
+    const now = [files[0], files[1], { url: '/media-files/d.jpg', type: 'image' }];
+    sidecar.embedImage.mockResolvedValue({ ok: true, embedding: vec(3) });
+    const result = await runBackfillRound(clip, now, { logger, pauseMs: 0 });
+
+    expect(result).toEqual({ embedded: 1, failed: 0, pruned: 1, stoppedEarly: false });
+    expect(logger.info).toHaveBeenCalledWith(
+      'clip search: embedded 1, failed 0, pruned 1 (3/3 files embedded)',
+    );
+
+    logger.info.mockClear();
+    await runBackfillRound(clip, now, { logger, pauseMs: 0 });
+    expect(logger.info).not.toHaveBeenCalled();
+  });
+
+  test('a round that stops early on failures warns instead', async () => {
+    sidecar.embedImage.mockResolvedValue({ ok: false, error: 'tagger_not_ready' });
+    const logger = { info: mock(), warn: mock() };
+
+    await runBackfillRound(index(), files, { logger, pauseMs: 0, maxConsecutiveFailures: 2 });
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      'clip search: stopped after 2 failures in a row (last: tagger_not_ready); embedded 0, pruned 0 (0/3 files embedded)',
+    );
+  });
+});

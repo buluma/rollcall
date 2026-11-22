@@ -108,4 +108,64 @@ describe('faceSidecarClient under bun:test', () => {
     expect(result.ok).toBe(false);
     expect(result.error).toBe('cluster_coverage_mismatch');
   });
+
+  test('embedImage sends the bytes as base64 and returns a Float32Array', async () => {
+    globalThis.fetch.mockResolvedValue(jsonResponse({ embedding: embedding(0.3), dim: 512 }));
+
+    const result = await client.embedImage(Buffer.from('jpeg-bytes'), {
+      url: 'http://faces.local',
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.embedding).toBeInstanceOf(Float32Array);
+    expect(result.embedding).toHaveLength(512);
+    const [url, init] = globalThis.fetch.mock.calls[0];
+    expect(url).toBe('http://faces.local/embed-image');
+    expect(JSON.parse(init.body)).toEqual({
+      image_b64: Buffer.from('jpeg-bytes').toString('base64'),
+    });
+  });
+
+  test('embedText posts the query text', async () => {
+    globalThis.fetch.mockResolvedValue(jsonResponse({ embedding: embedding(0.1), dim: 512 }));
+
+    const result = await client.embedText('red dress', { url: 'http://faces.local' });
+
+    expect(result.ok).toBe(true);
+    expect(result.embedding).toHaveLength(512);
+    const [url, init] = globalThis.fetch.mock.calls[0];
+    expect(url).toBe('http://faces.local/embed-text');
+    expect(JSON.parse(init.body)).toEqual({ text: 'red dress' });
+  });
+
+  test('embedding calls reject a wrong-sized or non-numeric vector', async () => {
+    globalThis.fetch.mockResolvedValueOnce(jsonResponse({ embedding: [0.1, 0.2], dim: 2 }));
+    globalThis.fetch.mockResolvedValueOnce(
+      jsonResponse({ embedding: [...embedding(0.1).slice(1), 'x'], dim: 512 }),
+    );
+
+    await expect(client.embedText('a', { url: 'http://faces.local' })).resolves.toEqual({
+      ok: false,
+      error: 'bad_embedding',
+    });
+    await expect(client.embedText('a', { url: 'http://faces.local' })).resolves.toEqual({
+      ok: false,
+      error: 'bad_embedding',
+    });
+  });
+
+  test('embedding calls pass sidecar errors through', async () => {
+    globalThis.fetch.mockResolvedValue(
+      jsonResponse({ error: 'tagger not ready', code: 'tagger_not_ready' }, false, 503),
+    );
+
+    const result = await client.embedImage(Buffer.from('x'), { url: 'http://faces.local' });
+
+    expect(result).toMatchObject({ ok: false, error: 'tagger_not_ready', status: 503 });
+  });
+
+  test('embedText refuses empty text without calling the sidecar', async () => {
+    await expect(client.embedText('   ')).resolves.toEqual({ ok: false, error: 'text_required' });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
 });
