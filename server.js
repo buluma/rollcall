@@ -24,6 +24,7 @@ const sqliteStore = require('./lib/sqliteStore');
 const path = require('path');
 const thumbnailer = require('./lib/thumbnailer');
 const { createClipIndex, runBackfillRound } = require('./lib/clipIndex');
+const { createOcrIndex, OCR_ROUND_OPTIONS } = require('./lib/ocrIndex');
 
 const PORT = Number(process.env.PORT || 8012);
 const ROLLCALL_MEDIA_DIR = process.env.ROLLCALL_MEDIA_DIR || null;
@@ -79,12 +80,15 @@ function tiktokRouteOptions() {
   };
 }
 
+// Absolute path of a /media-files/ URL inside ROLLCALL_MEDIA_DIR.
+const mediaPath = (url) =>
+  path.join(ROLLCALL_MEDIA_DIR, decodeURIComponent(url.slice('/media-files/'.length)));
+
 // CLIP semantic search (RC-39). Embeds each file's grid thumbnail, the same
 // image the Library shows, so a video is represented by its thumbnail frame.
 const clipIndex = ROLLCALL_MEDIA_DIR
   ? createClipIndex({
-      resolvePath: (url) =>
-        path.join(ROLLCALL_MEDIA_DIR, decodeURIComponent(url.slice('/media-files/'.length))),
+      resolvePath: mediaPath,
       thumbPath: async (absPath, relPath, type) => {
         const thumbUrl = await thumbnailer.getOrCreateThumb(absPath, relPath, type);
         return thumbUrl ? path.join(mediaMeta.THUMBS_DIR, path.basename(thumbUrl)) : null;
@@ -92,14 +96,16 @@ const clipIndex = ROLLCALL_MEDIA_DIR
     })
   : null;
 
-const CLIP_BACKFILL_FIRST_RUN_MS = 60_000;
-const CLIP_BACKFILL_INTERVAL_MS = 10 * 60_000;
+// Searchable on-screen text (RC-45): Apple Vision OCR on the sidecar.
+const ocrIndex = ROLLCALL_MEDIA_DIR ? createOcrIndex({ resolvePath: mediaPath }) : null;
 
-// Keeps the CLIP index in step with the media dir: new downloads get
-// embedded within one interval, deleted files lose their vectors. A round
-// that is still running when the next tick fires is left to finish.
-function startClipBackfill() {
-  if (!clipIndex || process.env.ROLLCALL_CLIP_SEARCH === 'false') return;
+const BACKFILL_FIRST_RUN_MS = 60_000;
+const BACKFILL_INTERVAL_MS = 10 * 60_000;
+
+// Keeps an index in step with the media dir: new downloads are processed
+// within one interval, deleted files are dropped. A round that is still
+// running when the next tick fires is left to finish.
+function scheduleBackfill(index, roundOptions) {
   let running = false;
   const tick = async () => {
     if (running) return;
@@ -107,15 +113,23 @@ function startClipBackfill() {
     try {
       const files = [];
       scanMediaDir(ROLLCALL_MEDIA_DIR, ROLLCALL_MEDIA_DIR, files);
-      await runBackfillRound(clipIndex, files, { logger });
+      await runBackfillRound(index, files, { logger, ...roundOptions });
     } catch (err) {
-      logger.warn(`clip search: backfill round failed: ${err.message}`);
+      logger.warn(`${roundOptions.label || 'clip search'}: backfill round failed: ${err.message}`);
     } finally {
       running = false;
     }
   };
-  setTimeout(tick, CLIP_BACKFILL_FIRST_RUN_MS).unref?.();
-  setInterval(tick, CLIP_BACKFILL_INTERVAL_MS).unref?.();
+  setTimeout(tick, BACKFILL_FIRST_RUN_MS).unref?.();
+  setInterval(tick, BACKFILL_INTERVAL_MS).unref?.();
+}
+
+// The CLIP and OCR loops run independently; each is switched off by its
+// env var.
+function startBackgroundIndexing() {
+  if (clipIndex && process.env.ROLLCALL_CLIP_SEARCH !== 'false') scheduleBackfill(clipIndex, {});
+  if (ocrIndex && process.env.ROLLCALL_OCR_SEARCH !== 'false')
+    scheduleBackfill(ocrIndex, OCR_ROUND_OPTIONS);
 }
 
 function faceRouteOptions() {
@@ -162,6 +176,7 @@ function faceRouteOptions() {
     vaultSessionSecret: VAULT_SESSION_SECRET,
     clipSearch: clipIndex ? clipIndex.search : undefined,
     clipStatus: clipIndex ? clipIndex.status : undefined,
+    ocrText: ocrIndex ? ocrIndex.textFor : undefined,
   };
 }
 
@@ -320,7 +335,7 @@ module.exports = {
   faceRouteOptions,
   tiktokRouteOptions,
   getSidebarCounts,
-  startClipBackfill,
+  startBackgroundIndexing,
 };
 
 if (require.main === module) {
@@ -336,7 +351,7 @@ if (require.main === module) {
     }
 
     const app = createApp();
-    startClipBackfill();
+    startBackgroundIndexing();
     app.listen(PORT, HOST, () => {
       logger.info(`Rollcall standalone server listening on ${HOST}:${PORT}`);
       if (!AUTH_TOKEN && !AUTH_CONFIGURED) {

@@ -1861,3 +1861,39 @@ describe('GET /api/media/media-list ?smart=1 (CLIP search)', () => {
     expect(clipSearch).not.toHaveBeenCalled();
   });
 });
+
+describe('GET /api/media/media-list plain search over on-screen text (OCR)', () => {
+  let tmpDir;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-ocr-'));
+  });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  function ocrApp(ocrText) {
+    return buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => {
+        out.push({ url: '/media-files/sign.jpg', type: 'image', description: 'weekend' });
+        out.push({ url: '/media-files/other.jpg', type: 'image', description: 'nothing here' });
+      },
+      ocrText,
+    });
+  }
+
+  test('matches text read from the picture, case-insensitively', async () => {
+    const ocrText = jest.fn((url) =>
+      url === '/media-files/sign.jpg' ? 'WELCOME TO LAKE ELLIS' : '',
+    );
+    const res = await request(ocrApp(ocrText)).get('/api/media/media-list?search=lake%20ellis');
+
+    expect(res.status).toBe(200);
+    expect(res.body.files.map((f) => f.url)).toEqual(['/media-files/sign.jpg']);
+  });
+
+  test('still matches captions, and works without OCR wired', async () => {
+    const res = await request(ocrApp(undefined)).get('/api/media/media-list?search=weekend');
+    expect(res.body.files.map((f) => f.url)).toEqual(['/media-files/sign.jpg']);
+  });
+});

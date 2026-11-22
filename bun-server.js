@@ -13,7 +13,7 @@ const {
 const {
   faceRouteOptions,
   getSidebarCounts,
-  startClipBackfill,
+  startBackgroundIndexing,
   tiktokRouteOptions,
 } = require('./server');
 const { createServerRoutes, serverMounts, authorizeRequest } = require('./lib/serverRoutes');
@@ -108,7 +108,7 @@ function start() {
     fetch: createHandler(),
   });
   logger.info(`Rollcall standalone server listening on ${HOST}:${server.port} (Bun)`);
-  startClipBackfill();
+  startBackgroundIndexing();
   if (!AUTH_TOKEN && !AUTH_CONFIGURED)
     logger.warn('No browser or token auth configured — routes are unauthenticated.');
   if (!MEDIA_DIR)

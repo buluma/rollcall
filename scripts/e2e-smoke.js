@@ -197,9 +197,10 @@ function startServer(fixture, port) {
       ROLLCALL_DATA_DIR: fixture.dataDir,
       ROLLCALL_MEDIA_DIR: fixture.mediaDir,
       ROLLCALL_SIDECAR_URL: 'http://127.0.0.1:9',
-      // No sidecar here, so skip the background CLIP embedding; smart
-      // search itself stays wired and reports the sidecar as unavailable.
+      // No sidecar here, so skip the background CLIP embedding and OCR;
+      // smart search itself stays wired and reports the sidecar as unavailable.
       ROLLCALL_CLIP_SEARCH: 'false',
+      ROLLCALL_OCR_SEARCH: 'false',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
