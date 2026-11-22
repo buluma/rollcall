@@ -226,4 +226,35 @@ describe('clipIndex', () => {
       'clip search: stopped after 2 failures in a row (last: tagger_not_ready); embedded 0, pruned 0 (0/3 files embedded)',
     );
   });
+
+  test('vectorFor returns the stored vector, or null', async () => {
+    const clip = index();
+    await clip.backfill(files, { pauseMs: 0 });
+    expect(Array.from(clip.vectorFor('/media-files/a.jpg'))).toEqual(Array.from(vec(0)));
+    expect(clip.vectorFor('/media-files/missing.jpg')).toBe(null);
+  });
+
+  test('embedQuery shapes the query like a grid thumbnail before embedding it', async () => {
+    const sharp = require('sharp');
+    const queryPath = path.join(dir, 'query.png');
+    await sharp({ create: { width: 900, height: 300, channels: 3, background: 'red' } })
+      .png()
+      .toFile(queryPath);
+    let sent;
+    sidecar.embedImage.mockImplementation(async (buf) => {
+      sent = await sharp(buf).metadata();
+      return { ok: true, embedding: vec(5) };
+    });
+
+    const result = await index().embedQuery(queryPath);
+
+    expect(result.ok).toBe(true);
+    expect(Array.from(result.embedding)).toEqual(Array.from(vec(5)));
+    // 480x480 cover crop as JPEG, the same as the stored library vectors.
+    expect({ format: sent.format, width: sent.width, height: sent.height }).toEqual({
+      format: 'jpeg',
+      width: 480,
+      height: 480,
+    });
+  });
 });

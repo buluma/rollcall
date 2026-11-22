@@ -45,4 +45,55 @@ describe('reverse image search ranking', () => {
     expect(cosineSimilarity(Array(512).fill(0), embedding)).toBeNull();
     expect(cosineSimilarity([1], [1])).toBeNull();
   });
+
+  // CLIP vectors catch crops and overlays that shift a dHash too far (RC-12).
+  test('adds CLIP visual evidence at or above the similarity cutoff', () => {
+    const unit = (axis, strength = 1) => {
+      const v = new Float32Array(512);
+      v[axis] = strength;
+      v[511] = Math.sqrt(Math.max(0, 1 - strength * strength));
+      return v;
+    };
+    const query = { dhash: '0000000000000000', clip: unit(0) };
+    const result = search(query, [
+      // dHash far off (as after a crop), CLIP close: found via CLIP only.
+      {
+        authorized: true,
+        sourceUrl: 'https://example.com/cropped',
+        dhash: 'ffffffffffffffff',
+        clip: unit(0, 0.95),
+      },
+      // A video: no dHash at all, still found visually.
+      {
+        authorized: true,
+        sourceUrl: 'https://example.com/video',
+        mediaType: 'video',
+        clip: unit(0, 0.93),
+      },
+      // Below the cutoff: not a match.
+      { authorized: true, sourceUrl: 'https://example.com/similar-scene', clip: unit(0, 0.9) },
+    ]);
+
+    expect(result.map((r) => r.sourceUrl)).toEqual([
+      'https://example.com/cropped',
+      'https://example.com/video',
+    ]);
+    expect(result[0].evidence).toEqual([
+      { kind: 'visual', method: 'clip', score: expect.closeTo(0.95, 5) },
+    ]);
+  });
+
+  test('tags dHash evidence with its method and ignores CLIP when either side lacks a vector', () => {
+    const result = search({ dhash: '0000000000000000' }, [
+      {
+        authorized: true,
+        sourceUrl: 'https://example.com/near',
+        dhash: '0000000000000001',
+        clip: new Float32Array(512).fill(0.04),
+      },
+    ]);
+    expect(result[0].evidence).toEqual([
+      { kind: 'visual', method: 'dhash', score: 1 - 1 / 64, distance: 1 },
+    ]);
+  });
 });

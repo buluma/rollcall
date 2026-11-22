@@ -69,4 +69,35 @@ describe('web media-format', () => {
     expect(format.hasMediaMeta({ createdAt: 1735689600 })).toBe(true);
     expect(format.hasMediaMeta({ author: {}, stats: {}, description: '  ' })).toBe(false);
   });
+
+  // Reverse-search matches carry postedAt as unix seconds (library files) or
+  // a YYYY-MM-DD string (authorized sources entered by hand).
+  test('matchContext splits caption and hashtags and formats either kind of date', () => {
+    const expected = (y, m, d) =>
+      new Date(y, m - 1, d).toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      });
+
+    expect(
+      format.matchContext({ caption: 'Lake day #nairobi #weekend', postedAt: 1735689600 }),
+    ).toEqual({
+      caption: 'Lake day',
+      hashtags: ['#nairobi', '#weekend'],
+      date: format.formatDate(1735689600),
+    });
+    expect(format.matchContext({ caption: '', postedAt: '2025-03-07' })).toEqual({
+      caption: '',
+      hashtags: [],
+      date: expected(2025, 3, 7),
+    });
+  });
+
+  test('matchContext never prints a raw or invalid date', () => {
+    for (const postedAt of [null, undefined, 'yesterday', '2025-13-40', Number.NaN, {}]) {
+      expect(format.matchContext({ caption: 'x', postedAt }).date).toBe(null);
+    }
+    expect(format.matchContext(undefined)).toEqual({ caption: '', hashtags: [], date: null });
+  });
 });
