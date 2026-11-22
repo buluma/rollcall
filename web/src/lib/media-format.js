@@ -26,6 +26,19 @@ export function formatDate(unixSeconds) {
   }
 }
 
+// A calendar date typed into a form (YYYY-MM-DD), read as local time so it
+// doesn't shift a day in timezones west of UTC.
+/** @param {string} value */
+function formatCalendarDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day)
+    return null;
+  return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
 // \p{L}\p{N}_ rather than \w, so accented and non-Latin hashtags (#café,
 // #東京) come back intact.
 /** @param {string | null | undefined} description */
@@ -69,4 +82,21 @@ export function hasMediaMeta(file) {
     extractHashtags(file?.description).length ||
     formatDate(file?.createdAt),
   );
+}
+
+// Context shown with a reverse-search match: the caption without its
+// hashtags, the hashtags as their own list, and the post date. postedAt is
+// unix seconds for library files and YYYY-MM-DD for authorized sources;
+// anything else (missing, malformed) gives no date rather than raw text.
+/** @param {{ caption?: string, postedAt?: unknown } | null | undefined} context */
+export function matchContext(context) {
+  const caption = typeof context?.caption === 'string' ? context.caption : '';
+  const postedAt = context?.postedAt;
+  const date =
+    typeof postedAt === 'number'
+      ? formatDate(postedAt)
+      : typeof postedAt === 'string'
+        ? formatCalendarDate(postedAt)
+        : null;
+  return { caption: captionText(caption), hashtags: extractHashtags(caption), date };
 }

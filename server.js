@@ -176,6 +176,8 @@ function faceRouteOptions() {
     vaultSessionSecret: VAULT_SESSION_SECRET,
     clipSearch: clipIndex ? clipIndex.search : undefined,
     clipStatus: clipIndex ? clipIndex.status : undefined,
+    clipVectorFor: clipIndex ? clipIndex.vectorFor : undefined,
+    clipEmbedQuery: clipIndex ? clipIndex.embedQuery : undefined,
     ocrText: ocrIndex ? ocrIndex.textFor : undefined,
   };
 }

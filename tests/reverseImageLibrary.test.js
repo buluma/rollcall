@@ -65,4 +65,37 @@ describe('reverse image library', () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  test('attaches stored CLIP vectors, which also makes videos visually searchable', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'reverse-library-clip-'));
+    try {
+      await sharp({ create: { width: 12, height: 12, channels: 3, background: 'red' } })
+        .png()
+        .toFile(path.join(root, 'a.png'));
+      fs.writeFileSync(path.join(root, 'b.mp4'), 'not really a video');
+      const vector = new Float32Array(512).fill(0.044);
+      const library = createReverseImageLibrary({
+        mediaDataDir: root,
+        scanMediaDir: (_dir, _base, out) =>
+          out.push(
+            { url: '/media-files/a.png', type: 'image' },
+            { url: '/media-files/b.mp4', type: 'video' },
+          ),
+        vault: { decorate: (items) => items },
+        isVaultUnlocked: () => true,
+        storage: { readFaceIndex: () => ({ faces: [] }) },
+        clipVectorFor: (url) => (url ? vector : null),
+      });
+
+      const { records } = await library.list({}, false);
+
+      expect(records.map((r) => r.mediaUrl).sort()).toEqual([
+        '/media-files/a.png',
+        '/media-files/b.mp4',
+      ]);
+      expect(records.every((r) => r.clip === vector)).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

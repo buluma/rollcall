@@ -56,4 +56,68 @@ describe('reverse image routes', () => {
       await new Promise((resolve) => server.close(resolve));
     }
   });
+
+  test('embeds the query with CLIP when wired, and falls back to hashes when it fails', async () => {
+    const vector = new Float32Array(512).fill(0.044);
+    const library = {
+      list: async () => ({
+        records: [
+          {
+            authorized: true,
+            sourceUrl: '/media-files/clip.mp4',
+            mediaUrl: '/media-files/clip.mp4',
+            mediaType: 'video',
+            faces: [],
+            clip: vector,
+          },
+        ],
+        skipped: 0,
+      }),
+      filterVisible: (_req, records) => records,
+    };
+    let embedResult = { ok: true, embedding: vector };
+    const seenPaths = [];
+    const clipEmbedQuery = async (filePath) => {
+      seenPaths.push(filePath);
+      return embedResult;
+    };
+    const app = express();
+    const router = express.Router();
+    registerReverseImageRoutes(router, { store: { list: () => [] }, library, clipEmbedQuery });
+    app.use(router);
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const bytes = await sharp({
+        create: { width: 12, height: 12, channels: 3, background: 'blue' },
+      })
+        .png()
+        .toBuffer();
+      const query = async () => {
+        const form = new FormData();
+        form.append('image', new Blob([bytes]), 'q.png');
+        const response = await fetch(base + '/reverse-search', { method: 'POST', body: form });
+        return { status: response.status, body: await response.json() };
+      };
+
+      const hit = await query();
+      expect(hit.status).toBe(200);
+      expect(hit.body.clipUsed).toBe(true);
+      expect(hit.body.matches[0]).toMatchObject({
+        mediaUrl: '/media-files/clip.mp4',
+        mediaType: 'video',
+      });
+      expect(hit.body.matches[0].evidence[0]).toMatchObject({ kind: 'visual', method: 'clip' });
+      expect(seenPaths).toHaveLength(1);
+
+      embedResult = { ok: false, error: 'tagger_not_ready' };
+      const fallback = await query();
+      expect(fallback.status).toBe(200);
+      expect(fallback.body.clipUsed).toBe(false);
+      expect(fallback.body.matches).toEqual([]);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
 });
