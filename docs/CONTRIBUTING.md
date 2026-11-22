@@ -24,6 +24,8 @@ bun run test:watch
 
 `bun install` installs the Lefthook pre-commit hook, which formats staged files and lints staged JavaScript. Keep formatting changes scoped to edited files. The coverage thresholds and exclusions are defined in `bunfig.toml`.
 
+Linting uses `bun lint`, which is built into Bun canary only; CI and the Docker image use canary. On a stable Bun, `bun run lint` and the pre-commit hook stop with a hint (`bun upgrade --canary`, or `bunx -p bun@canary bun lint --no-script` for a one-off) instead of recursing into the package's own `lint` script.
+
 ## Web stylesheet, favicon and fonts
 
 `web/static/` holds `app.css`, `favicon.svg` and `fonts/`, served by the web service.
