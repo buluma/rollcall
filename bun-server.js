@@ -10,7 +10,12 @@ const {
   json,
   readJson,
 } = require('./lib/bunRouter');
-const { faceRouteOptions, getSidebarCounts, tiktokRouteOptions } = require('./server');
+const {
+  faceRouteOptions,
+  getSidebarCounts,
+  startClipBackfill,
+  tiktokRouteOptions,
+} = require('./server');
 const { createServerRoutes, serverMounts, authorizeRequest } = require('./lib/serverRoutes');
 const { sendResult, responseAdapter } = require('./lib/httpTransport');
 const { createHttpAuth } = require('./lib/httpAuth');
@@ -103,6 +108,7 @@ function start() {
     fetch: createHandler(),
   });
   logger.info(`Rollcall standalone server listening on ${HOST}:${server.port} (Bun)`);
+  startClipBackfill();
   if (!AUTH_TOKEN && !AUTH_CONFIGURED)
     logger.warn('No browser or token auth configured — routes are unauthenticated.');
   if (!MEDIA_DIR)

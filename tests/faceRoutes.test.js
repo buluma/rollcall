@@ -15,12 +15,12 @@ const request = require('./helpers/nativeFetchRequest');
 const { createFaceRoutes } = require('../lib/faceRoutes');
 const mergeLogger = require('../lib/logger');
 
-function buildApp(facesBuildIndex, overrides = {}) {
+function buildApp(facesBuildIndex, overrides = {}, routesFactory = createFaceRoutes) {
   const app = express();
   app.use(express.json());
   app.use(
     '/api/media',
-    createFaceRoutes({
+    routesFactory({
       mediaDataDir: '/media',
       scanMediaDir: (dir, base, out) => {
         out.push({ url: '/media-files/a.jpg', type: 'image' });
@@ -1712,5 +1712,152 @@ describe('merge operation logging', () => {
       status: 500,
       outcome: 'failed',
     });
+  });
+});
+
+describe('GET /api/media/media-list ?smart=1 (CLIP search)', () => {
+  let tmpDir;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-smart-'));
+  });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const library = [
+    { url: '/media-files/pool.jpg', type: 'image', description: 'summer' },
+    { url: '/media-files/dress.mp4', type: 'video', description: 'no words match' },
+    { url: '/media-files/secret.jpg', type: 'image', description: 'vaulted' },
+    { url: '/media-files/plain.jpg', type: 'image', description: 'nothing' },
+  ];
+
+  function smartApp(overrides = {}) {
+    return buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => out.push(...library.map((f) => ({ ...f }))),
+      ...overrides,
+    });
+  }
+
+  // Ranks whatever it is given: dress first, then pool; drops the rest.
+  function fakeSearch() {
+    const scores = {
+      '/media-files/dress.mp4': 0.31,
+      '/media-files/pool.jpg': 0.27,
+      '/media-files/secret.jpg': 0.4,
+    };
+    return jest.fn(async (text, files) => ({
+      ok: true,
+      results: files
+        .filter((f) => scores[f.url])
+        .map((file) => ({ file, score: scores[file.url] }))
+        .sort((a, b) => b.score - a.score),
+    }));
+  }
+
+  test('ranks by visual similarity instead of matching text, with scores', async () => {
+    const clipSearch = fakeSearch();
+    const res = await request(smartApp({ clipSearch })).get(
+      '/api/media/media-list?smart=1&search=red%20dress',
+    );
+
+    expect(res.status).toBe(200);
+    expect(clipSearch).toHaveBeenCalledWith('red dress', expect.any(Array));
+    // "red dress" matches no caption, but the visual ranking still finds it.
+    expect(res.body.files.map((f) => f.url)).toEqual([
+      '/media-files/secret.jpg',
+      '/media-files/dress.mp4',
+      '/media-files/pool.jpg',
+    ]);
+    expect(res.body.files[1].score).toBe(0.31);
+    expect(res.body.total).toBe(3);
+  });
+
+  test('keeps the similarity order even when a sort is requested', async () => {
+    const res = await request(smartApp({ clipSearch: fakeSearch() })).get(
+      '/api/media/media-list?smart=1&search=x&sort=name',
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.files[0].url).toBe('/media-files/secret.jpg');
+  });
+
+  test('never ranks or returns vaulted items while the Vault is locked', async () => {
+    // Earlier suites call jest.resetModules(), so require faceRoutes and
+    // vaultStore together: the spy must land on the instance the routes use.
+    const { createFaceRoutes: freshFaceRoutes } = require('../lib/faceRoutes');
+    const vaultStore = require('../lib/vaultStore');
+    const decorate = jest
+      .spyOn(vaultStore, 'decorate')
+      .mockImplementation((files) =>
+        files.map((f) => (f.url === '/media-files/secret.jpg' ? { ...f, vaultId: 'v1' } : f)),
+      );
+    try {
+      const clipSearch = fakeSearch();
+      const app = buildApp(
+        jest.fn(),
+        {
+          mediaDataDir: tmpDir,
+          scanMediaDir: (dir, base, out) => out.push(...library.map((f) => ({ ...f }))),
+          clipSearch,
+          vaultConfigured: true,
+          vaultSessionSecret: 'test-secret',
+        },
+        freshFaceRoutes,
+      );
+      const res = await request(app).get('/api/media/media-list?smart=1&search=x');
+
+      expect(res.status).toBe(200);
+      expect(res.body.files.map((f) => f.url)).not.toContain('/media-files/secret.jpg');
+      // The locked item is not even handed to the ranker.
+      expect(clipSearch.mock.calls[0][1].map((f) => f.url)).not.toContain(
+        '/media-files/secret.jpg',
+      );
+    } finally {
+      decorate.mockRestore();
+    }
+  });
+
+  test('still applies the type filter, and counts types over the ranked matches', async () => {
+    const res = await request(smartApp({ clipSearch: fakeSearch() })).get(
+      '/api/media/media-list?smart=1&search=x&type=video',
+    );
+    expect(res.body.files.map((f) => f.url)).toEqual(['/media-files/dress.mp4']);
+    expect(res.body.typeCounts).toEqual({ image: 2, video: 1 });
+  });
+
+  test('reports how much of the library is embedded', async () => {
+    const clipStatus = jest.fn(() => ({ total: 4, embedded: 3 }));
+    const res = await request(smartApp({ clipSearch: fakeSearch(), clipStatus })).get(
+      '/api/media/media-list?smart=1&search=x',
+    );
+    expect(res.body.smart).toEqual({ total: 4, embedded: 3 });
+  });
+
+  test('400s without search text', async () => {
+    const res = await request(smartApp({ clipSearch: fakeSearch() })).get(
+      '/api/media/media-list?smart=1',
+    );
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('smart search needs search text');
+  });
+
+  test('503s when CLIP search is not wired or the sidecar fails', async () => {
+    const notWired = await request(smartApp()).get('/api/media/media-list?smart=1&search=x');
+    expect(notWired.status).toBe(503);
+    expect(notWired.body.error).toBe('smart_search_unavailable');
+
+    const failing = jest.fn(async () => ({ ok: false, error: 'tagger_not_ready' }));
+    const down = await request(smartApp({ clipSearch: failing })).get(
+      '/api/media/media-list?smart=1&search=x',
+    );
+    expect(down.status).toBe(503);
+    expect(down.body).toEqual({ error: 'smart_search_unavailable', detail: 'tagger_not_ready' });
+  });
+
+  test('plain search is unchanged when smart is off', async () => {
+    const clipSearch = fakeSearch();
+    const res = await request(smartApp({ clipSearch })).get('/api/media/media-list?search=summer');
+    expect(res.body.files.map((f) => f.url)).toEqual(['/media-files/pool.jpg']);
+    expect(clipSearch).not.toHaveBeenCalled();
   });
 });
