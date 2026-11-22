@@ -168,4 +168,38 @@ describe('faceSidecarClient under bun:test', () => {
     await expect(client.embedText('   ')).resolves.toEqual({ ok: false, error: 'text_required' });
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
+
+  test('ocrImage posts base64 to /ocr-vision and returns text, confidence and lines', async () => {
+    globalThis.fetch.mockResolvedValue(
+      jsonResponse({ result: { text: 'Lake Ellis', confidence: 0.93, lines: 1 } }),
+    );
+
+    const result = await client.ocrImage(Buffer.from('jpeg'), { url: 'http://faces.local' });
+
+    expect(result).toEqual({ ok: true, text: 'Lake Ellis', confidence: 0.93, lines: 1 });
+    const [url, init] = globalThis.fetch.mock.calls[0];
+    expect(url).toBe('http://faces.local/ocr-vision');
+    expect(JSON.parse(init.body)).toEqual({ image_b64: Buffer.from('jpeg').toString('base64') });
+  });
+
+  test('ocrImage treats a malformed result as an error and passes sidecar errors through', async () => {
+    globalThis.fetch.mockResolvedValueOnce(jsonResponse({ result: { text: 5 } }));
+    globalThis.fetch.mockResolvedValueOnce(
+      jsonResponse({ error: 'no', code: 'vision_ocr_not_ready' }, false, 503),
+    );
+
+    await expect(client.ocrImage(Buffer.from('x'), { url: 'http://faces.local' })).resolves.toEqual(
+      {
+        ok: false,
+        error: 'bad_ocr_result',
+      },
+    );
+    await expect(
+      client.ocrImage(Buffer.from('x'), { url: 'http://faces.local' }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: 'vision_ocr_not_ready',
+      status: 503,
+    });
+  });
 });
