@@ -120,4 +120,77 @@ describe('reverse image routes', () => {
       await new Promise((resolve) => server.close(resolve));
     }
   });
+
+  // RC-47: authorized sources get a CLIP vector too, so crops of them match.
+  test('stores a CLIP vector on authorized sources and matches them through it', async () => {
+    const records = new Map();
+    const store = {
+      put: (record) => records.set(record.sourceUrl, JSON.parse(JSON.stringify(record))),
+      remove: (url) => records.delete(url),
+      list: () => [...records.values()],
+    };
+    const vector = new Float32Array(512).fill(0.044);
+    let embedResult = { ok: true, embedding: vector };
+    const clipEmbedQuery = async () => embedResult;
+    const app = express();
+    const router = express.Router();
+    registerReverseImageRoutes(router, { store, clipEmbedQuery });
+    app.use(router);
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    // A solid image has an all-zero dHash; a split one doesn't, so it can't
+    // match a solid source by hash.
+    const post = async (endpoint, color, fields = {}, split = false) => {
+      const image = sharp({
+        create: { width: 12, height: 12, channels: 3, background: color },
+      });
+      const bytes = await (
+        split
+          ? image.composite([
+              {
+                input: { create: { width: 6, height: 12, channels: 3, background: 'white' } },
+                left: 0,
+                top: 0,
+              },
+            ])
+          : image
+      )
+        .png()
+        .toBuffer();
+      const form = new FormData();
+      form.append('image', new Blob([bytes]), 'x.png');
+      for (const [key, value] of Object.entries(fields)) form.append(key, value);
+      const response = await fetch(base + endpoint, { method: 'POST', body: form });
+      return { status: response.status, body: await response.json() };
+    };
+    try {
+      const added = await post('/reverse-search/sources', 'red', {
+        sourceUrl: 'https://example.com/post',
+        authorized: 'true',
+      });
+      expect(added.status).toBe(200);
+      const stored = records.get('https://example.com/post');
+      expect(Array.isArray(stored.clip)).toBe(true);
+      expect(stored.clip).toHaveLength(512);
+
+      // A different picture (so no hash match) whose CLIP vector agrees.
+      const hit = await post('/reverse-search', 'blue', {}, true);
+      expect(hit.body.matches[0].sourceUrl).toBe('https://example.com/post');
+      expect(hit.body.matches[0].evidence).toEqual([
+        { kind: 'visual', method: 'clip', score: expect.closeTo(512 * 0.044 * 0.044, 4) },
+      ]);
+
+      // CLIP down while adding: the source is still indexed, just without a vector.
+      embedResult = { ok: false, error: 'tagger_not_ready' };
+      const noClip = await post('/reverse-search/sources', 'green', {
+        sourceUrl: 'https://example.com/other',
+        authorized: 'true',
+      });
+      expect(noClip.status).toBe(200);
+      expect(records.get('https://example.com/other').clip).toBeUndefined();
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
 });

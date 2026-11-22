@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const sharp = require('sharp');
-const { createReverseImageLibrary } = require('../lib/reverseImageLibrary');
+const { createReverseImageLibrary, createFingerprintCache } = require('../lib/reverseImageLibrary');
 const { fingerprintImage } = require('../lib/reverseImageIndex');
 const { search } = require('../lib/reverseImageSearch');
 
@@ -94,6 +94,73 @@ describe('reverse image library', () => {
         '/media-files/b.mp4',
       ]);
       expect(records.every((r) => r.clip === vector)).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // RC-46: fingerprints persist, so a restart doesn't re-hash the library.
+  test('reuses persisted fingerprints across instances and prunes only deleted files', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'reverse-library-persist-'));
+    try {
+      const make = (name, color) =>
+        sharp({ create: { width: 12, height: 12, channels: 3, background: color } })
+          .png()
+          .toFile(path.join(root, name));
+      await make('a.png', 'red');
+      await make('b.png', 'green');
+      await make('vault.png', 'blue');
+      let files = [
+        { url: '/media-files/a.png', type: 'image' },
+        { url: '/media-files/b.png', type: 'image' },
+        { url: '/media-files/vault.png', type: 'image' },
+      ];
+      const rows = new Map();
+      const fingerprintCache = createFingerprintCache({
+        listAll: () => [...rows.values()],
+        set: (_ns, value, key) => rows.set(key, value),
+        remove: (_ns, key) => rows.delete(key),
+      });
+      const fingerprinted = [];
+      const fingerprintFn = async (file, opts) => {
+        fingerprinted.push(path.basename(file));
+        return fingerprintImage(file, opts);
+      };
+      const build = () =>
+        createReverseImageLibrary({
+          mediaDataDir: root,
+          scanMediaDir: (_dir, _base, out) => out.push(...files),
+          vault: {
+            decorate: (items) =>
+              items.map((item) => (item.url.includes('vault') ? { ...item, vaultId: 'v' } : item)),
+          },
+          isVaultUnlocked: (req) => req.unlocked,
+          storage: { readFaceIndex: () => ({ faces: [] }) },
+          fingerprintCache,
+          fingerprintFn,
+        });
+
+      await build().list({ unlocked: true }, false);
+      expect(fingerprinted.sort()).toEqual(['a.png', 'b.png', 'vault.png']);
+
+      // A "restart": a new library over the same store hashes nothing.
+      fingerprinted.length = 0;
+      const second = await build().list({ unlocked: true }, false);
+      expect(fingerprinted).toEqual([]);
+      expect(second.records.map((r) => r.mediaUrl).sort()).toEqual([
+        '/media-files/a.png',
+        '/media-files/b.png',
+        '/media-files/vault.png',
+      ]);
+
+      // A changed file is re-hashed; a locked-vault search keeps the vaulted
+      // file's fingerprint; a deleted file's fingerprint is dropped.
+      await make('a.png', 'yellow');
+      fs.rmSync(path.join(root, 'b.png'));
+      files = files.filter((f) => f.url !== '/media-files/b.png');
+      await build().list({ unlocked: false }, false);
+      expect(fingerprinted).toEqual(['a.png']);
+      expect([...rows.keys()].sort()).toEqual(['a.png', 'vault.png']);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
