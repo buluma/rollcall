@@ -1182,6 +1182,113 @@ describe('tiktokRoutes', () => {
       expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledWith('@ok', { count: 20 });
     });
 
+    describe('auto-unfavorite of missing accounts', () => {
+      // One app per test, reused across its runs, so the default
+      // in-memory miss counter carries over the way the cron's runs do.
+      function missingAccountApp(errorsByHandle, options = {}) {
+        const unfavoritePerson = mock();
+        const getPersons = () =>
+          Object.keys(errorsByHandle).map((handle) => ({
+            id: `id-${handle}`,
+            name: handle,
+            favorite: true,
+            sourceHandles: [handle],
+          }));
+        tiktokScraper.getProfileWithPosts.mockImplementation((handle) => {
+          const error = errorsByHandle[handle];
+          return Promise.resolve(
+            error ? { ok: false, error } : { ok: true, profile: { uniqueId: handle }, videos: [] },
+          );
+        });
+        const app = buildApp({
+          downloadDir: '/tmp/media',
+          getPersons,
+          unfavoritePerson,
+          ...options,
+        });
+        const run = () => request(app).post('/tiktok/download-favorites');
+        return { run, unfavoritePerson };
+      }
+
+      it('unfavorites an account on its second missing run in a row, not its first', async () => {
+        const { run, unfavoritePerson } = missingAccountApp({
+          '@deleted': 'user_not_found',
+          '@renamed': 'secUid_not_found',
+        });
+
+        const first = await run();
+        expect(first.body.unfavorited).toEqual([]);
+        expect(unfavoritePerson).not.toHaveBeenCalled();
+
+        const second = await run();
+        expect(second.body.unfavorited).toEqual([
+          { personId: 'id-@deleted', name: '@deleted', error: 'user_not_found' },
+          { personId: 'id-@renamed', name: '@renamed', error: 'secUid_not_found' },
+        ]);
+        expect(unfavoritePerson.mock.calls).toEqual([['id-@deleted'], ['id-@renamed']]);
+      });
+
+      it('a run that resolves the account resets its count', async () => {
+        const errors = { '@flaky': 'secUid_not_found' };
+        const { run, unfavoritePerson } = missingAccountApp(errors);
+
+        await run();
+        errors['@flaky'] = null;
+        await run();
+        errors['@flaky'] = 'secUid_not_found';
+        const third = await run();
+
+        expect(third.body.unfavorited).toEqual([]);
+        expect(unfavoritePerson).not.toHaveBeenCalled();
+      });
+
+      it('network errors neither count as a miss nor reset the count', async () => {
+        const errors = { '@x': 'user_not_found' };
+        const { run, unfavoritePerson } = missingAccountApp(errors);
+
+        await run();
+        errors['@x'] = 'browser_fetch_failed:goto: net::ERR_SSL_PROTOCOL_ERROR';
+        await run();
+        await run();
+        expect(unfavoritePerson).not.toHaveBeenCalled();
+
+        errors['@x'] = 'user_not_found';
+        const fourth = await run();
+        expect(fourth.body.unfavorited).toHaveLength(1);
+        expect(unfavoritePerson).toHaveBeenCalledWith('id-@x');
+      });
+
+      it('uses the injected store for the count', async () => {
+        const counts = new Map([['id-@gone', 1]]);
+        const missingAccountStore = {
+          get: (id) => counts.get(id) || 0,
+          set: (id, count) => counts.set(id, count),
+          clear: (id) => counts.delete(id),
+        };
+        const { run, unfavoritePerson } = missingAccountApp(
+          { '@gone': 'user_not_found' },
+          { missingAccountStore },
+        );
+
+        await run();
+        expect(unfavoritePerson).toHaveBeenCalledWith('id-@gone');
+        expect(counts.has('id-@gone')).toBe(false);
+      });
+
+      it('only reports missing accounts when unfavoritePerson is not wired', async () => {
+        const getPersons = () => [
+          { id: 'p1', name: '@gone', favorite: true, sourceHandles: ['@gone'] },
+        ];
+        tiktokScraper.getProfileWithPosts.mockResolvedValue({ ok: false, error: 'user_not_found' });
+        const app = buildApp({ downloadDir: '/tmp/media', getPersons });
+
+        await request(app).post('/tiktok/download-favorites');
+        const second = await request(app).post('/tiktok/download-favorites');
+        expect(second.body.unfavorited).toEqual([]);
+        expect(second.body.failed).toHaveLength(1);
+      });
+    });
+
     it('respects a custom limit, clamped the same way as download-profile', async () => {
       const getPersons = () => [
         { id: 'p1', name: '@alice', favorite: true, sourceHandles: ['@alice'] },
