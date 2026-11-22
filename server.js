@@ -20,6 +20,7 @@ const vaultStore = require('./lib/vaultStore');
 const { createHttpAuth } = require('./lib/httpAuth');
 const { scanMediaDir, MEDIA_EXTS } = require('./lib/mediaScanner');
 const logger = require('./lib/logger');
+const sqliteStore = require('./lib/sqliteStore');
 
 const PORT = Number(process.env.PORT || 8012);
 const ROLLCALL_MEDIA_DIR = process.env.ROLLCALL_MEDIA_DIR || null;
@@ -60,6 +61,18 @@ function tiktokRouteOptions() {
     downloadDir: ROLLCALL_MEDIA_DIR,
     onDownloaded: ROLLCALL_MEDIA_DIR ? queueForIndexing : undefined,
     getPersons: faceIndexer.getPersons,
+    // isFavoritePerson guards the toggle so a person unfavorited by hand
+    // mid-run isn't flipped back on.
+    unfavoritePerson: (id) => {
+      if (faceIndexer.isFavoritePerson(id)) faceIndexer.toggleFavoritePerson(id);
+    },
+    // Durable so the "twice in a row" rule spans the daily cron runs and
+    // the redeploys between them.
+    missingAccountStore: {
+      get: (id) => sqliteStore.get('tiktok-missing-accounts', id) || 0,
+      set: (id, count) => sqliteStore.set('tiktok-missing-accounts', count, id),
+      clear: (id) => sqliteStore.remove('tiktok-missing-accounts', id),
+    },
   };
 }
 

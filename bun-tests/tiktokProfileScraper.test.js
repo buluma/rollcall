@@ -85,6 +85,23 @@ describe('tiktokProfileScraper', () => {
     await closeBrowser();
   });
 
+  it("reports user_not_found when TikTok's page says the account doesn't exist (statusCode 10221)", async () => {
+    const { resolveUsername } = require('../lib/tiktokProfileScraper');
+    const html = `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">${JSON.stringify({
+      __DEFAULT_SCOPE__: {
+        'webapp.user-detail': { statusCode: 10221, statusMsg: '', needFix: false },
+      },
+    })}</script>`;
+    http.get.mockResolvedValue({ data: html });
+
+    await expect(resolveUsername('gone_account')).resolves.toEqual({
+      ok: false,
+      error: 'user_not_found',
+    });
+    // Answered by the plain fetch; no headless render needed.
+    expect(chromium.launch).not.toHaveBeenCalled();
+  });
+
   afterEach(() => {
     process.env = origEnv;
   });
