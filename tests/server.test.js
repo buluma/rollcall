@@ -1084,6 +1084,65 @@ describe('standalone server', () => {
     expect((await agent.get('/api/media/vault/items?deleted=true')).body.items).toEqual([]);
   });
 
+  it('hides crops and counts for a person’s individually vaulted file while locked', async () => {
+    delete process.env.INDEXER_AUTH_TOKEN;
+    delete process.env.ROLLCALL_AUTH_PASSWORD_HASH;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    const { hashPassword } = require('../lib/auth');
+    process.env.ROLLCALL_VAULT_PASSWORD_HASH = hashPassword('vault secret');
+    process.env.ROLLCALL_SESSION_SECRET = 'test-session-secret-that-is-long-enough';
+    const privateUrl = '/media-files/private.jpg';
+    const publicUrl = '/media-files/public.jpg';
+    const crops = ['p1', 'face_private', 'face_public'];
+    const embedding = Array(512).fill(0.01);
+    const { set } = require('../lib/sqliteStore');
+    set('face-index', {
+      version: 2,
+      model: 'buffalo_l',
+      dim: 512,
+      indexedUrls: [privateUrl, publicUrl],
+      faces: [
+        { id: 'face_private', personId: 'p1', mediaUrl: privateUrl, embedding },
+        { id: 'face_public', personId: 'p1', mediaUrl: publicUrl, embedding },
+      ],
+      persons: [
+        {
+          id: 'p1',
+          name: 'Alice',
+          faceUrl: '/api/media/face/p1.jpg',
+          mediaUrls: [privateUrl, publicUrl],
+          faceCount: 2,
+        },
+      ],
+    });
+    for (const url of [privateUrl, publicUrl]) {
+      fs.writeFileSync(path.join(mediaDir, path.basename(url)), `${url} bytes`);
+    }
+    fs.mkdirSync(path.join(dataDir, '.rollcall'));
+    for (const crop of crops) {
+      fs.writeFileSync(path.join(dataDir, '.rollcall', `${crop}.jpg`), 'crop bytes');
+    }
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const app = createApp();
+    const locked = request(app);
+    const agent = request.agent(app);
+    await agent.post('/api/vault/unlock').send({ password: 'vault secret' });
+    expect((await agent.post('/api/media/vault/adopt').send({ urls: [privateUrl] })).status).toBe(
+      201,
+    );
+
+    const statuses = async (client) =>
+      Promise.all(crops.map(async (crop) => (await client.get(`/api/media/face/${crop}.jpg`)).status));
+    expect(await statuses(locked)).toEqual([403, 403, 200]);
+    expect(await statuses(agent)).toEqual([200, 200, 200]);
+    const lockedPerson = (await locked.get('/api/media/persons/p1')).body;
+    expect(lockedPerson).toMatchObject({ count: 1, faceUrl: null, total: 1 });
+    expect(lockedPerson.faces.map(({ id }) => id)).toEqual(['face_public']);
+    expect((await agent.get('/api/media/persons/p1')).body).toMatchObject({ count: 2, total: 2 });
+  });
+
   it('/health reports sidecar+mediaDir status when ROLLCALL_MEDIA_DIR is set, and 503s when the sidecar is down', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
