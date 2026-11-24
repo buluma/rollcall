@@ -166,6 +166,7 @@ async function runMediaViewerActionScenarios(browser, signIn, baseUrl) {
       }),
     );
     await page.goto(`${baseUrl}/maintenance`);
+    await page.locator('summary').filter({ hasText: /^Similar shots$/ }).click();
     await page.locator('.similar-shot-group button').first().click();
     const speed = viewer.getByRole('button', { name: 'Playback speed 1 times' });
     await speed.click();
