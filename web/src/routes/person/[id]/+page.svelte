@@ -10,6 +10,7 @@
 		getAuthStatus,
 		getStoredToken,
 		isOwnMediaChange,
+		moveVaultMedia,
 		notifyMediaChanged,
 		passwordLogin,
 		passwordLogout,
@@ -63,6 +64,8 @@
 	let downloadStatus = $state('');
 	let downloadOutcome = $state('');
 	let favoriteBusy = $state(false);
+	let vaultMoving = $state(false);
+	let personVaultLocked = $state(false);
 	let downloadingProfile = $state(false);
 	let moveDrafts = $state({});
 	let mergeDraft = $state('');
@@ -78,6 +81,7 @@
 			: []
 	);
 	let selectedCount = $derived(selectedUrls.length);
+	let selectedFiles = $derived((person?.files || []).filter((file) => selectedUrls.includes(file.url)));
 	let allVisibleSelected = $derived(
 		visibleFiles.length > 0 && visibleFiles.every((file) => selectedUrls.includes(file.url))
 	);
@@ -142,6 +146,11 @@
 		window.addEventListener('keydown', faceShortcuts);
 		const mediaChanged = (event) => { if (authReady && !isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void loadPerson(); };
 		window.addEventListener('rollcall-media-changed', mediaChanged);
+		const vaultLocked = () => {
+			if (person?.vaulted) person = null;
+			if (authReady) void loadPerson();
+		};
+		window.addEventListener('rollcall-vault-locked', vaultLocked);
 		updateScroll();
 		const sentinel = document.getElementById('sticky-sentinel');
 		const stickyTop = document.getElementById('sticky-top');
@@ -157,6 +166,7 @@
 			window.removeEventListener('scroll', updateScroll);
 			window.removeEventListener('keydown', faceShortcuts);
 			window.removeEventListener('rollcall-media-changed', mediaChanged);
+			window.removeEventListener('rollcall-vault-locked', vaultLocked);
 			stickyObserver?.disconnect();
 			clearTimeout(toastTimer);
 		};
@@ -227,6 +237,7 @@
 		const requestId = ++loadRequestId;
 		loading = true;
 		pageError = '';
+		personVaultLocked = false;
 		profile = null;
 		try {
 			const query = new URLSearchParams({ sort: mediaSort, limit: String(PAGE_SIZE), offset: '0' });
@@ -262,6 +273,10 @@
 				authRequired = true;
 				person = null;
 			} else {
+				if (error instanceof ApiError && error.status === 403) {
+					person = null;
+					personVaultLocked = true;
+				}
 				if (error instanceof ApiError && error.status === 404) person = null;
 				pageError = error.message || 'Could not load this person.';
 			}
@@ -484,6 +499,44 @@
 		const failed = results.filter((ok) => !ok).length;
 		setSelectMode(false);
 		if (failed) notify(`${failed} file(s) could not be favorited.`, true);
+	}
+
+	async function moveVaultPerson(vaulted) {
+		const { id, name } = person;
+		vaultMoving = true;
+		try {
+			const result = await requestJson(`/api/media/vault/persons/${encodeURIComponent(id)}`, {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ vaulted })
+			});
+			notifyMediaChanged(MEDIA_CHANGE_SOURCE);
+			if (id === data.personId) {
+				await loadPerson(id);
+				notify(vaulted ? `Added ${name || id} and ${result.total} media file(s) to the Vault.` : `${name || id} returned to People.`);
+			}
+		} catch (error) {
+			handleApiError(error);
+		} finally {
+			vaultMoving = false;
+		}
+	}
+
+	async function bulkMoveVault(add) {
+		const urls = selectedFiles.filter((file) => Boolean(file.vaultId) !== add).map((file) => file.url);
+		if (!urls.length) return;
+		vaultMoving = true;
+		try {
+			const { total, skipped, error } = await moveVaultMedia(urls, add);
+			setSelectMode(false);
+			notifyMediaChanged(MEDIA_CHANGE_SOURCE);
+			await loadPerson();
+			notify(`${add ? 'Added' : 'Returned'} ${total} file(s) to the ${add ? 'Vault' : 'Library'}${skipped ? ` (${skipped} skipped)` : ''}.${error ? ` ${error.message}` : ''}`, Boolean(error));
+		} catch (error) {
+			handleApiError(error);
+		} finally {
+			vaultMoving = false;
+		}
 	}
 
 	async function deleteMedia(url) {
@@ -753,7 +806,7 @@
 	<div class="sticky-top" id="sticky-top">
 		<header class="person-detail-header">
 			<div class="back-row">
-				<a href="/?restore=1" class="back-link">&larr; All people</a>
+				<a href={person?.vaulted || personVaultLocked ? '/vault' : '/?restore=1'} class="back-link">&larr; {person?.vaulted || personVaultLocked ? 'Vault' : 'All people'}</a>
 				<span class="person-nav-btns">
 					{#if previousPerson}
 						<a href={`/person/${encodeURIComponent(previousPerson.id)}`} aria-label="Previous person" title="Previous person">&#8249;</a>
@@ -787,6 +840,7 @@
 						<details class="person-actions-menu">
 							<summary>More actions</summary>
 							<div class="control-panel-content">
+								<button class="autoname-btn" type="button" disabled={vaultMoving} onclick={() => moveVaultPerson(!person.vaulted)}>{person.vaulted ? 'Remove person from Vault' : 'Add person and media to Vault'}</button>
 								{#if currentHandle && currentHandle !== person.name}
 									<button class="autoname-btn" type="button" onclick={() => renamePerson(currentHandle)}>Use {currentHandle.startsWith('@') ? currentHandle : `@${currentHandle}`}</button>
 								{/if}
@@ -919,6 +973,8 @@
 				<div class="bulk-bar">
 					<span>{selectedCount} selected</span>
 					<button type="button" onclick={bulkFavorite}>★ Favorite</button>
+					{#if selectedFiles.some((file) => !file.vaultId)}<button type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(true)}>Add to Vault</button>{/if}
+					{#if selectedFiles.some((file) => file.vaultId)}<button type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(false)}>Remove from Vault</button>{/if}
 					<button type="button" class="danger" onclick={bulkDelete}>Delete</button>
 				</div>
 			{/if}

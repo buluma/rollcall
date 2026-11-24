@@ -27,6 +27,7 @@ mock.module('../lib/tiktokClient', () => clientMock);
 mock.module('../lib/tiktokProfileScraper', () => scraperMock);
 mock.module('../lib/tiktokDownload', () => downloadMock);
 mock.module('../lib/mediaMeta', () => mediaMetaMock);
+mock.module('../lib/vaultStore', () => ({ list: () => [], listPeople: () => [] }));
 
 const tiktokClient = clientMock;
 const tiktokScraper = scraperMock;

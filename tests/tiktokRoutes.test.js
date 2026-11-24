@@ -19,6 +19,7 @@ jest.mock('../lib/tiktokProfileScraper', () => ({
   fetchFollowingViaTikwmApi: jest.fn(),
 }));
 jest.mock('../lib/tiktokDownload', () => ({ downloadMedia: jest.fn(), refreshMeta: jest.fn() }));
+jest.mock('../lib/vaultStore', () => ({ list: () => [], listPeople: () => [] }));
 jest.mock('../lib/mediaMeta', () => ({
   getRefreshCandidates: jest.fn(() => []),
   getAllMediaMeta: jest.fn(() => ({})),

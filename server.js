@@ -189,10 +189,17 @@ function getSidebarCounts() {
   if (cachedSidebarCounts && cachedSidebarCounts.expiresAt > Date.now()) {
     return cachedSidebarCounts.value;
   }
-  const unknownPersons = faceIndexer.getPersons().filter((person) => person.isUnidentified);
+  const vaultedPeople = new Set(vaultStore.listPeople().map(({ id }) => id));
+  const unknownPersons = faceIndexer
+    .getPersons()
+    .filter((person) => person.isUnidentified && !vaultedPeople.has(person.id));
   const unknown = unknownPersons.length;
   const qualityReview = unknownPersons.filter((person) => !person.qualityReviewedAt).length;
-  const duplicateSuggestions = faceIndexer.getDuplicatePersonSuggestions().suggestions || [];
+  const duplicateSuggestions = (
+    faceIndexer.getDuplicatePersonSuggestions().suggestions || []
+  ).filter(
+    ({ personA, personB }) => !vaultedPeople.has(personA.id) && !vaultedPeople.has(personB.id),
+  );
   const files = [];
   fs.accessSync(ROLLCALL_MEDIA_DIR, fs.constants.R_OK);
   scanMediaDir(ROLLCALL_MEDIA_DIR, ROLLCALL_MEDIA_DIR, files);

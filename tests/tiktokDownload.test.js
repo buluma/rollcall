@@ -10,6 +10,10 @@ jest.mock('../lib/tiktokClient', () => ({
   extractHandle: jest.fn(() => null),
 }));
 jest.mock('../lib/resilientDownloader', () => ({ downloadToFile: jest.fn() }));
+jest.mock('../lib/vaultStore', () => ({
+  captureAuthoredMedia: jest.fn(),
+  removeItem: jest.fn(),
+}));
 // Real mediaMeta.js writes to <ROLLCALL_DATA_DIR>/media-meta.json — unmocked in
 // this file, that'd default to <repo cwd>/data (no ROLLCALL_DATA_DIR is set
 // here) and pollute the real repo directory on every test run. Mocked
@@ -23,6 +27,7 @@ jest.mock('../lib/mediaMeta', () => ({
 const tiktokClient = require('../lib/tiktokClient');
 const { downloadToFile } = require('../lib/resilientDownloader');
 const mediaMeta = require('../lib/mediaMeta');
+const vaultStore = require('../lib/vaultStore');
 const { downloadMedia, refreshMeta } = require('../lib/tiktokDownload');
 
 describe('tiktokDownload.downloadMedia', () => {
@@ -86,6 +91,31 @@ describe('tiktokDownload.downloadMedia', () => {
     expect(result.files).toHaveLength(2);
     expect(result.files.every((f) => f.type === 'image')).toBe(true);
     expect(downloadToFile).toHaveBeenCalledTimes(2);
+  });
+
+  it('registers authored media before writing it and drops the record on download failure', async () => {
+    tiktokClient.resolveVideo.mockResolvedValue({
+      ok: true,
+      authorHandle: '@private',
+      videoUrl: 'https://cdn.example/clip.mp4',
+    });
+    vaultStore.captureAuthoredMedia.mockReturnValue('vault-pending');
+    let registration;
+    downloadToFile.mockImplementation(async (_candidates, dest) => {
+      registration = {
+        filename: path.basename(dest),
+        call: vaultStore.captureAuthoredMedia.mock.calls[0],
+      };
+      throw new Error('download failed');
+    });
+
+    expect((await downloadMedia('https://vt.tiktok.com/x', mediaDir)).ok).toBe(false);
+    expect(registration.call).toEqual([
+      expect.objectContaining({ storageName: registration.filename, type: 'video' }),
+      '@private',
+      null,
+    ]);
+    expect(vaultStore.removeItem).toHaveBeenCalledWith('vault-pending');
   });
 
   it('skips a failed image but keeps the rest of the photo post', async () => {

@@ -25,3 +25,9 @@ Progress distinguishes cached, newly hashed, and failed files. Results show reco
 New uploads and downloads record arrival time separately from the original media creation date, plus import method and a shared batch ID. Downloads retain the source URL/account; uploads retain the original filename. Profile and favorites runs include the batch ID in their history. Metadata refreshes and repeat import hooks preserve the original import event.
 
 The first complete filesystem scan establishes a baseline with unknown arrival dates for legacy media. Later filesystem additions record first discovery time, which is explicitly labeled in media details and is not a claim about when the file was copied. Partial or unreadable directory scans do not establish a baseline. Import details appear in the lightbox metadata panel on both pages. The media-meta discovery-state key persists baseline initialization in SQLite.
+
+## Vault
+
+Open a person and choose **More actions → Add person and media to Vault**. Vault lists that person under **People in Vault**. Their indexed media and downloads from their known handles go to the Vault, including media linked to them by later scans.
+
+Use **Select → Add to Vault** in the Library or a person's gallery, and **Select → Remove from Vault** in the Vault or a person's gallery. Removing a person returns their files to the Library, except files you added separately or that belong to another person in the Vault. Removing a specific file returns it to the Library even if its person stays in the Vault.
