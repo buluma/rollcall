@@ -1134,7 +1134,9 @@ describe('standalone server', () => {
     );
 
     const statuses = async (client) =>
-      Promise.all(crops.map(async (crop) => (await client.get(`/api/media/face/${crop}.jpg`)).status));
+      Promise.all(
+        crops.map(async (crop) => (await client.get(`/api/media/face/${crop}.jpg`)).status),
+      );
     expect(await statuses(locked)).toEqual([403, 403, 200]);
     expect(await statuses(agent)).toEqual([200, 200, 200]);
     const lockedPerson = (await locked.get('/api/media/persons/p1')).body;
