@@ -75,6 +75,16 @@ describe('vaultStore retention', () => {
     expect(result.candidates[0].available).toBe(false);
     expect(vaultStore.list({ deleted: true })).toHaveLength(1);
   });
+
+  it('treats deleting a released file as a Library delete, not a Vault soft-delete', () => {
+    fs.writeFileSync(path.join(mediaDir, 'released.jpg'), 'image bytes');
+    vaultStore.createItem({ storageName: 'released.jpg', type: 'image' });
+    vaultStore.releaseFiles(['released.jpg']);
+
+    expect(vaultStore.prepareDelete(mediaDir, '/media-files/released.jpg')).toBeNull();
+    expect(fs.existsSync(path.join(dataDir, '.vault-trash'))).toBe(false);
+    expect(vaultStore.list({ deleted: true })).toEqual([]);
+  });
 });
 
 describe('Vault membership', () => {
