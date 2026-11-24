@@ -43,7 +43,10 @@ async function runMediaViewerScenarios(browser, signIn, baseUrl) {
     );
 
     await page.goto(`${baseUrl}/maintenance`);
-    await page.locator('summary').filter({ hasText: /^Similar shots$/ }).click();
+    await page
+      .locator('summary')
+      .filter({ hasText: /^Similar shots$/ })
+      .click();
     const opener = page.locator('.similar-shot-group button').first();
     await opener.click();
     const viewer = page.getByRole('dialog', { name: 'Media viewer' });
