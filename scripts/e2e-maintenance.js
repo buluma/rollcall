@@ -54,9 +54,27 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     await page.waitForURL(/\/maintenance$/);
     await page.getByText('Failed: sidecar down').waitFor();
     await page.getByText('Status unavailable: unavailable').waitFor();
-    await page
-      .getByText('Locked: results can include Vault items. Unlock the Vault to see them.')
-      .waitFor();
+    const recentOperations = page.locator('summary').filter({ hasText: /^Recent operations$/ });
+    const similarShots = page.locator('summary').filter({ hasText: /^Similar shots$/ });
+    const historyLocked = page.getByText(
+      'Locked: results can include Vault items. Unlock the Vault to see them.',
+    );
+    const similarResult = page.locator('.similar-shot-group button');
+    await historyLocked.waitFor({ state: 'attached' });
+    await similarResult.waitFor({ state: 'attached' });
+    assert.equal(await historyLocked.isVisible(), false);
+    assert.equal(await similarResult.isVisible(), false);
+    await recentOperations.press('Enter');
+    await historyLocked.waitFor();
+    assert.equal(await similarResult.isVisible(), false);
+    await similarShots.click();
+    await similarResult.waitFor();
+    assert.equal(await historyLocked.isVisible(), true);
+    await recentOperations.click();
+    await historyLocked.waitFor({ state: 'hidden' });
+    await similarShots.click();
+    await similarResult.waitFor({ state: 'hidden' });
+    await similarShots.click();
     await page.getByRole('button', { name: 'Inspect library' }).click();
     await page.getByText('Affected people: 1').waitFor();
     let confirmations = 0;
@@ -72,7 +90,7 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     );
     assert.equal(confirmations, 2);
     assert.deepStrictEqual(posts[0].body, { previewDigest: 'preview', confirmLargeRepair: true });
-    await page.locator('.similar-shot-group button').waitFor();
+    await similarResult.waitFor();
     await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
     assert.equal(await page.locator('.similar-shot-group').count(), 0);
   } finally {
