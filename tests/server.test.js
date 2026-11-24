@@ -1145,6 +1145,114 @@ describe('standalone server', () => {
     expect((await agent.get('/api/media/persons/p1')).body).toMatchObject({ count: 2, total: 2 });
   });
 
+  // A person made only of individually vaulted files used to stay listed
+  // while locked, with a cover the crop route then refused (blank Review
+  // cards). And one vaulted file used to block a cover that came from a
+  // public file.
+  it('hides only-vaulted people while locked and gates covers by the cover face’s own file', async () => {
+    delete process.env.INDEXER_AUTH_TOKEN;
+    delete process.env.ROLLCALL_AUTH_PASSWORD_HASH;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    const { hashPassword } = require('../lib/auth');
+    process.env.ROLLCALL_VAULT_PASSWORD_HASH = hashPassword('vault secret');
+    process.env.ROLLCALL_SESSION_SECRET = 'test-session-secret-that-is-long-enough';
+    const privateUrl = '/media-files/private.jpg';
+    const publicUrl = '/media-files/public.jpg';
+    const embedding = Array(512).fill(0.01);
+    const centroid = Array(512).fill(0.01);
+    const face = (id, personId, mediaUrl, qualityScore) => ({
+      id,
+      personId,
+      mediaUrl,
+      qualityScore,
+      embedding,
+      cropUrl: `/api/media/face/${id}.jpg`,
+    });
+    const person = (id, name, mediaUrls, extra = {}) => ({
+      id,
+      name,
+      nameSource: 'default',
+      faceUrl: `/api/media/face/${id}.jpg`,
+      mediaUrls,
+      faceCount: mediaUrls.length,
+      centroid,
+      ...extra,
+    });
+    const { set } = require('../lib/sqliteStore');
+    set('face-index', {
+      version: 2,
+      model: 'buffalo_l',
+      dim: 512,
+      indexedUrls: [privateUrl, publicUrl],
+      faces: [
+        face('face_hidden', 'pHidden', privateUrl, 0.9),
+        face('face_mixed_private', 'pMixed', privateUrl, 0.2),
+        face('face_mixed_public', 'pMixed', publicUrl, 0.9),
+        face('face_pinned_private', 'pPinned', privateUrl, 0.1),
+        face('face_pinned_public', 'pPinned', publicUrl, 0.9),
+      ],
+      persons: [
+        person('pHidden', 'Person 1', [privateUrl]),
+        person('pMixed', 'Person 2', [privateUrl, publicUrl]),
+        person('pPinned', 'Person 3', [privateUrl, publicUrl], {
+          pinnedCoverFaceId: 'face_pinned_private',
+        }),
+      ],
+    });
+    for (const url of [privateUrl, publicUrl]) {
+      fs.writeFileSync(path.join(mediaDir, path.basename(url)), `${url} bytes`);
+    }
+    fs.mkdirSync(path.join(dataDir, '.rollcall'));
+    for (const crop of ['pHidden', 'pMixed', 'pPinned']) {
+      fs.writeFileSync(path.join(dataDir, '.rollcall', `${crop}.jpg`), 'crop bytes');
+    }
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const app = createApp();
+    const locked = request(app);
+    const agent = request.agent(app);
+    await agent.post('/api/vault/unlock').send({ password: 'vault secret' });
+    expect((await agent.post('/api/media/vault/adopt').send({ urls: [privateUrl] })).status).toBe(
+      201,
+    );
+
+    const ids = (body) => body.persons.map(({ id }) => id);
+    const unknown = '/api/media/persons?unidentified=true&qualityReview=unreviewed&sort=count';
+    expect(ids((await locked.get(unknown)).body)).toEqual(['pMixed', 'pPinned']);
+    expect((await locked.get(unknown)).body.total).toBe(2);
+    expect(ids((await locked.get('/api/media/persons-names')).body)).toEqual(['pMixed', 'pPinned']);
+    expect(ids((await agent.get(unknown)).body)).toEqual(['pMixed', 'pPinned', 'pHidden']);
+
+    const pairs = async (client) =>
+      (await client.get('/api/media/duplicate-persons')).body.suggestions
+        .map(({ personA, personB }) => [personA.id, personB.id].sort().join(':'))
+        .sort();
+    expect(await pairs(locked)).toEqual(['pMixed:pPinned']);
+    expect(await pairs(agent)).toHaveLength(3);
+
+    // The sidebar aggregate is shared, so it never counts Vault-only people.
+    expect((await locked.get('/api/sidebar-counts')).body).toMatchObject({ unknown: 2, review: 3 });
+
+    const covers = async (client) =>
+      Promise.all(
+        ['pHidden', 'pMixed', 'pPinned'].map(
+          async (id) => (await client.get(`/api/media/face/${id}.jpg`)).status,
+        ),
+      );
+    expect(await covers(locked)).toEqual([403, 200, 403]);
+    expect(await covers(agent)).toEqual([200, 200, 200]);
+
+    const lockedFaceUrl = async (id) => (await locked.get(`/api/media/persons/${id}`)).body.faceUrl;
+    expect(await lockedFaceUrl('pMixed')).toBe('/api/media/face/pMixed.jpg');
+    expect(await lockedFaceUrl('pPinned')).toBeNull();
+    const lockedPeople = (await locked.get(unknown)).body.persons;
+    expect(lockedPeople.map(({ faceUrl }) => faceUrl)).toEqual([
+      '/api/media/face/pMixed.jpg',
+      null,
+    ]);
+  });
+
   it('/health reports sidecar+mediaDir status when ROLLCALL_MEDIA_DIR is set, and 503s when the sidecar is down', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;

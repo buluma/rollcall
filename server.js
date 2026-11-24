@@ -189,10 +189,17 @@ function getSidebarCounts() {
   if (cachedSidebarCounts && cachedSidebarCounts.expiresAt > Date.now()) {
     return cachedSidebarCounts.value;
   }
-  const vaultedPeople = new Set(vaultStore.listPeople().map(({ id }) => id));
-  const unknownPersons = faceIndexer
-    .getPersons()
-    .filter((person) => person.isUnidentified && !vaultedPeople.has(person.id));
+  // Counts are shared across sessions, so people built only from Vault
+  // files are left out, like vaulted files in the inbox count below.
+  const onlyVault = vaultStore.onlyVaultMedia();
+  const persons = faceIndexer.getPersons();
+  const vaultedPeople = new Set([
+    ...vaultStore.listPeople().map(({ id }) => id),
+    ...persons.filter((person) => onlyVault(person.mediaUrls)).map(({ id }) => id),
+  ]);
+  const unknownPersons = persons.filter(
+    (person) => person.isUnidentified && !vaultedPeople.has(person.id),
+  );
   const unknown = unknownPersons.length;
   const qualityReview = unknownPersons.filter((person) => !person.qualityReviewedAt).length;
   const duplicateSuggestions = (

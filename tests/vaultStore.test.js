@@ -85,6 +85,19 @@ describe('vaultStore retention', () => {
     expect(fs.existsSync(path.join(dataDir, '.vault-trash'))).toBe(false);
     expect(vaultStore.list({ deleted: true })).toEqual([]);
   });
+
+  it('treats only a non-empty, fully vaulted file set as Vault-only media', () => {
+    const urls = ['/media-files/a.jpg', '/media-files/b%20c.jpg'];
+    expect(vaultStore.onlyVaultMedia()(urls)).toBe(false);
+    vaultStore.createItem({ storageName: 'a.jpg', type: 'image' });
+    expect(vaultStore.onlyVaultMedia()(urls)).toBe(false);
+    vaultStore.createItem({ storageName: 'b c.jpg', type: 'image' });
+    const onlyVault = vaultStore.onlyVaultMedia();
+    expect(onlyVault(urls)).toBe(true);
+    expect(onlyVault([])).toBe(false);
+    vaultStore.releaseFiles(['a.jpg']);
+    expect(vaultStore.onlyVaultMedia()(urls)).toBe(false);
+  });
 });
 
 describe('Vault membership', () => {
