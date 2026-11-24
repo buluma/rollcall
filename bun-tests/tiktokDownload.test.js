@@ -20,6 +20,7 @@ let originalFunctions;
 function clearTargetModules() {
   for (const modulePath of [
     '../lib/tiktokDownload',
+    '../lib/vaultStore',
     '../lib/mediaMeta',
     '../lib/sqliteStore',
     '../lib/config',
@@ -118,6 +119,26 @@ describe('tiktokDownload.downloadMedia', () => {
     expect(result.files).toHaveLength(2);
     expect(result.files.every((f) => f.type === 'image')).toBe(true);
     expect(downloadToFile).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps later downloads from a vaulted person out of the Library', async () => {
+    const vault = require('../lib/vaultStore');
+    vault.setPersonMembership('p1', 'Private', [], true, ['@private']);
+    tiktokClient.resolveVideo.mockResolvedValue({
+      ok: true,
+      authorHandle: '@PRIVATE',
+      videoUrl: 'https://cdn.example/clip.mp4',
+    });
+    downloadToFile.mockImplementation(async (_candidates, dest) => {
+      expect(vault.isVaulted(path.basename(dest))).toBe(true);
+      fs.writeFileSync(dest, 'video bytes');
+      return { ok: true, size: 11 };
+    });
+
+    const result = await downloadMedia('https://vt.tiktok.com/x', mediaDir);
+    expect(result.ok).toBe(true);
+    expect(vault.list()[0]).toMatchObject({ size: 11, type: 'video' });
+    expect(vault.personMediaUrls('p1')).toEqual([result.files[0].url]);
   });
 
   it('skips a failed image but keeps the rest of the photo post', async () => {

@@ -118,6 +118,26 @@ export async function requestJson(url, options = {}) {
   return readResponse(response);
 }
 
+export async function moveVaultMedia(urls, add) {
+  let total = 0;
+  let skipped = 0;
+  for (let offset = 0; offset < urls.length; offset += 200) {
+    try {
+      const result = await requestJson(`/api/media/vault/${add ? 'adopt' : 'release'}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ urls: urls.slice(offset, offset + 200) }),
+      });
+      total += result.total;
+      skipped += (result.skipped?.length || 0) + (result.duplicates?.length || 0);
+    } catch (error) {
+      if (!total) throw error;
+      return { total, skipped, error };
+    }
+  }
+  return { total, skipped };
+}
+
 export async function passwordLogin(password) {
   const response = await fetch('/api/auth/login', {
     method: 'POST',

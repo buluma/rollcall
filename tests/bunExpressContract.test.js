@@ -563,6 +563,25 @@ describe('Bun and Express standalone route contracts', () => {
           json: { name: 'Renamed Contract Person' },
         },
         {
+          path: '/api/media/vault/persons/contract-person',
+          method: 'PUT',
+          token: true,
+          json: { vaulted: true },
+        },
+        { path: '/api/media/vault/persons', method: 'GET', token: true },
+        {
+          path: '/api/media/vault/release',
+          method: 'POST',
+          token: true,
+          json: { urls: ['/media-files/contract.jpg'] },
+        },
+        {
+          path: '/api/media/vault/persons/contract-person',
+          method: 'PUT',
+          token: true,
+          json: { vaulted: false },
+        },
+        {
           path: '/api/media/media',
           method: 'DELETE',
           token: true,

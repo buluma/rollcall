@@ -1000,6 +1000,90 @@ describe('standalone server', () => {
     expect((await agent.get('/api/media/vault/items')).status).toBe(403);
   });
 
+  it('moves a person and their existing media into and out of the locked Vault', async () => {
+    delete process.env.INDEXER_AUTH_TOKEN;
+    delete process.env.ROLLCALL_AUTH_PASSWORD_HASH;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    const { hashPassword } = require('../lib/auth');
+    process.env.ROLLCALL_VAULT_PASSWORD_HASH = hashPassword('vault secret');
+    process.env.ROLLCALL_SESSION_SECRET = 'test-session-secret-that-is-long-enough';
+    const linked = '/media-files/linked.jpg';
+    const authored = '/media-files/authored.jpg';
+    const unrelated = '/media-files/unrelated.jpg';
+    const cover = '/api/media/face/p1.jpg';
+    const { thumbFilename } = require('../lib/thumbnailer');
+    const gridThumb = '/api/media/media-thumbs/' + thumbFilename('linked.jpg');
+    const putPath = '/api/media/vault/persons/p1';
+    const { set } = require('../lib/sqliteStore');
+    set('face-index', {
+      version: 2,
+      model: 'buffalo_l',
+      dim: 512,
+      indexedUrls: [linked],
+      favorites: [linked],
+      faces: [],
+      persons: [
+        { id: 'p1', name: 'Alice', faceUrl: cover, mediaUrls: [linked], identityHandle: '@Alice' },
+      ],
+    });
+    for (const url of [linked, authored, unrelated]) {
+      fs.writeFileSync(path.join(mediaDir, path.basename(url)), 'media bytes');
+    }
+    for (const [dir, url] of [
+      ['.rollcall', cover],
+      ['.media-thumbs', gridThumb],
+    ]) {
+      fs.mkdirSync(path.join(dataDir, dir));
+      fs.writeFileSync(path.join(dataDir, dir, path.basename(url)), 'thumbnail bytes');
+    }
+    require('../lib/mediaMeta').setMediaMeta('authored.jpg', { authorHandle: '@alice' });
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const app = createApp();
+    const locked = request(app);
+    const agent = request.agent(app);
+    expect((await locked.put(putPath).send({ vaulted: true })).status).toBe(403);
+    expect((await agent.post('/api/vault/unlock').send({ password: 'vault secret' })).status).toBe(
+      200,
+    );
+    expect((await agent.put(putPath).send({ vaulted: true })).body).toEqual({
+      vaulted: true,
+      total: 2,
+    });
+    expect((await agent.get('/api/media/vault/persons')).body.persons).toEqual([
+      { id: 'p1', name: 'Alice' },
+    ]);
+    expect((await agent.get('/api/media/persons')).body.persons).toEqual([]);
+    expect(
+      (await agent.get('/api/media/persons/p1')).body.files.map(({ url }) => url).sort(),
+    ).toEqual([authored, linked]);
+    expect((await locked.get('/api/media/persons-names')).body.persons).toEqual([]);
+    expect((await locked.get('/api/media/favorites')).body.favorites).toEqual([]);
+    for (const url of [
+      linked,
+      cover,
+      gridThumb,
+      '/api/media/persons/p1',
+      '/api/media/vault/persons',
+    ]) {
+      expect((await locked.get(url)).status).toBe(403);
+      expect((await agent.get(url)).status).toBe(200);
+    }
+    expect(
+      (await locked.get('/api/media/media-list?vault=unvaulted')).body.files.map(({ url }) => url),
+    ).toEqual([unrelated]);
+    expect((await agent.post('/api/media/vault/release').send({ urls: [linked] })).body).toEqual({
+      total: 1,
+    });
+    expect((await locked.get(linked)).status).toBe(200);
+    expect((await locked.get(authored)).status).toBe(403);
+    expect((await agent.put(putPath).send({ vaulted: false })).body).toEqual({ vaulted: false });
+    expect((await locked.get(authored)).status).toBe(200);
+    expect((await locked.get('/api/media/persons/p1')).body.vaulted).toBe(false);
+    expect((await agent.get('/api/media/vault/items?deleted=true')).body.items).toEqual([]);
+  });
+
   it('/health reports sidecar+mediaDir status when ROLLCALL_MEDIA_DIR is set, and 503s when the sidecar is down', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;

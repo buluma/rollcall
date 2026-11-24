@@ -8,6 +8,7 @@
 		getAuthStatus,
 		getStoredToken,
 		isOwnMediaChange,
+		moveVaultMedia,
 		notifyMediaChanged,
 		passwordLogin,
 		requestJson,
@@ -96,6 +97,9 @@
 	let vaultPassword = $state('');
 	let vaultError = $state('');
 	let vaultSubmitting = $state(false);
+	let vaultPeople = $state([]);
+	let vaultPeopleError = $state('');
+	let vaultMoving = $state(false);
 	let trashOpen = $state(false);
 	let trashItems = $state([]);
 	let trashStatus = $state('');
@@ -516,7 +520,20 @@
 					mediaOffset = 0;
 					mediaTotal = 0;
 					typeCounts = {};
+					vaultPeople = [];
 					return;
+				}
+				if (reset) {
+					vaultPeopleError = '';
+					try {
+						const result = await requestJson('/api/media/vault/persons');
+						if (requestId !== mediaRequestId) return;
+						vaultPeople = result.persons || [];
+					} catch (error) {
+						if (requestId !== mediaRequestId) return;
+						vaultPeople = [];
+						vaultPeopleError = error.message;
+					}
 				}
 			} else {
 				vaultConfigured = false;
@@ -823,23 +840,40 @@
 		if (failed) notify(`${failed} file(s) could not be favorited.`, true);
 	}
 
-	async function bulkAdopt() {
-		const urls = selectedFiles.filter((file) => !file.vaultId).map((file) => file.url);
+	async function bulkMoveVault(add) {
+		const urls = selectedFiles.filter((file) => Boolean(file.vaultId) !== add).map((file) => file.url);
 		if (!urls.length) return;
+		vaultMoving = true;
 		try {
-			const result = await requestJson('/api/media/vault/adopt', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ urls })
-			});
+			const { total, skipped, error } = await moveVaultMedia(urls, add);
 			setSelectMode(false);
+			notifyMediaChanged(MEDIA_CHANGE_SOURCE);
 			await loadMedia(true);
-			const adopted = result.adopted?.length || 0;
-			const duplicates = result.duplicates?.length || 0;
-			notify(`Added ${adopted} file${adopted === 1 ? '' : 's'} to the Vault${duplicates ? `; skipped ${duplicates} duplicate${duplicates === 1 ? '' : 's'}` : ''}.`);
+			notify(`${add ? 'Added' : 'Returned'} ${total} file${total === 1 ? '' : 's'} to the ${add ? 'Vault' : 'Library'}${skipped ? ` (${skipped} skipped)` : ''}.${error ? ` ${error.message}` : ''}`, Boolean(error));
 		} catch (error) {
 			handleApiError(error);
-			notify(`Could not add media to the Vault: ${error.message}`, true);
+			notify(error.message, true);
+		} finally {
+			vaultMoving = false;
+		}
+	}
+
+	async function releasePerson(person) {
+		vaultMoving = true;
+		try {
+			await requestJson(`/api/media/vault/persons/${encodeURIComponent(person.id)}`, {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ vaulted: false })
+			});
+			notifyMediaChanged(MEDIA_CHANGE_SOURCE);
+			await loadMedia(true);
+			notify(`${person.name || person.id} returned to People.`);
+		} catch (error) {
+			handleApiError(error);
+			notify(error.message, true);
+		} finally {
+			vaultMoving = false;
 		}
 	}
 
@@ -1020,6 +1054,8 @@
 		mediaTotal = 0;
 		typeCounts = {};
 		trashOpen = false;
+		vaultPeople = [];
+		vaultPeopleError = '';
 		trashItems = [];
 		trashStatus = '';
 		trashRequestId++;
@@ -1216,9 +1252,25 @@
 			<div id="media-bulk-bar" class="bulk-bar">
 				<span id="media-bulk-count">{selectedUrls.length} selected</span>
 				<button id="media-bulk-favorite" type="button" onclick={bulkFavorite}>★ Favorite</button>
-				{#if selectedHasLibraryFiles}<button id="media-bulk-vault" type="button" onclick={bulkAdopt}>Add to Vault</button>{/if}
+				{#if selectedHasLibraryFiles}<button id="media-bulk-vault" type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(true)}>Add to Vault</button>{/if}
+				{#if selectedFiles.some((file) => file.vaultId)}<button type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(false)}>Remove from Vault</button>{/if}
 				<button id="media-bulk-delete" type="button" class="danger" onclick={bulkDelete}>Delete</button>
 			</div>
+		{/if}
+
+		{#if isVault && !vaultLocked && (vaultPeople.length || vaultPeopleError)}
+			<section class="vault-recovery" aria-labelledby="vault-people-heading">
+				<h2 id="vault-people-heading">People in Vault</h2>
+				{#if vaultPeopleError}<p role="alert">Could not load people in Vault. {vaultPeopleError}</p>{/if}
+				<ul class="vault-trash-list">
+					{#each vaultPeople as person (person.id)}
+						<li class="vault-trash-item">
+							<a href={`/person/${encodeURIComponent(person.id)}`}>{person.name || person.id}</a>
+							<button type="button" disabled={vaultMoving} onclick={() => releasePerson(person)}>Remove from Vault</button>
+						</li>
+					{/each}
+				</ul>
+			</section>
 		{/if}
 
 		{#if vaultLocked}
