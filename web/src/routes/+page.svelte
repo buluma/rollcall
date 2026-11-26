@@ -201,6 +201,18 @@
 			panel.dataset.positioned = '';
 		}
 
+		// Scrolls fire many times per frame and include ones inside the panel
+		// itself, so coalesce page scrolls into one update per frame.
+		let frame = 0;
+		/** @param {Event} event */
+		function scrolled(event) {
+			if (frame || panel.contains(/** @type {Node | null} */ (event.target))) return;
+			frame = requestAnimationFrame(() => {
+				frame = 0;
+				update();
+			});
+		}
+
 		menu.dataset.floating = '';
 		const observer = new ResizeObserver(update);
 		function toggle() {
@@ -209,7 +221,7 @@
 				observer.observe(workspace);
 				observer.observe(panel);
 				window.addEventListener('resize', update);
-				window.addEventListener('scroll', update, true);
+				window.addEventListener('scroll', scrolled, true);
 			} else stop();
 		}
 		function stop() {
@@ -217,8 +229,10 @@
 			// paints a frame at stale coordinates (see app.css).
 			delete panel.dataset.positioned;
 			observer.disconnect();
+			cancelAnimationFrame(frame);
+			frame = 0;
 			window.removeEventListener('resize', update);
-			window.removeEventListener('scroll', update, true);
+			window.removeEventListener('scroll', scrolled, true);
 		}
 		menu.addEventListener('toggle', toggle);
 		return { destroy: () => { stop(); menu.removeEventListener('toggle', toggle); } };
