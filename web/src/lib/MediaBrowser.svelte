@@ -1045,8 +1045,9 @@
 		const next = new URL(url.href);
 		next.searchParams.delete('reveal');
 		next.searchParams.delete('tag');
-		// keepFocus/noScroll were removed from GotoOptions in SvelteKit 3; the cast keeps the existing call unchanged.
-		void goto(`${next.pathname}${next.search}${next.hash}`, /** @type {Parameters<typeof goto>[1]} */ ({ replaceState: true, keepFocus: true, noScroll: true }));
+		// SvelteKit 3 replaced keepFocus/noScroll with reset: false; the old options
+		// were ignored in production, so scroll and focus reset after this update.
+		void goto(`${next.pathname}${next.search}${next.hash}`, { replace: true, reset: false });
 		return true;
 	}
 
@@ -1064,8 +1065,9 @@
 		saveBrowseState();
 		const next = new URL(url.href);
 		next.searchParams.delete('tag');
-		// keepFocus/noScroll were removed from GotoOptions in SvelteKit 3; the cast keeps the existing call unchanged.
-		void goto(`${next.pathname}${next.search}${next.hash}`, /** @type {Parameters<typeof goto>[1]} */ ({ replaceState: true, keepFocus: true, noScroll: true }));
+		// SvelteKit 3 replaced keepFocus/noScroll with reset: false; the old options
+		// were ignored in production, so scroll and focus reset after this update.
+		void goto(`${next.pathname}${next.search}${next.hash}`, { replace: true, reset: false });
 		return true;
 	}
 
