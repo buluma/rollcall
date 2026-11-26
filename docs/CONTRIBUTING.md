@@ -22,6 +22,15 @@ bun test ./tests/faceRoutes.test.js -t "tag"
 bun run test:watch
 ```
 
+The browser suite runs every scenario by default, which is what CI does. Locally you can pass scenario names (spaces or commas, any case) to run only those against a fresh fixture and server; `--list` prints the names. Unknown names exit with status 2 before anything starts. The suite needs `web/build` (`npm run build` in `web/`).
+
+```bash
+bun run e2e:smoke -- --list
+bun run e2e:smoke -- duplicates sidebar palette
+```
+
+Selected scenarios run in the full suite's order. A focused run is a debugging shortcut, not a substitute for the full run before a PR: in the full run, scenarios share one fixture.
+
 `bun install` installs the Lefthook pre-commit hook, which formats staged files and lints staged JavaScript. Keep formatting changes scoped to edited files. The coverage thresholds and exclusions are defined in `bunfig.toml`.
 
 Linting uses `bun lint`, which is built into Bun canary only; CI and the Docker image use canary. On a stable Bun, `bun run lint` and the pre-commit hook stop with a hint (`bun upgrade --canary`, or `bunx -p bun@canary bun lint --no-script` for a one-off) instead of recursing into the package's own `lint` script.
