@@ -1,36 +1,63 @@
 <script>
-	// @ts-nocheck
 	import { onMount, tick } from 'svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
-	import { ApiError, getAuthStatus, getStoredToken, isOwnMediaChange, notifyMediaChanged, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
+	import { ApiError, fetchMediaList, getAuthStatus, getStoredToken, isOwnMediaChange, notifyMediaChanged, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
 	// Tags this page's media-changed announcements; it reloads its own inbox.
 	const MEDIA_CHANGE_SOURCE = Symbol('review');
+
+	/** @typedef {{id: string, name?: string, faceUrl?: string, favorite?: boolean, count?: number, qualityReviewedAt?: number | null}} ReviewPerson */
+	/** @typedef {{id: string, name?: string}} PersonName */
+	/** @typedef {{id: string, name: string, faceUrl?: string, faceCount: number}} MatchPerson */
+	/** @typedef {{personA: MatchPerson, personB: MatchPerson, confidence: number}} DuplicateMatch */
+	/** @typedef {{id: string, name?: string, faces?: {cropUrl?: string}[], total?: number}} PersonDetail */
+	/** @typedef {{sourceIds: string[], targetId: string, loading: boolean, details: PersonDetail[], error?: string}} MergePlan */
+	/** @typedef {import('#lib/rollcall-api.js').MediaFile & {vaultLocked?: boolean}} InboxFile */
 
 	const PAGE_SIZE = 60;
 	let auth = $state({ loading: true, configured: false, authenticated: false });
 	let authRequired = $state(false), password = $state(''), token = $state(''), authError = $state('');
 	let queue = $state('unknown'), statusFilter = $state('unreviewed');
 	let inboxScope = $state('unvaulted'), inboxFilter = $state('unreviewed');
-	let people = $state([]), total = $state(0), matches = $state([]), names = $state([]);
-	let inbox = $state([]), inboxTotal = $state(0), favorites = $state([]), selected = $state([]), targetLabel = $state('');
+	/** @type {ReviewPerson[]} */
+	let people = $state([]);
+	/** @type {DuplicateMatch[]} */
+	let matches = $state([]);
+	/** @type {PersonName[]} */
+	let names = $state([]);
+	/** @type {InboxFile[]} */
+	let inbox = $state([]);
+	/** @type {string[]} */
+	let favorites = $state([]);
+	/** @type {string[]} */
+	let selected = $state([]);
+	let total = $state(0), inboxTotal = $state(0), targetLabel = $state('');
 	let loading = $state(false), busy = $state(false), error = $state(''), message = $state('');
-	let renameDrafts = $state({}), mergeDrafts = $state({});
-	let mergeDialog = $state(), mergePlan = $state(null), requestId = 0;
+	/** @type {Record<string, string>} */
+	let renameDrafts = $state({});
+	/** @type {Record<string, string>} */
+	let mergeDrafts = $state({});
+	/** @type {HTMLDialogElement | undefined} */
+	let mergeDialog = $state();
+	/** @type {MergePlan | null} */
+	let mergePlan = $state(null);
+	let requestId = 0;
 	let nameChoices = $derived.by(() => {
+		/** @type {Map<string, number>} */
 		const counts = new Map(), used = new Set();
 		for (const person of names) counts.set(person.name || person.id, (counts.get(person.name || person.id) || 0) + 1);
 		return names.map((person) => {
 			let label = person.name || person.id;
-			if (counts.get(label) > 1) label = `${label} (${person.id.slice(-6)})`;
+			if (/** @type {number} */ (counts.get(label)) > 1) label = `${label} (${person.id.slice(-6)})`;
 			while (used.has(label)) label = `${label} (${person.id})`;
 			used.add(label);
 			return { ...person, label };
 		});
 	});
 
+	/** @param {unknown} err */
 	function apiError(err) {
 		if (err instanceof ApiError && err.status === 401) { authRequired = true; return; }
-		error = err?.message || 'Could not complete the request.';
+		error = /** @type {{message?: string} | null | undefined} */ (err)?.message || 'Could not complete the request.';
 	}
 	async function initialize() {
 		const savedToken = getStoredToken();
@@ -39,8 +66,9 @@
 			auth = { loading: false, ...(await getAuthStatus()) };
 			authRequired = Boolean(auth.configured && !auth.authenticated);
 			if (!authRequired) await refresh();
-		} catch (err) { auth = { loading: false, configured: false, authenticated: false }; authRequired = true; authError = err.message; }
+		} catch (err) { auth = { loading: false, configured: false, authenticated: false }; authRequired = true; authError = /** @type {Error} */ (err).message; }
 	}
+	/** @param {SubmitEvent} event */
 	async function signIn(event) {
 		event.preventDefault(); authError = '';
 		try {
@@ -49,10 +77,10 @@
 			authRequired = Boolean(auth.configured && !auth.authenticated);
 			if (authRequired) throw new Error('Sign-in was not accepted.');
 			password = ''; token = ''; await refresh();
-		} catch (err) { authError = err.message || 'Sign-in failed.'; }
+		} catch (err) { authError = /** @type {Error} */ (err).message || 'Sign-in failed.'; }
 	}
 	async function refreshNames() {
-		try { names = (await requestJson('/api/media/persons-names')).persons || []; }
+		try { names = (/** @type {{persons?: PersonName[]}} */ (await requestJson('/api/media/persons-names'))).persons || []; }
 		catch (err) { apiError(err); }
 	}
 	async function loadUnknown(reset = true) {
@@ -60,6 +88,7 @@
 		loading = true; error = '';
 		if (reset) selected = [];
 		try {
+			/** @type {{persons?: ReviewPerson[], total?: number}} */
 			const data = await requestJson(`/api/media/persons?limit=${PAGE_SIZE}&offset=${offset}&unidentified=true&qualityReview=${encodeURIComponent(statusFilter)}&sort=count`);
 			if (id !== requestId) return;
 			people = reset ? data.persons || [] : [...people, ...(data.persons || [])]; total = data.total ?? people.length;
@@ -68,7 +97,7 @@
 	}
 	async function loadMatches() {
 		const id = ++requestId; loading = true; error = '';
-		try { const data = await requestJson('/api/media/duplicate-persons'); if (id === requestId) matches = data.suggestions || []; }
+		try { /** @type {{suggestions?: DuplicateMatch[]}} */ const data = await requestJson('/api/media/duplicate-persons'); if (id === requestId) matches = data.suggestions || []; }
 		catch (err) { if (id === requestId) apiError(err); }
 		finally { if (id === requestId) loading = false; }
 	}
@@ -78,14 +107,14 @@
 		try {
 			const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(reset ? 0 : inbox.length), inbox: inboxFilter, vault: inboxScope });
 			// Favorites only decorate the cards; failing to load them must not empty the inbox.
-			const [data, favoriteData] = await Promise.all([requestJson(`/api/media/media-list?${params}`), requestJson('/api/media/favorites').catch(() => null)]);
+			const [data, favoriteData] = await Promise.all([fetchMediaList(params), /** @type {Promise<{favorites?: string[]} | null>} */ (requestJson('/api/media/favorites').catch(() => null))]);
 			if (id !== requestId) return;
 			inbox = reset ? data.files || [] : [...inbox, ...(data.files || [])]; inboxTotal = data.total ?? inbox.length; if (favoriteData) favorites = favoriteData.favorites || [];
 		} catch (err) {
 			if (id !== requestId) return;
 			// Never leave previously unlocked Vault cards visible after a locked response.
 			inbox = []; inboxTotal = 0;
-			if (/vault locked/i.test(err.message)) error = 'Vault locked. Unlock it from Vault, then return to Inbox.';
+			if (/vault locked/i.test(/** @type {Error} */ (err).message)) error = 'Vault locked. Unlock it from Vault, then return to Inbox.';
 			else apiError(err);
 		}
 		finally { if (id === requestId) loading = false; }
@@ -94,55 +123,65 @@
 		if (queue === 'inbox') return loadInbox();
 		await Promise.all([refreshNames(), queue === 'matches' ? loadMatches() : loadUnknown()]);
 	}
+	/** @param {string} next */
 	function selectQueue(next) {
 		queue = next; selected = []; error = ''; message = '';
 		const url = new URL(window.location.href); url.searchParams.set('queue', next);
 		window.history.replaceState(null, '', url); void refresh();
 	}
+	/** @param {ReviewPerson} person */
 	async function markPerson(person) {
 		busy = true; error = '';
 		try { await requestJson(`/api/media/persons/${encodeURIComponent(person.id)}/quality-review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reviewed: !person.qualityReviewedAt }) }); window.dispatchEvent(new Event('inbox-reviewed')); await loadUnknown(); }
 		catch (err) { apiError(err); } finally { busy = false; }
 	}
+	/** @param {ReviewPerson} person */
 	async function renamePerson(person) {
 		const name = (renameDrafts[person.id] || '').trim(); if (!name) return;
 		busy = true;
 		try { await requestJson(`/api/media/persons/${encodeURIComponent(person.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) }); await refresh(); window.dispatchEvent(new Event('inbox-reviewed')); }
 		catch (err) { apiError(err); } finally { busy = false; }
 	}
+	/** @param {ReviewPerson} person */
 	async function togglePersonFavorite(person) {
 		try {
+			/** @type {{favorite?: boolean}} */
 			const result = await requestJson(`/api/media/persons/${encodeURIComponent(person.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ favorite: true }) });
 			people = people.map((item) => item.id === person.id ? { ...item, favorite: result.favorite } : item);
 		} catch (err) { apiError(err); }
 	}
+	/** @param {string[]} sourceIds @param {string | undefined} targetId */
 	async function previewMerge(sourceIds, targetId) {
 		if (!targetId || sourceIds.includes(targetId) || !sourceIds.length) { error = 'Choose a different existing person as the merge target.'; return; }
-		mergePlan = { sourceIds, targetId, loading: true, details: [] }; await tick(); mergeDialog.showModal();
-		try { const details = await Promise.all([targetId, ...sourceIds].map((id) => requestJson(`/api/media/persons/${encodeURIComponent(id)}?limit=1`))); if (mergePlan) mergePlan = { ...mergePlan, loading: false, details }; }
-		catch (err) { if (mergePlan) mergePlan = { ...mergePlan, loading: false, error: err.message }; }
+		mergePlan = { sourceIds, targetId, loading: true, details: [] }; await tick(); /** @type {HTMLDialogElement} */ (mergeDialog).showModal();
+		try { /** @type {PersonDetail[]} */ const details = await Promise.all([targetId, ...sourceIds].map((id) => requestJson(`/api/media/persons/${encodeURIComponent(id)}?limit=1`))); if (mergePlan) mergePlan = { ...mergePlan, loading: false, details }; }
+		catch (err) { if (mergePlan) mergePlan = { ...mergePlan, loading: false, error: /** @type {Error} */ (err).message }; }
 	}
 	async function confirmMerge() {
 		if (!mergePlan?.details?.length) return;
 		busy = true; let completed = 0, failure = '';
+		const plan = mergePlan;
 		try {
-			for (const id of mergePlan.sourceIds) { await requestJson(`/api/media/persons/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mergeInto: mergePlan.targetId }) }); completed++; }
+			for (const id of plan.sourceIds) { await requestJson(`/api/media/persons/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mergeInto: plan.targetId }) }); completed++; }
 			message = `Merged ${completed} people.`;
-		} catch (err) { failure = `${completed} of ${mergePlan.sourceIds.length} completed. ${err.message}`; }
-		finally { mergeDialog.close(); mergePlan = null; busy = false; await refresh(); if (failure) error = failure; window.dispatchEvent(new Event('inbox-reviewed')); }
+		} catch (err) { failure = `${completed} of ${plan.sourceIds.length} completed. ${/** @type {Error} */ (err).message}`; }
+		finally { /** @type {HTMLDialogElement} */ (mergeDialog).close(); mergePlan = null; busy = false; await refresh(); if (failure) error = failure; window.dispatchEvent(new Event('inbox-reviewed')); }
 	}
+	/** @param {string[]} ids */
 	async function deletePeople(ids) {
 		if (!ids.length || !window.confirm(`Delete ${ids.length} selected people? This cannot be undone.`)) return;
 		busy = true; let completed = 0, failure = '';
 		try { for (const id of ids) { await requestJson(`/api/media/persons/${encodeURIComponent(id)}`, { method: 'DELETE' }); completed++; } message = `Deleted ${completed} people.`; }
-		catch (err) { failure = `${completed} of ${ids.length} completed. ${err.message}`; }
+		catch (err) { failure = `${completed} of ${ids.length} completed. ${/** @type {Error} */ (err).message}`; }
 		finally { busy = false; await refresh(); if (failure) error = failure; window.dispatchEvent(new Event('inbox-reviewed')); }
 	}
+	/** @param {DuplicateMatch} match */
 	async function dismissMatch(match) {
 		busy = true;
 		try { await requestJson('/api/media/duplicate-persons/dismiss', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ personAId: match.personA.id, personBId: match.personB.id }) }); await loadMatches(); }
 		catch (err) { apiError(err); } finally { busy = false; }
 	}
+	/** @param {string[]} urls @param {boolean} reviewed */
 	async function reviewInbox(urls, reviewed) {
 		if (!urls.length || busy) return; busy = true;
 		try {
@@ -150,19 +189,23 @@
 			window.dispatchEvent(new Event('inbox-reviewed')); await loadInbox();
 		} catch (err) { apiError(err); } finally { busy = false; }
 	}
+	/** @param {InboxFile} file */
 	function openMedia(file) {
 		openViewer(inbox, inbox.findIndex((item) => item.url === file.url), {
-			favorite: { isFavorite: (url) => favorites.includes(url), onToggleFavorite: toggleFavorite },
+			favorite: { isFavorite: (/** @type {string} */ url) => favorites.includes(url), onToggleFavorite: toggleFavorite },
 			delete: { onDelete: deleteMedia }
 		});
 	}
+	/** @param {string} url */
 	async function toggleFavorite(url) {
 		try {
+			/** @type {{favorited?: boolean}} */
 			const result = await requestJson('/api/media/favorites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
 			favorites = result.favorited ? [...new Set([...favorites, url])] : favorites.filter((item) => item !== url);
 			return true;
 		} catch (err) { apiError(err); return false; }
 	}
+	/** @param {string} url */
 	async function deleteMedia(url) {
 		if (!window.confirm(`Delete "${url.split('/').pop()}"? This removes the file from disk and cannot be undone.`)) return false;
 		try { await requestJson('/api/media/media', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }); notifyMediaChanged(MEDIA_CHANGE_SOURCE); window.dispatchEvent(new Event('inbox-reviewed')); await loadInbox(); return true; }
@@ -171,13 +214,13 @@
 	onMount(() => {
 		try {
 			const savedScope = localStorage.getItem('inboxScope'), savedFilter = localStorage.getItem('inboxFilter');
-			if (['unvaulted', 'vaulted'].includes(savedScope)) inboxScope = savedScope;
-			if (['unreviewed', 'reviewed', 'all'].includes(savedFilter)) inboxFilter = savedFilter;
+			if (savedScope && ['unvaulted', 'vaulted'].includes(savedScope)) inboxScope = savedScope;
+			if (savedFilter && ['unreviewed', 'reviewed', 'all'].includes(savedFilter)) inboxFilter = savedFilter;
 		} catch { /* Storage is optional. */ }
 		const requested = new URLSearchParams(window.location.search).get('queue');
-		if (['unknown', 'matches', 'inbox'].includes(requested)) queue = requested;
+		if (requested && ['unknown', 'matches', 'inbox'].includes(requested)) queue = requested;
 		const locked = () => { if (inboxScope === 'vaulted') { requestId++; inbox = []; inboxTotal = 0; loading = false; error = 'Vault locked. Unlock it from Vault, then return to Inbox.'; } };
-		const mediaChanged = (event) => { if (!isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void refresh(); };
+		const mediaChanged = (/** @type {Event} */ event) => { if (!isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void refresh(); };
 		window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', mediaChanged); void initialize();
 		return () => { requestId++; window.removeEventListener('rollcall-vault-locked', locked); window.removeEventListener('rollcall-media-changed', mediaChanged); };
 	});
@@ -222,12 +265,12 @@
 		{:else}
 			<section class="toolbar"><h2>New media inbox</h2><select aria-label="Inbox media scope" value={inboxScope} onchange={(event) => { inboxScope = event.currentTarget.value; void loadInbox(); }}><option value="unvaulted">Library</option><option value="vaulted">Vault</option></select><select aria-label="Inbox review status" value={inboxFilter} onchange={(event) => { inboxFilter = event.currentTarget.value; void loadInbox(); }}><option value="unreviewed">Unreviewed</option><option value="reviewed">Reviewed</option><option value="all">All arrivals</option></select><button disabled={loading || busy} onclick={() => loadInbox()}>Refresh</button><button disabled={busy || !inbox.some((file) => !file.inboxReviewedAt)} onclick={() => reviewInbox(inbox.filter((file) => !file.inboxReviewedAt).map((file) => file.url), true)}>Mark displayed items reviewed</button></section>
 			<p>Newest arrivals first. Opening media does not mark it reviewed.</p><p role="status">{inboxTotal ? `${inboxTotal} ${inboxFilter === 'unreviewed' ? 'unreviewed ' : ''}arrival${inboxTotal === 1 ? '' : 's'}` : loading ? '' : `No ${inboxFilter === 'unreviewed' ? 'unreviewed ' : ''}arrivals in this scope.`}</p>
-			<section class="media-grid" aria-label="New media">{#each inbox as file (file.url)}<article class="media-card"><button class="media-thumb" disabled={file.vaultLocked} onclick={() => openMedia(file)} aria-label={`Open ${file.url.split('/').pop()}`}>{#if file.vaultLocked}Vault locked{:else if file.type === 'video'}<video src={file.url} preload="metadata" muted playsinline></video>{:else}<img src={file.url.replace(/^\/media-files\//, '/api/media/thumb/')} alt="" loading="lazy" />{/if}</button><p>{file.provenance?.arrivalBasis === 'discovered' ? 'Discovered' : 'Arrived'} {new Date(file.provenance?.arrivedAt * 1000).toLocaleDateString()}</p><button disabled={busy} onclick={() => reviewInbox([file.url], !file.inboxReviewedAt)}>{file.inboxReviewedAt ? 'Mark unreviewed' : 'Mark reviewed'}</button></article>{/each}</section>
+			<section class="media-grid" aria-label="New media">{#each inbox as file (file.url)}<article class="media-card"><button class="media-thumb" disabled={file.vaultLocked} onclick={() => openMedia(file)} aria-label={`Open ${file.url.split('/').pop()}`}>{#if file.vaultLocked}Vault locked{:else if file.type === 'video'}<video src={file.url} preload="metadata" muted playsinline></video>{:else}<img src={file.url.replace(/^\/media-files\//, '/api/media/thumb/')} alt="" loading="lazy" />{/if}</button><p>{file.provenance?.arrivalBasis === 'discovered' ? 'Discovered' : 'Arrived'} {new Date(/** @type {number} */ (file.provenance?.arrivedAt) * 1000).toLocaleDateString()}</p><button disabled={busy} onclick={() => reviewInbox([file.url], !file.inboxReviewedAt)}>{file.inboxReviewedAt ? 'Mark unreviewed' : 'Mark reviewed'}</button></article>{/each}</section>
 			{#if inbox.length < inboxTotal}<button class="load-more" disabled={loading || busy} onclick={() => loadInbox(false)}>Load more arrivals</button>{/if}
 		{/if}
 		{#if loading}<p role="status">Loading…</p>{/if}
 		<datalist id="review-person-options">{#each nameChoices as person (person.id)}<option value={person.label}></option>{/each}</datalist>
-		<dialog class="merge-preview" bind:this={mergeDialog} oncancel={(event) => { if (busy) event.preventDefault(); }} onclose={() => (mergePlan = null)}><h2>Preview person merge</h2>{#if mergePlan?.loading}<p>Loading faces and merge impact…</p>{:else if mergePlan?.error}<p role="alert">{mergePlan.error}</p>{:else if mergePlan?.details?.length}<p>Source people will be removed. The target keeps its name and identity, receives their faces and combines media links without deleting files. This cannot be undone.</p><div class="merge-preview-people">{#each mergePlan.details as person, index (person.id)}<section><h3>{index === 0 ? 'Keep' : 'Merge'}: {person.name || person.id}</h3><p>{person.faces?.length || 0} faces · {person.total || 0} media items</p><div class="merge-preview-faces">{#each (person.faces || []).slice(0, 12) as face}{#if face.cropUrl}<img src={face.cropUrl} alt="" />{/if}{/each}</div></section>{/each}</div>{/if}<div class="merge-preview-actions"><button disabled={busy} onclick={() => mergeDialog.close()}>Cancel</button><button disabled={busy || !mergePlan?.details?.length} onclick={confirmMerge}>Confirm merge</button></div></dialog>
+		<dialog class="merge-preview" bind:this={mergeDialog} oncancel={(event) => { if (busy) event.preventDefault(); }} onclose={() => (mergePlan = null)}><h2>Preview person merge</h2>{#if mergePlan?.loading}<p>Loading faces and merge impact…</p>{:else if mergePlan?.error}<p role="alert">{mergePlan.error}</p>{:else if mergePlan?.details?.length}<p>Source people will be removed. The target keeps its name and identity, receives their faces and combines media links without deleting files. This cannot be undone.</p><div class="merge-preview-people">{#each mergePlan.details as person, index (person.id)}<section><h3>{index === 0 ? 'Keep' : 'Merge'}: {person.name || person.id}</h3><p>{person.faces?.length || 0} faces · {person.total || 0} media items</p><div class="merge-preview-faces">{#each (person.faces || []).slice(0, 12) as face}{#if face.cropUrl}<img src={face.cropUrl} alt="" />{/if}{/each}</div></section>{/each}</div>{/if}<div class="merge-preview-actions"><button disabled={busy} onclick={() => /** @type {HTMLDialogElement} */ (mergeDialog).close()}>Cancel</button><button disabled={busy || !mergePlan?.details?.length} onclick={confirmMerge}>Confirm merge</button></div></dialog>
 	{/if}
 </main>
 <style>

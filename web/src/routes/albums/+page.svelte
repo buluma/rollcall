@@ -1,15 +1,41 @@
 <script>
-	// @ts-nocheck
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import {
 		ApiError,
+		fetchMediaList,
 		getAuthStatus,
 		getStoredToken,
 		passwordLogin,
 		requestJson,
 		setStoredToken
 	} from '#lib/rollcall-api.js';
+
+	/**
+	 * @typedef {object} AlbumFilters
+	 * @property {string | null} [search]
+	 * @property {string | null} [tag]
+	 * @property {string | null} [type]
+	 * @property {string | null} [coverage]
+	 * @property {string | null} [date]
+	 * @property {string | null} [vault]
+	 * @property {string | null} [sort]
+	 */
+	/** @typedef {{id: string, name: string, filters?: AlbumFilters}} SmartAlbum */
+	/** @typedef {{x: number, y: number, w: number, h: number}} CoverFace */
+	/** @typedef {{width: number, height: number}} CoverSize */
+	/**
+	 * @typedef {object} TagAlbum
+	 * @property {string} tag
+	 * @property {number} [count]
+	 * @property {boolean} [generic]
+	 * @property {number} [recentOrder]
+	 * @property {string} coverUrl
+	 * @property {number | null} [coverFrame]
+	 * @property {CoverFace[]} [coverFaces]
+	 * @property {CoverSize | null} [coverSize]
+	 */
+	/** @typedef {{collections?: SmartAlbum[], counts?: Record<string, number>, recentOrders?: Record<string, number>}} CollectionsResponse */
 
 	const PAGE_SIZE = 10;
 	const DATE_OPTIONS = [
@@ -29,6 +55,7 @@
 		sort: 'date-desc'
 	};
 
+	/** @type {{loading: boolean, configured: boolean, authenticated: boolean, via: 'token' | 'session' | null, required?: boolean}} */
 	let auth = $state({ loading: true, configured: false, authenticated: false, via: null });
 	let authRequired = $state(false);
 	let authPassword = $state('');
@@ -38,9 +65,13 @@
 	let loading = $state(false);
 	let searchTerm = $state('');
 	let sortBy = $state('count');
+	/** @type {SmartAlbum[]} */
 	let collections = $state([]);
+	/** @type {Record<string, number>} */
 	let collectionCounts = $state({});
+	/** @type {Record<string, number>} */
 	let recentOrders = $state({});
+	/** @type {TagAlbum[]} */
 	let tags = $state([]);
 	let collectionError = $state('');
 	let tagError = $state('');
@@ -51,16 +82,20 @@
 	let formOpen = $state(false);
 	let editingAlbumId = $state('');
 	let formName = $state('');
+	/** @type {AlbumFilters} */
 	let formFilters = $state({ ...DEFAULT_FILTERS });
 	let formError = $state('');
 	let formSaving = $state(false);
 	let toastMessage = $state('');
 	let toastIsError = $state(false);
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let toastTimer;
 	let collectionRequestId = 0;
 
+	/** @type {HTMLDialogElement | undefined} */
 	let coverDialog;
 	let coverTag = $state('');
+	/** @type {import('#lib/rollcall-api.js').MediaFile[]} */
 	let coverFiles = $state([]);
 	let coverOffset = $state(0);
 	let coverTotal = $state(0);
@@ -101,6 +136,7 @@
 	let searching = $derived(Boolean(searchTerm.trim()));
 	let visibleHashtagCount = $derived(`${filteredTags.length} hashtag album${filteredTags.length === 1 ? '' : 's'}`);
 
+	/** @param {AlbumFilters} [filters] */
 	function albumCriteria(filters = {}) {
 		const parts = [];
 		if (filters.vault === 'vaulted') parts.push('Vault');
@@ -110,30 +146,34 @@
 		if (filters.type) parts.push(filters.type === 'image' ? 'Photos' : 'Videos');
 		if (filters.coverage) parts.push(filters.coverage.replaceAll('-', ' '));
 		if (filters.date) {
-			parts.push({ today: 'Today', week: 'Last 7 days', month: 'Last 30 days', older: 'Older' }[filters.date]);
+			parts.push(/** @type {Record<string, string>} */ ({ today: 'Today', week: 'Last 7 days', month: 'Last 30 days', older: 'Older' })[filters.date]);
 		}
 		return parts.join(' · ') || 'All visible media';
 	}
 
+	/** @param {string} fileUrl */
 	function gridThumbUrl(fileUrl) {
 		return fileUrl.replace(/^\/media-files\//, '/api/media/thumb/');
 	}
 
+	/** @param {TagAlbum} item */
 	function coverImageUrl(item) {
 		const base = `${gridThumbUrl(item.coverUrl)}?full=1`;
 		return item.coverFrame == null ? base : `${base}&frame=${encodeURIComponent(item.coverFrame)}`;
 	}
 
+	/** @param {Event & {currentTarget: EventTarget & Element}} event @param {TagAlbum} item */
 	function fallbackVideoCover(event, item) {
 		if (item.coverFrame == null) return;
-		const image = event.currentTarget;
+		const image = /** @type {HTMLImageElement} */ (event.currentTarget);
 		image.style.objectFit = 'contain';
 		image.style.objectPosition = 'center';
 		image.src = `${gridThumbUrl(item.coverUrl)}?full=1`;
-		const backdrop = image.parentElement?.querySelector('.album-cover-backdrop');
+		const backdrop = /** @type {HTMLImageElement | null | undefined} */ (image.parentElement?.querySelector('.album-cover-backdrop'));
 		if (backdrop) backdrop.src = image.src;
 	}
 
+	/** @param {CoverFace[]} faces @param {CoverSize | null | undefined} size */
 	function albumCoverPosition(faces, size) {
 		if (
 			!size ||
@@ -156,7 +196,7 @@
 		const marginTop = (bottom - top) * 0.35;
 		const marginBottom = (bottom - top) * 0.15;
 		if (right - left + 2 * marginX > cropWidth || bottom - top + marginTop + marginBottom > cropHeight) return null;
-		const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+		const clamp = (/** @type {number} */ value, /** @type {number} */ min, /** @type {number} */ max) => Math.max(min, Math.min(max, value));
 		const cropX = clamp((left + right - cropWidth) / 2, 0, width - cropWidth);
 		const cropY = clamp((top + bottom - cropHeight) / 2 - marginTop / 2, 0, height - cropHeight);
 		if (
@@ -168,6 +208,7 @@
 		return `${width === cropWidth ? 50 : (cropX / (width - cropWidth)) * 100}% ${height === cropHeight ? 50 : (cropY / (height - cropHeight)) * 100}%`;
 	}
 
+	/** @param {string} message */
 	function notify(message, isError = false) {
 		clearTimeout(toastTimer);
 		toastMessage = message;
@@ -175,6 +216,7 @@
 		toastTimer = setTimeout(() => (toastMessage = ''), 3600);
 	}
 
+	/** @param {unknown} error */
 	function handleAuthError(error) {
 		if (error instanceof ApiError && error.status === 401) {
 			authRequired = true;
@@ -191,15 +233,15 @@
 		tagError = '';
 		const dateOffset = new Date().getTimezoneOffset();
 		const [collectionResult, tagResult] = await Promise.allSettled([
-			requestJson(`/api/media/collections?withCounts=1&dateOffset=${dateOffset}`),
-			requestJson('/api/media/tags')
+			/** @type {Promise<CollectionsResponse | null>} */ (requestJson(`/api/media/collections?withCounts=1&dateOffset=${dateOffset}`)),
+			/** @type {Promise<{tags?: TagAlbum[]} | null>} */ (requestJson('/api/media/tags'))
 		]);
 		if (requestId !== collectionRequestId) return;
 		const failed = [collectionResult, tagResult].find(
 			(result) => result.status === 'rejected' && result.reason instanceof ApiError && result.reason.status === 401
 		);
 		if (failed) {
-			handleAuthError(failed.reason);
+			handleAuthError(/** @type {PromiseRejectedResult} */ (failed).reason);
 			loading = false;
 			return;
 		}
@@ -232,10 +274,11 @@
 		} catch (error) {
 			auth = { loading: false, configured: false, authenticated: false, via: null };
 			authRequired = true;
-			authError = error?.message || 'Could not connect to Rollcall.';
+			authError = /** @type {{message?: string} | null | undefined} */ (error)?.message || 'Could not connect to Rollcall.';
 		}
 	}
 
+	/** @param {SubmitEvent} event */
 	async function submitLogin(event) {
 		event.preventDefault();
 		authSubmitting = true;
@@ -253,7 +296,7 @@
 			authToken = '';
 			await loadAlbums();
 		} catch (error) {
-			authError = error?.message || 'Sign-in failed.';
+			authError = /** @type {{message?: string} | null | undefined} */ (error)?.message || 'Sign-in failed.';
 		} finally {
 			authSubmitting = false;
 		}
@@ -274,6 +317,7 @@
 		formOpen = true;
 	}
 
+	/** @param {SmartAlbum} collection */
 	function editAlbum(collection) {
 		editingAlbumId = collection.id;
 		formName = collection.name || '';
@@ -287,6 +331,7 @@
 		formError = '';
 	}
 
+	/** @param {SubmitEvent} event */
 	async function saveAlbum(event) {
 		event.preventDefault();
 		const name = formName.trim();
@@ -294,7 +339,7 @@
 		const filters = { ...formFilters };
 		const tag = filters.tag?.trim();
 		filters.tag = tag ? (tag.startsWith('#') ? tag : `#${tag}`) : null;
-		for (const key of Object.keys(filters)) if (filters[key] === '') filters[key] = null;
+		for (const key of /** @type {(keyof AlbumFilters)[]} */ (Object.keys(filters))) if (filters[key] === '') filters[key] = null;
 		const id = editingAlbumId;
 		formSaving = true;
 		formError = '';
@@ -307,12 +352,13 @@
 			closeAlbumForm();
 			await loadAlbums();
 		} catch (error) {
-			if (!handleAuthError(error)) formError = `Could not save album: ${error.message}`;
+			if (!handleAuthError(error)) formError = `Could not save album: ${/** @type {Error} */ (error).message}`;
 		} finally {
 			formSaving = false;
 		}
 	}
 
+	/** @param {SmartAlbum} collection */
 	async function deleteAlbum(collection) {
 		if (!window.confirm(`Delete smart album “${collection.name}”?`)) return;
 		try {
@@ -320,10 +366,11 @@
 			if (editingAlbumId === collection.id) closeAlbumForm();
 			await loadAlbums();
 		} catch (error) {
-			if (!handleAuthError(error)) notify(`Could not delete album: ${error.message}`, true);
+			if (!handleAuthError(error)) notify(`Could not delete album: ${/** @type {Error} */ (error).message}`, true);
 		}
 	}
 
+	/** @param {SmartAlbum} collection */
 	async function openCollection(collection) {
 		const id = encodeURIComponent(collection.id);
 		if (collection.filters?.vault === 'vaulted') {
@@ -333,10 +380,12 @@
 		await goto(`/library?collection=${id}`);
 	}
 
+	/** @param {string} tag */
 	async function openTag(tag) {
 		await goto(`/library?tag=${encodeURIComponent(tag)}`);
 	}
 
+	/** @param {string} tag */
 	function openCoverPicker(tag) {
 		coverTag = tag;
 		coverFiles = [];
@@ -352,8 +401,8 @@
 		coverLoading = true;
 		coverStatus = coverFiles.length ? '' : 'Loading…';
 		try {
-			const data = await requestJson(
-				`/api/media/media-list?vault=unvaulted&tag=${encodeURIComponent(coverTag)}&limit=100&offset=${coverOffset}`
+			const data = await fetchMediaList(
+				`vault=unvaulted&tag=${encodeURIComponent(coverTag)}&limit=100&offset=${coverOffset}`
 			);
 			if (requestId !== coverRequestId) return;
 			coverFiles = [...coverFiles, ...(data.files || [])];
@@ -362,13 +411,14 @@
 			coverStatus = '';
 		} catch (error) {
 			if (requestId === coverRequestId && !handleAuthError(error)) {
-				coverStatus = `Could not load media: ${error.message}`;
+				coverStatus = `Could not load media: ${/** @type {Error} */ (error).message}`;
 			}
 		} finally {
 			if (requestId === coverRequestId) coverLoading = false;
 		}
 	}
 
+	/** @param {string | null} url `null` restores the automatic cover. */
 	async function saveCover(url) {
 		coverSaving = true;
 		coverStatus = 'Saving…';
@@ -382,7 +432,7 @@
 			coverDialog?.close();
 			await loadAlbums();
 		} catch (error) {
-			if (!handleAuthError(error)) coverStatus = `Could not save cover: ${error.message}`;
+			if (!handleAuthError(error)) coverStatus = `Could not save cover: ${/** @type {Error} */ (error).message}`;
 		} finally {
 			coverSaving = false;
 		}
@@ -392,6 +442,7 @@
 		coverRequestId++;
 	}
 
+	/** @param {{url: string}} file */
 	function mediaFileName(file) {
 		const name = file.url.split('/').pop() || file.url;
 		try {

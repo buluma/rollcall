@@ -1,10 +1,11 @@
 <script>
-	// @ts-nocheck
 	import { afterNavigate, goto } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import {
 		ApiError,
+		deleteMediaBatch,
+		fetchMediaList,
 		getAuthStatus,
 		getStoredToken,
 		isOwnMediaChange,
@@ -14,6 +15,31 @@
 		requestJson,
 		setStoredToken
 	} from '#lib/rollcall-api.js';
+
+	/** @typedef {import('#lib/rollcall-api.js').MediaFile & {vaultLocked?: boolean}} LibraryFile */
+	/** @typedef {'compact' | 'standard' | 'comfortable'} Density */
+	/**
+	 * @typedef {object} LibraryFilters
+	 * @property {string} search
+	 * @property {string | null} tag
+	 * @property {string | null} coverage
+	 * @property {string | null} type
+	 * @property {string} date
+	 * @property {string} view
+	 * @property {string} sort
+	 * @property {string} density
+	 * @property {string} vault
+	 * @property {boolean} smart
+	 */
+	/** @typedef {{tag: string, count?: number}} MediaTag */
+	/** @typedef {{id: string, name?: string, filters?: Record<string, unknown>}} SavedCollection */
+	/** @typedef {{id: string, name?: string, fileCount?: number}} VaultPerson */
+	/** @typedef {{id: string, originalName?: string, storageName?: string, size: number, deletedAt?: number}} TrashItem */
+	/** @typedef {{type: 'header', key: string, label: string, month: string}} HeaderRow */
+	/** @typedef {{type: 'cards', key: string, files: LibraryFile[]}} CardsRow */
+	/** @typedef {HeaderRow | CardsRow} VirtualRow */
+	/** @typedef {{y: number, height: number, gridTop: number}} Viewport */
+	/** @typedef {Record<string, number>} RowMeasurements */
 
 	let { scope = 'library' } = $props();
 	let isVault = $derived(scope === 'vault');
@@ -40,12 +66,14 @@
 		{ value: 'no-faces', label: 'No faces' },
 		{ value: 'unscanned', label: 'Unscanned' }
 	];
+	/** @type {Record<Density, {minWidth: number, gap: number, rowHeight: number}>} */
 	const DENSITY = {
 		compact: { minWidth: 150, gap: 10, rowHeight: 310 },
 		standard: { minWidth: 200, gap: 14, rowHeight: 405 },
 		comfortable: { minWidth: 260, gap: 18, rowHeight: 510 }
 	};
 
+	/** @type {{loading: boolean, configured: boolean, authenticated: boolean, required?: boolean, via: 'token' | 'session' | null}} */
 	let auth = $state({ loading: true, configured: false, authenticated: false, via: null });
 	let authRequired = $state(false);
 	let authPassword = $state('');
@@ -55,8 +83,10 @@
 	let pageError = $state('');
 	let toastMessage = $state('');
 	let toastIsError = $state(false);
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let toastTimer;
 
+	/** @type {LibraryFilters} */
 	let filters = $state({
 		search: '',
 		tag: null,
@@ -69,18 +99,26 @@
 		vault: 'unvaulted',
 		smart: false
 	});
+	/** @type {LibraryFile[]} */
 	let mediaFiles = $state([]);
 	let mediaOffset = $state(0);
 	let mediaTotal = $state(0);
+	/** @type {Partial<import('#lib/rollcall-api.js').MediaListPage['typeCounts']>} */
 	let typeCounts = $state({});
+	/** @type {MediaTag[]} */
 	let mediaTags = $state([]);
 	let tagsExpanded = $state(false);
+	/** @type {string[]} */
 	let favoriteUrls = $state([]);
+	/** @type {Record<string, string>} */
 	let personIdsByName = $state({});
+	/** @type {Promise<Record<string, string>> | undefined} */
 	let personNamesPromise;
+	/** @type {SavedCollection[]} */
 	let savedCollections = $state([]);
 	let selectedCollectionId = $state('');
 	let requestedCollectionId = '';
+	/** @type {string[]} */
 	let selectedUrls = $state([]);
 	let selectMode = $state(false);
 	let filtersPanelOpen = $state(false);
@@ -89,6 +127,7 @@
 	let loading = $state(false);
 	let loadingMore = $state(false);
 	let mediaRequestId = 0;
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let searchTimer;
 
 	let vaultConfigured = $state(false);
@@ -97,10 +136,12 @@
 	let vaultPassword = $state('');
 	let vaultError = $state('');
 	let vaultSubmitting = $state(false);
+	/** @type {VaultPerson[]} */
 	let vaultPeople = $state([]);
 	let vaultPeopleError = $state('');
 	let vaultMoving = $state(false);
 	let trashOpen = $state(false);
+	/** @type {TrashItem[]} */
 	let trashItems = $state([]);
 	let trashStatus = $state('');
 	let restoringId = $state('');
@@ -108,6 +149,7 @@
 	let coverageSummary = $state('');
 	// Smart search (CLIP): how much of the library has been embedded so far,
 	// and the last reason it could not run.
+	/** @type {import('#lib/rollcall-api.js').MediaListPage['smart'] | null} */
 	let smartCoverage = $state(null);
 	let smartError = $state('');
 	let smartActive = $derived(filters.smart && Boolean(filters.search.trim()));
@@ -119,12 +161,15 @@
 		return '';
 	});
 
+	/** @type {HTMLElement | null | undefined} */
 	let gridElement;
+	/** @type {Viewport} */
 	let scrollState = $state({ y: 0, height: 900, gridTop: 0 });
 	let columns = $state(3);
+	/** @type {RowMeasurements} */
 	let rowMeasurements = $state({});
 	let scrollRaf = 0;
-	let gridGap = $derived(DENSITY[filters.density]?.gap || DENSITY.standard.gap);
+	let gridGap = $derived(DENSITY[/** @type {Density} */ (filters.density)]?.gap || DENSITY.standard.gap);
 	let hasMore = $derived(mediaOffset < mediaTotal);
 	let selectedFiles = $derived(mediaFiles.filter((file) => selectedUrls.includes(file.url)));
 	let selectedHasLibraryFiles = $derived(selectedFiles.some((file) => !file.vaultId));
@@ -147,13 +192,19 @@
 		return first;
 	});
 	let typeSummary = $derived.by(() => {
-		const images = Number.isFinite(typeCounts.image) ? typeCounts.image : 0;
-		const videos = Number.isFinite(typeCounts.video) ? typeCounts.video : 0;
+		const images = Number.isFinite(typeCounts.image) ? /** @type {number} */ (typeCounts.image) : 0;
+		const videos = Number.isFinite(typeCounts.video) ? /** @type {number} */ (typeCounts.video) : 0;
 		return `This view: ${images} ${images === 1 ? 'photo' : 'photos'} · ${videos} ${videos === 1 ? 'video' : 'videos'}`;
 	});
 
+	/**
+	 * @param {LibraryFile[]} files @param {string} view @param {string} sort @param {number} columnCount
+	 * @returns {VirtualRow[]}
+	 */
 	function buildVirtualRows(files, view, sort, columnCount) {
+		/** @type {VirtualRow[]} */
 		const rows = [];
+		/** @type {LibraryFile[]} */
 		let currentFiles = [];
 		let lastDay = null;
 		const flush = () => {
@@ -166,14 +217,16 @@
 			const date = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : null;
 			const day = date ? `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}` : null;
 			if (view === 'date' && sort !== 'name' && day !== null && day !== lastDay) {
+				// day is only non-null when date is.
+				const headerDate = /** @type {Date} */ (date);
 				flush();
 				rows.push({
 					type: 'header',
 					key: `date:${day}`,
-					label: date.toLocaleDateString(undefined, {
+					label: headerDate.toLocaleDateString(undefined, {
 						weekday: 'long', month: 'short', day: 'numeric', year: 'numeric'
 					}),
-					month: date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+					month: headerDate.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
 				});
 			}
 			lastDay = day;
@@ -184,17 +237,26 @@
 		return rows;
 	}
 
+	/** @param {VirtualRow} row @param {RowMeasurements} measured @param {string} density */
 	function rowEstimate(row, measured, density) {
 		if (measured[row.key]) return measured[row.key];
-		return row.type === 'header' ? 50 : (DENSITY[density]?.rowHeight || DENSITY.standard.rowHeight);
+		return row.type === 'header' ? 50 : (DENSITY[/** @type {Density} */ (density)]?.rowHeight || DENSITY.standard.rowHeight);
 	}
 
+	/**
+	 * @param {VirtualRow[]} rows @param {number} from @param {number} to
+	 * @param {RowMeasurements} measured @param {string} density @param {number} gap
+	 */
 	function extent(rows, from, to, measured, density, gap) {
 		let height = 0;
 		for (let index = from; index < to; index++) height += rowEstimate(rows[index], measured, density) + gap;
 		return height;
 	}
 
+	/**
+	 * @param {VirtualRow[]} rows @param {RowMeasurements} measured @param {Viewport} viewport
+	 * @param {string} density @param {number} gap
+	 */
 	function findVisibleWindow(rows, measured, viewport, density, gap) {
 		if (!rows.length) return { start: 0, end: -1, top: 0, bottom: 0, month: '' };
 		const visibleTop = Math.max(0, viewport.y - viewport.gridTop);
@@ -305,7 +367,7 @@
 	function syncViewport() {
 		if (typeof window === 'undefined') return;
 		const width = gridElement?.clientWidth || document.querySelector('.main-content')?.clientWidth || window.innerWidth;
-		const size = DENSITY[filters.density] || DENSITY.standard;
+		const size = DENSITY[/** @type {Density} */ (filters.density)] || DENSITY.standard;
 		const nextColumns = Math.max(1, Math.floor((width + size.gap) / (size.minWidth + size.gap)));
 		if (nextColumns !== columns) {
 			columns = nextColumns;
@@ -322,6 +384,7 @@
 		requestAnimationFrame(syncViewport);
 	}
 
+	/** @param {HTMLElement} node */
 	function observeGrid(node) {
 		gridElement = node;
 		const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncViewport);
@@ -335,6 +398,7 @@
 		};
 	}
 
+	/** @param {HTMLElement} node @param {string} key */
 	function measureRow(node, key) {
 		if (typeof ResizeObserver === 'undefined') return;
 		let rowKey = key;
@@ -347,6 +411,7 @@
 		observer.observe(node);
 		measure();
 		return {
+			/** @param {string} nextKey */
 			update(nextKey) {
 				rowKey = nextKey;
 				measure();
@@ -357,6 +422,7 @@
 		};
 	}
 
+	/** @param {HTMLVideoElement} video */
 	function previewVideo(video) {
 		let hoverToken = 0;
 		const onEnter = () => {
@@ -383,6 +449,7 @@
 		};
 	}
 
+	/** @param {HTMLElement} node */
 	function observeLoadMore(node) {
 		if (typeof IntersectionObserver === 'undefined') return;
 		const observer = new IntersectionObserver(([entry]) => {
@@ -394,6 +461,7 @@
 		return { destroy: () => observer.disconnect() };
 	}
 
+	/** @param {number} bytes */
 	function formatBytes(bytes) {
 		if (!Number.isFinite(bytes) || bytes < 0) return '?';
 		const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -402,15 +470,23 @@
 		return `${bytes.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
 	}
 
+	/** @param {unknown} error */
 	function handleApiError(error) {
 		if (error instanceof ApiError && error.status === 401) {
 			authRequired = true;
 			pageError = '';
 			return;
 		}
-		pageError = error?.message || 'Rollcall could not complete the request.';
+		pageError = errorText(error) || 'Rollcall could not complete the request.';
 	}
 
+	// Reads `.message` from whatever was thrown, as `error?.message` did untyped.
+	/** @param {unknown} error */
+	function errorText(error) {
+		return /** @type {{message?: string} | null | undefined} */ (error)?.message;
+	}
+
+	/** @param {string} message */
 	function notify(message, isError = false) {
 		clearTimeout(toastTimer);
 		toastMessage = message;
@@ -418,12 +494,14 @@
 		toastTimer = setTimeout(() => (toastMessage = ''), 3600);
 	}
 
+	/** @param {unknown} value */
 	function formatDate(value) {
 		const timestamp = Number(value);
 		if (!Number.isFinite(timestamp) || timestamp <= 0) return 'Undated';
 		return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(timestamp * 1000));
 	}
 
+	/** @param {unknown} value */
 	function formatCount(value) {
 		if (typeof value !== 'number' || !Number.isFinite(value)) return null;
 		if (value < 1000) return String(value);
@@ -431,6 +509,7 @@
 		return `${(value / 1_000_000).toFixed(value < 10_000_000 ? 1 : 0)}M`;
 	}
 
+	/** @param {string} url */
 	function filename(url) {
 		try {
 			return decodeURIComponent(url.split('/').pop() || url);
@@ -439,6 +518,7 @@
 		}
 	}
 
+	/** @param {string} url */
 	function thumbnailUrl(url) {
 		return url.replace(/^\/media-files\//, '/api/media/thumb/');
 	}
@@ -451,6 +531,7 @@
 		return description.replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s+/g, ' ').trim();
 	}
 
+	/** @param {string} handle */
 	function authorHref(handle) {
 		const personId = personIdsByName[handle.toLowerCase()];
 		return personId
@@ -464,6 +545,7 @@
 
 	async function loadMediaTags() {
 		try {
+			/** @type {{tags?: MediaTag[]}} */
 			const result = await requestJson('/api/media/tags');
 			mediaTags = result.tags || [];
 		} catch (error) {
@@ -475,7 +557,8 @@
 	function loadPersonNames() {
 		if (!personNamesPromise) {
 			personNamesPromise = requestJson('/api/media/persons-names')
-				.then((result) => {
+				.then((/** @type {{persons?: {id?: string, name?: string}[]}} */ result) => {
+					/** @type {Record<string, string>} */
 					const next = {};
 					for (const person of result.persons || []) {
 						if (person.name && person.id) next[person.name.toLowerCase()] = person.id;
@@ -494,6 +577,7 @@
 	// Throws when the status is unknown: loadMedia reports that as a load error,
 	// since a failed check says nothing about whether the Vault is locked.
 	async function refreshVaultStatus() {
+		/** @type {{configured?: boolean, unlocked?: boolean}} */
 		const status = await requestJson('/api/vault/status');
 		vaultConfigured = Boolean(status.configured);
 		vaultUnlocked = Boolean(status.unlocked);
@@ -526,13 +610,14 @@
 				if (reset) {
 					vaultPeopleError = '';
 					try {
+						/** @type {{persons?: VaultPerson[]}} */
 						const result = await requestJson('/api/media/vault/persons');
 						if (requestId !== mediaRequestId) return;
 						vaultPeople = result.persons || [];
 					} catch (error) {
 						if (requestId !== mediaRequestId) return;
 						vaultPeople = [];
-						vaultPeopleError = error.message;
+						vaultPeopleError = /** @type {Error} */ (error).message;
 					}
 				}
 			} else {
@@ -552,7 +637,7 @@
 				params.set('date', filters.date);
 				if (filters.date === 'today') params.set('dateOffset', String(new Date().getTimezoneOffset()));
 			}
-			const result = await requestJson(`/api/media/media-list?${params}`);
+			const result = await fetchMediaList(params);
 			if (requestId !== mediaRequestId) return;
 			const pageFiles = result.files || [];
 			mediaFiles = reset ? pageFiles : [...mediaFiles, ...pageFiles];
@@ -592,6 +677,7 @@
 
 	async function loadFavorites() {
 		try {
+			/** @type {{favorites?: string[]}} */
 			const result = await requestJson('/api/media/favorites');
 			favoriteUrls = result.favorites || [];
 		} catch (error) {
@@ -602,6 +688,7 @@
 
 	async function loadSavedCollections() {
 		try {
+			/** @type {{collections?: SavedCollection[]}} */
 			const result = await requestJson('/api/media/collections');
 			savedCollections = result.collections || [];
 		} catch (error) {
@@ -613,8 +700,8 @@
 	async function loadCoverageSummary() {
 		try {
 			const [coverage, totals] = await Promise.all([
-				requestJson('/api/media/face-coverage'),
-				requestJson('/api/media/media-list?limit=1&offset=0')
+				/** @type {Promise<{indexed?: string[], detected?: string[]}>} */ (requestJson('/api/media/face-coverage')),
+				fetchMediaList(new URLSearchParams({ limit: '1', offset: '0' }))
 			]);
 			const indexed = (coverage.indexed || []).length;
 			const detected = (coverage.detected || []).length;
@@ -643,6 +730,7 @@
 		await loadMedia(true);
 	}
 
+	/** @param {number} restoreScrollY */
 	async function initialize(restoreScrollY, collectionId = '') {
 		const token = getStoredToken();
 		if (token) setStoredToken(token);
@@ -658,10 +746,11 @@
 		} catch (error) {
 			auth = { loading: false, configured: false, authenticated: false, via: null };
 			authRequired = true;
-			authError = error?.message || 'Could not connect to Rollcall.';
+			authError = errorText(error) || 'Could not connect to Rollcall.';
 		}
 	}
 
+	/** @param {SubmitEvent} event */
 	async function submitLogin(event) {
 		event.preventDefault();
 		authSubmitting = true;
@@ -680,12 +769,13 @@
 			authToken = '';
 			await loadInitialData(requestedCollectionId);
 		} catch (error) {
-			authError = error?.message || 'Sign-in failed.';
+			authError = errorText(error) || 'Sign-in failed.';
 		} finally {
 			authSubmitting = false;
 		}
 	}
 
+	/** @param {Event & {currentTarget: HTMLInputElement}} event */
 	function scheduleSearch(event) {
 		filters.search = event.currentTarget.value;
 		saveBrowseState();
@@ -703,14 +793,16 @@
 		document.getElementById('photo-search')?.focus();
 	}
 
+	/** @param {'tag' | 'coverage' | 'type' | 'date'} key @param {string} value */
 	function changeFilter(key, value) {
-		filters[key] = value || null;
+		/** @type {Record<string, unknown>} */ (filters)[key] = value || null;
 		if (key === 'date') filters.date = value;
 		selectedCollectionId = '';
 		saveBrowseState();
 		void loadMedia(true);
 	}
 
+	/** @param {'view' | 'sort' | 'density'} key @param {string} value */
 	function changeDisplay(key, value) {
 		filters[key] = value;
 		selectedCollectionId = '';
@@ -720,6 +812,7 @@
 		if (key === 'sort') void loadMedia(true);
 	}
 
+	/** @param {string | null} tag */
 	function setTagFilter(tag) {
 		filters.tag = filters.tag === tag ? null : tag;
 		selectedCollectionId = '';
@@ -752,6 +845,7 @@
 		const name = window.prompt('Name this collection');
 		if (name === null) return;
 		try {
+			/** @type {{collection: SavedCollection}} */
 			const result = await requestJson('/api/media/collections', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
@@ -781,7 +875,8 @@
 	function applyCollection(refresh = true) {
 		const collection = savedCollections.find((item) => item.id === selectedCollectionId);
 		if (!collection) return false;
-		const saved = collection.filters || {};
+		// Saved filters are validated field by field below.
+		const saved = /** @type {Record<string, string>} */ (collection.filters || {});
 		const targetScope = saved.vault === 'vaulted' ? 'vault' : 'library';
 		if (targetScope !== scope) {
 			void goto(`/${targetScope}?collection=${encodeURIComponent(collection.id)}`);
@@ -803,19 +898,23 @@
 		return true;
 	}
 
+	/** @param {boolean} value */
 	function setSelectMode(value) {
 		selectMode = value;
 		if (!value) selectedUrls = [];
 	}
 
+	/** @param {string} url */
 	function toggleSelected(url) {
 		selectedUrls = selectedUrls.includes(url)
 			? selectedUrls.filter((item) => item !== url)
 			: [...selectedUrls, url];
 	}
 
+	/** @param {string} url */
 	async function toggleFavorite(url) {
 		try {
+			/** @type {{favorited?: boolean}} */
 			const result = await requestJson('/api/media/favorites', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
@@ -827,7 +926,7 @@
 			return true;
 		} catch (error) {
 			handleApiError(error);
-			notify(`Favorite toggle failed: ${error.message}`, true);
+			notify(`Favorite toggle failed: ${/** @type {Error} */ (error).message}`, true);
 			return false;
 		}
 	}
@@ -840,6 +939,7 @@
 		if (failed) notify(`${failed} file(s) could not be favorited.`, true);
 	}
 
+	/** @param {boolean} add */
 	async function bulkMoveVault(add) {
 		const urls = selectedFiles.filter((file) => Boolean(file.vaultId) !== add).map((file) => file.url);
 		if (!urls.length) return;
@@ -849,15 +949,16 @@
 			setSelectMode(false);
 			notifyMediaChanged(MEDIA_CHANGE_SOURCE);
 			await loadMedia(true);
-			notify(`${add ? 'Added' : 'Returned'} ${total} file${total === 1 ? '' : 's'} to the ${add ? 'Vault' : 'Library'}${skipped ? ` (${skipped} skipped)` : ''}.${error ? ` ${error.message}` : ''}`, Boolean(error));
+			notify(`${add ? 'Added' : 'Returned'} ${total} file${total === 1 ? '' : 's'} to the ${add ? 'Vault' : 'Library'}${skipped ? ` (${skipped} skipped)` : ''}.${error ? ` ${errorText(error)}` : ''}`, Boolean(error));
 		} catch (error) {
 			handleApiError(error);
-			notify(error.message, true);
+			notify(/** @type {Error} */ (error).message, true);
 		} finally {
 			vaultMoving = false;
 		}
 	}
 
+	/** @param {VaultPerson} person */
 	async function releasePerson(person) {
 		vaultMoving = true;
 		try {
@@ -871,7 +972,7 @@
 			notify(`${person.name || person.id} returned to People.`);
 		} catch (error) {
 			handleApiError(error);
-			notify(error.message, true);
+			notify(/** @type {Error} */ (error).message, true);
 		} finally {
 			vaultMoving = false;
 		}
@@ -881,15 +982,7 @@
 		const urls = [...selectedUrls];
 		if (!urls.length || !window.confirm(`Delete ${urls.length} file${urls.length === 1 ? '' : 's'}? This removes them from disk and cannot be undone.`)) return;
 		try {
-			const result = await requestJson('/api/media/batch', {
-				method: 'DELETE',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ urls })
-			});
-			const byUrl = new Map((result.results || []).map((item) => [item.url, item]));
-			const failed = Array.isArray(result.results)
-				? urls.filter((url) => !byUrl.get(url)?.ok)
-				: result.deleted === urls.length ? [] : urls;
+			const { failed } = await deleteMediaBatch(urls);
 			if (failed.length < urls.length) notifyMediaChanged(MEDIA_CHANGE_SOURCE);
 			await Promise.all([loadCoverageSummary(), loadFavorites(), loadMedia(true)]);
 			selectedUrls = failed.filter((url) => mediaFiles.some((file) => file.url === url));
@@ -897,10 +990,11 @@
 			if (selectedUrls.length) notify(`${selectedUrls.length} file(s) could not be deleted and remain selected.`, true);
 		} catch (error) {
 			handleApiError(error);
-			notify(`Bulk delete failed: ${error.message}`, true);
+			notify(`Bulk delete failed: ${/** @type {Error} */ (error).message}`, true);
 		}
 	}
 
+	/** @param {string} url */
 	async function deleteMediaFile(url) {
 		const label = filename(url);
 		if (!window.confirm(`Delete "${label}"? This removes the file from disk and cannot be undone.`)) return false;
@@ -916,12 +1010,13 @@
 			return true;
 		} catch (error) {
 			handleApiError(error);
-			notify(`Delete failed: ${error.message}`, true);
+			notify(`Delete failed: ${/** @type {Error} */ (error).message}`, true);
 			return false;
 		}
 	}
 
 	// Duplicates reads and clears this key, so reloading it doesn't rerun the search.
+	/** @param {{url: string}} file */
 	function searchSimilarImages(file) {
 		try {
 			sessionStorage.setItem('rollcall-reverse-search-media', file.url);
@@ -934,6 +1029,7 @@
 	// "Reveal in Library" links carry the file URL in ?reveal=. Search for that
 	// file name with every filter that could hide it cleared, then drop the
 	// parameter (and any ?tag=) so a reload doesn't reapply it.
+	/** @param {URL} url */
 	function applyReveal(url) {
 		const reveal = url.searchParams.get('reveal');
 		if (!reveal) return false;
@@ -949,7 +1045,9 @@
 		const next = new URL(url.href);
 		next.searchParams.delete('reveal');
 		next.searchParams.delete('tag');
-		void goto(`${next.pathname}${next.search}${next.hash}`, { replaceState: true, keepFocus: true, noScroll: true });
+		// SvelteKit 3 replaced keepFocus/noScroll with reset: false; the old options
+		// were ignored in production, so scroll and focus reset after this update.
+		void goto(`${next.pathname}${next.search}${next.hash}`, { replace: true, reset: false });
 		return true;
 	}
 
@@ -957,6 +1055,7 @@
 	// that tag: a leftover search would silently narrow it. The tag lives in the
 	// browse state from here on, so drop the parameter; otherwise clearing the
 	// tag and reloading would bring it back.
+	/** @param {URL} url */
 	function applyTagLink(url) {
 		const tag = url.searchParams.get('tag');
 		if (!tag) return false;
@@ -966,7 +1065,9 @@
 		saveBrowseState();
 		const next = new URL(url.href);
 		next.searchParams.delete('tag');
-		void goto(`${next.pathname}${next.search}${next.hash}`, { replaceState: true, keepFocus: true, noScroll: true });
+		// SvelteKit 3 replaced keepFocus/noScroll with reset: false; the old options
+		// were ignored in production, so scroll and focus reset after this update.
+		void goto(`${next.pathname}${next.search}${next.hash}`, { replace: true, reset: false });
 		return true;
 	}
 
@@ -977,6 +1078,7 @@
 		if (applyReveal(to.url) || applyTagLink(to.url)) void loadMedia(true);
 	});
 
+	/** @param {LibraryFile} file */
 	function openMedia(file) {
 		if (file.vaultLocked) {
 			notify('Vault locked. Unlock it from a Vault collection before opening this media.');
@@ -985,7 +1087,7 @@
 		const index = mediaFiles.findIndex((item) => item.url === file.url);
 		openViewer(mediaFiles, Math.max(0, index), {
 			favorite: {
-				isFavorite: (url) => favoriteUrls.includes(url),
+				isFavorite: (/** @type {string} */ url) => favoriteUrls.includes(url),
 				onToggleFavorite: toggleFavorite
 			},
 			delete: { onDelete: deleteMediaFile },
@@ -993,6 +1095,7 @@
 		});
 	}
 
+	/** @param {string} name */
 	function cookieValue(name) {
 		const prefix = `${name}=`;
 		const part = document.cookie.split(';').map((item) => item.trim()).find((item) => item.startsWith(prefix));
@@ -1004,10 +1107,12 @@
 		}
 	}
 
+	/** @param {SubmitEvent} event */
 	async function unlockVault(event) {
 		event.preventDefault();
 		vaultSubmitting = true;
 		vaultError = '';
+		/** @type {Record<string, string>} */
 		const headers = { 'Content-Type': 'application/json' };
 		const token = getStoredToken();
 		if (token) headers['X-Indexer-Token'] = token;
@@ -1026,7 +1131,7 @@
 			vaultUnlocked = true;
 			await loadMedia(true);
 		} catch (error) {
-			vaultError = error?.message || 'Unlock failed.';
+			vaultError = errorText(error) || 'Unlock failed.';
 		} finally {
 			vaultSubmitting = false;
 		}
@@ -1038,7 +1143,7 @@
 			window.dispatchEvent(new Event('rollcall-vault-locked'));
 		} catch (error) {
 			handleApiError(error);
-			notify(`Could not lock the Vault: ${error.message}`, true);
+			notify(`Could not lock the Vault: ${/** @type {Error} */ (error).message}`, true);
 		}
 	}
 
@@ -1067,6 +1172,7 @@
 		if (!trashOpen) return;
 		trashStatus = 'Loading deleted items…';
 		try {
+			/** @type {{items?: TrashItem[]}} */
 			const result = await requestJson('/api/media/vault/items?deleted=true');
 			if (requestId !== trashRequestId) return;
 			trashItems = result.items || [];
@@ -1074,11 +1180,12 @@
 		} catch (error) {
 			if (requestId !== trashRequestId) return;
 			trashItems = [];
-			trashStatus = `Could not load deleted items: ${error.message}`;
+			trashStatus = `Could not load deleted items: ${/** @type {Error} */ (error).message}`;
 			handleApiError(error);
 		}
 	}
 
+	/** @param {string} id */
 	async function restoreVaultItem(id) {
 		restoringId = id;
 		try {
@@ -1087,7 +1194,7 @@
 			trashItems = trashItems.filter((item) => item.id !== id);
 			trashStatus = 'Item restored and queued for indexing.';
 		} catch (error) {
-			trashStatus = `Could not restore item: ${error.message}`;
+			trashStatus = `Could not restore item: ${/** @type {Error} */ (error).message}`;
 			handleApiError(error);
 		} finally {
 			restoringId = '';
@@ -1111,7 +1218,7 @@
 		window.addEventListener('scroll', onScroll, { passive: true });
 		window.addEventListener('resize', onResize);
 		window.addEventListener('rollcall-vault-locked', handleVaultLocked);
-		const mediaChanged = (event) => {
+		const mediaChanged = (/** @type {Event} */ event) => {
 			if (isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) return;
 			void loadMedia(true);
 			void loadCoverageSummary();
@@ -1227,7 +1334,7 @@
 			<div class="control-panel-content" id="library-panel-2" hidden={!collectionsPanelOpen}>
 				<a id="fav-pill" class="favorite-pill" href="/favorites">★ Favorites</a>
 				<label class="sr-only" for="saved-collection">Open a saved collection</label>
-				<select id="saved-collection" aria-label="Open a saved collection" bind:value={selectedCollectionId} onchange={applyCollection}>
+				<select id="saved-collection" aria-label="Open a saved collection" bind:value={selectedCollectionId} onchange={() => applyCollection()}>
 					<option value="">Saved collections</option>
 					{#each savedCollections as collection (collection.id)}<option value={collection.id}>{collection.name}</option>{/each}
 				</select>

@@ -1,4 +1,60 @@
-// @ts-nocheck
+/**
+ * @typedef {object} MediaProvenance
+ * @property {'upload' | 'download' | 'filesystem'} method
+ * @property {number | null} arrivedAt
+ * @property {'imported' | 'discovered' | 'unknown'} arrivalBasis
+ * @property {string | null} importJobId
+ * @property {string | null} sourceUrl
+ * @property {string | null} sourceAccount
+ * @property {string | null} originalName
+ */
+
+/**
+ * @typedef {object} MediaFile
+ * @property {string} url
+ * @property {'image' | 'video'} type
+ * @property {number} [createdAt]
+ * @property {{name?: string | null, handle?: string | null, avatarUrl?: string | null}} [author]
+ * @property {string} [coverUrl]
+ * @property {string} [description]
+ * @property {string} [sourceUrl]
+ * @property {Partial<Record<'likes' | 'plays' | 'shares' | 'comments' | 'downloads' | 'collects', number | null>>} [stats]
+ * @property {MediaProvenance} [provenance]
+ * @property {number} [inboxReviewedAt]
+ * @property {string} [vaultId]
+ * @property {string} [originalName]
+ * @property {string} [sha256]
+ * @property {number} [uploadedAt]
+ * @property {string} [indexStatus]
+ * @property {number} [score]
+ */
+
+/**
+ * @typedef {object} MediaListPage
+ * @property {MediaFile[]} files
+ * @property {number} total
+ * @property {{vaulted: number, unvaulted: number}} vaultCounts
+ * @property {{image: number, video: number}} typeCounts
+ * @property {number} offset
+ * @property {number} limit
+ * @property {{total: number, embedded: number}} [smart] CLIP coverage for smart searches.
+ */
+
+/** @typedef {{url: string, ok: boolean, rel?: string, error?: string, status?: number}} BatchDeleteItem */
+/**
+ * A resolved batch-delete response. A batch that could not run comes back as a
+ * non-2xx status, which requestJson() throws as an ApiError, so a resolved
+ * value always has `ok: true`; individual files can still fail.
+ * @typedef {object} BatchDeleteResult
+ * @property {true} ok
+ * @property {number} deleted
+ * @property {number} total
+ * @property {BatchDeleteItem[]} results
+ */
+
+/** @typedef {{deleted: string[], failed: string[]}} BatchDeleteOutcome */
+
+/** @typedef {{configured: boolean, required: boolean, authenticated: boolean, via: 'token' | 'session' | null}} AuthStatus */
 
 const TOKEN_STORAGE_KEY = 'indexerToken';
 const AUTH_EVENT_KEY = 'rollcall-auth-event';
@@ -15,14 +71,21 @@ function notifyAuthLost() {
 // Announces that media was added, deleted or downloaded so the sidebar and any
 // mounted views refresh. `source` lets the announcing page recognize its own
 // event and skip reloading what it has already updated.
+/** @param {symbol} [source] */
 export function notifyMediaChanged(source) {
   window.dispatchEvent(new CustomEvent('rollcall-media-changed', { detail: { source } }));
 }
 
+/**
+ * @param {Event | null | undefined} event
+ * @param {symbol} source
+ */
 export function isOwnMediaChange(event, source) {
-  return event?.detail?.source === source;
+  const change = /** @type {CustomEvent<{source?: symbol}> | null | undefined} */ (event);
+  return change?.detail?.source === source;
 }
 
+/** @param {string} name */
 function cookieValue(name) {
   const prefix = `${name}=`;
   const pair = document.cookie
@@ -45,6 +108,7 @@ export function getStoredToken() {
   }
 }
 
+/** @param {string} token */
 export function setStoredToken(token) {
   try {
     localStorage.setItem(TOKEN_STORAGE_KEY, token);
@@ -65,6 +129,10 @@ export function clearStoredToken({ silent = false } = {}) {
 }
 
 export class ApiError extends Error {
+  /**
+   * @param {string} message
+   * @param {number} status
+   */
   constructor(message, status) {
     super(message);
     this.name = 'ApiError';
@@ -72,6 +140,10 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * @param {Response} response
+ * @returns {Promise<unknown>}
+ */
 async function readResponse(response) {
   let body = null;
   try {
@@ -80,18 +152,20 @@ async function readResponse(response) {
     // Some successful endpoints have no JSON body.
   }
   if (!response.ok) {
-    throw new ApiError(body?.error || `HTTP ${response.status}`, response.status);
+    const errorBody = /** @type {{error?: string} | null} */ (body);
+    throw new ApiError(errorBody?.error || `HTTP ${response.status}`, response.status);
   }
   return body;
 }
 
+/** @returns {Promise<AuthStatus>} */
 export async function getAuthStatus() {
   const token = getStoredToken();
   const response = await fetch('/api/auth/status', {
     credentials: 'same-origin',
     headers: token ? { 'X-Indexer-Token': token } : {},
   });
-  const status = await readResponse(response);
+  const status = /** @type {AuthStatus} */ (await readResponse(response));
   if (status.configured && token) {
     clearStoredToken({ silent: true });
     return getAuthStatus();
@@ -99,6 +173,13 @@ export async function getAuthStatus() {
   return status;
 }
 
+/**
+ * Callers can supply a response contract. The default preserves existing untyped calls.
+ * @template [T=any]
+ * @param {RequestInfo | URL} url
+ * @param {RequestInit} [options]
+ * @returns {Promise<T>}
+ */
 export async function requestJson(url, options = {}) {
   const headers = new Headers(options.headers || {});
   const token = getStoredToken();
@@ -115,14 +196,63 @@ export async function requestJson(url, options = {}) {
     credentials: 'same-origin',
   });
   if (response.status === 401) notifyAuthLost();
-  return readResponse(response);
+  return /** @type {Promise<T>} */ (readResponse(response));
 }
 
+/**
+ * @param {URLSearchParams | string} params
+ * @returns {Promise<MediaListPage>}
+ */
+export function fetchMediaList(params) {
+  return requestJson(`/api/media/media-list?${new URLSearchParams(params)}`);
+}
+
+/**
+ * Splits a batch delete into the urls that were deleted and those that were
+ * not. Per-file `results` decide. A response without them (a host app or proxy
+ * that drops the body) counts as all deleted only when `deleted` covers every
+ * url; otherwise nothing is confirmed and every url is reported as failed.
+ * @param {string[]} urls
+ * @param {Partial<BatchDeleteResult> | null | undefined} result
+ * @returns {BatchDeleteOutcome}
+ */
+export function batchDeleteOutcome(urls, result) {
+  if (Array.isArray(result?.results)) {
+    const successful = new Set(result.results.filter((item) => item.ok).map((item) => item.url));
+    return {
+      deleted: urls.filter((url) => successful.has(url)),
+      failed: urls.filter((url) => !successful.has(url)),
+    };
+  }
+  return result?.deleted === urls.length
+    ? { deleted: [...urls], failed: [] }
+    : { deleted: [], failed: [...urls] };
+}
+
+/**
+ * @param {string[]} urls
+ * @returns {Promise<BatchDeleteOutcome>}
+ */
+export async function deleteMediaBatch(urls) {
+  /** @type {Partial<BatchDeleteResult> | null} */
+  const result = await requestJson('/api/media/batch', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ urls }),
+  });
+  return batchDeleteOutcome(urls, result);
+}
+
+/**
+ * @param {string[]} urls
+ * @param {boolean} add
+ */
 export async function moveVaultMedia(urls, add) {
   let total = 0;
   let skipped = 0;
   for (let offset = 0; offset < urls.length; offset += 200) {
     try {
+      /** @type {{total: number, skipped?: unknown[], duplicates?: unknown[]}} */
       const result = await requestJson(`/api/media/vault/${add ? 'adopt' : 'release'}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -138,6 +268,7 @@ export async function moveVaultMedia(urls, add) {
   return { total, skipped };
 }
 
+/** @param {string} password */
 export async function passwordLogin(password) {
   const response = await fetch('/api/auth/login', {
     method: 'POST',

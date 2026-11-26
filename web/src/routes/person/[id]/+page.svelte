@@ -1,5 +1,4 @@
 <script>
-	// @ts-nocheck
 	import { SvelteSet } from 'svelte/reactivity';
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -8,6 +7,7 @@
 	import {
 		ApiError,
 		clearStoredToken,
+		deleteMediaBatch,
 		getAuthStatus,
 		getStoredToken,
 		isOwnMediaChange,
@@ -19,13 +19,52 @@
 		setStoredToken
 	} from '#lib/rollcall-api.js';
 
+	/** @typedef {import('#lib/rollcall-api.js').MediaFile & {vaultLocked?: boolean}} PersonFile */
+	/** @typedef {{id: string, cropUrl: string, isCover?: boolean, pinned?: boolean}} PersonFace */
+	/** @typedef {{tag: string, count: number}} TagCount */
+	/**
+	 * @typedef {object} PersonDetail
+	 * @property {string} id
+	 * @property {string} [name]
+	 * @property {string} [identityHandle]
+	 * @property {number} count
+	 * @property {number} [confidence]
+	 * @property {number} total
+	 * @property {boolean} [vaulted]
+	 * @property {boolean} [favorite]
+	 * @property {TagCount[]} [tags]
+	 * @property {PersonFace[]} [faces]
+	 * @property {PersonFile[]} files
+	 */
+	/** @typedef {{id: string, name?: string}} PersonName */
+	/** @typedef {{id: string, label: string}} NameChoice */
+	/** @typedef {{key: string, files: PersonFile[]}} PostGroup */
+	/**
+	 * @typedef {object} TikTokProfile
+	 * @property {string} [avatar]
+	 * @property {string} [nickname]
+	 * @property {string} [uniqueId]
+	 * @property {boolean} [verified]
+	 * @property {string} [signature]
+	 * @property {number} [followerCount]
+	 * @property {number} [followingCount]
+	 * @property {number} [heartCount]
+	 * @property {number} [videoCount]
+	 */
+	/** @typedef {{loading: boolean, configured: boolean, authenticated: boolean, required?: boolean, via: 'token' | 'session' | null}} AuthState */
+	/** @typedef {Event & {currentTarget: HTMLInputElement}} InputEvent */
+	// Parsed from sessionStorage; restoreBrowseState() validates every field it reads.
+	/** @typedef {Record<string, any>} BrowseState */
+
 	const PAGE_SIZE = 200;
 	const TAG_COLLAPSE_LIMIT = 4;
 	const BROWSE_CONTEXT_KEY = 'rollcall-browse-context-v1';
 
+	/** @type {{ data: import('./$types').PageData }} */
 	let { data } = $props();
 	// Tags this page's media-changed announcements; it reloads itself.
 	const MEDIA_CHANGE_SOURCE = Symbol('person');
+	/** @type {AuthState} */
 	let auth = $state({ loading: true, configured: false, authenticated: false, via: null });
 	let authRequired = $state(false);
 	let authPassword = $state('');
@@ -33,34 +72,44 @@
 	let authError = $state('');
 	let authSubmitting = $state(false);
 	let authReady = $state(false);
-	let person = $state(null);
+	// Cast the initial value so code before the first assignment is not narrowed to null.
+	let person = $state(/** @type {PersonDetail | null} */ (null));
+	/** @type {PersonName[]} */
 	let personNames = $state([]);
+	/** @type {string[]} */
 	let favoriteUrls = $state([]);
+	/** @type {SvelteSet<string>} */
 	const selectedUrls = new SvelteSet();
+	/** @type {string[]} */
 	let pendingRejectIds = $state([]);
 	// Blocks a second Enter/click from sending overlapping DELETEs for the same
 	// faces while a batch is still in flight.
 	let rejectInFlight = $state(false);
+	/** @type {TikTokProfile | null} */
 	let profile = $state(null);
 	let loading = $state(true);
 	let pageError = $state('');
 	let toastMessage = $state('');
 	let toastIsError = $state(false);
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let toastTimer;
 	let loadRequestId = 0;
 	let activeRouteId = $state('');
 	let editingName = $state(false);
 	let renameDraft = $state('');
+	/** @type {string | null} */
 	let tagFilter = $state(null);
 	let tagsExpanded = $state(false);
 	let facesExpanded = $state(false);
 	let focusedFaceIndex = $state(0);
 	let selectMode = $state(false);
 	let mediaSort = $state('date-desc');
+	/** @type {string | null} */
 	let typeFilter = $state(null);
 	let mediaDensity = $state('standard');
 	let mediaView = $state('grid');
 	let groupPosts = $state(true);
+	/** @type {string[]} */
 	let expandedPosts = $state([]);
 	let downloadStatus = $state('');
 	let downloadOutcome = $state('');
@@ -68,10 +117,13 @@
 	let vaultMoving = $state(false);
 	let personVaultLocked = $state(false);
 	let downloadingProfile = $state(false);
+	/** @type {Record<string, string>} */
 	let moveDrafts = $state({});
 	let mergeDraft = $state('');
+	/** @type {ReturnType<typeof MergePreviewDialog>} */
 	let mergePreview;
 	let backToTopVisible = $state(false);
+	/** @type {IntersectionObserver | undefined} */
 	let stickyObserver;
 
 	let visibleFiles = $derived(
@@ -100,7 +152,7 @@
 		}
 		const byId = new Map(personNames.map((item) => [item.id, item]));
 		return Array.isArray(storedOrder) && storedOrder.includes(data.personId)
-			? storedOrder.map((id) => byId.get(id)).filter(Boolean)
+			? /** @type {PersonName[]} */ (storedOrder.map((/** @type {string} */ id) => byId.get(id)).filter(Boolean))
 			: personNames;
 	});
 	let personIndex = $derived(orderedPeople.findIndex((item) => item.id === data.personId));
@@ -145,7 +197,7 @@
 		};
 		window.addEventListener('scroll', updateScroll, { passive: true });
 		window.addEventListener('keydown', faceShortcuts);
-		const mediaChanged = (event) => { if (authReady && !isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void loadPerson(); };
+		const mediaChanged = (/** @type {Event} */ event) => { if (authReady && !isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void loadPerson(); };
 		window.addEventListener('rollcall-media-changed', mediaChanged);
 		const vaultLocked = () => {
 			if (person?.vaulted) person = null;
@@ -183,13 +235,15 @@
 			authReady = true;
 		} catch (error) {
 			auth = { loading: false, configured: false, authenticated: false, via: null };
-			authError = error.message || 'Could not connect to Rollcall.';
+			authError = /** @type {Error} */ (error).message || 'Could not connect to Rollcall.';
 			authRequired = true;
 			authReady = true;
 		}
 	}
 
+	/** @param {string} id */
 	function restoreBrowseState(id) {
+		/** @type {BrowseState} */
 		let state = {};
 		try {
 			state = JSON.parse(sessionStorage.getItem(BROWSE_CONTEXT_KEY) || '{}');
@@ -234,6 +288,7 @@
 		}
 	}
 
+	/** @param {string} [id] */
 	async function loadPerson(id = data.personId) {
 		const requestId = ++loadRequestId;
 		loading = true;
@@ -243,7 +298,9 @@
 		try {
 			const query = new URLSearchParams({ sort: mediaSort, limit: String(PAGE_SIZE), offset: '0' });
 			if (tagFilter) query.set('tag', tagFilter);
+			/** @type {PersonDetail | null} */
 			let firstPage = null;
+			/** @type {PersonFile[]} */
 			const files = [];
 			let offset = 0;
 			for (;;) {
@@ -257,7 +314,7 @@
 				if (!page.files?.length || offset >= page.total) break;
 			}
 			if (requestId !== loadRequestId) return;
-			person = { ...firstPage, files };
+			person = /** @type {PersonDetail} */ ({ ...firstPage, files });
 			authRequired = false;
 			const [favorites, names] = await Promise.all([
 				requestJson('/api/media/favorites'),
@@ -280,13 +337,14 @@
 					personVaultLocked = true;
 				}
 				if (error instanceof ApiError && error.status === 404) person = null;
-				pageError = error.message || 'Could not load this person.';
+				pageError = /** @type {Error} */ (error).message || 'Could not load this person.';
 			}
 		} finally {
 			if (requestId === loadRequestId) loading = false;
 		}
 	}
 
+	/** @param {string} handle @param {number} requestId */
 	async function loadProfile(handle, requestId) {
 		const username = handle.replace(/^@/, '');
 		try {
@@ -315,11 +373,13 @@
 		}
 	}
 
+	/** @param {unknown} error */
 	function handleApiError(error) {
 		if (error instanceof ApiError && error.status === 401) authRequired = true;
-		else notify(error.message || 'Rollcall could not complete the request.', true);
+		else notify(/** @type {Error} */ (error).message || 'Rollcall could not complete the request.', true);
 	}
 
+	/** @param {SubmitEvent} event */
 	async function submitAuth(event) {
 		event.preventDefault();
 		authSubmitting = true;
@@ -339,7 +399,7 @@
 			authPassword = '';
 			authToken = '';
 		} catch (error) {
-			authError = error.message || 'Sign-in failed.';
+			authError = /** @type {Error} */ (error).message || 'Sign-in failed.';
 			if (!auth.configured) clearStoredToken();
 		} finally {
 			authSubmitting = false;
@@ -355,7 +415,7 @@
 			authRequired = signedOutToken || Boolean(auth.configured && !auth.authenticated);
 			person = null;
 		} catch (error) {
-			notify(error.message || 'Could not sign out.', true);
+			notify(/** @type {Error} */ (error).message || 'Could not sign out.', true);
 		}
 	}
 
@@ -368,6 +428,7 @@
 		}
 	}
 
+	/** @param {string} name */
 	async function renamePerson(name) {
 		const trimmed = name.trim();
 		if (!trimmed || !person) return;
@@ -405,12 +466,14 @@
 
 	// Opens the preview only for an exact suggestion; anything else is cleared,
 	// as the legacy page did, rather than guessing which person was meant.
+	/** @param {InputEvent} event */
 	function chooseMergeTarget(event) {
 		const targetId = nameChoices.find((item) => item.label === event.currentTarget.value)?.id;
 		if (person && targetId && targetId !== person.id) void mergePreview.open(person.id, targetId);
 		else mergeDraft = '';
 	}
 
+	/** @param {string} targetId */
 	async function mergeCompleted(targetId) {
 		notify('People merged. Media files were not deleted.');
 		await goto(`/person/${encodeURIComponent(targetId)}`);
@@ -432,18 +495,20 @@
 			downloadStatus = `@${result.username}: downloaded ${result.downloaded}, skipped ${result.skipped} already saved${result.failed?.length ? `, ${result.failed.length} failed` : ''}.`;
 		} catch (error) {
 			downloadOutcome = 'error';
-			downloadStatus = `Profile download failed: ${error.message}`;
+			downloadStatus = `Profile download failed: ${/** @type {Error} */ (error).message}`;
 		} finally {
 			downloadingProfile = false;
 		}
 	}
 
+	/** @param {string | null} tag */
 	function setTagFilter(tag) {
 		tagFilter = tagFilter === tag ? null : tag;
 		saveBrowseState();
 		void loadPerson();
 	}
 
+	/** @param {string} value */
 	function setTypeFilter(value) {
 		typeFilter = value || null;
 		const visible = new Set(
@@ -453,12 +518,14 @@
 		saveBrowseState();
 	}
 
+	/** @param {string} value */
 	function setSort(value) {
 		mediaSort = value;
 		saveBrowseState();
 		void loadPerson();
 	}
 
+	/** @param {boolean} value */
 	function setSelectMode(value) {
 		selectMode = value;
 		if (!value) selectedUrls.clear();
@@ -468,6 +535,7 @@
 		toggleSelected(visibleFiles);
 	}
 
+	/** @param {PersonFile[]} files */
 	function toggleSelected(files) {
 		const urls = files.map((file) => file.url);
 		const allSelected = urls.every((url) => selectedUrls.has(url));
@@ -477,6 +545,7 @@
 		}
 	}
 
+	/** @param {string} url */
 	async function toggleFavorite(url) {
 		try {
 			const result = await requestJson('/api/media/favorites', {
@@ -503,8 +572,9 @@
 		if (failed) notify(`${failed} file(s) could not be favorited.`, true);
 	}
 
+	/** @param {boolean} vaulted */
 	async function moveVaultPerson(vaulted) {
-		const { id, name } = person;
+		const { id, name } = /** @type {PersonDetail} */ (person);
 		vaultMoving = true;
 		try {
 			const result = await requestJson(`/api/media/vault/persons/${encodeURIComponent(id)}`, {
@@ -524,6 +594,7 @@
 		}
 	}
 
+	/** @param {boolean} add */
 	async function bulkMoveVault(add) {
 		const urls = selectedFiles.filter((file) => Boolean(file.vaultId) !== add).map((file) => file.url);
 		if (!urls.length) return;
@@ -533,7 +604,7 @@
 			setSelectMode(false);
 			notifyMediaChanged(MEDIA_CHANGE_SOURCE);
 			await loadPerson();
-			notify(`${add ? 'Added' : 'Returned'} ${total} file(s) to the ${add ? 'Vault' : 'Library'}${skipped ? ` (${skipped} skipped)` : ''}.${error ? ` ${error.message}` : ''}`, Boolean(error));
+			notify(`${add ? 'Added' : 'Returned'} ${total} file(s) to the ${add ? 'Vault' : 'Library'}${skipped ? ` (${skipped} skipped)` : ''}.${error ? ` ${/** @type {Error} */ (error).message}` : ''}`, Boolean(error));
 		} catch (error) {
 			handleApiError(error);
 		} finally {
@@ -541,6 +612,7 @@
 		}
 	}
 
+	/** @param {string} url */
 	async function deleteMedia(url) {
 		const filename = decodeURIComponent(url.split('/').pop() || url);
 		if (!window.confirm(`Delete ${filename} from disk? This cannot be undone.`)) return false;
@@ -568,17 +640,9 @@
 		const scope = selectedPosts > 0 && selectedPosts < urls.length ? ` from ${selectedPosts} post${selectedPosts === 1 ? '' : 's'}` : '';
 		if (!window.confirm(`Delete ${urls.length} selected file(s)${scope} from disk? This cannot be undone.`)) return;
 		try {
-			const result = await requestJson('/api/media/batch', {
-				method: 'DELETE',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ urls })
-			});
 			// The batch is partial-success and reports per-file results, so failed
 			// files stay selected instead of being reported as gone.
-			const byUrl = new Map((result.results || []).map((item) => [item.url, item]));
-			const failedUrls = Array.isArray(result.results)
-				? urls.filter((url) => !byUrl.get(url)?.ok)
-				: result.deleted === urls.length ? [] : urls;
+			const { failed: failedUrls } = await deleteMediaBatch(urls);
 			selectedUrls.clear();
 			for (const url of failedUrls) selectedUrls.add(url);
 			if (selectedUrls.size < urls.length) notifyMediaChanged(MEDIA_CHANGE_SOURCE);
@@ -590,6 +654,7 @@
 		}
 	}
 
+	/** @param {PersonFile} file */
 	function openMedia(file) {
 		if (file.vaultLocked) {
 			notify('Vault locked. Unlock it from the Vault tab, then reload this page to view the media.');
@@ -598,28 +663,32 @@
 		const index = visibleFiles.findIndex((item) => item.url === file.url);
 		openViewer(visibleFiles, Math.max(index, 0), {
 			favorite: {
-				isFavorite: (url) => favoriteUrls.includes(url),
+				isFavorite: (/** @type {string} */ url) => favoriteUrls.includes(url),
 				onToggleFavorite: toggleFavorite
 			},
 			delete: { onDelete: deleteMedia }
 		});
 	}
 
+	/** @param {string} key */
 	function togglePost(key) {
 		expandedPosts = expandedPosts.includes(key)
 			? expandedPosts.filter((item) => item !== key)
 			: [...expandedPosts, key];
 	}
 
+	/** @param {string} id */
 	function toggleFaceSelection(id) { pendingRejectIds = pendingRejectIds.includes(id) ? pendingRejectIds.filter((item) => item !== id) : [...pendingRejectIds, id]; }
-	async function focusFace(index) { focusedFaceIndex = index; await tick(); const card = document.querySelectorAll('.face-review-card')[index]; card?.focus(); card?.scrollIntoView({ block: 'nearest' }); }
+	/** @param {number} index */
+	async function focusFace(index) { focusedFaceIndex = index; await tick(); const card = /** @type {HTMLElement | undefined} */ (document.querySelectorAll('.face-review-card')[index]); card?.focus(); card?.scrollIntoView({ block: 'nearest' }); }
+	/** @param {KeyboardEvent} event */
 	function faceShortcuts(event) {
 		const target = event.target;
 		if (!facesExpanded || !person?.faces?.length || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) || document.querySelector('dialog[open], .lightbox:not([hidden])')) return;
 		const faces = person.faces; const index = Math.min(focusedFaceIndex, faces.length - 1);
 		if (['j', 'k', 'ArrowRight', 'ArrowLeft'].includes(event.key)) { event.preventDefault(); void focusFace((index + (event.key === 'j' || event.key === 'ArrowRight' ? 1 : -1) + faces.length) % faces.length); }
 		else if (event.key === 'x') { event.preventDefault(); toggleFaceSelection(faces[index].id); }
-		else if (event.key === 'm') { const input = document.querySelectorAll('.face-review-card')[index]?.querySelector('.face-move-input'); if (input) { event.preventDefault(); input.focus(); } }
+		else if (event.key === 'm') { const input = /** @type {HTMLElement | null | undefined} */ (document.querySelectorAll('.face-review-card')[index]?.querySelector('.face-move-input')); if (input) { event.preventDefault(); input.focus(); } }
 		else if (event.key === 'Escape' && pendingRejectIds.length) { event.preventDefault(); pendingRejectIds = []; }
 		else if (event.key === 'Enter' && pendingRejectIds.length && !(target instanceof HTMLElement && target.closest('.face-review-actions, button, a'))) { event.preventDefault(); void rejectFaces(); }
 	}
@@ -647,6 +716,7 @@
 		}
 	}
 
+	/** @param {PersonFace} face */
 	async function rejectFace(face) {
 		if (!window.confirm("Remove this face detection? This cannot be undone (it won't come back on a rescan).")) return;
 		try {
@@ -655,10 +725,11 @@
 			await loadPerson();
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 401) handleApiError(error);
-			else notify(`Could not remove face: ${error.message}`, true);
+			else notify(`Could not remove face: ${/** @type {Error} */ (error).message}`, true);
 		}
 	}
 
+	/** @param {PersonFace} face @param {InputEvent} event */
 	async function moveFace(face, event) {
 		const label = event.currentTarget.value;
 		const targetId = nameChoices.find((item) => item.label === label)?.id;
@@ -680,6 +751,7 @@
 		}
 	}
 
+	/** @param {PersonFace} face @param {Record<string, unknown>} body @param {string} message */
 	async function updateFace(face, body, message) {
 		try {
 			await requestJson(`/api/media/faces/${encodeURIComponent(face.id)}`, {
@@ -694,6 +766,7 @@
 		}
 	}
 
+	/** @param {string} message */
 	function notify(message, isError = false) {
 		clearTimeout(toastTimer);
 		toastMessage = message;
@@ -701,19 +774,23 @@
 		toastTimer = setTimeout(() => (toastMessage = ''), 4000);
 	}
 
+	/** @param {PersonFile[]} files */
 	function buildGalleryEntries(files) {
+		/** @type {PostGroup[]} */
 		const groups = [];
 		if (groupPosts) {
+			/** @type {Map<string, PersonFile[]>} */
 			const byKey = new Map();
 			for (const file of files) {
 				const key = postKey(file);
 				if (!byKey.has(key)) byKey.set(key, []);
-				byKey.get(key).push(file);
+				/** @type {PersonFile[]} */ (byKey.get(key)).push(file);
 			}
 			for (const [key, items] of byKey) groups.push({ key, files: items });
 		} else {
 			for (const file of files) groups.push({ key: postKey(file), files: [file] });
 		}
+		/** @type {string | null} */
 		let previousMonth = null;
 		return groups.map((group) => {
 			const stacked = groupPosts && group.files.length > 1;
@@ -731,9 +808,11 @@
 		});
 	}
 
+	/** @param {PersonFile} file */
 	function postKey(file) {
 		try {
-			const source = new URL(file.sourceUrl);
+			// A missing sourceUrl throws here and falls through to the file's own group.
+			const source = new URL(/** @type {string} */ (file.sourceUrl));
 			if (!['http:', 'https:'].includes(source.protocol)) return file.url;
 			const host = source.hostname.toLowerCase();
 			if (host !== 'tiktok.com' && !host.endsWith('.tiktok.com')) return file.url;
@@ -748,16 +827,19 @@
 		return file.url;
 	}
 
+	/** @param {unknown} createdAt */
 	function timelineMonth(createdAt) {
 		const timestamp = Number(createdAt);
 		if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
 		return new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(new Date(timestamp * 1000));
 	}
 
+	/** @param {string} url */
 	function thumbnailUrl(url) {
 		return url.replace(/^\/media-files\//, '/api/media/thumb/');
 	}
 
+	/** @param {string} url */
 	function filename(url) {
 		try {
 			return decodeURIComponent(url.split('/').pop() || url);
@@ -766,12 +848,14 @@
 		}
 	}
 
+	/** @param {unknown} value */
 	function readableDate(value) {
 		const timestamp = Number(value);
 		if (!Number.isFinite(timestamp) || timestamp <= 0) return 'Undated';
 		return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(timestamp * 1000));
 	}
 
+	/** @param {unknown} value */
 	function formatCount(value) {
 		if (typeof value !== 'number' || !Number.isFinite(value)) return null;
 		if (value < 1000) return String(value);
@@ -783,7 +867,12 @@
 		return [...new Set(description.match(/#[\p{L}\p{N}_]+/gu) || [])];
 	}
 
+	/**
+	 * @param {PersonName[]} items
+	 * @returns {NameChoice[]}
+	 */
 	function disambiguateNames(items) {
+		/** @type {Map<string, number>} */
 		const counts = new Map();
 		for (const item of items) {
 			const name = item.name || item.id;
@@ -792,7 +881,7 @@
 		const used = new Set();
 		return items.map((item) => {
 			const name = item.name || item.id;
-			let label = counts.get(name) > 1 ? `${name} (${item.id.slice(-6)})` : name;
+			let label = /** @type {number} */ (counts.get(name)) > 1 ? `${name} (${item.id.slice(-6)})` : name;
 			while (used.has(label)) label = `${label} (${item.id})`;
 			used.add(label);
 			return { id: item.id, label };
@@ -835,7 +924,7 @@
 					{:else}
 						<h1 id="person-title">{person.name || person.id}</h1>
 					{/if}
-					<button class="rename-btn" type="button" title="Rename this person" aria-label="Rename this person" onclick={() => { renameDraft = person.name || ''; editingName = !editingName; }}>&#9998;</button>
+					<button class="rename-btn" type="button" title="Rename this person" aria-label="Rename this person" onclick={() => { renameDraft = /** @type {PersonDetail} */ (person).name || ''; editingName = !editingName; }}>&#9998;</button>
 					<span class="title-sep" aria-hidden="true">&middot;</span>
 					<span class="status-bar person-meta">
 						{person.count} detected face{person.count === 1 ? '' : 's'} · face similarity {typeof person.confidence === 'number' && person.count > 1 ? `${Math.round(person.confidence * 100)}%` : '—'} · {person.total} media file{person.total === 1 ? '' : 's'}{tagFilter ? ` matching ${tagFilter}` : ''}
@@ -844,7 +933,7 @@
 						<details class="person-actions-menu">
 							<summary>More actions</summary>
 							<div class="control-panel-content">
-								<button class="autoname-btn" type="button" disabled={vaultMoving} onclick={() => moveVaultPerson(!person.vaulted)}>{person.vaulted ? 'Remove person from Vault' : 'Add person and media to Vault'}</button>
+								<button class="autoname-btn" type="button" disabled={vaultMoving} onclick={() => moveVaultPerson(!(/** @type {PersonDetail} */ (person).vaulted))}>{person.vaulted ? 'Remove person from Vault' : 'Add person and media to Vault'}</button>
 								{#if currentHandle && currentHandle !== person.name}
 									<button class="autoname-btn" type="button" onclick={() => renamePerson(currentHandle)}>Use {currentHandle.startsWith('@') ? currentHandle : `@${currentHandle}`}</button>
 								{/if}

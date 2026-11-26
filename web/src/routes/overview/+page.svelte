@@ -1,23 +1,37 @@
 <script>
-	// @ts-nocheck
 	import { onMount, tick } from 'svelte';
-	import { ApiError, getAuthStatus, getStoredToken, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
+	import { ApiError, fetchMediaList, getAuthStatus, getStoredToken, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
 	import MediaMeta from '#lib/MediaMeta.svelte';
 	import { hasMediaMeta } from '#lib/media-format.js';
+
+	/** @typedef {import('#lib/rollcall-api.js').MediaFile & {vaultLocked?: boolean}} SlideshowFile */
 
 	const PAGE_SIZE = 200, VIDEO_TIMEOUT = 15000, INTERVALS = [3000, 5000, 8000, 12000];
 	const BROWSE_KEY = 'rollcall-browse-context-v1';
 	let auth = $state({ loading: true, configured: false, authenticated: false });
 	let authRequired = $state(false), authError = $state(''), authBusy = $state(false), password = $state(''), token = $state('');
-	let allMedia = $state([]), favorites = $state([]), media = $state([]), index = $state(0);
+	/** @type {SlideshowFile[]} */
+	let allMedia = $state([]);
+	/** @type {string[]} */
+	let favorites = $state([]);
+	/** @type {SlideshowFile[]} */
+	let media = $state([]);
+	let index = $state(0);
 	let person = $state(''), type = $state(''), favoritesOnly = $state(false);
 	let muted = $state(true), shuffled = $state(false), interval = $state(5000), paused = $state(false), fullscreen = $state(false);
 	let loading = $state(false), error = $state(''), current = $derived(media[index] || null);
 	let personOptions = $derived([...new Set(allMedia.map(personLabel))].sort((a, b) => a.localeCompare(b)));
-	let player = $state(), video = $state();
-	let displayTimer, requestId = 0, itemRevision = 0, mounted = false, pausedForVisibility = false;
+	/** @type {HTMLElement | undefined} */
+	let player = $state();
+	/** @type {HTMLVideoElement | undefined} */
+	let video = $state();
+	/** @type {ReturnType<typeof setTimeout> | null | undefined} */
+	let displayTimer;
+	let requestId = 0, itemRevision = 0, mounted = false, pausedForVisibility = false;
 
+	/** @param {SlideshowFile} file */
 	function personLabel(file) { return file.author?.handle || file.author?.name || 'Unknown'; }
+	/** @param {string} url */
 	function filename(url) { const name = url.split('/').pop() || url; try { return decodeURIComponent(name); } catch { return name; } }
 	function readPreferences() {
 		try {
@@ -40,7 +54,12 @@
 			sessionStorage.setItem(BROWSE_KEY, JSON.stringify({ ...previous, activeTab: 'overview', overviewPersonFilter: person || null, overviewTypeFilter: type || null, overviewFavoritesOnly: favoritesOnly, scrollY: window.scrollY || 0 }));
 		} catch { /* Storage is optional. */ }
 	}
+	/** @param {string} key @param {unknown} value */
 	function savePreference(key, value) { try { localStorage.setItem(key, String(value)); } catch { /* Storage is optional. */ } }
+	/**
+	 * @template T
+	 * @param {T[]} items
+	 */
 	function shuffle(items) {
 		const result = [...items];
 		for (let i = result.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [result[i], result[j]] = [result[j], result[i]]; }
@@ -54,17 +73,19 @@
 		index = retained < 0 ? 0 : retained;
 		void showCurrent();
 	}
+	/** @param {unknown} err */
 	function handleError(err) {
 		if (err instanceof ApiError && err.status === 401) { authRequired = true; return; }
-		error = err?.message || 'Could not load media.';
+		error = /** @type {{message?: string} | null | undefined} */ (err)?.message || 'Could not load media.';
 	}
 	async function loadMedia() {
 		const id = ++requestId; loading = true; error = '';
 		try {
-			const [favoriteData, files] = await Promise.all([requestJson('/api/media/favorites'), (async () => {
+			const [favoriteData, files] = await Promise.all([/** @type {Promise<{favorites?: string[]}>} */ (requestJson('/api/media/favorites')), (async () => {
+				/** @type {SlideshowFile[]} */
 				const result = []; let offset = 0;
 				for (;;) {
-					const data = await requestJson(`/api/media/media-list?limit=${PAGE_SIZE}&offset=${offset}`);
+					const data = await fetchMediaList(`limit=${PAGE_SIZE}&offset=${offset}`);
 					if (id !== requestId) return [];
 					const page = data.files || []; result.push(...page); offset += page.length;
 					if (!page.length || offset >= (typeof data.total === 'number' ? data.total : offset)) break;
@@ -81,14 +102,15 @@
 	async function initialize() {
 		const saved = getStoredToken(); if (saved) setStoredToken(saved);
 		try { auth = { loading: false, ...(await getAuthStatus()) }; authRequired = Boolean(auth.configured && !auth.authenticated); if (!authRequired) await loadMedia(); }
-		catch (err) { auth = { loading: false, configured: false, authenticated: false }; authRequired = true; authError = err.message; }
+		catch (err) { auth = { loading: false, configured: false, authenticated: false }; authRequired = true; authError = /** @type {Error} */ (err).message; }
 	}
+	/** @param {SubmitEvent} event */
 	async function signIn(event) {
 		event.preventDefault(); authBusy = true; authError = '';
 		try { if (auth.configured) await passwordLogin(password); else setStoredToken(token.trim()); auth = { loading: false, ...(await getAuthStatus()) }; authRequired = Boolean(auth.configured && !auth.authenticated); if (authRequired) throw new Error('Sign-in was not accepted.'); password = ''; token = ''; await loadMedia(); }
-		catch (err) { authError = err.message || 'Sign-in failed.'; } finally { authBusy = false; }
+		catch (err) { authError = /** @type {Error} */ (err).message || 'Sign-in failed.'; } finally { authBusy = false; }
 	}
-	function clearTimer() { clearTimeout(displayTimer); displayTimer = null; }
+	function clearTimer() { clearTimeout(/** @type {ReturnType<typeof setTimeout> | undefined} */ (displayTimer)); displayTimer = null; }
 	function scheduleAdvance() {
 		clearTimer();
 		if (!current || paused || document.hidden) return;
@@ -103,6 +125,7 @@
 		if (current.type === 'video' && video && !paused && !document.hidden) video.play().catch(() => {});
 		scheduleAdvance();
 	}
+	/** @param {number} step */
 	function advance(step) { if (!media.length) return; index = (index + step + media.length) % media.length; void showCurrent(); }
 	function togglePause() {
 		paused = !paused; pausedForVisibility = false;
@@ -117,6 +140,7 @@
 	}
 	function changeFilters() { saveFilters(); applyFilters(); }
 	async function toggleFullscreen() { try { if (document.fullscreenElement === player) await document.exitFullscreen(); else await player?.requestFullscreen(); } catch { /* Fullscreen can be unavailable. */ } }
+	/** @param {KeyboardEvent} event */
 	function handleKey(event) {
 		if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || document.querySelector('dialog[open]') || document.querySelector('.lightbox:not([hidden])')) return;
 		const target = event.target;
