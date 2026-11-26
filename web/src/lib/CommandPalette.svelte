@@ -1,6 +1,6 @@
 <script>
 	// @ts-nocheck
-	import { onMount, tick } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { requestJson } from '#lib/rollcall-api.js';
@@ -48,8 +48,10 @@
 			const input = ids.map((id) => document.getElementById(id)).find(Boolean); if (input) { event.preventDefault(); input.focus(); }
 		}
 	}
-	onMount(() => { document.addEventListener('keydown', keydown); window.addEventListener('rollcall-open-palette', openPalette); return () => { revision++; document.removeEventListener('keydown', keydown); window.removeEventListener('rollcall-open-palette', openPalette); }; });
+	onDestroy(() => { revision++; });
 </script>
+<svelte:document onkeydown={keydown} />
+<svelte:window onrollcall-open-palette={openPalette} />
 <dialog class="palette" bind:this={palette} aria-label="Command palette" onclose={() => { revision++; }} onclick={(event) => { if (event.target === palette) closePalette(); }}>
 	<input bind:this={searchInput} class="command-palette-input" role="combobox" aria-label="Command palette search" aria-expanded="true" aria-controls="palette-results" aria-activedescendant={matches[active] ? `palette-item-${active}` : undefined} autocomplete="off" placeholder="Jump to a person, tag, or page…" value={query} oninput={(event) => search(event.currentTarget.value)} onkeydown={inputKey} />
 	<div class="command-palette-results" id="palette-results" role="listbox" aria-label="Search results">

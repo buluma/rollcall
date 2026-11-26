@@ -1,4 +1,5 @@
 <script>
+	import { MediaQuery } from 'svelte/reactivity';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { clearStoredToken, passwordLogout, requestJson } from '#lib/rollcall-api.js';
@@ -35,7 +36,11 @@
 	];
 
 	let collapsed = $state(false);
-	let mobile = $state(false);
+	const mobile = new MediaQuery('(max-width: 768px)', false);
+	// The server renders the desktop toggle; keep the first client render
+	// identical so hydration matches, then switch once mounted.
+	let mounted = $state(false);
+	const isMobile = $derived(mounted && mobile.current);
 	let mobileOpen = $state(false);
 	let reviewCount = $state(0);
 	let storage = $state('…');
@@ -106,22 +111,22 @@
 		return !['people', 'photos', 'vault', 'albums', 'favorites', 'review', 'duplicates', 'overview', 'following', 'maintenance'].includes(item.tab);
 	}
 
-	onMount(() => {
-		shortcutHint = /Mac|iPhone|iPad|iPod/.test(navigator.platform || '') ? '⌘K' : 'Ctrl+K';
-		const mediaQuery = window.matchMedia('(max-width: 768px)');
-		const syncViewport = () => {
-			mobile = mediaQuery.matches;
-			if (mobile) {
+	$effect(() => {
+		if (mobile.current) {
+			collapsed = false;
+		} else {
+			mobileOpen = false;
+			try {
+				collapsed = localStorage.getItem('sidebarCollapsed') === 'true';
+			} catch {
 				collapsed = false;
-			} else {
-				mobileOpen = false;
-				try {
-					collapsed = localStorage.getItem('sidebarCollapsed') === 'true';
-				} catch {
-					collapsed = false;
-				}
 			}
-		};
+		}
+	});
+
+	onMount(() => {
+		mounted = true;
+		shortcutHint = /Mac|iPhone|iPad|iPod/.test(navigator.platform || '') ? '⌘K' : 'Ctrl+K';
 		const loadReviewCount = async () => {
 			try {
 				const counts = await requestJson('/api/sidebar-counts');
@@ -150,8 +155,6 @@
 			catch { storage = 'unknown'; }
 		};
 
-		syncViewport();
-		mediaQuery.addEventListener('change', syncViewport);
 		window.addEventListener('inbox-reviewed', loadReviewCount);
 		const mediaChanged = () => { void loadReviewCount(); void refreshStorage(); void refreshStatus(); };
 		window.addEventListener('rollcall-media-changed', mediaChanged);
@@ -159,11 +162,11 @@
 		refreshStatus();
 		refreshStorage();
 		const timer = window.setInterval(() => { if (!document.hidden) { loadReviewCount(); refreshStatus(); } }, 15000);
-		return () => { window.clearInterval(timer); mediaQuery.removeEventListener('change', syncViewport); window.removeEventListener('inbox-reviewed', loadReviewCount); window.removeEventListener('rollcall-media-changed', mediaChanged); };
+		return () => { window.clearInterval(timer); window.removeEventListener('inbox-reviewed', loadReviewCount); window.removeEventListener('rollcall-media-changed', mediaChanged); };
 	});
 
 	function toggleSidebar() {
-		if (mobile) {
+		if (mobile.current) {
 			mobileOpen = !mobileOpen;
 			return;
 		}
@@ -195,11 +198,11 @@
 			type="button"
 			class="sidebar-toggle"
 			id="sidebar-toggle"
-			aria-label={mobile ? (mobileOpen ? 'Close navigation' : 'Open navigation') : 'Toggle navigation'}
-			aria-expanded={mobile ? mobileOpen : !collapsed}
+			aria-label={isMobile ? (mobileOpen ? 'Close navigation' : 'Open navigation') : 'Toggle navigation'}
+			aria-expanded={isMobile ? mobileOpen : !collapsed}
 			onclick={toggleSidebar}
 		>
-			{mobile ? (mobileOpen ? '×' : '☰') : collapsed ? '▶' : '◀'}
+			{isMobile ? (mobileOpen ? '×' : '☰') : collapsed ? '▶' : '◀'}
 		</button>
 	</div>
 

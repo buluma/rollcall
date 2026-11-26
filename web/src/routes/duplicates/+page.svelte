@@ -1,5 +1,6 @@
 <script>
 	// @ts-nocheck
+	import { SvelteSet } from 'svelte/reactivity';
 	import { onMount } from 'svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { hoverPlay } from '#lib/hover-play.js';
@@ -8,13 +9,14 @@
 
 	let auth = $state({ loading: true, configured: false, authenticated: false });
 	let authRequired = $state(false), password = $state(''), token = $state(''), authError = $state(''), authBusy = $state(false);
-	let groups = $state([]), selected = $state([]), scanned = $state(false), scanning = $state(false), scanStatus = $state(''), failedUrls = $state([]), scanAt;
+	const selected = new SvelteSet();
+	let groups = $state([]), scanned = $state(false), scanning = $state(false), scanStatus = $state(''), failedUrls = $state([]), scanAt;
 	let scanTimer, scanRevision = 0, searchRevision = 0, sourceRevision = 0;
 	let error = $state(''), message = $state(''), busy = $state(false);
 	let searchBusy = $state(false), searchStatus = $state(''), matches = $state([]), includeFaces = $state(false), sourcesOpen = $state(false), sources = $state([]), sourceStatus = $state(''), sourceBusy = $state(false);
 	let queryForm = $state(), sourceForm = $state();
 	let pendingMedia = '';
-	let selectedBytes = $derived(groups.flatMap((group) => group.files).filter((file) => selected.includes(file.url)).reduce((sum, file) => sum + (Number(file.size) || 0), 0));
+	let selectedBytes = $derived(groups.flatMap((group) => group.files).filter((file) => selected.has(file.url)).reduce((sum, file) => sum + (Number(file.size) || 0), 0));
 
 	function handleError(err) {
 		if (err instanceof ApiError && err.status === 401) { authRequired = true; return; }
@@ -26,7 +28,12 @@
 		return `${(bytes / 1024 ** unit).toFixed(unit ? 1 : 0)} ${['B', 'KB', 'MB', 'GB', 'TB'][unit]}`;
 	}
 	function resetSelections(nextGroups) {
-		selected = nextGroups.flatMap((group) => group.files.every((file) => file.matchType === 'exact') ? group.files.slice(1).map((file) => file.url) : []);
+		selected.clear();
+		for (const group of nextGroups) {
+			if (group.files.every((file) => file.matchType === 'exact')) {
+				for (const file of group.files.slice(1)) selected.add(file.url);
+			}
+		}
 	}
 	function applyScan(data) {
 		clearTimeout(scanTimer);
@@ -46,7 +53,7 @@
 			scanStatus = `Checked ${data.total} files, found ${groups.length} possible duplicate group${groups.length === 1 ? '' : 's'}.${skipped ? ` ${skipped} could not be checked.` : ''}`;
 			if (typeof data.cached === 'number') scanStatus += ` ${data.cached} cached, ${data.newlyHashed || 0} newly hashed. ${formatBytes(data.recoverableBytes || 0)} recoverable.`;
 		} else if (data.state === 'failed') { scanned = false; scanStatus = `Scan failed: ${data.error || 'Unknown error'}`; }
-		else { scanned = false; groups = []; selected = []; scanAt = undefined; scanStatus = ''; failedUrls = []; }
+		else { scanned = false; groups = []; selected.clear(); scanAt = undefined; scanStatus = ''; failedUrls = []; }
 	}
 	async function loadScan() {
 		const revision = ++scanRevision;
@@ -55,14 +62,13 @@
 	}
 	async function startScan() {
 		if (scanning || busy) return;
-		const revision = ++scanRevision; scanning = true; scanStatus = 'Scanning…'; groups = []; selected = []; scanned = false; scanAt = undefined; error = '';
+		const revision = ++scanRevision; scanning = true; scanStatus = 'Scanning…'; groups = []; selected.clear(); scanned = false; scanAt = undefined; error = '';
 		try { const data = await requestJson('/api/media/duplicates/scan', { method: 'POST' }); if (revision !== scanRevision) return; applyScan(data); await loadScan(); }
 		catch (err) { if (revision === scanRevision) { scanning = false; scanStatus = `Scan failed: ${err.message}`; handleError(err); } }
 	}
-	function selectFile(url, checked) { selected = checked ? [...new Set([...selected, url])] : selected.filter((item) => item !== url); }
+	function selectFile(url, checked) { if (checked) selected.add(url); else selected.delete(url); }
 	function keepFile(file, group) {
-		const ids = new Set(group.files.map((item) => item.url));
-		selected = [...selected.filter((url) => !ids.has(url)), ...group.files.filter((item) => item.url !== file.url).map((item) => item.url)];
+		for (const item of group.files) selectFile(item.url, item.url !== file.url);
 	}
 	function removeDeleted(urls, keepUrls = []) {
 		const deleted = new Set(urls);
@@ -71,8 +77,14 @@
 	async function deleteOne(url) {
 		if (!window.confirm(`Delete "${url.split('/').pop() || url}"? This removes the file from disk and cannot be undone.`)) return;
 		busy = true; error = '';
-		try { await requestJson('/api/media/media', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }); notifyMediaChanged(); removeDeleted([url]); selected = selected.filter((item) => item !== url && groups.some((group) => group.files.some((file) => file.url === item))); }
-		catch (err) { handleError(err); } finally { busy = false; }
+		try {
+			await requestJson('/api/media/media', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+			notifyMediaChanged();
+			removeDeleted([url]);
+			for (const item of selected) {
+				if (item === url || !groups.some((group) => group.files.some((file) => file.url === item))) selected.delete(item);
+			}
+		} catch (err) { handleError(err); } finally { busy = false; }
 	}
 	async function deleteSelected() {
 		const urls = [...selected];
@@ -84,7 +96,8 @@
 			const deleted = Array.isArray(result.results) ? urls.filter((url) => byUrl.get(url)?.ok) : result.deleted === urls.length ? urls : [];
 			const failed = urls.filter((url) => !deleted.includes(url));
 			if (deleted.length) notifyMediaChanged();
-			removeDeleted(deleted, failed); selected = failed;
+			removeDeleted(deleted, failed); selected.clear();
+			for (const url of failed) selected.add(url);
 			if (failed.length) error = `${failed.length} file${failed.length === 1 ? '' : 's'} could not be deleted and remain selected.`;
 			else message = `Deleted ${deleted.length} file${deleted.length === 1 ? '' : 's'}.`;
 		} catch (err) { handleError(err); } finally { busy = false; }
@@ -166,9 +179,9 @@
 		<header class="workspace-heading"><h1>Duplicates</h1><p>Find identical files and keep only the copy you want.</p></header>
 		<div class="tab-toolbar"><button type="button" disabled={scanning || busy} onclick={startScan}>Scan for duplicates</button><span role="status" title={failedUrls.join('\n')}>{scanStatus}</span></div>
 		{#if error}<p role="alert">{error}</p>{/if}{#if message}<p role="status">{message}</p>{/if}
-		{#if selected.length}<div class="bulk-bar"><span>{selected.length} selected{selectedBytes ? ` · ${formatBytes(selectedBytes)}` : ''}</span><button class="danger" disabled={busy || scanning} onclick={deleteSelected}>Delete selected</button></div>{/if}
+		{#if selected.size}<div class="bulk-bar"><span>{selected.size} selected{selectedBytes ? ` · ${formatBytes(selectedBytes)}` : ''}</span><button class="danger" disabled={busy || scanning} onclick={deleteSelected}>Delete selected</button></div>{/if}
 		{#if !groups.length && !scanning}<p class="empty-state">{scanned ? 'No duplicates found.' : 'Run a scan to check for duplicate media.'}</p>{/if}
-		{#each groups as group (group.id)}<section class="dup-group"><h2>{group.files.every((file) => file.matchType === 'exact') ? 'Exact duplicates' : 'Possible duplicates'} ({group.files.length})</h2><div class="media-grid dup-group-grid">{#each group.files as file (file.url)}<article class="media-card" class:selected={selected.includes(file.url)}><label class="duplicate-thumb"><input type="checkbox" checked={selected.includes(file.url)} disabled={busy || scanning} aria-label={`Select ${file.url} for deletion`} onchange={(event) => selectFile(file.url, event.currentTarget.checked)} />{#if file.type === 'video'}<video src={file.url} preload="metadata" muted playsinline use:hoverPlay></video>{:else}<img src={file.url} alt="" loading="lazy" />{/if}</label>{#if typeof file.similarity === 'number'}<p class="dup-similarity">{file.matchType === 'exact' ? 'Exact file match' : `${file.similarity}% visual similarity`}</p>{/if}<div class="media-row"><button class="secondary" type="button" disabled={busy || scanning} onclick={() => keepFile(file, group)}>Keep this one</button><button class="danger" type="button" disabled={busy || scanning} onclick={() => deleteOne(file.url)}>Delete</button></div></article>{/each}</div></section>{/each}
+		{#each groups as group (group.id)}<section class="dup-group"><h2>{group.files.every((file) => file.matchType === 'exact') ? 'Exact duplicates' : 'Possible duplicates'} ({group.files.length})</h2><div class="media-grid dup-group-grid">{#each group.files as file (file.url)}<article class="media-card" class:selected={selected.has(file.url)}><label class="duplicate-thumb"><input type="checkbox" checked={selected.has(file.url)} disabled={busy || scanning} aria-label={`Select ${file.url} for deletion`} onchange={(event) => selectFile(file.url, event.currentTarget.checked)} />{#if file.type === 'video'}<video src={file.url} preload="metadata" muted playsinline use:hoverPlay></video>{:else}<img src={file.url} alt="" loading="lazy" />{/if}</label>{#if typeof file.similarity === 'number'}<p class="dup-similarity">{file.matchType === 'exact' ? 'Exact file match' : `${file.similarity}% visual similarity`}</p>{/if}<div class="media-row"><button class="secondary" type="button" disabled={busy || scanning} onclick={() => keepFile(file, group)}>Keep this one</button><button class="danger" type="button" disabled={busy || scanning} onclick={() => deleteOne(file.url)}>Delete</button></div></article>{/each}</div></section>{/each}
 		<section class="reverse-search" aria-labelledby="reverse-search-heading"><h2 id="reverse-search-heading">Reverse image search</h2><p>Search your library and authorized images. Locked Vault items are excluded. Face matches are possible matches, not confirmed identities. The first search may take longer.</p>
 			<form class="reverse-form" bind:this={queryForm} onsubmit={submitSearch}><label>Image <input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/gif" required /></label><label><input name="includeFaces" type="checkbox" value="true" bind:checked={includeFaces} /> Compare faces</label><button disabled={searchBusy}>Search images</button></form><p role="status">{searchStatus}</p>
 			{#each matches as match, index (index)}{@const context = matchContext(match.context)}<article class="reverse-result">{#if typeof match.mediaUrl === 'string' && match.mediaUrl.startsWith('/media-files/') && ['image', 'video'].includes(match.mediaType)}<button class="reverse-result-preview" type="button" aria-label={`Open matched ${match.mediaType}`} onclick={() => openMatch(match)}><img src={match.mediaUrl.replace(/^\/media-files\//, '/api/media/thumb/')} alt="" loading="lazy" />{#if match.mediaType === 'video'}<span class="reverse-video-badge">▶ Video</span>{/if}</button>{/if}<div class="reverse-result-details">{#if validSource(match.sourceUrl)}<a href={validSource(match.sourceUrl)} target="_blank" rel="noopener noreferrer">{match.sourceUrl}</a>{:else}Invalid source link{/if}<p>{[context.caption, context.date].filter(Boolean).join(' · ')}</p>{#if context.hashtags.length}<p class="reverse-result-tags">{#each context.hashtags as tag (tag)}<span class="tag-chip" title={tag}>{tag}</span>{/each}</p>{/if}<ul>{#each match.evidence || [] as evidence}<li>{evidence.kind === 'exact' ? 'Exact file match' : evidence.kind === 'face' ? 'Possible face match' : 'Visual similarity'}: {Math.round(evidence.score * 100)}% similarity{evidence.region ? `; matched region x ${evidence.region.x}, y ${evidence.region.y}, ${evidence.region.w} × ${evidence.region.h}` : ''}</li>{/each}</ul></div></article>{/each}
