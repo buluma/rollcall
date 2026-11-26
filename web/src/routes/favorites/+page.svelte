@@ -1,5 +1,4 @@
 <script>
-	// @ts-nocheck
 	import { goto } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
 	import MediaCard from '#lib/MediaCard.svelte';
@@ -31,7 +30,17 @@
 		{ value: 'video', label: 'Videos' }
 	];
 
-	let auth = $state({ loading: true, configured: false, authenticated: false, via: null });
+	/** @typedef {import('#lib/rollcall-api.js').MediaFile} MediaFile */
+	/** @typedef {{loading: boolean, configured: boolean, authenticated: boolean, required?: boolean, via: 'token' | 'session' | null}} AuthState */
+	/** @typedef {{sort: string, person: string | null, source: string | null, date: string, type: string | null}} FavoriteFilters */
+	/**
+	 * Saved browse context, shared with other pages; each field is validated before use.
+	 * @typedef {{favSort?: string, favPersonFilter?: unknown, favSourceFilter?: unknown, favDateFilter?: string, favTypeFilter?: string, scrollY?: number} & Record<string, unknown>} BrowseState
+	 */
+	/** @param {unknown} error */
+	const errorText = (error) => /** @type {Error | null | undefined} */ (error)?.message;
+
+	let auth = $state(/** @type {AuthState} */ ({ loading: true, configured: false, authenticated: false, via: null }));
 	let authRequired = $state(false);
 	let authPassword = $state('');
 	let authToken = $state('');
@@ -40,12 +49,13 @@
 	let pageError = $state('');
 	let toastMessage = $state('');
 	let toastIsError = $state(false);
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let toastTimer;
 	let loading = $state(false);
 	let favoriteRequestId = 0;
-	let allFavoriteFiles = $state([]);
-	let favoriteUrls = $state([]);
-	let filters = $state({ sort: 'date-desc', person: null, source: null, date: '', type: null });
+	let allFavoriteFiles = $state(/** @type {MediaFile[]} */ ([]));
+	let favoriteUrls = $state(/** @type {string[]} */ ([]));
+	let filters = $state(/** @type {FavoriteFilters} */ ({ sort: 'date-desc', person: null, source: null, date: '', type: null }));
 
 	let favoriteFiles = $derived(allFavoriteFiles.filter((file) => favoriteUrls.includes(file.url)));
 	let personOptions = $derived(
@@ -71,16 +81,19 @@
 		`${visibleFiles.length} of ${favoriteFiles.length} favorite${favoriteFiles.length === 1 ? '' : 's'}`
 	);
 
+	/** @param {MediaFile} file */
 	function favoritePersonLabel(file) {
 		return file.author?.handle || file.author?.name || 'Unknown';
 	}
 
+	/** @param {MediaFile} file */
 	function favoriteSourceLabel(file) {
 		if (!file.sourceUrl) return 'Local media';
 		const match = String(file.sourceUrl).match(/^https?:\/\/([^/]+)/i);
 		return match ? match[1].replace(/^www\./, '') : 'Other source';
 	}
 
+	/** @param {MediaFile} file */
 	function matchesDateFilter(file) {
 		const timestamp = Number(file.createdAt || 0) * 1000;
 		const age = Date.now() - timestamp;
@@ -95,6 +108,7 @@
 		return age > 30 * day;
 	}
 
+	/** @returns {BrowseState} */
 	function readBrowseState() {
 		try {
 			const value = JSON.parse(sessionStorage.getItem(BROWSE_CONTEXT_KEY) || '{}');
@@ -104,13 +118,14 @@
 		}
 	}
 
+	/** @param {BrowseState} [saved] */
 	function restoreBrowseState(saved = readBrowseState()) {
 		filters = {
-			sort: ['date-desc', 'date-asc', 'person'].includes(saved.favSort) ? saved.favSort : 'date-desc',
+			sort: ['date-desc', 'date-asc', 'person'].includes(/** @type {string} */ (saved.favSort)) ? /** @type {string} */ (saved.favSort) : 'date-desc',
 			person: typeof saved.favPersonFilter === 'string' ? saved.favPersonFilter : null,
 			source: typeof saved.favSourceFilter === 'string' ? saved.favSourceFilter : null,
-			date: DATE_OPTIONS.some((item) => item.value === saved.favDateFilter) ? saved.favDateFilter : '',
-			type: ['image', 'video'].includes(saved.favTypeFilter) ? saved.favTypeFilter : null
+			date: DATE_OPTIONS.some((item) => item.value === saved.favDateFilter) ? /** @type {string} */ (saved.favDateFilter) : '',
+			type: ['image', 'video'].includes(/** @type {string} */ (saved.favTypeFilter)) ? /** @type {string} */ (saved.favTypeFilter) : null
 		};
 	}
 
@@ -134,8 +149,10 @@
 		}
 	}
 
+	/** @param {keyof FavoriteFilters} key @param {string} value */
 	function changeFilter(key, value) {
-		filters[key] = value || null;
+		// sort and date are reset to the raw value on the next line.
+		/** @type {Record<string, string | null>} */ (filters)[key] = value || null;
 		if (key === 'sort' || key === 'date') filters[key] = value;
 		saveBrowseState();
 	}
@@ -145,15 +162,17 @@
 		saveBrowseState();
 	}
 
+	/** @param {unknown} error */
 	function handleApiError(error) {
 		if (error instanceof ApiError && error.status === 401) {
 			authRequired = true;
 			pageError = '';
 			return;
 		}
-		pageError = error?.message || 'Rollcall could not complete the request.';
+		pageError = errorText(error) || 'Rollcall could not complete the request.';
 	}
 
+	/** @param {string} message */
 	function notify(message, isError = false) {
 		clearTimeout(toastTimer);
 		toastMessage = message;
@@ -162,6 +181,7 @@
 	}
 
 
+	/** @param {string} tag */
 	async function openLibraryTag(tag) {
 		const saved = readBrowseState();
 		try {
@@ -186,6 +206,7 @@
 		loading = true;
 		pageError = '';
 		try {
+			/** @type {{media?: MediaFile[]}} */
 			const result = await requestJson('/api/media/favorites/media');
 			if (requestId !== favoriteRequestId) return;
 			allFavoriteFiles = result.media || [];
@@ -213,10 +234,11 @@
 		} catch (error) {
 			auth = { loading: false, configured: false, authenticated: false, via: null };
 			authRequired = true;
-			authError = error?.message || 'Could not connect to Rollcall.';
+			authError = errorText(error) || 'Could not connect to Rollcall.';
 		}
 	}
 
+	/** @param {SubmitEvent} event */
 	async function submitLogin(event) {
 		event.preventDefault();
 		authSubmitting = true;
@@ -234,14 +256,16 @@
 			authToken = '';
 			await loadFavoriteMedia();
 		} catch (error) {
-			authError = error?.message || 'Sign-in failed.';
+			authError = errorText(error) || 'Sign-in failed.';
 		} finally {
 			authSubmitting = false;
 		}
 	}
 
+	/** @param {string} url */
 	async function toggleFavorite(url) {
 		try {
+			/** @type {{favorited: boolean}} */
 			const result = await requestJson('/api/media/favorites', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
@@ -261,11 +285,12 @@
 			return true;
 		} catch (error) {
 			handleApiError(error);
-			notify(`Favorite toggle failed: ${error.message}`, true);
+			notify(`Favorite toggle failed: ${/** @type {Error} */ (error).message}`, true);
 			return false;
 		}
 	}
 
+	/** @param {string} url */
 	async function deleteMediaFile(url) {
 		let name = url.split('/').pop() || url;
 		try {
@@ -287,11 +312,12 @@
 			return true;
 		} catch (error) {
 			handleApiError(error);
-			notify(`Delete failed: ${error.message}`, true);
+			notify(`Delete failed: ${/** @type {Error} */ (error).message}`, true);
 			return false;
 		}
 	}
 
+	/** @param {MediaFile} file */
 	function openMedia(file) {
 		const index = visibleFiles.findIndex((item) => item.url === file.url);
 		openViewer(visibleFiles, Math.max(0, index), {
@@ -307,7 +333,7 @@
 		const savedBrowseState = readBrowseState();
 		restoreBrowseState(savedBrowseState);
 		let mounted = true;
-		const mediaChanged = (event) => {
+		const mediaChanged = (/** @type {Event} */ event) => {
 			if (!isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void loadFavoriteMedia();
 		};
 		window.addEventListener('rollcall-media-changed', mediaChanged);
@@ -315,7 +341,7 @@
 			await initialize();
 			await tick();
 			if (mounted && Number.isFinite(savedBrowseState.scrollY)) {
-				window.scrollTo(0, savedBrowseState.scrollY);
+				window.scrollTo(0, /** @type {number} */ (savedBrowseState.scrollY));
 			}
 		})();
 		return () => {

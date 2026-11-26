@@ -1,31 +1,50 @@
 <script>
-	// @ts-nocheck
 	import { requestJson } from '#lib/rollcall-api.js';
 
 	// Shows both people's faces and what a merge will change before merging
 	// one person into another. `onmerged(targetId)` runs after a successful
 	// merge; `onclosed()` runs whenever the dialog closes.
+	/** @typedef {{id?: string, cropUrl?: string}} PreviewFace */
+	/** @typedef {{id: string, name?: string, total?: number, faceUrl?: string, faces?: PreviewFace[]}} PreviewPerson */
+	/**
+	 * @typedef {object} MergePlan
+	 * @property {string} sourceId
+	 * @property {string} targetId
+	 * @property {PreviewPerson | null} source
+	 * @property {PreviewPerson | null} target
+	 * @property {boolean} loading
+	 * @property {string} error
+	 */
+	/** @type {{onmerged?: (targetId: string) => unknown, onclosed?: () => unknown}} */
 	let { onmerged, onclosed } = $props();
 
 	const FACE_PREVIEW_LIMIT = 12;
+	/** @type {HTMLDialogElement} */
 	let dialog;
+	/** @type {MergePlan | null} */
 	let plan = $state(null);
 	let submitting = $state(false);
 	let revision = 0;
 
+	/**
+	 * @param {string} sourceId
+	 * @param {string} targetId
+	 */
 	export async function open(sourceId, targetId) {
 		const current = ++revision;
 		plan = { sourceId, targetId, source: null, target: null, loading: true, error: '' };
 		submitting = false;
 		if (!dialog.open) dialog.showModal();
 		try {
+			/** @type {[PreviewPerson, PreviewPerson]} */
 			const [source, target] = await Promise.all([
 				requestJson(`/api/media/persons/${encodeURIComponent(sourceId)}?limit=1`),
 				requestJson(`/api/media/persons/${encodeURIComponent(targetId)}?limit=1`)
 			]);
-			if (current === revision) plan = { ...plan, source, target, loading: false };
+			// `plan` is only reset to null by closed(), which also bumps `revision`.
+			if (current === revision) plan = { .../** @type {MergePlan} */ (plan), source, target, loading: false };
 		} catch (error) {
-			if (current === revision) plan = { ...plan, loading: false, error: error.message || 'Could not load the merge preview.' };
+			if (current === revision) plan = { .../** @type {MergePlan} */ (plan), loading: false, error: /** @type {Error} */ (error).message || 'Could not load the merge preview.' };
 		}
 	}
 
@@ -46,7 +65,7 @@
 			close();
 			await onmerged?.(targetId);
 		} catch (error) {
-			plan = { ...plan, error: error.message || 'Could not merge people.' };
+			plan = { .../** @type {MergePlan} */ (plan), error: /** @type {Error} */ (error).message || 'Could not merge people.' };
 			submitting = false;
 		}
 	}
@@ -58,7 +77,7 @@
 		onclosed?.();
 	}
 
-	const label = (person) => person.name || person.id;
+	const label = (/** @type {PreviewPerson} */ person) => person.name || person.id;
 </script>
 
 <dialog class="merge-preview" aria-labelledby="merge-preview-title" bind:this={dialog} onclose={closed}>
