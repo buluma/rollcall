@@ -1,4 +1,3 @@
-// @ts-nocheck
 /* global $state -- Svelte rune, compiled away in .svelte.js modules */
 // One media viewer for the whole app, mounted once in the root layout
 // (MediaViewer.svelte). Pages open it with openViewer(files, startIndex,
@@ -10,8 +9,24 @@
 // state. `options` carries the page's handlers (favorite, delete, reverse
 // search); `session` changes on every open so a slow handler from an earlier
 // open can tell it no longer applies.
+/**
+ * A file the viewer can show: at least a url, plus whatever metadata the page has.
+ * @typedef {Partial<import('#lib/rollcall-api.js').MediaFile> & {url: string}} ViewerFile
+ */
+/**
+ * @typedef {object} ViewerOptions
+ * @property {{isFavorite: (url: string) => boolean, onToggleFavorite: (url: string) => unknown}} [favorite]
+ * @property {{onDelete: (url: string) => boolean | Promise<boolean>}} [delete] Resolves true when the file was deleted.
+ * @property {(file: ViewerFile) => unknown} [onReverseSearch]
+ */
+/** @type {{open: boolean, files: ViewerFile[], index: number, options: ViewerOptions, session: number}} */
 export const viewer = $state({ open: false, files: [], index: 0, options: {}, session: 0 });
 
+/**
+ * @param {ViewerFile[]} files
+ * @param {number} [startIndex]
+ * @param {ViewerOptions} [options]
+ */
 export function openViewer(files, startIndex = 0, options = {}) {
   const list = Array.isArray(files) ? [...files] : [];
   if (!list.length) return;

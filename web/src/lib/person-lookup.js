@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { requestJson } from '#lib/rollcall-api.js';
 
 // A person's name defaults to the TikTok @handle their faces trace back to,
@@ -6,12 +5,19 @@ import { requestJson } from '#lib/rollcall-api.js';
 // this account's videos are of" without a dedicated endpoint (as legacy
 // common.js's getPersonIdByHandle did). Renaming that person breaks the
 // match, and callers fall back to the TikTok link. Fetched once per page load.
+/** @type {Promise<Map<string, string>> | null} */
 let byNamePromise = null;
 
+/**
+ * @param {string | null | undefined} handle
+ * @returns {Promise<string | null>}
+ */
 export function personIdForHandle(handle) {
   if (!handle) return Promise.resolve(null);
   if (!byNamePromise) {
-    byNamePromise = requestJson('/api/media/persons-names')
+    /** @type {Promise<{persons?: {id: string, name?: string}[]} | null>} */
+    const names = requestJson('/api/media/persons-names');
+    byNamePromise = names
       .then((data) => {
         const byName = new Map();
         for (const person of data?.persons || []) {

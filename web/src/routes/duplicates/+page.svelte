@@ -173,7 +173,8 @@
 		catch { return ''; }
 	}
 	/** @param {ReverseMatch} match */
-	function openMatch(match) { openViewer([{ url: match.mediaUrl, type: match.mediaType, sourceUrl: match.sourceUrl }], 0); }
+	// Only called from the preview button, which renders when mediaUrl is a /media-files/ path and mediaType is image or video.
+	function openMatch(match) { openViewer([{ url: /** @type {string} */ (match.mediaUrl), type: /** @type {'image' | 'video'} */ (match.mediaType), sourceUrl: match.sourceUrl }], 0); }
 	/** @param {FormData} body */
 	async function runSearch(body) {
 		const revision = ++searchRevision; searchBusy = true; matches = []; searchStatus = 'Searching…';

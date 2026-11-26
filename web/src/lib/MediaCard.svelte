@@ -1,5 +1,4 @@
 <script>
-	// @ts-nocheck
 	import MediaMeta from '#lib/MediaMeta.svelte';
 	import { hasMediaMeta } from '#lib/media-format.js';
 	import { hoverPlay } from '#lib/hover-play.js';
@@ -8,6 +7,15 @@
 	// same markup and classes. The page owns the data and actions:
 	// `onOpen(file)` opens it, `favorite` is { isFavorite(file), onToggle(file) },
 	// and `onTagClick(tag)` filters by a hashtag.
+	/** @typedef {import('#lib/rollcall-api.js').MediaFile} MediaFile */
+	/**
+	 * @type {{
+	 *   file: MediaFile,
+	 *   onOpen?: ((file: MediaFile) => unknown) | null,
+	 *   favorite?: {isFavorite: (file: MediaFile) => boolean, onToggle: (file: MediaFile) => unknown} | null,
+	 *   onTagClick?: ((tag: string) => unknown) | null,
+	 * }}
+	 */
 	let { file, onOpen = null, favorite = null, onTagClick = null } = $props();
 
 	let favoriteBusy = $state(false);
@@ -18,6 +26,7 @@
 	// Grid thumbnails come from the resized cache; the viewer keeps the original.
 	const thumbUrl = $derived(file.url.replace(/^\/media-files\//, '/api/media/thumb/'));
 
+	/** @param {string} url */
 	function decodeName(url) {
 		const name = url.split('/').pop() || url;
 		try {
@@ -31,11 +40,13 @@
 		onOpen?.(file);
 	}
 
+	/** @param {MouseEvent} event */
 	async function toggleFavorite(event) {
 		event.stopPropagation();
 		favoriteBusy = true;
 		try {
-			await favorite.onToggle(file);
+			// The button that calls this only renders when `favorite` is set.
+			await /** @type {NonNullable<typeof favorite>} */ (favorite).onToggle(file);
 		} finally {
 			favoriteBusy = false;
 			favoriteTick += 1;

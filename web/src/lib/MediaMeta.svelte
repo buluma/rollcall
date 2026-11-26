@@ -1,11 +1,11 @@
 <script>
-	// @ts-nocheck
 	import { captionText, extractHashtags, formatDate, statEntries } from '#lib/media-format.js';
 	import { personIdForHandle } from '#lib/person-lookup.js';
 
 	// A media file's captured TikTok metadata: author, stats, caption, hashtags
 	// and date, with the same markup and classes as legacy renderMediaCardMeta.
 	// `onTagClick(tag)`, when given, makes hashtag chips buttons.
+	/** @type {{file: import('#lib/rollcall-api.js').MediaFile, onTagClick?: ((tag: string) => unknown) | null}} */
 	let { file, onTagClick = null } = $props();
 
 	const author = $derived(file?.author && (file.author.name || file.author.handle) ? file.author : null);
@@ -30,7 +30,7 @@
 		};
 	});
 
-	const tiktokHref = (value) => `https://www.tiktok.com/${value.startsWith('@') ? value : `@${value}`}`;
+	const tiktokHref = (/** @type {string} */ value) => `https://www.tiktok.com/${value.startsWith('@') ? value : `@${value}`}`;
 </script>
 
 {#if author}
