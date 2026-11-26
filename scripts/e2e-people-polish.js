@@ -175,8 +175,39 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
     await page.getByRole('button', { name: '★ Favorited' }).waitFor();
     assert.equal(await page.locator('.favorite-btn').isDisabled(), false);
 
-    // A failed profile download is styled as an error.
+    // The person page's More actions panel has no positioning action, so it
+    // hangs from its own trigger's right edge and stays inside the viewport.
     await page.getByText('More actions').click();
+    await page.locator('.person-header-actions .control-panel-content').waitFor();
+    const {
+      trigger,
+      panel: headerPanel,
+      viewport,
+    } = await page.evaluate(() => ({
+      trigger: document
+        .querySelector('.person-header-actions summary')
+        .getBoundingClientRect()
+        .toJSON(),
+      panel: document
+        .querySelector('.person-header-actions .control-panel-content')
+        .getBoundingClientRect()
+        .toJSON(),
+      viewport: document.documentElement.clientWidth,
+    }));
+    assert.ok(
+      headerPanel.left >= 0 && headerPanel.right <= viewport,
+      `panel should fit the viewport (${headerPanel.left}–${headerPanel.right} of ${viewport})`,
+    );
+    assert.ok(
+      Math.abs(headerPanel.right - trigger.right) <= 1,
+      `panel should align with its trigger (${headerPanel.right} vs ${trigger.right})`,
+    );
+    assert.ok(
+      Math.abs(headerPanel.top - trigger.bottom) <= 1,
+      `panel should start under its trigger (${headerPanel.top} vs ${trigger.bottom})`,
+    );
+
+    // A failed profile download is styled as an error.
     await page.getByRole('button', { name: 'Download profile media' }).click();
     await page
       .locator('.download-status.error')

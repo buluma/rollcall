@@ -3496,19 +3496,31 @@ button.tag-chip:hover {
   padding: 8px 0;
 }
 .person-actions-menu {
+  position: relative;
   order: 10;
 }
 .person-actions-menu[open] .control-panel-content {
-  position: fixed;
+  position: absolute;
+  top: 100%;
+  right: 0;
   z-index: 30;
-  width: 320px;
-  max-height: calc(100dvh - 16px);
-  overflow: auto;
+  width: min(320px, calc(100vw - 32px));
   padding: 16px;
   background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow: 0 8px 24px #0002;
+}
+/* People cards clip an absolute panel, so their menus float as a fixed panel
+   that positionCardMenu() places (it sets top, left and max-width inline). The
+   person page's menu has no such action and keeps the anchored panel above. */
+.person-actions-menu[data-floating][open] .control-panel-content {
+  position: fixed;
+  top: auto;
+  right: auto;
+  width: 320px;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
 }
 /* The toggle event that positions the panel fires after the open frame can
    paint, so keep it invisible until positionCardMenu() has placed it. Only
