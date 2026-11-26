@@ -196,6 +196,8 @@
 		return { destroy: () => { stop(); menu.removeEventListener('toggle', toggle); } };
 	}
 
+	function mediaChanged() { void loadPeople(true); void loadPersonNames(); }
+
 	onMount(() => {
 		const saved = restoreBrowseState();
 		const focusSearch = new URLSearchParams(window.location.search).get('focus') === 'search';
@@ -205,16 +207,7 @@
 			await tick();
 			document.getElementById('search')?.focus();
 		});
-		const mediaChanged = () => { void loadPeople(true); void loadPersonNames(); };
-		window.addEventListener('rollcall-media-changed', mediaChanged);
-		window.addEventListener('pagehide', saveBrowseState);
-		document.addEventListener('keydown', closeCardMenus);
-		document.addEventListener('click', closeCardMenus);
 		return () => {
-			window.removeEventListener('rollcall-media-changed', mediaChanged);
-			window.removeEventListener('pagehide', saveBrowseState);
-			document.removeEventListener('keydown', closeCardMenus);
-			document.removeEventListener('click', closeCardMenus);
 			clearTimeout(searchTimer);
 			clearTimeout(toastTimer);
 		};
@@ -466,6 +459,9 @@
 		return filters.search.trim() || filters.hideSingles || filters.favoritesOnly || filters.date;
 	}
 </script>
+
+<svelte:window onrollcall-media-changed={mediaChanged} onpagehide={saveBrowseState} />
+<svelte:document onkeydown={closeCardMenus} onclick={closeCardMenus} />
 
 <svelte:head>
 	<title>People · Rollcall</title>

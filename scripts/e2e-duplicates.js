@@ -1,4 +1,5 @@
 'use strict';
+/* global document */
 
 const assert = require('node:assert/strict');
 
@@ -40,6 +41,24 @@ async function runDuplicatesScenarios(browser, signIn, baseUrl) {
     await exactGroup.waitFor();
     assert.equal(await exactGroup.locator('input:checked').count(), 1);
     assert.equal(await visualGroup.locator('input:checked').count(), 0);
+    const visualCopy = visualGroup.getByRole('checkbox').nth(1);
+    await visualCopy.check();
+    await exactGroup.getByRole('button', { name: 'Keep this one' }).nth(1).click();
+    // Wait for the re-rendered checked state rather than reading it once after the click.
+    await page.waitForFunction(
+      ([first, second, visualB]) => {
+        const box = (url) =>
+          document.querySelector(`input[aria-label="Select ${url} for deletion"]`);
+        return (
+          box(first)?.checked === true &&
+          box(second)?.checked === false &&
+          box(visualB)?.checked === true
+        );
+      },
+      [exact[0].url, exact[1].url, visual[1].url],
+    );
+    await exactGroup.getByRole('button', { name: 'Keep this one' }).first().click();
+    await visualCopy.uncheck();
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Delete selected' }).click();
     await page.getByRole('alert').filter({ hasText: 'could not be deleted' }).waitFor();
