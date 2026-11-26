@@ -31,8 +31,19 @@ async function runDuplicatesScenarios(browser, signIn, baseUrl) {
     );
     let submitted;
     await page.route('**/api/media/batch', async (route) => {
+      assert.equal(route.request().method(), 'DELETE');
       submitted = route.request().postDataJSON();
-      await route.fulfill({ json: { results: [{ url: exact[1].url, ok: false }] } });
+      await route.fulfill({
+        json: {
+          ok: true,
+          deleted: 1,
+          total: 2,
+          results: [
+            { url: exact[1].url, ok: false, error: 'unlink failed', status: 500 },
+            { url: visual[1].url, ok: true, rel: 'visual-b.jpg' },
+          ],
+        },
+      });
     });
     await page.goto(`${baseUrl}/?tab=duplicates`);
     await page.waitForURL(/\/duplicates/);
@@ -58,12 +69,13 @@ async function runDuplicatesScenarios(browser, signIn, baseUrl) {
       [exact[0].url, exact[1].url, visual[1].url],
     );
     await exactGroup.getByRole('button', { name: 'Keep this one' }).first().click();
-    await visualCopy.uncheck();
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Delete selected' }).click();
-    await page.getByRole('alert').filter({ hasText: 'could not be deleted' }).waitFor();
-    assert.deepEqual(submitted.urls, [exact[1].url]);
-    assert.equal(await exactGroup.locator('input:checked').count(), 1);
+    await page.getByRole('alert').filter({ hasText: '1 file could not be deleted' }).waitFor();
+    assert.deepEqual(submitted.urls.toSorted(), [exact[1].url, visual[1].url].toSorted());
+    assert.equal(await exactGroup.getByRole('checkbox').nth(1).isChecked(), true);
+    assert.equal(await visualCopy.count(), 0);
+    assert.equal(await page.locator('.dup-group input:checked').count(), 1);
     await page.route('**/api/media/reverse-search', (route) =>
       route.fulfill({
         json: {
