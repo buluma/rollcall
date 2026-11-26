@@ -411,7 +411,6 @@
 						onOpen={openMedia}
 						favorite={{ isFavorite: (item) => favoriteUrls.includes(item.url), onToggle: (item) => toggleFavorite(item.url) }}
 						onTagClick={(tag) => void openLibraryTag(tag)}
-						onLocked={() => notify('Vault locked. Unlock it from the Vault tab, then reload this page to view the media.')}
 					/>
 				{/each}
 			</section>

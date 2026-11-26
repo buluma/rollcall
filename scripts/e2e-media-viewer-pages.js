@@ -84,7 +84,6 @@ async function runMediaViewerPageScenarios(browser, signIn, baseUrl, webUrl) {
         description: 'Morning #walk',
       },
       { url: '/media-files/clip.mp4', type: 'video' },
-      { url: '/media-files/locked.jpg', type: 'image', vaultLocked: true },
     ];
     favorites = favoriteFiles.map((file) => file.url);
     await page.route('**/api/media/favorites/media', (route) =>
@@ -106,13 +105,9 @@ async function runMediaViewerPageScenarios(browser, signIn, baseUrl, webUrl) {
         .textContent(),
       'Video',
     );
-    await page
-      .getByRole('button', { name: 'Vault locked. Unlock the Vault to view locked.jpg' })
-      .click();
-    await page.getByText('Vault locked. Unlock it from the Vault tab', { exact: false }).waitFor();
     await page.getByRole('button', { name: 'Open image first.jpg' }).click();
     await viewer.waitFor();
-    assert.equal(await viewer.locator('.lightbox-counter').textContent(), '1 / 3');
+    assert.equal(await viewer.locator('.lightbox-counter').textContent(), '1 / 2');
     await page.keyboard.press('Escape');
     // The card's star un-favorites, which takes it off the Favorites grid.
     await page

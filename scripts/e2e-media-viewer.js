@@ -36,8 +36,8 @@ async function runMediaViewerScenarios(browser, signIn, baseUrl) {
         json: {
           state: 'complete',
           offset: 0,
-          groupCount: 2,
-          groups: [{ files }, { files: [{ url: '/media-files/locked.jpg', vaultLocked: true }] }],
+          groupCount: 1,
+          groups: [{ files }],
         },
       }),
     );
@@ -115,13 +115,6 @@ async function runMediaViewerScenarios(browser, signIn, baseUrl) {
     await viewer.waitFor();
     await viewer.click({ position: { x: 5, y: 300 } });
     await viewer.waitFor({ state: 'hidden' });
-
-    // Vault-locked media shows a placeholder and no file actions.
-    await page.locator('.similar-shot-group').nth(1).locator('button').click();
-    await viewer.getByText('Vault locked. Unlock the Vault to view this media.').waitFor();
-    assert.equal(await viewer.getByRole('link', { name: 'Download' }).count(), 0);
-    assert.equal(await counter.isHidden(), true);
-    await page.keyboard.press('Escape');
 
     // "Reveal in Library" closes the viewer and reveals the file.
     await opener.click();

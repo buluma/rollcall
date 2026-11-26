@@ -39,7 +39,7 @@
 
 	const SPEEDS = [0.5, 1, 1.5, 2];
 	const itemKey = $derived(file ? `${viewer.session}:${viewer.index}:${file.url}` : '');
-	const isImage = $derived(Boolean(file) && !file.vaultLocked && !isVideo);
+	const isImage = $derived(Boolean(file) && !isVideo);
 	// Per-item view state, reset whenever the shown item changes: a new
 	// file's own dimensions make the previous zoom meaningless.
 	let actualSize = $state(false);
@@ -70,12 +70,12 @@
 	const favoriteOptions = $derived(viewer.options.favorite || null);
 	const deleteOptions = $derived(viewer.options.delete || null);
 	const reverseSearch = $derived(typeof viewer.options.onReverseSearch === 'function' ? viewer.options.onReverseSearch : null);
-	const favorite = $derived(favoriteOptions && file && !file.vaultLocked ? (void favoriteTick, Boolean(favoriteOptions.isFavorite(file.url))) : null);
+	const favorite = $derived(favoriteOptions && file ? (void favoriteTick, Boolean(favoriteOptions.isFavorite(file.url))) : null);
 
 	async function toggleFavorite() {
 		const current = file;
 		const options = favoriteOptions;
-		if (!current || current.vaultLocked || !options) return;
+		if (!current || !options) return;
 		await options.onToggleFavorite(current.url);
 		favoriteTick += 1;
 	}
@@ -86,7 +86,7 @@
 		const current = file;
 		const options = deleteOptions;
 		const session = viewer.session;
-		if (!current || current.vaultLocked || !options || deleteInFlight) return;
+		if (!current || !options || deleteInFlight) return;
 		deleteInFlight = true;
 		let deleted = false;
 		try {
@@ -139,7 +139,7 @@
 	// Faces are fetched only once the info panel is open, so browsing with it
 	// closed never asks the server for them.
 	$effect(() => {
-		if (!metaOpen || !file || file.vaultLocked) return;
+		if (!metaOpen || !file) return;
 		const key = itemKey;
 		const url = file.url;
 		if (untrack(() => faces?.key) === key) return;
@@ -300,9 +300,7 @@
 	<div class="lightbox-stage" class:is-actual-size={actualSize} class:is-zoomed={zoom !== 1} bind:this={stage}>
 		{#if file}
 			{#key `${viewer.session}:${viewer.index}:${file.url}`}
-				{#if file.vaultLocked}
-					<div class="lightbox-vault-locked" role="status">Vault locked. Unlock the Vault to view this media.</div>
-				{:else if isVideo}
+				{#if isVideo}
 					<!-- svelte-ignore a11y_media_has_caption -->
 					<video class="lightbox-media" src={file.url} poster={file.coverUrl || undefined} controls playsinline use:playback onended={() => navigate(1)}></video>
 				{:else}
@@ -320,7 +318,7 @@
 		{#if file}
 			<button type="button" class="lightbox-action-btn lightbox-info" aria-pressed={metaOpen} aria-label={metaOpen ? 'Hide details' : 'Show details'} onclick={() => (metaOpen = !metaOpen)}>ⓘ</button>
 		{/if}
-		{#if file && !file.vaultLocked}
+		{#if file}
 			<a class="lightbox-action-btn lightbox-download" href={file.url} download={filename} aria-label="Download" title="Download">⬇</a>
 			<a class="lightbox-action-btn lightbox-source" href={file.sourceUrl || file.url} target="_blank" rel="noopener noreferrer" aria-label="Open original or source" title="Open original or source">↗</a>
 			<!-- Client-side navigation keeps the page, so close before revealing. -->
