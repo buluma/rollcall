@@ -16,7 +16,7 @@ For an authenticated endpoint, supply `INDEXER_AUTH_TOKEN` through the environme
 |     60 |      186.7 ms |   205.8 ms |    98.31 ms |        48.44 ms |            29.35 ms |         0.20 ms |             83.4% |
 |    120 |      188.9 ms |   243.7 ms |    98.31 ms |        46.68 ms |            29.42 ms |         0.20 ms |             83.5% |
 
-The scan accounts for about 83% of the timed server work per request. Median latency changes little with the offset because all three requests walk and enrich the full inventory before taking the page.
+The scan accounts for about 83% of the timed server work per request. The higher p95 at offset 120 is noise: with 30 samples, p95 is the second-slowest request, and the server phase medians for that offset match the others. Median latency changes little with the offset because all three requests walk and enrich the full inventory before taking the page.
 
 ## Inventory refresh proposal
 
