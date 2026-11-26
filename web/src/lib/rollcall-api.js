@@ -42,14 +42,17 @@
 
 /** @typedef {{url: string, ok: boolean, rel?: string, error?: string, status?: number}} BatchDeleteItem */
 /**
+ * A resolved batch-delete response. A batch that could not run comes back as a
+ * non-2xx status, which requestJson() throws as an ApiError, so a resolved
+ * value always has `ok: true`; individual files can still fail.
  * @typedef {object} BatchDeleteResult
- * @property {boolean} ok Whether the batch ran. Individual files can still fail.
+ * @property {true} ok
  * @property {number} deleted
  * @property {number} total
  * @property {BatchDeleteItem[]} results
- * @property {string} [error]
- * @property {number} [status]
  */
+
+/** @typedef {{deleted: string[], failed: string[]}} BatchDeleteOutcome */
 
 /** @typedef {{configured: boolean, required: boolean, authenticated: boolean, via: 'token' | 'session' | null}} AuthStatus */
 
@@ -205,15 +208,39 @@ export function fetchMediaList(params) {
 }
 
 /**
+ * Splits a batch delete into the urls that were deleted and those that were
+ * not. Per-file `results` decide. A response without them (a host app or proxy
+ * that drops the body) counts as all deleted only when `deleted` covers every
+ * url; otherwise nothing is confirmed and every url is reported as failed.
  * @param {string[]} urls
- * @returns {Promise<BatchDeleteResult>}
+ * @param {Partial<BatchDeleteResult> | null | undefined} result
+ * @returns {BatchDeleteOutcome}
  */
-export function deleteMediaBatch(urls) {
-  return requestJson('/api/media/batch', {
+export function batchDeleteOutcome(urls, result) {
+  if (Array.isArray(result?.results)) {
+    const successful = new Set(result.results.filter((item) => item.ok).map((item) => item.url));
+    return {
+      deleted: urls.filter((url) => successful.has(url)),
+      failed: urls.filter((url) => !successful.has(url)),
+    };
+  }
+  return result?.deleted === urls.length
+    ? { deleted: [...urls], failed: [] }
+    : { deleted: [], failed: [...urls] };
+}
+
+/**
+ * @param {string[]} urls
+ * @returns {Promise<BatchDeleteOutcome>}
+ */
+export async function deleteMediaBatch(urls) {
+  /** @type {Partial<BatchDeleteResult> | null} */
+  const result = await requestJson('/api/media/batch', {
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ urls }),
   });
+  return batchDeleteOutcome(urls, result);
 }
 
 /**

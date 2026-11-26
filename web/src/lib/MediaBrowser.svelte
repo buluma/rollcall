@@ -5,6 +5,8 @@
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import {
 		ApiError,
+		deleteMediaBatch,
+		fetchMediaList,
 		getAuthStatus,
 		getStoredToken,
 		isOwnMediaChange,
@@ -552,7 +554,7 @@
 				params.set('date', filters.date);
 				if (filters.date === 'today') params.set('dateOffset', String(new Date().getTimezoneOffset()));
 			}
-			const result = await requestJson(`/api/media/media-list?${params}`);
+			const result = await fetchMediaList(params);
 			if (requestId !== mediaRequestId) return;
 			const pageFiles = result.files || [];
 			mediaFiles = reset ? pageFiles : [...mediaFiles, ...pageFiles];
@@ -881,15 +883,7 @@
 		const urls = [...selectedUrls];
 		if (!urls.length || !window.confirm(`Delete ${urls.length} file${urls.length === 1 ? '' : 's'}? This removes them from disk and cannot be undone.`)) return;
 		try {
-			const result = await requestJson('/api/media/batch', {
-				method: 'DELETE',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ urls })
-			});
-			const byUrl = new Map((result.results || []).map((item) => [item.url, item]));
-			const failed = Array.isArray(result.results)
-				? urls.filter((url) => !byUrl.get(url)?.ok)
-				: result.deleted === urls.length ? [] : urls;
+			const { failed } = await deleteMediaBatch(urls);
 			if (failed.length < urls.length) notifyMediaChanged(MEDIA_CHANGE_SOURCE);
 			await Promise.all([loadCoverageSummary(), loadFavorites(), loadMedia(true)]);
 			selectedUrls = failed.filter((url) => mediaFiles.some((file) => file.url === url));

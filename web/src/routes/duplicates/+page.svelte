@@ -55,7 +55,9 @@
 
 	/** @param {unknown} err @param {string} [fallback] */
 	function errorMessage(err, fallback = 'Could not complete the request.') {
-		return err instanceof Error && err.message ? err.message : fallback;
+		// Accept any thrown object with a message, not only Error instances.
+		const text = /** @type {{message?: unknown} | null | undefined} */ (err)?.message;
+		return typeof text === 'string' && text ? text : fallback;
 	}
 	/** @param {unknown} err */
 	function handleError(err) {
@@ -131,7 +133,7 @@
 	/** @param {string} url */
 	async function deleteOne(url) {
 		if (!window.confirm(`Delete "${url.split('/').pop() || url}"? This removes the file from disk and cannot be undone.`)) return;
-		busy = true; error = '';
+		busy = true; error = ''; message = '';
 		try {
 			await requestJson('/api/media/media', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
 			notifyMediaChanged();
@@ -144,12 +146,9 @@
 	async function deleteSelected() {
 		const urls = [...selected];
 		if (!urls.length || !window.confirm(`Delete ${urls.length} file${urls.length === 1 ? '' : 's'}? This removes them from disk and cannot be undone.`)) return;
-		busy = true; error = '';
+		busy = true; error = ''; message = '';
 		try {
-			const result = await deleteMediaBatch(urls);
-			const successful = new Set(result.results.filter((item) => item.ok).map((item) => item.url));
-			const deleted = urls.filter((url) => successful.has(url));
-			const failed = urls.filter((url) => !successful.has(url));
+			const { deleted, failed } = await deleteMediaBatch(urls);
 			if (deleted.length) notifyMediaChanged();
 			removeDeleted(deleted, failed); selected.clear();
 			for (const url of failed) selected.add(url);

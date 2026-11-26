@@ -69,10 +69,15 @@ async function runDuplicatesScenarios(browser, signIn, baseUrl) {
       [exact[0].url, exact[1].url, visual[1].url],
     );
     await exactGroup.getByRole('button', { name: 'Keep this one' }).first().click();
+    // A file checked and then unchecked must stay out of the batch request.
+    const visualOriginal = visualGroup.getByRole('checkbox').first();
+    await visualOriginal.check();
+    await visualOriginal.uncheck();
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Delete selected' }).click();
     await page.getByRole('alert').filter({ hasText: '1 file could not be deleted' }).waitFor();
     assert.deepEqual(submitted.urls.toSorted(), [exact[1].url, visual[1].url].toSorted());
+    assert.equal(submitted.urls.includes(visual[0].url), false);
     assert.equal(await exactGroup.getByRole('checkbox').nth(1).isChecked(), true);
     assert.equal(await visualCopy.count(), 0);
     assert.equal(await page.locator('.dup-group input:checked').count(), 1);

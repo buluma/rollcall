@@ -8,6 +8,7 @@
 	import {
 		ApiError,
 		clearStoredToken,
+		deleteMediaBatch,
 		getAuthStatus,
 		getStoredToken,
 		isOwnMediaChange,
@@ -568,17 +569,9 @@
 		const scope = selectedPosts > 0 && selectedPosts < urls.length ? ` from ${selectedPosts} post${selectedPosts === 1 ? '' : 's'}` : '';
 		if (!window.confirm(`Delete ${urls.length} selected file(s)${scope} from disk? This cannot be undone.`)) return;
 		try {
-			const result = await requestJson('/api/media/batch', {
-				method: 'DELETE',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ urls })
-			});
 			// The batch is partial-success and reports per-file results, so failed
 			// files stay selected instead of being reported as gone.
-			const byUrl = new Map((result.results || []).map((item) => [item.url, item]));
-			const failedUrls = Array.isArray(result.results)
-				? urls.filter((url) => !byUrl.get(url)?.ok)
-				: result.deleted === urls.length ? [] : urls;
+			const { failed: failedUrls } = await deleteMediaBatch(urls);
 			selectedUrls.clear();
 			for (const url of failedUrls) selectedUrls.add(url);
 			if (selectedUrls.size < urls.length) notifyMediaChanged(MEDIA_CHANGE_SOURCE);
