@@ -82,6 +82,20 @@ test('locked Vault denies either route before preparation', async () => {
   expect(vault.prepareDelete).not.toHaveBeenCalled();
 });
 
+test('single and batch deletes apply the same Vault-locked rule', async () => {
+  // Two active records can share a path in older Vault data; the per-path
+  // lookup sees only the first, while decoration sees any member record.
+  vault.isVaulted.mockReturnValue(false);
+  try {
+    const api = mount({ vaultConfigured: true, deleteMediaFiles: jest.fn() });
+    expect((await api.delete('/media').send({ url: urls[0] })).status).toBe(403);
+    expect((await api.delete('/batch').send({ urls: [urls[0]] })).status).toBe(403);
+    expect(vault.prepareDelete).not.toHaveBeenCalled();
+  } finally {
+    vault.isVaulted.mockReturnValue(true);
+  }
+});
+
 test('preparation conflicts abort previously prepared batch entries', async () => {
   const deleteMediaFiles = jest.fn();
   const api = mount({ deleteMediaFiles });
