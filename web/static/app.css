@@ -3524,15 +3524,14 @@ button.tag-chip:hover {
   padding: 8px 0;
 }
 .person-actions-menu {
-  position: relative;
   order: 10;
 }
 .person-actions-menu[open] .control-panel-content {
-  position: absolute;
-  top: 100%;
-  right: 0;
+  position: fixed;
   z-index: 30;
-  width: min(320px, calc(100vw - 32px));
+  width: 320px;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
   padding: 16px;
   background: var(--card-bg);
   border: 1px solid var(--border);

@@ -144,6 +144,47 @@
 		}
 	}
 
+	function positionCardMenu(menu) {
+		const trigger = menu.querySelector('summary');
+		const panel = menu.querySelector('.control-panel-content');
+		const workspace = menu.closest('#main-content');
+		const gap = 8;
+
+		function update() {
+			if (!menu.open) return;
+			const { left: workspaceLeft, right: workspaceRight } = workspace.getBoundingClientRect();
+			const { clientWidth, clientHeight } = document.documentElement;
+			const left = Math.max(0, workspaceLeft) + gap;
+			const right = Math.min(clientWidth, workspaceRight) - gap;
+			panel.style.maxWidth = `${right - left}px`;
+			const anchor = trigger.getBoundingClientRect();
+			const { width, height } = panel.getBoundingClientRect();
+			const below = anchor.bottom + gap;
+			const above = anchor.top - gap - height;
+			const top = below + height > clientHeight - gap && above >= gap ? above : below;
+			panel.style.left = `${Math.max(left, Math.min(anchor.right - width, right - width))}px`;
+			panel.style.top = `${Math.max(gap, Math.min(top, clientHeight - gap - height))}px`;
+		}
+
+		const observer = new ResizeObserver(update);
+		function toggle() {
+			if (menu.open) {
+				update();
+				observer.observe(workspace);
+				observer.observe(panel);
+				window.addEventListener('resize', update);
+				window.addEventListener('scroll', update, true);
+			} else stop();
+		}
+		function stop() {
+			observer.disconnect();
+			window.removeEventListener('resize', update);
+			window.removeEventListener('scroll', update, true);
+		}
+		menu.addEventListener('toggle', toggle);
+		return { destroy: () => { stop(); menu.removeEventListener('toggle', toggle); } };
+	}
+
 	onMount(() => {
 		const saved = restoreBrowseState();
 		const focusSearch = new URLSearchParams(window.location.search).get('focus') === 'search';
@@ -557,7 +598,7 @@
 										similarity {typeof person.confidence === 'number' && person.count > 1 ? `${Math.round(person.confidence * 100)}%` : '—'}
 									</span>
 								</div>
-								<details class="person-actions-menu">
+								<details class="person-actions-menu" use:positionCardMenu>
 									<summary aria-label={`More actions for ${personName(person)}`} title="More actions">⋯</summary>
 									<div class="control-panel-content">
 										<label>
