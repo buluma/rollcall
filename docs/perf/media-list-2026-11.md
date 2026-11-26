@@ -25,3 +25,18 @@ Start with an in-process snapshot of raw file inventory. Share one refresh acros
 Use a bounded TTL to discover SMB/rsync changes and recover from missed invalidations. A watcher can shorten that window where recursive notifications are reliable, but should be advisory because events can be dropped and mounts vary. A root directory mtime check misses changes within child directories and in-place edits, so it cannot provide the only refresh trigger. Compare each option on nested directories and under concurrent mutations before choosing a TTL or watcher implementation.
 
 A smaller first experiment would avoid the full `loadAll()` metadata read per list request or reuse one request-scoped Vault lookup during decoration. Those changes address part of the measured metadata or filtering costs while retaining immediate discovery through the full walk. `recordDiscoveredMedia` already skips the database write when provenance is unchanged. Re-run the same benchmark after any experiment and verify new files, deletes and Vault moves become visible within the expected window.
+
+## Reusing parsed metadata and the Vault index (RC-54)
+
+Measured on Heimdal on 2026-11-26 with the same setup as above (a fresh SQLite snapshot, read-only media mount, no network, CLIP/OCR backfill off, indexing idle, 9,760 files, Vault locked). The baseline is master `f2c8315`; the change mounts the RC-54 `lib/` over the same image. Variants ran interleaved in six pairs, each with 30 measured requests per offset. One baseline and one RC-54 run from the first batch, where the unchanged walk itself took about 2× longer (host contention), are excluded.
+
+`media-meta` is a 6.3 MB JSON row (9,793 entries) that took ~21 ms to parse, and the Vault row is 1.7 MB (~6 ms), on every request. Both are now parsed once and reused until the database changes: `sqliteStore.changeToken()` combines SQLite's `PRAGMA data_version`, which changes when another connection commits, with a count of this process's own writes. The directory walk is unchanged, so files added or removed outside Rollcall still appear on the next request.
+
+| Server phase median (offsets 0/60/120) |   Baseline |      RC-54 |
+| -------------------------------------- | ---------: | ---------: |
+| Walk                                   |  97–113 ms |  99–108 ms |
+| Metadata                               |   45–61 ms |   19–23 ms |
+| Route filter (incl. Vault decoration)  |   30–36 ms |   19–21 ms |
+| Client median, final pair              | 193–206 ms | 155–160 ms |
+
+That is about 38 ms (~22%) per request. The walk is now about two thirds of the server time, so an inventory cache (above) is the remaining lever; the cheaper wins are taken.
