@@ -55,6 +55,21 @@ describe('mediaScanner.scanMediaDir', () => {
     ]);
   });
 
+  test('records walk and metadata timings only when given a timing object', () => {
+    touch('a.jpg', Date.now() / 1000);
+
+    const timing = {};
+    const timed = [];
+    scanMediaDir(dir, dir, timed, timing);
+    expect(timing).toEqual({ walkMs: expect.any(Number), metadataMs: expect.any(Number) });
+    expect(timing.walkMs).toBeGreaterThanOrEqual(0);
+    expect(timing.metadataMs).toBeGreaterThanOrEqual(0);
+
+    const untimed = [];
+    scanMediaDir(dir, dir, untimed);
+    expect(untimed).toEqual(timed);
+  });
+
   test('sorts newest-first across subdirectories too', () => {
     fs.mkdirSync(path.join(dir, 'sub'));
     const now = Date.now() / 1000;
