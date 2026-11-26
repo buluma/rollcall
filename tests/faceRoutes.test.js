@@ -548,6 +548,37 @@ describe('media sorting', () => {
     expect(res.body.total).toBe(2);
   });
 
+  test('media-list timings are opt-in and preserve the response', async () => {
+    const original = process.env.ROLLCALL_TIMING;
+    const endpoint = '/api/media/media-list?limit=1';
+    const app = sortedApp();
+    try {
+      delete process.env.ROLLCALL_TIMING;
+      mergeLogger.info.mockClear();
+      const baseline = await request(app).get(endpoint);
+      expect(baseline.status).toBe(200);
+      expect(baseline.headers['server-timing']).toBeUndefined();
+      expect(mergeLogger.info).not.toHaveBeenCalled();
+
+      process.env.ROLLCALL_TIMING = '1';
+      const timed = await request(app).get(endpoint);
+      expect(timed.status).toBe(baseline.status);
+      expect(timed.body).toEqual(baseline.body);
+      const [entry] = mergeLogger.info.mock.calls[0];
+      expect(entry.startsWith('media-list timing ')).toBe(true);
+      expect(JSON.parse(entry.slice('media-list timing '.length))).toMatchObject({
+        scanMs: expect.any(Number),
+        filterMs: expect.any(Number),
+        responseMs: expect.any(Number),
+        files: 2,
+        offset: 0,
+      });
+    } finally {
+      if (original === undefined) delete process.env.ROLLCALL_TIMING;
+      else process.env.ROLLCALL_TIMING = original;
+    }
+  });
+
   test("reverses the scanner's newest-first order for oldest-first", async () => {
     const res = await request(sortedApp()).get('/api/media/media-list?sort=date-asc&limit=1');
     expect(res.status).toBe(200);

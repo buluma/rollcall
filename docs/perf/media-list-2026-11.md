@@ -1,0 +1,27 @@
+# Library pagination baseline
+
+Measured on Heimdal on 2026-11-26 using the instrumented Rollcall source based on `7dd750b`, Bun 1.4.5, and the same local ext4 filesystem on NVMe as the live media directory. The benchmark server ran in a temporary container with a read-only media mount, a writable SQLite snapshot, no external network, and CLIP/OCR backfill disabled. Index status reported idle at the start. The scanner saw 9,760 files and the default Library query returned 7,860 visible files with the Vault locked. The benchmark used container loopback and therefore excludes the reverse proxy, thumbnails, and browser rendering.
+
+With `ROLLCALL_TIMING=1` on the benchmark server, run:
+
+```sh
+bun scripts/bench-media-list.js --url http://127.0.0.1:8012 --limit 60 --offsets 0,60,120 --runs 30
+```
+
+For an authenticated endpoint, supply `INDEXER_AUTH_TOKEN` through the environment. The script issues serial GETs, discards three warm-ups for each offset and times through JSON decoding. The table reports client median and p95 plus the server phase medians for the same 30 measured samples. Metadata includes the scanner's metadata lookup, ordering and enrichment. Route filtering includes Vault decoration, filtering and sorting. Response includes the page slice and synchronous `res.json` work, including serialization and handing the response to the server adapter.
+
+| Offset | Client median | Client p95 | Walk median | Metadata median | Route filter median | Response median | Median scan share |
+| -----: | ------------: | ---------: | ----------: | --------------: | ------------------: | --------------: | ----------------: |
+|      0 |      183.0 ms |   200.4 ms |    97.77 ms |        47.42 ms |            29.58 ms |         0.19 ms |             83.0% |
+|     60 |      186.7 ms |   205.8 ms |    98.31 ms |        48.44 ms |            29.35 ms |         0.20 ms |             83.4% |
+|    120 |      188.9 ms |   243.7 ms |    98.31 ms |        46.68 ms |            29.42 ms |         0.20 ms |             83.5% |
+
+The scan accounts for about 83% of the timed server work per request. Median latency changes little with the offset because all three requests walk and enrich the full inventory before taking the page.
+
+## Inventory refresh proposal
+
+Start with an in-process snapshot of raw file inventory. Share one refresh across concurrent readers and publish the new snapshot only after a complete walk. Invalidate after successful single and batch deletes, TikTok downloads, uploads (including Add Media), and Vault moves or restores. Explicit rescans should refresh the inventory. Keep authorization and request-specific Vault visibility on the request path, and refresh current metadata for filters and sort order when those values change.
+
+Use a bounded TTL to discover SMB/rsync changes and recover from missed invalidations. A watcher can shorten that window where recursive notifications are reliable, but should be advisory because events can be dropped and mounts vary. A root directory mtime check misses changes within child directories and in-place edits, so it cannot provide the only refresh trigger. Compare each option on nested directories and under concurrent mutations before choosing a TTL or watcher implementation.
+
+A smaller first experiment would avoid the full `loadAll()` metadata read per list request or reuse one request-scoped Vault lookup during decoration. Those changes address part of the measured metadata or filtering costs while retaining immediate discovery through the full walk. `recordDiscoveredMedia` already skips the database write when provenance is unchanged. Re-run the same benchmark after any experiment and verify new files, deletes and Vault moves become visible within the expected window.
