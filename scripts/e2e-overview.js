@@ -12,12 +12,6 @@ async function runOverviewScenarios(browser, signIn, baseUrl) {
       { url: '/media-files/first.jpg', type: 'image', author: { handle: '@alice' } },
       { url: '/media-files/second.jpg', type: 'image', author: { handle: '@bob' } },
       { url: '/media-files/clip.mp4', type: 'video', author: { handle: '@bob' } },
-      {
-        url: '/media-files/locked.jpg',
-        type: 'image',
-        vaultLocked: true,
-        author: { handle: '@locked' },
-      },
     ];
     await page.route('**/api/media/media-list?*', (route) =>
       route.fulfill({ json: { files, total: files.length } }),
@@ -53,7 +47,6 @@ async function runOverviewScenarios(browser, signIn, baseUrl) {
     );
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     assert.equal(await page.locator('#overview-counter').textContent(), '2 / 3');
-    assert.equal(await page.locator('#overview-person-filter option[value="@locked"]').count(), 0);
     await page.getByRole('button', { name: 'Pause slideshow' }).click();
     assert.equal(
       await page.getByRole('button', { name: 'Play slideshow' }).getAttribute('aria-pressed'),

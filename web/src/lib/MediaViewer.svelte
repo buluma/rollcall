@@ -1,5 +1,4 @@
 <script>
-	// @ts-nocheck
 	import { onMount, tick, untrack } from 'svelte';
 	import { closeViewer, viewer } from '#lib/media-viewer.svelte.js';
 	import { requestJson } from '#lib/rollcall-api.js';
@@ -15,14 +14,18 @@
 	let closeButton = $state();
 	let fullscreen = $state(false);
 	// Restored on close, so focus returns to whatever opened the viewer.
+	/** @type {Element | null} */
 	let previouslyFocused = null;
 
 	const file = $derived(viewer.open ? viewer.files[viewer.index] || null : null);
+	// MediaMeta reads each field optionally, so a ViewerFile's partial metadata is enough.
+	const metaFile = $derived(/** @type {import('#lib/rollcall-api.js').MediaFile} */ (file));
 	const count = $derived(viewer.files.length);
 	const isVideo = $derived(file?.type === 'video');
 	const filename = $derived(file ? decodeName(file.url) : '');
 	const announcement = $derived(file ? `${isVideo ? 'Video' : 'Image'} ${viewer.index + 1} of ${count}: ${filename}` : '');
 
+	/** @param {string} url */
 	function decodeName(url) {
 		const name = url.split('/').pop() || url;
 		try {
@@ -32,6 +35,7 @@
 		}
 	}
 
+	/** @param {number} step */
 	function navigate(step) {
 		const next = viewer.index + step;
 		if (next >= 0 && next < viewer.files.length) viewer.index = next;
@@ -39,7 +43,7 @@
 
 	const SPEEDS = [0.5, 1, 1.5, 2];
 	const itemKey = $derived(file ? `${viewer.session}:${viewer.index}:${file.url}` : '');
-	const isImage = $derived(Boolean(file) && !file.vaultLocked && !isVideo);
+	const isImage = $derived(Boolean(file) && !isVideo);
 	// Per-item view state, reset whenever the shown item changes: a new
 	// file's own dimensions make the previous zoom meaningless.
 	let actualSize = $state(false);
@@ -52,6 +56,7 @@
 	// The page owns favorites; bumped after a toggle so the star re-reads it.
 	let favoriteTick = $state(0);
 	// Persons for the item the info panel last loaded, keyed by itemKey.
+	/** @type {{key: string, persons: {id: string, name?: string}[]} | null} */
 	let faces = $state(null);
 
 	$effect(() => {
@@ -70,12 +75,12 @@
 	const favoriteOptions = $derived(viewer.options.favorite || null);
 	const deleteOptions = $derived(viewer.options.delete || null);
 	const reverseSearch = $derived(typeof viewer.options.onReverseSearch === 'function' ? viewer.options.onReverseSearch : null);
-	const favorite = $derived(favoriteOptions && file && !file.vaultLocked ? (void favoriteTick, Boolean(favoriteOptions.isFavorite(file.url))) : null);
+	const favorite = $derived(favoriteOptions && file ? (void favoriteTick, Boolean(favoriteOptions.isFavorite(file.url))) : null);
 
 	async function toggleFavorite() {
 		const current = file;
 		const options = favoriteOptions;
-		if (!current || current.vaultLocked || !options) return;
+		if (!current || !options) return;
 		await options.onToggleFavorite(current.url);
 		favoriteTick += 1;
 	}
@@ -86,7 +91,7 @@
 		const current = file;
 		const options = deleteOptions;
 		const session = viewer.session;
-		if (!current || current.vaultLocked || !options || deleteInFlight) return;
+		if (!current || !options || deleteInFlight) return;
 		deleteInFlight = true;
 		let deleted = false;
 		try {
@@ -123,6 +128,7 @@
 		actualSize = !actualSize;
 	}
 
+	/** @param {number} next */
 	function setZoom(next) {
 		if (!isImage) return;
 		zoom = Math.max(0.5, Math.min(3, next));
@@ -139,13 +145,13 @@
 	// Faces are fetched only once the info panel is open, so browsing with it
 	// closed never asks the server for them.
 	$effect(() => {
-		if (!metaOpen || !file || file.vaultLocked) return;
+		if (!metaOpen || !file) return;
 		const key = itemKey;
 		const url = file.url;
 		if (untrack(() => faces?.key) === key) return;
 		faces = { key, persons: [] };
 		void requestJson(`/api/media/media-faces?url=${encodeURIComponent(url)}`)
-			.then((data) => {
+			.then((/** @type {{persons?: {id: string, name?: string}[]} | null} */ data) => {
 				if (untrack(() => faces?.key) === key) faces = { key, persons: data?.persons || [] };
 			})
 			.catch(() => {
@@ -153,14 +159,17 @@
 			});
 	});
 
+	/** @type {Record<string, string>} */
 	const METHODS = { upload: 'Upload', download: 'Download', filesystem: 'Filesystem discovery' };
+	/** @param {import('#lib/media-viewer.svelte.js').ViewerFile} item */
 	function provenanceRows(item) {
+		/** @type {Partial<import('#lib/rollcall-api.js').MediaProvenance>} */
 		const provenance = item.provenance || {};
 		return [
 			provenance.arrivedAt
 				? `Arrival: ${new Date(provenance.arrivedAt * 1000).toLocaleString()}${provenance.arrivalBasis === 'discovered' ? ' (first discovered)' : ''}`
 				: 'Arrival date unknown',
-			`Method: ${METHODS[provenance.method] || 'Unknown'}`,
+			`Method: ${METHODS[/** @type {string} */ (provenance.method)] || 'Unknown'}`,
 			provenance.sourceAccount && `Source account: ${provenance.sourceAccount}`,
 			(provenance.originalName || item.originalName) && `Original filename: ${provenance.originalName || item.originalName}`,
 			provenance.importJobId && `Import ID: ${provenance.importJobId}`
@@ -181,7 +190,7 @@
 			document.body.style.overflow = '';
 			const target = previouslyFocused;
 			previouslyFocused = null;
-			if (target && typeof target.focus === 'function') target.focus();
+			if (target && typeof (/** @type {HTMLElement} */ (target)).focus === 'function') /** @type {HTMLElement} */ (target).focus();
 		};
 	});
 
@@ -189,6 +198,7 @@
 	// blocks autoplay with sound (only the opening click is a user gesture,
 	// not the auto-advance to the next clip). On leaving it, the clip is
 	// stopped and its source released so it doesn't keep downloading.
+	/** @param {HTMLVideoElement} video */
 	function playback(video) {
 		let live = true;
 		video.play()?.catch?.(() => {
@@ -225,6 +235,7 @@
 	// Capture phase: a video in its own native fullscreen consumes Escape
 	// before a bubbling listener would see it, which left the viewer looking
 	// stuck after one press.
+	/** @param {KeyboardEvent} event */
 	function onKeydown(event) {
 		if (!viewer.open) return;
 		if (event.key === 'Escape') {
@@ -300,9 +311,7 @@
 	<div class="lightbox-stage" class:is-actual-size={actualSize} class:is-zoomed={zoom !== 1} bind:this={stage}>
 		{#if file}
 			{#key `${viewer.session}:${viewer.index}:${file.url}`}
-				{#if file.vaultLocked}
-					<div class="lightbox-vault-locked" role="status">Vault locked. Unlock the Vault to view this media.</div>
-				{:else if isVideo}
+				{#if isVideo}
 					<!-- svelte-ignore a11y_media_has_caption -->
 					<video class="lightbox-media" src={file.url} poster={file.coverUrl || undefined} controls playsinline use:playback onended={() => navigate(1)}></video>
 				{:else}
@@ -320,7 +329,7 @@
 		{#if file}
 			<button type="button" class="lightbox-action-btn lightbox-info" aria-pressed={metaOpen} aria-label={metaOpen ? 'Hide details' : 'Show details'} onclick={() => (metaOpen = !metaOpen)}>ⓘ</button>
 		{/if}
-		{#if file && !file.vaultLocked}
+		{#if file}
 			<a class="lightbox-action-btn lightbox-download" href={file.url} download={filename} aria-label="Download" title="Download">⬇</a>
 			<a class="lightbox-action-btn lightbox-source" href={file.sourceUrl || file.url} target="_blank" rel="noopener noreferrer" aria-label="Open original or source" title="Open original or source">↗</a>
 			<!-- Client-side navigation keeps the page, so close before revealing. -->
@@ -340,7 +349,7 @@
 	<div class="sr-only" aria-live="polite">{zoomMessage || announcement}</div>
 	<div class="lightbox-meta" hidden={!metaOpen}>
 		{#if file && metaOpen}
-			<MediaMeta {file} />
+			<MediaMeta file={metaFile} />
 			{#if file.sourceUrl}<a class="lightbox-meta-source" href={file.sourceUrl} target="_blank" rel="noopener noreferrer">View on TikTok ↗</a>{/if}
 			<section class="lightbox-meta-provenance">
 				<div class="lightbox-meta-heading">Import details</div>

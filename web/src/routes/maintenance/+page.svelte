@@ -1,20 +1,48 @@
 <script>
-	// @ts-nocheck
 	import { onMount } from 'svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { requestJson } from '#lib/rollcall-api.js';
 
-	let jobs = $state([]), refreshing = $state(false), history = $state([]), historyMessage = $state('');
-	let report = $state(null), reconcileMessage = $state(''), inspecting = $state(false), indexing = $state(false);
-	let similar = $state(null), groups = $state([]), similarMessage = $state(''), threshold = $state('6');
+	/** @typedef {{title: string, detail: string, error?: boolean, items?: string[]}} Job */
+	/** @typedef {Omit<Job, 'title'>} JobStatus */
+	/**
+	 * Fields read from the four status endpoints; each describer uses its own subset.
+	 * @typedef {{error?: string | null, running?: boolean, phase?: string, done?: number, total?: number, clusterRetries?: number, state?: string, failed?: number, runs?: {ok?: boolean, error?: string, trigger?: string, downloaded?: number, skipped?: number}[]}} JobData
+	 */
+	/** @typedef {{createdAt: string | number, type: string, sourceName?: string, sourceId?: string, targetName?: string, targetId?: string, faceCount?: number, missingCount?: number, backup?: string}} Operation */
+	/**
+	 * @typedef {object} ReconcileReport
+	 * @property {number} diskCount
+	 * @property {number} indexedCount
+	 * @property {string[]} missing
+	 * @property {string[]} unindexed
+	 * @property {string[]} staleMetadata
+	 * @property {{id: string, name?: string, removed?: boolean}[]} [affectedPeople]
+	 * @property {string | null} [blockedReason]
+	 * @property {boolean} [largeRepair]
+	 * @property {string} [previewDigest]
+	 */
+	/** @typedef {{files: (import('#lib/media-viewer.svelte.js').ViewerFile & {distance?: number})[]}} SimilarGroup */
+	/** @typedef {{state: string, phase?: string, done?: number, total?: number, reused?: number, failed?: number, completedAt?: string | number, error?: string, offset: number, groups: SimilarGroup[], groupCount: number}} SimilarState */
+	let jobs = $state(/** @type {Job[]} */ ([])), refreshing = $state(false), history = $state(/** @type {Operation[]} */ ([])), historyMessage = $state('');
+	let report = $state(/** @type {ReconcileReport | null} */ (null)), reconcileMessage = $state(''), inspecting = $state(false), indexing = $state(false);
+	let similar = $state(/** @type {SimilarState | null} */ (null)), groups = $state(/** @type {SimilarGroup[]} */ ([])), similarMessage = $state(''), threshold = $state('6');
 	let scanBusy = $state(false), cancelBusy = $state(false), moreBusy = $state(false), offset = $state(0);
-	let timer, similarRevision = 0, historyRevision = 0, jobsRevision = 0, alive = true;
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let timer;
+	let similarRevision = 0, historyRevision = 0, jobsRevision = 0, alive = true;
 	const lockedMessage = 'Locked: results can include Vault items. Unlock the Vault to see them.';
-	const errorText = (err) => /unlock vault/i.test(err.message) ? lockedMessage : err.message;
+	/** @param {unknown} err */
+	const errorText = (err) => /unlock vault/i.test(/** @type {Error} */ (err).message) ? lockedMessage : /** @type {Error} */ (err).message;
+	/** @param {string} url @param {unknown} [body] */
 	const post = (url, body) => requestJson(url, { method: 'POST', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+	/** @param {JobData} data @returns {JobStatus} */
 	function describeIndex(data) { return data.error ? { detail: `Failed: ${data.error}`, error: true } : { detail: data.running ? `${data.phase}: ${data.done}/${data.total}${data.clusterRetries ? ` · ${data.clusterRetries} clustering retries` : ''}` : 'Idle' }; }
+	/** @param {JobData} data @returns {JobStatus} */
 	function describeDuplicates(data) { return data.state === 'failed' ? { detail: `Scan failed${data.error ? `: ${data.error}` : ''}`, error: true } : { detail: data.state === 'running' ? 'Scan in progress' : data.state === 'complete' ? 'Last scan complete' : 'No scan running' }; }
+	/** @param {JobData} data @returns {JobStatus} */
 	function describeDownload(data) { return data.error ? { detail: `Failed: ${data.error}`, error: true } : { detail: data.running ? `${data.phase || 'Downloading'}: ${data.done || 0}/${data.total || 0}${data.failed ? `, ${data.failed} failed` : ''}` : 'Idle' }; }
+	/** @param {JobData} data @returns {JobStatus} */
 	function describeHistory(data) {
 		const latest = data.runs?.[0]; if (!latest) return { detail: 'No recorded runs yet' };
 		const errors = latest.ok === false && latest.error ? latest.error.split('; ') : [];
@@ -23,45 +51,49 @@
 	}
 	async function loadJobs() {
 		const revision = ++jobsRevision; refreshing = true;
+		/** @type {[string, string, (data: JobData) => JobStatus][]} */
 		const definitions = [['Face indexing', '/api/media/index-status', describeIndex], ['Duplicate scan', '/api/media/duplicates/status', describeDuplicates], ['Profile and favorites download', '/tiktok/download-profile/status', describeDownload], ['Latest scheduled/manual download', '/tiktok/download-history', describeHistory]];
-		const results = await Promise.allSettled(definitions.map(([, url]) => requestJson(url)));
+		const results = await Promise.allSettled(definitions.map(([, url]) => /** @type {Promise<JobData>} */ (requestJson(url))));
 		if (!alive || revision !== jobsRevision) return;
-		jobs = results.map((result, i) => ({ title: definitions[i][0], ...(result.status === 'fulfilled' ? definitions[i][2](result.value) : { detail: `Status unavailable: ${result.reason.message}`, error: true }) })); refreshing = false;
+		jobs = results.map((result, i) => ({ title: definitions[i][0], ...(result.status === 'fulfilled' ? definitions[i][2](result.value) : { detail: `Status unavailable: ${/** @type {Error} */ (result.reason).message}`, error: true }) })); refreshing = false;
 	}
 	async function loadHistory() {
 		const revision = ++historyRevision;
-		try { const data = await requestJson('/api/media/operation-history'); if (alive && revision === historyRevision) { history = data.operations || []; historyMessage = history.length ? '' : 'No recorded operations yet.'; } }
-		catch (err) { if (alive && revision === historyRevision) { history = []; historyMessage = /unlock vault/i.test(err.message) ? errorText(err) : `History unavailable: ${err.message}`; } }
+		try { /** @type {{operations?: Operation[]}} */ const data = await requestJson('/api/media/operation-history'); if (alive && revision === historyRevision) { history = data.operations || []; historyMessage = history.length ? '' : 'No recorded operations yet.'; } }
+		catch (err) { if (alive && revision === historyRevision) { history = []; historyMessage = /unlock vault/i.test(/** @type {Error} */ (err).message) ? errorText(err) : `History unavailable: ${/** @type {Error} */ (err).message}`; } }
 	}
 	function refreshAll() { void loadJobs(); void loadHistory(); void loadSimilar(); }
 	async function inspect(repair = false) {
 		if (inspecting) return;
 		if (repair && (!report || !report.missing.length || report.blockedReason || !window.confirm('Remove index references to files currently missing from disk? People with no remaining faces may be removed. Media files and metadata will be preserved.'))) return;
 		let confirmLargeRepair = false;
-		if (repair && report.largeRepair) { confirmLargeRepair = window.confirm('This removes references to at least 25% of tracked media. Verify the mount and affected people before proceeding. A database backup will be saved.'); if (!confirmLargeRepair) return; }
+		// The early return above guarantees a report when repairing.
+		if (repair && /** @type {ReconcileReport} */ (report).largeRepair) { confirmLargeRepair = window.confirm('This removes references to at least 25% of tracked media. Verify the mount and affected people before proceeding. A database backup will be saved.'); if (!confirmLargeRepair) return; }
 		const digest = report?.previewDigest; inspecting = true; reconcileMessage = ''; report = null;
-		try { if (repair) await post('/api/media/reconciliation/repair', { previewDigest: digest, confirmLargeRepair }); const data = await requestJson('/api/media/reconciliation'); if (alive) report = data; }
-		catch (err) { if (alive) reconcileMessage = err.message; } finally { if (alive) inspecting = false; }
+		try { if (repair) await post('/api/media/reconciliation/repair', { previewDigest: digest, confirmLargeRepair }); /** @type {ReconcileReport} */ const data = await requestJson('/api/media/reconciliation'); if (alive) report = data; }
+		catch (err) { if (alive) reconcileMessage = /** @type {Error} */ (err).message; } finally { if (alive) inspecting = false; }
 	}
 	async function indexUnindexed() {
 		if (indexing || inspecting || !report?.unindexed?.length) return; indexing = true; report = null;
-		try { const result = await post('/api/media/reconciliation/index-unindexed'); if (alive) { reconcileMessage = `Queued ${result.total} unindexed files. Inspect again after face indexing finishes.`; refreshAll(); } }
-		catch (err) { if (alive) reconcileMessage = err.message; } finally { if (alive) indexing = false; }
+		try { /** @type {{total: number}} */ const result = await post('/api/media/reconciliation/index-unindexed'); if (alive) { reconcileMessage = `Queued ${result.total} unindexed files. Inspect again after face indexing finishes.`; refreshAll(); } }
+		catch (err) { if (alive) reconcileMessage = /** @type {Error} */ (err).message; } finally { if (alive) indexing = false; }
 	}
 	async function loadSimilar(append = false) {
 		const revision = ++similarRevision; clearTimeout(timer); moreBusy = true;
 		try {
+			/** @type {SimilarState} */
 			const data = await requestJson(`/api/media/similar-shots?offset=${append ? offset : 0}&limit=20`);
 			if (!alive || revision !== similarRevision) return;
 			similar = data;
-			similarMessage = data.state === 'failed' ? data.error : `${data.state}${data.phase ? ` (${data.phase})` : ''}: ${data.done || 0}/${data.total || 0} · ${data.reused || 0} cached · ${data.failed || 0} unreadable${data.completedAt ? ` · ${new Date(data.completedAt).toLocaleString()}` : ''}`;
+			similarMessage = data.state === 'failed' ? /** @type {string} */ (data.error) : `${data.state}${data.phase ? ` (${data.phase})` : ''}: ${data.done || 0}/${data.total || 0} · ${data.reused || 0} cached · ${data.failed || 0} unreadable${data.completedAt ? ` · ${new Date(data.completedAt).toLocaleString()}` : ''}`;
 			if (data.state === 'complete') { groups = append ? [...groups, ...data.groups] : data.groups; offset = data.offset + data.groups.length; }
 			else { groups = []; if (data.state === 'running') timer = setTimeout(() => void loadSimilar(), 1500); }
 		} catch (err) { if (alive && revision === similarRevision) { similar = null; groups = []; similarMessage = errorText(err); } }
 		finally { if (alive && revision === similarRevision) moreBusy = false; }
 	}
-	async function startScan() { if (scanBusy) return; scanBusy = true; groups = []; try { await post('/api/media/similar-shots/scan', { threshold: Number(threshold) }); await loadSimilar(); } catch (err) { similarMessage = err.message; } finally { scanBusy = false; } }
-	async function cancelScan() { if (cancelBusy) return; cancelBusy = true; try { await post('/api/media/similar-shots/cancel'); await loadSimilar(); } catch (err) { similarMessage = err.message; } finally { cancelBusy = false; } }
+	async function startScan() { if (scanBusy) return; scanBusy = true; groups = []; try { await post('/api/media/similar-shots/scan', { threshold: Number(threshold) }); await loadSimilar(); } catch (err) { similarMessage = /** @type {Error} */ (err).message; } finally { scanBusy = false; } }
+	async function cancelScan() { if (cancelBusy) return; cancelBusy = true; try { await post('/api/media/similar-shots/cancel'); await loadSimilar(); } catch (err) { similarMessage = /** @type {Error} */ (err).message; } finally { cancelBusy = false; } }
+	/** @param {SimilarGroup} group @param {number} index */
 	function openGroup(group, index) { openViewer(group.files, index); }
 	onMount(() => {
 		const locked = () => { similarRevision++; historyRevision++; clearTimeout(timer); groups = []; similar = null; history = []; similarMessage = lockedMessage; historyMessage = lockedMessage; };

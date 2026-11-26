@@ -1257,22 +1257,6 @@ button:disabled {
   outline-offset: 2px;
 }
 
-.media-card .media-thumb.is-vault-locked {
-  aspect-ratio: 9 / 16;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  border-radius: var(--media-radius);
-  background: var(--bg);
-  color: var(--muted);
-}
-
-.media-locked-message {
-  padding: 12px;
-  text-align: center;
-  font-size: 13px;
-}
-
 .media-card .media-thumb::after {
   content: '';
   position: absolute;
@@ -1300,11 +1284,6 @@ button:disabled {
   border-radius: 50%;
   background: color-mix(in srgb, black 55%, transparent);
   pointer-events: none;
-}
-
-.media-card .media-thumb.is-vault-locked.is-video::before,
-.media-card .media-thumb.is-vault-locked.is-video::after {
-  display: none;
 }
 
 .media-card .media-thumb.is-video::after {
@@ -1735,13 +1714,6 @@ button.tag-chip:hover {
   max-height: 100%;
   object-fit: contain;
   border-radius: 4px;
-}
-
-.lightbox-vault-locked {
-  max-width: 28rem;
-  padding: 24px;
-  color: var(--muted);
-  text-align: center;
 }
 
 /* Actual-size toggle (images only — see lightbox.js's toggleActualSize):

@@ -1,23 +1,38 @@
 <script>
-	// @ts-nocheck
 	import { onDestroy, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { requestJson } from '#lib/rollcall-api.js';
-	let palette, help, searchInput;
-	let query = $state(''), active = $state(0), people = $state([]), tags = $state([]), loading = $state(false), lookupError = $state(false);
-	let revision = 0, cache = null;
+	/** @typedef {{id: string, name?: string}} PersonName */
+	/** @typedef {{tag: string, count: number}} TagCount */
+	/** @typedef {{label: string, href: string, group: string, detail?: string}} PaletteItem */
+	/** @type {HTMLDialogElement} */
+	let palette;
+	/** @type {HTMLDialogElement} */
+	let help;
+	/** @type {HTMLInputElement | undefined} */
+	let searchInput;
+	let query = $state(''), active = $state(0), loading = $state(false), lookupError = $state(false);
+	/** @type {PersonName[]} */
+	let people = $state([]);
+	/** @type {TagCount[]} */
+	let tags = $state([]);
+	let revision = 0;
+	/** @type {Promise<[PromiseSettledResult<{persons?: PersonName[]}>, PromiseSettledResult<{tags?: TagCount[]}>]> | null} */
+	let cache = null;
 	const commands = [ ['People', '/'], ['Review', '/review'], ['Library', '/library'], ['Vault', '/vault'], ['Albums', '/albums'], ['Favorites', '/favorites'], ['Duplicates', '/duplicates'], ['Following', '/following'], ['Slideshow', '/overview'], ['Maintenance', '/maintenance'] ];
+	/** @type {PaletteItem[]} */
 	let matches = $derived.by(() => {
 		const q = query.trim().toLowerCase();
 		return [
 			...commands.filter(([label]) => `go to ${label}`.toLowerCase().includes(q)).map(([label, href]) => ({ label: `Go to ${label}`, href, group: 'Go to' })),
-			...(q ? people.filter((p) => p.name?.toLowerCase().includes(q)).slice(0, 8).map((p) => ({ label: p.name, href: `/person/${encodeURIComponent(p.id)}`, group: 'People', detail: 'Person' })) : []),
+			...(q ? people.filter((p) => p.name?.toLowerCase().includes(q)).slice(0, 8).map((p) => ({ label: /** @type {string} */ (p.name), href: `/person/${encodeURIComponent(p.id)}`, group: 'People', detail: 'Person' })) : []),
 			...(q ? tags.filter((t) => t.tag?.toLowerCase().includes(q)).slice(0, 8).map((t) => ({ label: t.tag, href: `/library?tag=${encodeURIComponent(t.tag)}`, group: 'Tags', detail: `${t.count} file${t.count === 1 ? '' : 's'}` })) : [])
 		];
 	});
 	function openPalette() { if (palette.open) return; if (document.querySelector('dialog[open]')) return; query = ''; active = 0; people = []; tags = []; cache = null; lookupError = false; palette.showModal(); void tick().then(() => searchInput?.focus()); }
 	function closePalette() { revision++; palette.close(); }
+	/** @param {string} value */
 	async function search(value) {
 		query = value; active = 0; const current = ++revision;
 		if (!value.trim()) { loading = false; return; }
@@ -31,12 +46,16 @@
 		if (lookupError) cache = null;
 		loading = false;
 	}
+	/** @param {PaletteItem | undefined} item */
 	function select(item) { if (!item) return; closePalette(); void goto(item.href); }
+	/** @param {KeyboardEvent} event */
 	function inputKey(event) {
 		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); if (matches.length) active = (active + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length; }
 		else if (event.key === 'Enter') { event.preventDefault(); select(matches[active]); }
 	}
+	/** @param {EventTarget | null} target */
 	function typing(target) { return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)); }
+	/** @param {KeyboardEvent} event */
 	function keydown(event) {
 		if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { if (document.querySelector('dialog[open]') && !palette.open) return; event.preventDefault(); if (palette.open) closePalette(); else openPalette(); return; }
 		if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || typing(event.target) || document.querySelector('dialog[open]') || document.querySelector('.lightbox:not([hidden])')) return;

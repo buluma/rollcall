@@ -1,14 +1,17 @@
 <script>
-	// @ts-nocheck
 	import { onMount } from 'svelte';
 	import { notifyMediaChanged, requestJson } from '#lib/rollcall-api.js';
 
 	const PAGE_SIZE = 30;
 	const STORAGE_KEY = 'following-last-handle';
-	let username = $state(''), activeUsername = '', users = $state([]), count = PAGE_SIZE;
+	/** @typedef {{uniqueId: string, nickname?: string, avatar?: string, inLibrary?: boolean, personId?: string, personName?: string}} FollowedUser */
+	/** @typedef {{busy?: boolean, text?: string, kind?: string}} DownloadState */
+	/** @typedef {{running?: boolean, username?: string, done?: number, total?: number, downloaded?: number, skipped?: number, failed?: number}} ProfileProgress */
+	let username = $state(''), activeUsername = '', users = $state(/** @type {FollowedUser[]} */ ([])), count = PAGE_SIZE;
 	let loading = $state(false), loaded = $state(false), hasMore = $state(false), status = $state('');
-	let downloads = $state({});
+	let downloads = $state(/** @type {Record<string, DownloadState>} */ ({}));
 	let alive = true;
+	/** @type {Set<ReturnType<typeof setTimeout>>} */
 	const timers = new Set();
 
 	async function loadFollowing(reset = false, refresh = false) {
@@ -24,6 +27,7 @@
 		try {
 			const params = new URLSearchParams({ count: String(requestedCount) });
 			if (activeUsername) params.set('username', activeUsername);
+			/** @type {{username: string, users?: FollowedUser[], hasMore?: boolean, total?: number}} */
 			const data = await requestJson(`/tiktok/following?${params}`);
 			if (!alive) return;
 			count = requestedCount; activeUsername = data.username;
@@ -32,13 +36,16 @@
 			users = data.users || []; hasMore = Boolean(data.hasMore); loaded = true;
 			const total = typeof data.total === 'number' ? ` of ${data.total}` : '';
 			status = `@${activeUsername}: showing ${users.length}${total} followed account${users.length === 1 ? '' : 's'}, ${users.filter((user) => user.inLibrary).length} already in library.`;
-		} catch (err) { if (alive) status = `Load failed: ${err.message}`; }
+		} catch (err) { if (alive) status = `Load failed: ${/** @type {Error} */ (err).message}`; }
 		finally { if (alive) loading = false; }
 	}
+	/** @param {string} handle @param {DownloadState} patch */
 	function setDownload(handle, patch) { downloads = { ...downloads, [handle]: { ...downloads[handle], ...patch } }; }
+	/** @param {string} handle */
 	async function pollIndexing(handle, retries = 0) {
 		if (!alive) return;
 		try {
+			/** @type {{running?: boolean, error?: string | null}} */
 			const result = await requestJson('/api/media/index-status');
 			if (!alive) return;
 			if (!result.running) { setDownload(handle, { kind: result.error ? 'error' : 'success', text: result.error ? `Indexing failed: ${result.error}` : 'Indexing complete — see People.' }); notifyMediaChanged(); return; }
@@ -47,22 +54,25 @@
 		const timer = setTimeout(() => { timers.delete(timer); void pollIndexing(handle, retries); }, 2000);
 		timers.add(timer);
 	}
+	/** @param {string} handle */
 	async function downloadProfile(handle) {
 		if (downloads[handle]?.busy) return;
 		setDownload(handle, { busy: true, text: 'Downloading…', kind: '' });
 		let active = true;
 		const timer = setInterval(async () => {
 			try {
+				/** @type {ProfileProgress} */
 				const progress = await requestJson('/tiktok/download-profile/status');
 				if (alive && active && progress.running && progress.username === handle) setDownload(handle, { text: `Downloading @${progress.username}'s profile… ${progress.done}/${progress.total} (${progress.downloaded} new, ${progress.skipped} skipped${progress.failed ? `, ${progress.failed} failed` : ''})` });
 			} catch { /* The download request reports errors. */ }
 		}, 1000);
 		timers.add(timer);
 		try {
+			/** @type {{downloaded: number, skipped: number, failed?: unknown[]}} */
 			const result = await requestJson('/tiktok/download-profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: handle }) });
 			active = false;
 			if (alive) { setDownload(handle, { kind: 'success', text: `Downloaded ${result.downloaded}, skipped ${result.skipped}${result.failed?.length ? `, ${result.failed.length} failed` : ''}.${result.downloaded > 0 ? ' Indexing started.' : ''}` }); if (result.downloaded > 0) { notifyMediaChanged(); void pollIndexing(handle); } }
-		} catch (err) { active = false; if (alive) setDownload(handle, { kind: 'error', text: `Download failed: ${err.message}` }); }
+		} catch (err) { active = false; if (alive) setDownload(handle, { kind: 'error', text: `Download failed: ${/** @type {Error} */ (err).message}` }); }
 		finally { clearInterval(timer); timers.delete(timer); if (alive) setDownload(handle, { busy: false }); }
 	}
 	onMount(() => { const mediaChanged = () => { if (loaded) void loadFollowing(false, true); }; window.addEventListener('rollcall-media-changed', mediaChanged); void loadFollowing(true); return () => { alive = false; window.removeEventListener('rollcall-media-changed', mediaChanged); for (const timer of timers) clearInterval(timer); }; });

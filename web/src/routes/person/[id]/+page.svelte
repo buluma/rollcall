@@ -19,7 +19,7 @@
 		setStoredToken
 	} from '#lib/rollcall-api.js';
 
-	/** @typedef {import('#lib/rollcall-api.js').MediaFile & {vaultLocked?: boolean}} PersonFile */
+	/** @typedef {import('#lib/rollcall-api.js').MediaFile} PersonFile */
 	/** @typedef {{id: string, cropUrl: string, isCover?: boolean, pinned?: boolean}} PersonFace */
 	/** @typedef {{tag: string, count: number}} TagCount */
 	/**
@@ -656,10 +656,6 @@
 
 	/** @param {PersonFile} file */
 	function openMedia(file) {
-		if (file.vaultLocked) {
-			notify('Vault locked. Unlock it from the Vault tab, then reload this page to view the media.');
-			return;
-		}
 		const index = visibleFiles.findIndex((item) => item.url === file.url);
 		openViewer(visibleFiles, Math.max(index, 0), {
 			favorite: {
@@ -1088,9 +1084,8 @@
 									{#if selectMode}
 										<input class="media-select-checkbox" type="checkbox" checked={selected} aria-label={`Select ${selectionFiles.length} file(s) from ${filename(file.url)}`} onchange={() => toggleSelected(selectionFiles)} />
 									{/if}
-									<div class="media-thumb" class:is-video={file.type === 'video'} class:is-vault-locked={file.vaultLocked} role="button" tabindex="0" aria-label={selectMode ? `Select ${selectionFiles.length} file(s)` : file.vaultLocked ? `Vault locked. Unlock the Vault to view ${filename(file.url)}` : `Open ${file.type} ${filename(file.url)}`} onclick={() => selectMode ? toggleSelected(selectionFiles) : openMedia(file)} onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectMode ? toggleSelected(selectionFiles) : openMedia(file); } }}>
-										{#if file.vaultLocked}<span class="media-locked-message">Vault locked</span>
-										{:else if file.type === 'video'}<video src={file.url} poster={thumbnailUrl(file.url)} preload="metadata" muted playsinline></video>
+									<div class="media-thumb" class:is-video={file.type === 'video'} role="button" tabindex="0" aria-label={selectMode ? `Select ${selectionFiles.length} file(s)` : `Open ${file.type} ${filename(file.url)}`} onclick={() => selectMode ? toggleSelected(selectionFiles) : openMedia(file)} onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectMode ? toggleSelected(selectionFiles) : openMedia(file); } }}>
+										{#if file.type === 'video'}<video src={file.url} poster={thumbnailUrl(file.url)} preload="metadata" muted playsinline></video>
 										{:else}<img src={thumbnailUrl(file.url)} alt={filename(file.url)} loading="lazy" />{/if}
 									</div>
 								</div>

@@ -10,4 +10,14 @@ declare global {
 	}
 }
 
+// Custom window events dispatched by the app (see rollcall-api.js
+// notifyMediaChanged and the command palette opener), so
+// <svelte:window on…> handlers for them type-check.
+declare module 'svelte/elements' {
+	interface SvelteWindowAttributes {
+		'onrollcall-open-palette'?: (event: Event) => unknown;
+		'onrollcall-media-changed'?: (event: CustomEvent<{ source?: symbol }>) => unknown;
+	}
+}
+
 export {};

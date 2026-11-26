@@ -16,7 +16,7 @@
 		setStoredToken
 	} from '#lib/rollcall-api.js';
 
-	/** @typedef {import('#lib/rollcall-api.js').MediaFile & {vaultLocked?: boolean}} LibraryFile */
+	/** @typedef {import('#lib/rollcall-api.js').MediaFile} LibraryFile */
 	/** @typedef {'compact' | 'standard' | 'comfortable'} Density */
 	/**
 	 * @typedef {object} LibraryFilters
@@ -1080,10 +1080,6 @@
 
 	/** @param {LibraryFile} file */
 	function openMedia(file) {
-		if (file.vaultLocked) {
-			notify('Vault locked. Unlock it from a Vault collection before opening this media.');
-			return;
-		}
 		const index = mediaFiles.findIndex((item) => item.url === file.url);
 		openViewer(mediaFiles, Math.max(0, index), {
 			favorite: {
@@ -1421,14 +1417,13 @@
 								<article class="media-card" class:selected={selectedUrls.includes(file.url)} data-url={file.url}>
 									<div class="media-thumb-wrap">
 										{#if selectMode}<input class="media-select-checkbox" type="checkbox" checked={selectedUrls.includes(file.url)} aria-label={`Select ${filename(file.url)}`} onchange={() => toggleSelected(file.url)} />{/if}
-										<div class="media-thumb" class:is-video={file.type === 'video'} class:is-vault-locked={file.vaultLocked} role="button" tabindex="0" aria-label={selectMode ? `Select ${filename(file.url)}` : file.vaultLocked ? `Vault locked. Unlock the Vault to view ${filename(file.url)}` : `Open ${file.type} ${filename(file.url)}`} onclick={() => selectMode ? toggleSelected(file.url) : void openMedia(file)} onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectMode ? toggleSelected(file.url) : void openMedia(file); } }}>
-											{#if file.vaultLocked}<span class="media-locked-message">Vault locked</span>
-												{:else if file.type === 'video'}<video src={file.url} poster={thumbnailUrl(file.url)} preload="metadata" muted playsinline use:previewVideo></video>
+										<div class="media-thumb" class:is-video={file.type === 'video'} role="button" tabindex="0" aria-label={selectMode ? `Select ${filename(file.url)}` : `Open ${file.type} ${filename(file.url)}`} onclick={() => selectMode ? toggleSelected(file.url) : void openMedia(file)} onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectMode ? toggleSelected(file.url) : void openMedia(file); } }}>
+											{#if file.type === 'video'}<video src={file.url} poster={thumbnailUrl(file.url)} preload="metadata" muted playsinline use:previewVideo></video>
 											{:else}<img src={thumbnailUrl(file.url)} alt={filename(file.url)} loading="lazy" />{/if}
 										</div>
 									</div>
 									<div class="media-card-actions">
-										<button class="fav-btn" type="button" disabled={file.vaultLocked} aria-label={favoriteUrls.includes(file.url) ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={favoriteUrls.includes(file.url)} onclick={() => void toggleFavorite(file.url)}>{favoriteUrls.includes(file.url) ? '★' : '☆'}</button>
+										<button class="fav-btn" type="button" aria-label={favoriteUrls.includes(file.url) ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={favoriteUrls.includes(file.url)} onclick={() => void toggleFavorite(file.url)}>{favoriteUrls.includes(file.url) ? '★' : '☆'}</button>
 									</div>
 									<div class="media-card-meta">
 										<span>{file.type === 'video' ? 'Video' : 'Photo'} · {formatDate(file.createdAt)}</span>

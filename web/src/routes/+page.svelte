@@ -1,5 +1,4 @@
 <script>
-	// @ts-nocheck
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
@@ -14,6 +13,19 @@
 		setStoredToken
 	} from '#lib/rollcall-api.js';
 
+	/**
+	 * @typedef {object} PersonCard
+	 * @property {string} id
+	 * @property {string} [name]
+	 * @property {number} count Faces in this person; the persons list always sends it.
+	 * @property {number} [confidence]
+	 * @property {string} [faceUrl]
+	 * @property {boolean} [favorite]
+	 */
+	/** @typedef {{id: string, name?: string}} PersonName */
+	/** @typedef {{search: string, hideSingles: boolean, favoritesOnly: boolean, sort: string, date: string}} PeopleFilters */
+	/** @typedef {Record<string, unknown> & {personOrder?: unknown, scrollY?: unknown}} BrowseContext */
+
 	const PAGE_SIZE = 60;
 	// Session-scoped browse context shared with the legacy page and the person
 	// page, which reads personOrder for prev/next. Opening a person and coming
@@ -22,7 +34,8 @@
 	const SORT_VALUES = ['', 'count', 'latest'];
 	const DATE_VALUES = ['', 'today', 'week', 'month', 'older'];
 
-	let auth = $state({ loading: true, configured: false, authenticated: false, via: null });
+	/** @typedef {{loading: boolean} & import('#lib/rollcall-api.js').AuthStatus} PageAuth */
+	let auth = $state(/** @type {PageAuth} */ ({ loading: true, configured: false, authenticated: false, via: null }));
 	let authRequired = $state(false);
 	let authMode = $state('password');
 	let authPassword = $state('');
@@ -31,8 +44,10 @@
 	let authSubmitting = $state(false);
 	let apiOnline = $state(false);
 
+	/** @type {PeopleFilters} */
 	let filters = $state({ search: '', hideSingles: true, favoritesOnly: false, sort: 'count', date: '' });
 	let filterPanelOpen = $state(false);
+	/** @type {PersonCard[]} */
 	let people = $state([]);
 	let peopleTotal = $state(0);
 	let peopleOffset = $state(0);
@@ -41,12 +56,18 @@
 	let pageError = $state('');
 	let toastMessage = $state('');
 	let editingPersonId = $state('');
+	/** @type {Record<string, string>} */
 	let renameDrafts = $state({});
+	/** @type {Record<string, string>} */
 	let mergeDrafts = $state({});
+	/** @type {PersonName[]} */
 	let personNames = $state([]);
+	/** @type {MergePreviewDialog} */
 	let mergePreview;
 	let listRequestId = 0;
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let searchTimer;
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let toastTimer;
 
 	const mergeChoices = $derived.by(() => {
@@ -58,13 +79,14 @@
 		const used = new Set();
 		return personNames.map((person) => {
 			const name = person.name || person.id;
-			let label = counts.get(name) > 1 ? `${name} (${person.id.slice(-6)})` : name;
+			let label = (counts.get(name) || 0) > 1 ? `${name} (${person.id.slice(-6)})` : name;
 			while (used.has(label)) label = `${label} (${person.id})`;
 			used.add(label);
 			return { id: person.id, label };
 		});
 	});
 
+	/** @returns {BrowseContext} */
 	function readBrowseContext() {
 		try {
 			const value = JSON.parse(sessionStorage.getItem(BROWSE_CONTEXT_KEY) || '{}');
@@ -80,8 +102,8 @@
 			search: typeof saved.searchTerm === 'string' ? saved.searchTerm : filters.search,
 			hideSingles: typeof saved.hideSingles === 'boolean' ? saved.hideSingles : filters.hideSingles,
 			favoritesOnly: typeof saved.favoritesOnly === 'boolean' ? saved.favoritesOnly : filters.favoritesOnly,
-			sort: SORT_VALUES.includes(saved.personsSort) ? saved.personsSort : filters.sort,
-			date: DATE_VALUES.includes(saved.personsDateFilter) ? saved.personsDateFilter : filters.date
+			sort: SORT_VALUES.includes(/** @type {string} */ (saved.personsSort)) ? /** @type {string} */ (saved.personsSort) : filters.sort,
+			date: DATE_VALUES.includes(/** @type {string} */ (saved.personsDateFilter)) ? /** @type {string} */ (saved.personsDateFilter) : filters.date
 		};
 		return saved;
 	}
@@ -113,7 +135,9 @@
 	// The Load more button doubles as the sentinel for incremental paging.
 	// Paused while a returning visit reloads its earlier pages.
 	let restoring = false;
+	/** @type {(() => void) | null} */
 	let recheckLoadMore = null;
+	/** @param {HTMLElement} node */
 	function autoLoadMore(node) {
 		const observer = new IntersectionObserver(
 			([entry]) => {
@@ -138,16 +162,20 @@
 	}
 
 	// Escape or a click elsewhere closes an open card ⋯ menu.
+	/** @param {KeyboardEvent | MouseEvent} event */
 	function closeCardMenus(event) {
 		for (const menu of document.querySelectorAll('details.person-actions-menu[open]')) {
-			if (event.type === 'keydown' ? event.key === 'Escape' : !menu.contains(event.target)) menu.open = false;
+			if (event.type === 'keydown' ? /** @type {KeyboardEvent} */ (event).key === 'Escape' : !menu.contains(/** @type {Node | null} */ (event.target))) /** @type {HTMLDetailsElement} */ (menu).open = false;
 		}
 	}
 
+	// The card markup always renders a summary, a .control-panel-content panel
+	// and sits inside #main-content, so the lookups below are non-null.
+	/** @param {HTMLDetailsElement} menu */
 	function positionCardMenu(menu) {
-		const trigger = menu.querySelector('summary');
-		const panel = menu.querySelector('.control-panel-content');
-		const workspace = menu.closest('#main-content');
+		const trigger = /** @type {HTMLElement} */ (menu.querySelector('summary'));
+		const panel = /** @type {HTMLElement} */ (menu.querySelector('.control-panel-content'));
+		const workspace = /** @type {HTMLElement} */ (menu.closest('#main-content'));
 		const gap = 8;
 
 		function update() {
@@ -213,6 +241,7 @@
 		};
 	});
 
+	/** @param {BrowseContext | null} [returning] */
 	async function initialize(returning = null) {
 		try {
 			auth = { loading: false, ...(await getAuthStatus()) };
@@ -226,14 +255,15 @@
 			if (!authRequired) await loadPersonNames();
 		} catch (error) {
 			restoring = false;
-			auth = { loading: false, configured: false, authenticated: false, via: null };
+			auth = /** @type {PageAuth} */ ({ loading: false, configured: false, authenticated: false, via: null });
 			apiOnline = false;
-			pageError = error.message || 'Could not connect to the Rollcall API.';
+			pageError = /** @type {Error} */ (error).message || 'Could not connect to the Rollcall API.';
 		}
 	}
 
 	// Coming back to People: load as many pages as were showing, then scroll
 	// back to where the grid was left.
+	/** @param {BrowseContext} saved */
 	async function restorePosition(saved) {
 		const target = Array.isArray(saved.personOrder) ? saved.personOrder.length : 0;
 		while (people.length < target && peopleOffset < peopleTotal && !pageError && !authRequired) {
@@ -242,9 +272,11 @@
 			if (people.length === before) break;
 		}
 		await tick();
-		if (Number.isFinite(saved.scrollY) && saved.scrollY > 0) window.scrollTo(0, saved.scrollY);
+		const scrollY = /** @type {number} */ (saved.scrollY);
+		if (Number.isFinite(scrollY) && scrollY > 0) window.scrollTo(0, scrollY);
 	}
 
+	/** @param {import('#lib/rollcall-api.js').AuthStatus} status */
 	function setAuthStatus(status) {
 		auth = { loading: false, ...status };
 		apiOnline = true;
@@ -252,8 +284,9 @@
 		authError = '';
 	}
 
+	/** @param {unknown} error */
 	function handleApiError(error) {
-		pageError = error.message || 'Rollcall could not complete the request.';
+		pageError = /** @type {Error} */ (error).message || 'Rollcall could not complete the request.';
 		if (error instanceof ApiError && error.status === 401) {
 			authRequired = true;
 			pageError = '';
@@ -262,9 +295,10 @@
 
 	// Card actions report failures as toasts; pageError replaces the grid and
 	// is reserved for a failed list load.
+	/** @param {unknown} error @param {string} prefix */
 	function handleActionError(error, prefix) {
 		if (error instanceof ApiError && error.status === 401) authRequired = true;
-		else notify(`${prefix}: ${error.message || 'Rollcall could not complete the request.'}`, true);
+		else notify(`${prefix}: ${/** @type {Error} */ (error).message || 'Rollcall could not complete the request.'}`, true);
 	}
 
 	async function loadPeople(reset = true) {
@@ -284,6 +318,7 @@
 			if (filters.date === 'today') params.set('dateOffset', String(new Date().getTimezoneOffset()));
 		}
 		try {
+			/** @type {{persons?: PersonCard[], total?: number}} */
 			const data = await requestJson(`/api/media/persons?${params}`);
 			if (requestId !== listRequestId) return;
 			people = reset ? data.persons || [] : [...people, ...(data.persons || [])];
@@ -303,6 +338,7 @@
 
 	async function loadPersonNames() {
 		try {
+			/** @type {{persons?: PersonName[]}} */
 			const data = await requestJson('/api/media/persons-names');
 			personNames = data.persons || [];
 		} catch (error) {
@@ -310,11 +346,17 @@
 		}
 	}
 
+	/**
+	 * @template {keyof PeopleFilters} K
+	 * @param {K} key
+	 * @param {PeopleFilters[K]} value
+	 */
 	function updateFilter(key, value) {
 		filters[key] = value;
 		loadPeople(true);
 	}
 
+	/** @param {Event & {currentTarget: HTMLInputElement}} event */
 	function handleSearchInput(event) {
 		filters.search = event.currentTarget.value;
 		clearTimeout(searchTimer);
@@ -327,6 +369,7 @@
 		loadPeople(true);
 	}
 
+	/** @param {string} message */
 	function notify(message, isError = false) {
 		clearTimeout(toastTimer);
 		toastMessage = message;
@@ -336,6 +379,7 @@
 
 	let toastIsError = $state(false);
 
+	/** @param {PersonCard} person */
 	function beginRename(person) {
 		editingPersonId = person.id;
 		renameDrafts[person.id] = person.name || '';
@@ -345,6 +389,7 @@
 		editingPersonId = '';
 	}
 
+	/** @param {PersonCard} person */
 	async function saveRename(person) {
 		const name = (renameDrafts[person.id] || '').trim();
 		if (!name) {
@@ -366,8 +411,10 @@
 		}
 	}
 
+	/** @param {PersonCard} person */
 	async function toggleFavorite(person) {
 		try {
+			/** @type {{favorite?: boolean}} */
 			const result = await requestJson(`/api/media/persons/${encodeURIComponent(person.id)}`, {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
@@ -380,6 +427,7 @@
 		}
 	}
 
+	/** @param {PersonCard} person */
 	async function deletePerson(person) {
 		const label = person.name || person.id;
 		if (!confirm(`Delete "${label}"? This cannot be undone.`)) return;
@@ -393,6 +441,7 @@
 		}
 	}
 
+	/** @param {PersonCard} source */
 	function startMerge(source) {
 		const selection = mergeChoices.find((item) => item.label === mergeDrafts[source.id]);
 		if (!selection || selection.id === source.id) {
@@ -408,6 +457,7 @@
 		notify('People merged. Media files were not deleted.');
 	}
 
+	/** @param {SubmitEvent} event */
 	async function submitAuth(event) {
 		event.preventDefault();
 		authSubmitting = true;
@@ -427,7 +477,7 @@
 			await loadPeople(true);
 			if (!authRequired) await loadPersonNames();
 		} catch (error) {
-			authError = error.message || 'Sign-in failed.';
+			authError = /** @type {Error} */ (error).message || 'Sign-in failed.';
 			if (!auth.configured) clearStoredToken();
 		} finally {
 			authSubmitting = false;
@@ -443,14 +493,16 @@
 			personNames = [];
 			if (!auth.configured) await loadPeople(true);
 		} catch (error) {
-			notify(error.message || 'Could not sign out.', true);
+			notify(/** @type {Error} */ (error).message || 'Could not sign out.', true);
 		}
 	}
 
+	/** @param {string} id */
 	function personDetailHref(id) {
 		return `/person/${encodeURIComponent(id)}`;
 	}
 
+	/** @param {PersonCard} person */
 	function personName(person) {
 		return person.name || person.id;
 	}

@@ -4,7 +4,7 @@
 	import MediaMeta from '#lib/MediaMeta.svelte';
 	import { hasMediaMeta } from '#lib/media-format.js';
 
-	/** @typedef {import('#lib/rollcall-api.js').MediaFile & {vaultLocked?: boolean}} SlideshowFile */
+	/** @typedef {import('#lib/rollcall-api.js').MediaFile} SlideshowFile */
 
 	const PAGE_SIZE = 200, VIDEO_TIMEOUT = 15000, INTERVALS = [3000, 5000, 8000, 12000];
 	const BROWSE_KEY = 'rollcall-browse-context-v1';
@@ -67,7 +67,7 @@
 	}
 	function applyFilters() {
 		const currentUrl = current?.url;
-		const filtered = allMedia.filter((file) => !file.vaultLocked && (!person || personLabel(file) === person) && (!type || file.type === type) && (!favoritesOnly || favorites.includes(file.url)));
+		const filtered = allMedia.filter((file) => (!person || personLabel(file) === person) && (!type || file.type === type) && (!favoritesOnly || favorites.includes(file.url)));
 		media = shuffled ? shuffle(filtered) : filtered;
 		const retained = media.findIndex((file) => file.url === currentUrl);
 		index = retained < 0 ? 0 : retained;
@@ -93,7 +93,7 @@
 				return result;
 			})()]);
 			if (id !== requestId) return;
-			favorites = favoriteData.favorites || []; allMedia = files.filter((file) => !file.vaultLocked);
+			favorites = favoriteData.favorites || []; allMedia = files;
 			if (person && !allMedia.some((file) => personLabel(file) === person)) person = '';
 			applyFilters();
 		} catch (err) { if (id === requestId) handleError(err); }
@@ -135,7 +135,7 @@
 	function toggleMute() { muted = !muted; if (video) video.muted = muted; savePreference('overview-muted', muted); }
 	function toggleShuffle() {
 		const url = current?.url; shuffled = !shuffled; savePreference('overview-shuffled', shuffled);
-		const filtered = allMedia.filter((file) => !file.vaultLocked && (!person || personLabel(file) === person) && (!type || file.type === type) && (!favoritesOnly || favorites.includes(file.url)));
+		const filtered = allMedia.filter((file) => (!person || personLabel(file) === person) && (!type || file.type === type) && (!favoritesOnly || favorites.includes(file.url)));
 		media = shuffled ? shuffle(filtered) : filtered; index = Math.max(0, media.findIndex((file) => file.url === url));
 	}
 	function changeFilters() { saveFilters(); applyFilters(); }
