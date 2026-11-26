@@ -40,6 +40,14 @@ async function runDuplicatesScenarios(browser, signIn, baseUrl) {
     await exactGroup.waitFor();
     assert.equal(await exactGroup.locator('input:checked').count(), 1);
     assert.equal(await visualGroup.locator('input:checked').count(), 0);
+    const visualCopy = visualGroup.getByRole('checkbox').nth(1);
+    await visualCopy.check();
+    await exactGroup.getByRole('button', { name: 'Keep this one' }).nth(1).click();
+    assert.equal(await exactGroup.getByRole('checkbox').first().isChecked(), true);
+    assert.equal(await exactGroup.getByRole('checkbox').nth(1).isChecked(), false);
+    assert.equal(await visualCopy.isChecked(), true);
+    await exactGroup.getByRole('button', { name: 'Keep this one' }).first().click();
+    await visualCopy.uncheck();
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Delete selected' }).click();
     await page.getByRole('alert').filter({ hasText: 'could not be deleted' }).waitFor();

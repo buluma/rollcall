@@ -1,5 +1,6 @@
 <script>
 	// @ts-nocheck
+	import { SvelteSet } from 'svelte/reactivity';
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
@@ -35,7 +36,7 @@
 	let person = $state(null);
 	let personNames = $state([]);
 	let favoriteUrls = $state([]);
-	let selectedUrls = $state([]);
+	const selectedUrls = new SvelteSet();
 	let pendingRejectIds = $state([]);
 	// Blocks a second Enter/click from sending overlapping DELETEs for the same
 	// faces while a batch is still in flight.
@@ -80,10 +81,10 @@
 				: person.files
 			: []
 	);
-	let selectedCount = $derived(selectedUrls.length);
-	let selectedFiles = $derived((person?.files || []).filter((file) => selectedUrls.includes(file.url)));
+	let selectedCount = $derived(selectedUrls.size);
+	let selectedFiles = $derived((person?.files || []).filter((file) => selectedUrls.has(file.url)));
 	let allVisibleSelected = $derived(
-		visibleFiles.length > 0 && visibleFiles.every((file) => selectedUrls.includes(file.url))
+		visibleFiles.length > 0 && visibleFiles.every((file) => selectedUrls.has(file.url))
 	);
 	let currentHandle = $derived(
 		person?.identityHandle || person?.files?.find((file) => file.author?.handle)?.author?.handle || ''
@@ -132,7 +133,7 @@
 		focusedFaceIndex = 0;
 		pendingRejectIds = [];
 		editingName = false;
-		selectedUrls = [];
+		selectedUrls.clear();
 		expandedPosts = [];
 		void loadPerson(id);
 	});
@@ -265,7 +266,8 @@
 			if (requestId !== loadRequestId) return;
 			favoriteUrls = favorites.favorites || [];
 			personNames = names.persons || [];
-			selectedUrls = selectedUrls.filter((url) => files.some((file) => file.url === url));
+			const loadedUrls = new Set(files.map((file) => file.url));
+			for (const url of selectedUrls) if (!loadedUrls.has(url)) selectedUrls.delete(url);
 			if (currentHandle) void loadProfile(currentHandle, requestId);
 		} catch (error) {
 			if (requestId !== loadRequestId) return;
@@ -447,7 +449,7 @@
 		const visible = new Set(
 			(person?.files || []).filter((file) => !typeFilter || file.type === typeFilter).map((file) => file.url)
 		);
-		selectedUrls = selectedUrls.filter((url) => visible.has(url));
+		for (const url of selectedUrls) if (!visible.has(url)) selectedUrls.delete(url);
 		saveBrowseState();
 	}
 
@@ -459,20 +461,20 @@
 
 	function setSelectMode(value) {
 		selectMode = value;
-		if (!value) selectedUrls = [];
+		if (!value) selectedUrls.clear();
 	}
 
 	function toggleSelectAll() {
-		if (allVisibleSelected) selectedUrls = selectedUrls.filter((url) => !visibleFiles.some((file) => file.url === url));
-		else selectedUrls = [...new Set([...selectedUrls, ...visibleFiles.map((file) => file.url)])];
+		toggleSelected(visibleFiles);
 	}
 
 	function toggleSelected(files) {
 		const urls = files.map((file) => file.url);
-		const allSelected = urls.every((url) => selectedUrls.includes(url));
-		selectedUrls = allSelected
-			? selectedUrls.filter((url) => !urls.includes(url))
-			: [...new Set([...selectedUrls, ...urls])];
+		const allSelected = urls.every((url) => selectedUrls.has(url));
+		for (const url of urls) {
+			if (allSelected) selectedUrls.delete(url);
+			else selectedUrls.add(url);
+		}
 	}
 
 	async function toggleFavorite(url) {
@@ -493,7 +495,7 @@
 	}
 
 	async function bulkFavorite() {
-		const urls = selectedUrls.filter((url) => !favoriteUrls.includes(url));
+		const urls = [...selectedUrls].filter((url) => !favoriteUrls.includes(url));
 		// toggleFavorite reports its own errors and resolves false on failure.
 		const results = await Promise.all(urls.map((url) => toggleFavorite(url)));
 		const failed = results.filter((ok) => !ok).length;
@@ -574,12 +576,14 @@
 			// The batch is partial-success and reports per-file results, so failed
 			// files stay selected instead of being reported as gone.
 			const byUrl = new Map((result.results || []).map((item) => [item.url, item]));
-			selectedUrls = Array.isArray(result.results)
+			const failedUrls = Array.isArray(result.results)
 				? urls.filter((url) => !byUrl.get(url)?.ok)
 				: result.deleted === urls.length ? [] : urls;
-			if (selectedUrls.length < urls.length) notifyMediaChanged(MEDIA_CHANGE_SOURCE);
+			selectedUrls.clear();
+			for (const url of failedUrls) selectedUrls.add(url);
+			if (selectedUrls.size < urls.length) notifyMediaChanged(MEDIA_CHANGE_SOURCE);
 			await loadPerson();
-			if (selectedUrls.length) notify(`${selectedUrls.length} file(s) could not be deleted and remain selected.`, true);
+			if (selectedUrls.size) notify(`${selectedUrls.size} file(s) could not be deleted and remain selected.`, true);
 			else setSelectMode(false);
 		} catch (error) {
 			handleApiError(error);
@@ -989,7 +993,7 @@
 						{#if entry.showMonth}<div class="media-date-header">{entry.showMonth}</div>{/if}
 						{#each entry.displayedFiles as file, index (file.url)}
 							{@const selectionFiles = entry.stacked && !entry.expanded ? entry.files : [file]}
-							{@const selected = selectionFiles.every((item) => selectedUrls.includes(item.url))}
+							{@const selected = selectionFiles.every((item) => selectedUrls.has(item.url))}
 							<article class="media-card" class:selected data-url={file.url}>
 								<div class="media-thumb-wrap">
 									{#if selectMode}
