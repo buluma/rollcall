@@ -35,6 +35,7 @@ const { runMigrationGapScenarios } = require('./e2e-migration-gaps');
 const { runVaultExitScenarios } = require('./e2e-vault-exit');
 const { runAuthShellScenarios } = require('./e2e-auth-shell');
 const { runReviewPolishScenarios } = require('./e2e-review-polish');
+const { parseScenarioArgs, selectScenarios } = require('./e2e-scenario-select');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const AUTH_TOKEN = 'rollcall-e2e-smoke-token';
@@ -226,9 +227,183 @@ async function waitForServer(readyUrl, child, output) {
   throw new Error(`server did not become ready:\n${output.join('')}`);
 }
 
-async function run() {
-  await runDownloaderTransportSmoke();
-  await runBrowserScraperSmoke();
+// Scenarios that predate the per-area e2e-*.js modules and live here.
+async function runCoreScenarios({ browser, baseUrl }) {
+  const context = await browser.newContext();
+  await signIn(context, baseUrl);
+  const page = await context.newPage();
+
+  await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
+  await page.locator('.persons-grid .person-card').first().waitFor();
+  assert.strictEqual(await page.locator('.person-card-name').first().textContent(), 'Smoke Person');
+
+  const sidebarLabels = await page.locator('.sidebar-nav .sidebar-label').allTextContents();
+  async function assertSidebar() {
+    await page.locator('#review-count').waitFor();
+    await page.locator('.system-status:not([data-state="loading"])').waitFor({ state: 'attached' });
+    await page.locator('.sidebar-auth-action').getByText('Sign out').waitFor();
+  }
+  await assertSidebar();
+  await page.goto(`${baseUrl}/person.html?id=p1`, { waitUntil: 'networkidle' });
+  await page.waitForURL(/\/person\/p1$/);
+  await assertSidebar();
+  assert.deepStrictEqual(
+    await page.locator('.sidebar-nav .sidebar-label').allTextContents(),
+    sidebarLabels,
+  );
+  await page.locator('.sidebar-item[href="/review"]').click();
+  await page.waitForURL(/\/review/);
+  await page.locator('.sidebar-item[href="/review"][aria-current="page"]').waitFor();
+  await page.goto(`${baseUrl}/person/p1`, { waitUntil: 'networkidle' });
+  const viewSelect = page.getByLabel('Profile media layout');
+  await viewSelect.waitFor();
+  assert.strictEqual(await viewSelect.inputValue(), 'grid', 'Grid should be the default layout');
+  await page.locator('#person-media-grid .media-card').first().waitFor();
+  assert.strictEqual(await page.locator('#person-media-grid .media-card').count(), 2);
+  assert.strictEqual(await page.locator('.media-date-header').count(), 0);
+
+  await viewSelect.selectOption('timeline');
+  await page.locator('.media-date-header').first().waitFor();
+  assert.strictEqual(await page.locator('.media-date-header').count(), 2);
+  await page.reload({ waitUntil: 'networkidle' });
+  assert.strictEqual(await viewSelect.inputValue(), 'timeline', 'Timeline choice should persist');
+
+  await context.close();
+  const freshContext = await browser.newContext();
+  await signIn(freshContext, baseUrl);
+  const freshPage = await freshContext.newPage();
+  await freshPage.goto(`${baseUrl}/person/p1`, { waitUntil: 'networkidle' });
+  await freshPage.getByLabel('Profile media layout').waitFor();
+  assert.strictEqual(
+    await freshPage.getByLabel('Profile media layout').inputValue(),
+    'grid',
+    'A fresh browser session should start in Grid',
+  );
+  await freshContext.close();
+}
+
+async function runInboxScenarios({ browser, baseUrl }) {
+  const inboxContext = await browser.newContext();
+  await signIn(inboxContext, baseUrl);
+  const inboxPage = await inboxContext.newPage();
+  await inboxPage.goto(`${baseUrl}/?tab=inbox`, { waitUntil: 'networkidle' });
+  await inboxPage.locator('[aria-label="New media"] .media-card').first().waitFor();
+  assert.strictEqual(await inboxPage.locator('[aria-label="New media"] .media-card').count(), 1);
+  await inboxPage.locator('[aria-label="New media"] .media-card .media-thumb').first().click();
+  await inboxPage.locator('.lightbox-info').click();
+  await inboxPage.locator('.lightbox-meta-provenance').waitFor({ state: 'visible' });
+  await inboxPage.keyboard.press('Escape');
+  assert.strictEqual(
+    await inboxPage.locator('[aria-label="New media"] .media-card').count(),
+    1,
+    'opening media must not review it',
+  );
+  await inboxPage.getByRole('button', { name: 'Mark displayed items reviewed' }).click();
+  await inboxPage.locator('[aria-label="New media"] .media-card').waitFor({ state: 'detached' });
+  await inboxPage.getByLabel('Inbox review status').selectOption('reviewed');
+  await inboxPage.locator('[aria-label="New media"] .media-card').first().waitFor();
+  assert.strictEqual(await inboxPage.locator('[aria-label="New media"] .media-card').count(), 1);
+  await inboxPage.reload({ waitUntil: 'networkidle' });
+  assert.strictEqual(await inboxPage.getByLabel('Inbox review status').inputValue(), 'reviewed');
+  await inboxContext.close();
+}
+
+async function runReviewScenarios({ browser, baseUrl }) {
+  const reviewContext = await browser.newContext();
+  await signIn(reviewContext, baseUrl);
+  const reviewPage = await reviewContext.newPage();
+  await reviewPage.goto(`${baseUrl}/?tab=review`, { waitUntil: 'networkidle' });
+  await reviewPage.getByRole('button', { name: 'Mark reviewed', exact: true }).waitFor();
+  // Earlier scenarios change how many items await review, so assert the change
+  // this scenario makes rather than an absolute count.
+  await reviewPage.waitForFunction(() =>
+    /^\d+$/.test(document.getElementById('review-count').textContent),
+  );
+  const startCount = Number(await reviewPage.locator('#review-count').textContent());
+  await reviewPage.getByRole('button', { name: 'Mark reviewed', exact: true }).click();
+  await reviewPage
+    .locator('[aria-label="Unknown people"] .person-card')
+    .waitFor({ state: 'detached' });
+  await reviewPage.waitForFunction(
+    (expected) => document.getElementById('review-count').textContent === expected,
+    String(startCount - 1),
+  );
+  await reviewPage.reload({ waitUntil: 'networkidle' });
+  assert.strictEqual(
+    await reviewPage.locator('[aria-label="Unknown people"] .person-card').count(),
+    0,
+  );
+  await reviewPage.getByLabel('Unknown person review status').selectOption('reviewed');
+  await reviewPage.getByRole('button', { name: 'Mark unreviewed' }).waitFor();
+  await reviewPage.getByRole('button', { name: 'Mark unreviewed' }).click();
+  await reviewPage.waitForFunction(
+    (expected) => document.getElementById('review-count').textContent === expected,
+    String(startCount),
+  );
+  await reviewContext.close();
+}
+
+// Area modules share one call shape; webUrl is used by the few that load the
+// web service directly and ignored by the rest.
+const area = (name, runScenarios) => ({
+  name,
+  browser: true,
+  run: (ctx) => runScenarios(ctx.browser, ctx.signIn, ctx.baseUrl, ctx.webUrl),
+});
+
+// One entry per focused run name (`bun run e2e:smoke -- sidebar palette`).
+// With no names every scenario runs in this order against one shared fixture;
+// a scenario that runs alone gets a fresh fixture, so it must not depend on
+// state left behind by an earlier one.
+const SCENARIOS = [
+  { name: 'downloader', run: runDownloaderTransportSmoke },
+  { name: 'scraper', run: runBrowserScraperSmoke },
+  { name: 'core', browser: true, run: runCoreScenarios },
+  { name: 'inbox', browser: true, run: runInboxScenarios },
+  area('sidebar', runSidebarScenarios),
+  area('duplicates', runDuplicatesScenarios),
+  area('library-viewer', runLibraryViewerScenarios),
+  area('media-changed', runMediaChangedScenarios),
+  area('face-reject', runFaceRejectScenarios),
+  area('people-browse-state', runPeopleBrowseStateScenarios),
+  area('person-merge', runPersonMergeScenarios),
+  area('people-polish', runPeoplePolishScenarios),
+  area('overview', runOverviewScenarios),
+  area('media-meta', runMediaMetaScenarios),
+  area('following', runFollowingScenarios),
+  area('maintenance', runMaintenanceScenarios),
+  area('media-viewer', runMediaViewerScenarios),
+  area('media-viewer-actions', runMediaViewerActionScenarios),
+  area('media-viewer-details', runMediaViewerDetailScenarios),
+  area('media-viewer-pages', runMediaViewerPageScenarios),
+  area('add-media', runAddMediaScenarios),
+  area('media-polish', runMediaPolishScenarios),
+  area('smart-search', runSmartSearchScenarios),
+  area('palette', runPaletteScenarios),
+  area('migration-gaps', runMigrationGapScenarios),
+  area('vault-exit', runVaultExitScenarios),
+  {
+    name: 'auth-shell',
+    browser: true,
+    run: (ctx) => runAuthShellScenarios(ctx.browser, ctx.baseUrl),
+  },
+  area('review-polish', runReviewPolishScenarios),
+  { name: 'review', browser: true, run: runReviewScenarios },
+];
+
+async function run({ names, selected }) {
+  for (const scenario of selected.filter((s) => !s.browser)) await scenario.run();
+  const browserScenarios = selected.filter((s) => s.browser);
+  if (browserScenarios.length > 0) await runBrowserScenarios(browserScenarios);
+
+  console.log(
+    names.length === 0
+      ? 'E2E smoke passed: auth, Inbox, quality review, media layouts, mobile/collapsed sidebars, outages/recovery, and back/forward navigation.'
+      : `E2E smoke passed: ${selected.map((s) => s.name).join(', ')}.`,
+  );
+}
+
+async function runBrowserScenarios(scenarios) {
   const fixture = makeFixture();
   const port = 18000 + Math.floor(Math.random() * 1000);
   const indexerUrl = `http://127.0.0.1:${port}`;
@@ -281,165 +456,13 @@ async function run() {
     assert.strictEqual(unauthorized.status, 401, 'API should require the auth token');
 
     browser = await chromium.launch({ headless: true });
-    const context = await browser.newContext();
-    await signIn(context, baseUrl);
-    const page = await context.newPage();
-
-    await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
-    await page.locator('.persons-grid .person-card').first().waitFor();
-    assert.strictEqual(
-      await page.locator('.person-card-name').first().textContent(),
-      'Smoke Person',
-    );
-
-    const sidebarLabels = await page.locator('.sidebar-nav .sidebar-label').allTextContents();
-    async function assertSidebar() {
-      await page.locator('#review-count').waitFor();
-      await page
-        .locator('.system-status:not([data-state="loading"])')
-        .waitFor({ state: 'attached' });
-      await page.locator('.sidebar-auth-action').getByText('Sign out').waitFor();
-    }
-    await assertSidebar();
-    await page.goto(`${baseUrl}/person.html?id=p1`, { waitUntil: 'networkidle' });
-    await page.waitForURL(/\/person\/p1$/);
-    await assertSidebar();
-    assert.deepStrictEqual(
-      await page.locator('.sidebar-nav .sidebar-label').allTextContents(),
-      sidebarLabels,
-    );
-    await page.locator('.sidebar-item[href="/review"]').click();
-    await page.waitForURL(/\/review/);
-    await page.locator('.sidebar-item[href="/review"][aria-current="page"]').waitFor();
-    await page.goto(`${baseUrl}/person/p1`, { waitUntil: 'networkidle' });
-    const viewSelect = page.getByLabel('Profile media layout');
-    await viewSelect.waitFor();
-    assert.strictEqual(await viewSelect.inputValue(), 'grid', 'Grid should be the default layout');
-    await page.locator('#person-media-grid .media-card').first().waitFor();
-    assert.strictEqual(await page.locator('#person-media-grid .media-card').count(), 2);
-    assert.strictEqual(await page.locator('.media-date-header').count(), 0);
-
-    await viewSelect.selectOption('timeline');
-    await page.locator('.media-date-header').first().waitFor();
-    assert.strictEqual(await page.locator('.media-date-header').count(), 2);
-    await page.reload({ waitUntil: 'networkidle' });
-    assert.strictEqual(await viewSelect.inputValue(), 'timeline', 'Timeline choice should persist');
-
-    await context.close();
-    const freshContext = await browser.newContext();
-    await signIn(freshContext, baseUrl);
-    const freshPage = await freshContext.newPage();
-    await freshPage.goto(`${baseUrl}/person/p1`, { waitUntil: 'networkidle' });
-    await freshPage.getByLabel('Profile media layout').waitFor();
-    assert.strictEqual(
-      await freshPage.getByLabel('Profile media layout').inputValue(),
-      'grid',
-      'A fresh browser session should start in Grid',
-    );
-    await freshContext.close();
-
-    const inboxContext = await browser.newContext();
-    await signIn(inboxContext, baseUrl);
-    const inboxPage = await inboxContext.newPage();
-    await inboxPage.goto(`${baseUrl}/?tab=inbox`, { waitUntil: 'networkidle' });
-    await inboxPage.locator('[aria-label="New media"] .media-card').first().waitFor();
-    assert.strictEqual(await inboxPage.locator('[aria-label="New media"] .media-card').count(), 1);
-    await inboxPage.locator('[aria-label="New media"] .media-card .media-thumb').first().click();
-    await inboxPage.locator('.lightbox-info').click();
-    await inboxPage.locator('.lightbox-meta-provenance').waitFor({ state: 'visible' });
-    await inboxPage.keyboard.press('Escape');
-    assert.strictEqual(
-      await inboxPage.locator('[aria-label="New media"] .media-card').count(),
-      1,
-      'opening media must not review it',
-    );
-    await inboxPage.getByRole('button', { name: 'Mark displayed items reviewed' }).click();
-    await inboxPage.locator('[aria-label="New media"] .media-card').waitFor({ state: 'detached' });
-    await inboxPage.getByLabel('Inbox review status').selectOption('reviewed');
-    await inboxPage.locator('[aria-label="New media"] .media-card').first().waitFor();
-    assert.strictEqual(await inboxPage.locator('[aria-label="New media"] .media-card').count(), 1);
-    await inboxPage.reload({ waitUntil: 'networkidle' });
-    assert.strictEqual(await inboxPage.getByLabel('Inbox review status').inputValue(), 'reviewed');
-    await inboxContext.close();
-
-    await runSidebarScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runDuplicatesScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runLibraryViewerScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runMediaChangedScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runFaceRejectScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runPeopleBrowseStateScenarios(
+    const ctx = {
       browser,
-      (context) => signIn(context, baseUrl),
       baseUrl,
-      `http://127.0.0.1:${webPort}`,
-    );
-    await runPersonMergeScenarios(
-      browser,
-      (context) => signIn(context, baseUrl),
-      baseUrl,
-      `http://127.0.0.1:${webPort}`,
-    );
-    await runPeoplePolishScenarios(
-      browser,
-      (context) => signIn(context, baseUrl),
-      baseUrl,
-      `http://127.0.0.1:${webPort}`,
-    );
-    await runOverviewScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runMediaMetaScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runFollowingScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runMaintenanceScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runMediaViewerScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runMediaViewerActionScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runMediaViewerDetailScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runMediaViewerPageScenarios(
-      browser,
-      (context) => signIn(context, baseUrl),
-      baseUrl,
-      `http://127.0.0.1:${webPort}`,
-    );
-    await runAddMediaScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runMediaPolishScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runSmartSearchScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runPaletteScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runMigrationGapScenarios(
-      browser,
-      (context) => signIn(context, baseUrl),
-      baseUrl,
-      `http://127.0.0.1:${webPort}`,
-    );
-    await runVaultExitScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-    await runAuthShellScenarios(browser, baseUrl);
-    await runReviewPolishScenarios(browser, (context) => signIn(context, baseUrl), baseUrl);
-
-    const reviewContext = await browser.newContext();
-    await signIn(reviewContext, baseUrl);
-    const reviewPage = await reviewContext.newPage();
-    await reviewPage.goto(`${baseUrl}/?tab=review`, { waitUntil: 'networkidle' });
-    await reviewPage.getByRole('button', { name: 'Mark reviewed', exact: true }).waitFor();
-    await reviewPage.getByRole('button', { name: 'Mark reviewed', exact: true }).click();
-    await reviewPage
-      .locator('[aria-label="Unknown people"] .person-card')
-      .waitFor({ state: 'detached' });
-    await reviewPage.waitForFunction(
-      () => document.getElementById('review-count').textContent === '1',
-    );
-    await reviewPage.reload({ waitUntil: 'networkidle' });
-    assert.strictEqual(
-      await reviewPage.locator('[aria-label="Unknown people"] .person-card').count(),
-      0,
-    );
-    await reviewPage.getByLabel('Unknown person review status').selectOption('reviewed');
-    await reviewPage.getByRole('button', { name: 'Mark unreviewed' }).waitFor();
-    await reviewPage.getByRole('button', { name: 'Mark unreviewed' }).click();
-    await reviewPage.waitForFunction(
-      () => document.getElementById('review-count').textContent === '2',
-    );
-    await reviewContext.close();
-
-    console.log(
-      'E2E smoke passed: auth, Inbox, quality review, media layouts, mobile/collapsed sidebars, outages/recovery, and back/forward navigation.',
-    );
+      webUrl: `http://127.0.0.1:${webPort}`,
+      signIn: (context) => signIn(context, baseUrl),
+    };
+    for (const scenario of scenarios) await scenario.run(ctx);
   } finally {
     await browser?.close();
     child.kill('SIGTERM');
@@ -449,7 +472,27 @@ async function run() {
   }
 }
 
-run().catch((error) => {
-  console.error(error.stack || error.message);
-  process.exitCode = 1;
-});
+function main(argv) {
+  let names;
+  let selected;
+  try {
+    const args = parseScenarioArgs(argv);
+    if (args.list) {
+      console.log(SCENARIOS.map((scenario) => scenario.name).join('\n'));
+      return;
+    }
+    names = args.names;
+    selected = selectScenarios(SCENARIOS, names);
+  } catch (error) {
+    // A usage mistake, not a test failure: no stack, and nothing was started.
+    console.error(`${error.message}\nUsage: bun run e2e:smoke [--list] [scenario ...]`);
+    process.exitCode = 2;
+    return;
+  }
+  run({ names, selected }).catch((error) => {
+    console.error(error.stack || error.message);
+    process.exitCode = 1;
+  });
+}
+
+main(process.argv.slice(2));
