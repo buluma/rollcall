@@ -3524,20 +3524,25 @@ button.tag-chip:hover {
   padding: 8px 0;
 }
 .person-actions-menu {
-  position: relative;
   order: 10;
 }
 .person-actions-menu[open] .control-panel-content {
-  position: absolute;
-  top: 100%;
-  right: 0;
+  position: fixed;
   z-index: 30;
-  width: min(320px, calc(100vw - 32px));
+  width: 320px;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
   padding: 16px;
   background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow: 0 8px 24px #0002;
+}
+/* The toggle event that positions the panel fires after the open frame can
+   paint, so keep it invisible until positionCardMenu() has placed it. Only
+   menus using that action carry data-floating (the person page's does not). */
+.person-actions-menu[data-floating][open] .control-panel-content:not([data-positioned]) {
+  visibility: hidden;
 }
 .person-actions-menu label {
   display: grid;

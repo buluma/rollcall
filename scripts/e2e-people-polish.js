@@ -86,13 +86,56 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
     await nameInput.press('Escape');
     await nameInput.waitFor({ state: 'detached' });
 
-    // The card's ⋯ menu closes on Escape and on a click outside it.
+    // The first card's ⋯ menu stays inside the workspace in both sidebar states.
+    await page.evaluate(() => window.scrollTo(0, 0));
     const menu = page.locator('details.person-actions-menu').first();
+    const panel = menu.locator('.control-panel-content');
+    for (const expanded of ['true', 'false']) {
+      const sidebarToggle = page.getByRole('button', { name: 'Toggle navigation' });
+      if ((await sidebarToggle.getAttribute('aria-expanded')) !== expanded) {
+        await sidebarToggle.click();
+      }
+      await menu.locator('summary').click();
+      await panel.waitFor();
+      await page.waitForFunction(() => {
+        const bounds = document.querySelector('#main-content').getBoundingClientRect();
+        const panelBounds = document
+          .querySelector('details.person-actions-menu[open] .control-panel-content')
+          ?.getBoundingClientRect();
+        return (
+          panelBounds &&
+          panelBounds.left >= bounds.left &&
+          panelBounds.right <= Math.min(bounds.right, document.documentElement.clientWidth) &&
+          panelBounds.top >= 0 &&
+          panelBounds.bottom <= document.documentElement.clientHeight
+        );
+      });
+      // ...and sits against its own ⋯ trigger, below it or flipped above it.
+      const [triggerBounds, panelBounds] = await Promise.all([
+        menu.locator('summary').boundingBox(),
+        panel.boundingBox(),
+      ]);
+      const gapBelow = panelBounds.y - (triggerBounds.y + triggerBounds.height);
+      const gapAbove = triggerBounds.y - (panelBounds.y + panelBounds.height);
+      assert.ok(
+        Math.abs(gapBelow - 8) <= 1 || Math.abs(gapAbove - 8) <= 1,
+        `panel should be 8px from its trigger (below ${gapBelow}, above ${gapAbove})`,
+      );
+      await page.keyboard.press('Escape');
+      await panel.waitFor({ state: 'hidden' });
+    }
+
+    // Scrolling the card out of view closes its menu instead of leaving the
+    // fixed panel pinned over other cards.
+    await menu.locator('summary').click();
+    await panel.waitFor();
+    await page.evaluate(() => window.scrollBy(0, document.documentElement.clientHeight * 2));
+    await page.waitForFunction(() => !document.querySelector('details.person-actions-menu[open]'));
+    await page.evaluate(() => window.scrollTo(0, 0));
+
+    // The card's ⋯ menu closes on a click outside it.
     await menu.locator('summary').click();
     assert.equal(await menu.evaluate((node) => node.open), true);
-    await page.keyboard.press('Escape');
-    await page.waitForFunction(() => !document.querySelector('details.person-actions-menu[open]'));
-    await menu.locator('summary').click();
     await page.getByRole('heading', { name: 'People', exact: true }).click();
     await page.waitForFunction(() => !document.querySelector('details.person-actions-menu[open]'));
 
