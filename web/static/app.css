@@ -3538,6 +3538,12 @@ button.tag-chip:hover {
   border-radius: 10px;
   box-shadow: 0 8px 24px #0002;
 }
+/* The toggle event that positions the panel fires after the open frame can
+   paint, so keep it invisible until positionCardMenu() has placed it. Only
+   menus using that action carry data-floating (the person page's does not). */
+.person-actions-menu[data-floating][open] .control-panel-content:not([data-positioned]) {
+  visibility: hidden;
+}
 .person-actions-menu label {
   display: grid;
   gap: 8px;

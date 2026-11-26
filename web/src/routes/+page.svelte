@@ -158,14 +158,22 @@
 			const right = Math.min(clientWidth, workspaceRight) - gap;
 			panel.style.maxWidth = `${right - left}px`;
 			const anchor = trigger.getBoundingClientRect();
+			// A fixed panel would otherwise stay pinned over other cards (with this
+			// person's Delete button) once its own card scrolls out of view.
+			if (anchor.bottom < 0 || anchor.top > clientHeight) {
+				menu.open = false;
+				return;
+			}
 			const { width, height } = panel.getBoundingClientRect();
 			const below = anchor.bottom + gap;
 			const above = anchor.top - gap - height;
 			const top = below + height > clientHeight - gap && above >= gap ? above : below;
 			panel.style.left = `${Math.max(left, Math.min(anchor.right - width, right - width))}px`;
 			panel.style.top = `${Math.max(gap, Math.min(top, clientHeight - gap - height))}px`;
+			panel.dataset.positioned = '';
 		}
 
+		menu.dataset.floating = '';
 		const observer = new ResizeObserver(update);
 		function toggle() {
 			if (menu.open) {
@@ -177,6 +185,9 @@
 			} else stop();
 		}
 		function stop() {
+			// Hidden again until the next open has been positioned, so it never
+			// paints a frame at stale coordinates (see app.css).
+			delete panel.dataset.positioned;
 			observer.disconnect();
 			window.removeEventListener('resize', update);
 			window.removeEventListener('scroll', update, true);
