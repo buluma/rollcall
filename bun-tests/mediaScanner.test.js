@@ -1,6 +1,6 @@
 'use strict';
 
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { createRequire } from 'node:module';
 import process from 'node:process';
 import fs from 'node:fs';
@@ -107,6 +107,46 @@ describe('mediaScanner.scanMediaDir', () => {
 
     expect(results.map((result) => result.url)).toEqual(['/media-files/video.mp4']);
     expect(results[0].type).toBe('video');
+  });
+
+  // RC-59: callers that delete records for unseen files need to know when
+  // the walk could not see everything.
+  test('returns true when every directory was read', () => {
+    touch('photo.jpg', Date.now() / 1000);
+    fs.mkdirSync(path.join(dir, 'sub'));
+    fs.writeFileSync(path.join(dir, 'sub', 'deep.jpg'), 'bytes');
+
+    expect(scanMediaDir(dir, dir, [])).toBe(true);
+  });
+
+  test('returns false, still listing what it could read, when a subdirectory is unreadable', () => {
+    touch('photo.jpg', Date.now() / 1000);
+    const locked = path.join(dir, 'locked');
+    fs.mkdirSync(locked);
+    fs.writeFileSync(path.join(locked, 'deep.jpg'), 'bytes');
+    // A deterministic EACCES rather than chmod(0o000), which root reads past.
+    const realReaddirSync = fs.readdirSync;
+    const spy = spyOn(fs, 'readdirSync').mockImplementation((target, ...rest) => {
+      if (target === locked) {
+        const err = new Error('EACCES: permission denied, scandir');
+        err.code = 'EACCES';
+        throw err;
+      }
+      return realReaddirSync(target, ...rest);
+    });
+    try {
+      const results = [];
+      expect(scanMediaDir(dir, dir, results)).toBe(false);
+      expect(results.map((result) => result.url)).toEqual(['/media-files/photo.jpg']);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('returns false for a missing media root', () => {
+    const results = [];
+    expect(scanMediaDir(path.join(dir, 'missing'), path.join(dir, 'missing'), results)).toBe(false);
+    expect(results).toEqual([]);
   });
 
   test('MEDIA_EXTS maps every supported extension to image or video', () => {

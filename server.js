@@ -112,8 +112,8 @@ function scheduleBackfill(index, roundOptions) {
     running = true;
     try {
       const files = [];
-      scanMediaDir(ROLLCALL_MEDIA_DIR, ROLLCALL_MEDIA_DIR, files);
-      await runBackfillRound(index, files, { logger, ...roundOptions });
+      const scanComplete = scanMediaDir(ROLLCALL_MEDIA_DIR, ROLLCALL_MEDIA_DIR, files);
+      await runBackfillRound(index, files, { logger, ...roundOptions, scanComplete });
     } catch (err) {
       logger.warn(`${roundOptions.label || 'clip search'}: backfill round failed: ${err.message}`);
     } finally {
