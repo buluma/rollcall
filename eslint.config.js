@@ -4,7 +4,11 @@ const js = require('@eslint/js');
 const globals = require('globals');
 
 module.exports = [
-  { ignores: ['node_modules/**', 'coverage/**', 'data/**'] },
+  {
+    // web/.gitignore excludes the SvelteKit build output, but the linter
+    // only reads this root config, not nested ignore files.
+    ignores: ['node_modules/**', 'coverage/**', 'data/**', 'web/.svelte-kit/**', 'web/build/**'],
+  },
   js.configs.recommended,
   {
     rules: {
