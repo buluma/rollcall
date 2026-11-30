@@ -110,7 +110,7 @@ async function runReviewPolishScenarios(browser, signIn, baseUrl) {
       }
       return route.fulfill({ json: { ...people[id], faces: [], total: 1 } });
     });
-    const dialog = page.locator('dialog.merge-preview');
+    const dialog = page.getByRole('dialog', { name: 'Preview person merge' });
     const confirm = dialog.getByRole('button', { name: 'Confirm merge' });
     const previewOutOfOrder = async () => {
       previewGets = 0;
@@ -128,7 +128,10 @@ async function runReviewPolishScenarios(browser, signIn, baseUrl) {
     };
     await page.goto(`${baseUrl}/review?queue=matches`);
     await previewOutOfOrder();
-    assert.deepEqual(await dialog.locator('h3').allTextContents(), ['Keep: Bob', 'Merge: Alice']);
+    assert.deepEqual(await dialog.locator('h3').allTextContents(), [
+      'Keep: Bob',
+      'Merge into target: Alice',
+    ]);
     await confirm.click();
     for (let waited = 0; !merges.length && waited < 5000; waited += 100) {
       await page.waitForTimeout(100);
@@ -141,7 +144,10 @@ async function runReviewPolishScenarios(browser, signIn, baseUrl) {
     await page.getByRole('button', { name: 'Keep Alice' }).waitFor();
     await previewOutOfOrder();
     assert.equal(await dialog.getByRole('alert').count(), 0);
-    assert.deepEqual(await dialog.locator('h3').allTextContents(), ['Keep: Bob', 'Merge: Alice']);
+    assert.deepEqual(await dialog.locator('h3').allTextContents(), [
+      'Keep: Bob',
+      'Merge into target: Alice',
+    ]);
     assert.equal(await confirm.isEnabled(), true);
     await dialog.getByRole('button', { name: 'Cancel' }).click();
 

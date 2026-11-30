@@ -1,5 +1,6 @@
 <script>
-	import { onMount, tick } from 'svelte';
+	import { onMount } from 'svelte';
+	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { ApiError, fetchMediaList, getAuthStatus, getStoredToken, isOwnMediaChange, notifyMediaChanged, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
 	// Tags this page's media-changed announcements; it reloads its own inbox.
@@ -9,8 +10,6 @@
 	/** @typedef {{id: string, name?: string}} PersonName */
 	/** @typedef {{id: string, name: string, faceUrl?: string, faceCount: number}} MatchPerson */
 	/** @typedef {{personA: MatchPerson, personB: MatchPerson, confidence: number}} DuplicateMatch */
-	/** @typedef {{id: string, name?: string, faces?: {cropUrl?: string}[], total?: number}} PersonDetail */
-	/** @typedef {{sourceIds: string[], targetId: string, loading: boolean, details: PersonDetail[], error?: string}} MergePlan */
 	/** @typedef {import('#lib/rollcall-api.js').MediaFile} InboxFile */
 
 	const PAGE_SIZE = 60;
@@ -36,15 +35,14 @@
 	let renameDrafts = $state({});
 	/** @type {Record<string, string>} */
 	let mergeDrafts = $state({});
-	/** @type {HTMLDialogElement | undefined} */
-	let mergeDialog = $state();
-	/** @type {MergePlan | null} */
-	let mergePlan = $state(null);
+	/** @type {ReturnType<typeof MergePreviewDialog> | undefined} */
+	let mergePreview = $state.raw();
+	// The view the open merge preview started from. The dialog is modal, so the
+	// view cannot change between preview and confirm.
+	let mergeOrigin = '';
 	// Shared by all three queue loaders; a mutation reloads its own queue only
 	// while it is still showing, so it can't discard the active queue's response.
 	let requestId = 0;
-	// Bumped by every preview and by closing the dialog, so a late preview response cannot fill a newer plan.
-	let previewRevision = 0;
 	let nameChoices = $derived.by(() => {
 		/** @type {Map<string, number>} */
 		const counts = new Map(), used = new Set();
@@ -154,31 +152,35 @@
 			people = people.map((item) => item.id === person.id ? { ...item, favorite: result.favorite } : item);
 		} catch (err) { apiError(err); }
 	}
-	/** @param {string[]} sourceIds @param {string | undefined} targetId */
-	async function previewMerge(sourceIds, targetId) {
-		if (!targetId || sourceIds.includes(targetId) || !sourceIds.length) { error = 'Choose a different existing person as the merge target.'; return; }
-		const revision = ++previewRevision;
-		mergePlan = { sourceIds, targetId, loading: true, details: [] }; await tick(); /** @type {HTMLDialogElement} */ (mergeDialog).showModal();
-		try { /** @type {PersonDetail[]} */ const details = await Promise.all([targetId, ...sourceIds].map((id) => requestJson(`/api/media/persons/${encodeURIComponent(id)}?limit=1`))); if (mergePlan && revision === previewRevision) mergePlan = { ...mergePlan, loading: false, details }; }
-		catch (err) { if (mergePlan && revision === previewRevision) mergePlan = { ...mergePlan, loading: false, error: /** @type {Error} */ (err).message }; }
+	// Identifies what Review shows: a person merge or delete reloads its own view
+	// only while that view still shows, so it never resets a newer queue or
+	// filter. Selecting a queue or filter reloads it anyway.
+	const currentView = () => (queue === 'unknown' ? `unknown:${statusFilter}` : queue);
+	/** @param {string} origin */
+	async function refreshAfterMutation(origin) {
+		await (origin === currentView() ? refresh() : refreshNames());
 	}
-	async function confirmMerge() {
-		if (!mergePlan?.details?.length) return;
-		busy = true; let completed = 0, failure = '';
-		const plan = mergePlan;
-		try {
-			for (const id of plan.sourceIds) { await requestJson(`/api/media/persons/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mergeInto: plan.targetId }) }); completed++; }
-			message = `Merged ${completed} people.`;
-		} catch (err) { failure = `${completed} of ${plan.sourceIds.length} completed. ${/** @type {Error} */ (err).message}`; }
-		finally { /** @type {HTMLDialogElement} */ (mergeDialog).close(); mergePlan = null; busy = false; await refresh(); if (failure) error = failure; window.dispatchEvent(new Event('inbox-reviewed')); }
+	/** @param {string[]} sourceIds @param {string | undefined} targetId */
+	function previewMerge(sourceIds, targetId) {
+		if (!targetId || sourceIds.includes(targetId) || !sourceIds.length) { error = 'Choose a different existing person as the merge target.'; return; }
+		mergeOrigin = currentView();
+		void mergePreview?.open(sourceIds, targetId);
+	}
+	/** @param {{sourceIds: string[], completed: number, error: string}} outcome */
+	async function mergeCompleted({ sourceIds, completed, error: failure }) {
+		if (!failure) message = `Merged ${completed} people.`;
+		await refreshAfterMutation(mergeOrigin);
+		if (failure) error = `${completed} of ${sourceIds.length} completed. ${failure}`;
+		window.dispatchEvent(new Event('inbox-reviewed'));
 	}
 	/** @param {string[]} ids */
 	async function deletePeople(ids) {
 		if (!ids.length || !window.confirm(`Delete ${ids.length} selected people? This cannot be undone.`)) return;
 		busy = true; let completed = 0, failure = '';
+		const origin = currentView();
 		try { for (const id of ids) { await requestJson(`/api/media/persons/${encodeURIComponent(id)}`, { method: 'DELETE' }); completed++; } message = `Deleted ${completed} people.`; }
 		catch (err) { failure = `${completed} of ${ids.length} completed. ${/** @type {Error} */ (err).message}`; }
-		finally { busy = false; await refresh(); if (failure) error = failure; window.dispatchEvent(new Event('inbox-reviewed')); }
+		finally { busy = false; await refreshAfterMutation(origin); if (failure) error = failure; window.dispatchEvent(new Event('inbox-reviewed')); }
 	}
 	/** @param {DuplicateMatch} match */
 	async function dismissMatch(match) {
@@ -275,7 +277,7 @@
 		{/if}
 		{#if loading}<p role="status">Loading…</p>{/if}
 		<datalist id="review-person-options">{#each nameChoices as person (person.id)}<option value={person.label}></option>{/each}</datalist>
-		<dialog class="merge-preview" bind:this={mergeDialog} oncancel={(event) => { if (busy) event.preventDefault(); }} onclose={() => { previewRevision++; mergePlan = null; }}><h2>Preview person merge</h2>{#if mergePlan?.loading}<p>Loading faces and merge impact…</p>{:else if mergePlan?.error}<p role="alert">{mergePlan.error}</p>{:else if mergePlan?.details?.length}<p>Source people will be removed. The target keeps its name and identity, receives their faces and combines media links without deleting files. This cannot be undone.</p><div class="merge-preview-people">{#each mergePlan.details as person, index (person.id)}<section><h3>{index === 0 ? 'Keep' : 'Merge'}: {person.name || person.id}</h3><p>{person.faces?.length || 0} faces · {person.total || 0} media items</p><div class="merge-preview-faces">{#each (person.faces || []).slice(0, 12) as face}{#if face.cropUrl}<img src={face.cropUrl} alt="" />{/if}{/each}</div></section>{/each}</div>{/if}<div class="merge-preview-actions"><button disabled={busy} onclick={() => /** @type {HTMLDialogElement} */ (mergeDialog).close()}>Cancel</button><button disabled={busy || !mergePlan?.details?.length} onclick={confirmMerge}>Confirm merge</button></div></dialog>
+		<MergePreviewDialog bind:this={mergePreview} onmerged={mergeCompleted} />
 	{/if}
 </main>
 <style>
