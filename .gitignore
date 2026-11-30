@@ -4,3 +4,4 @@ data/
 plans/
 .env
 *.log
+.remember/
