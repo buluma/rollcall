@@ -510,8 +510,8 @@
 		else mergeDraft = '';
 	}
 
-	/** @param {string} targetId */
-	async function mergeCompleted(targetId) {
+	/** @param {{targetId: string}} outcome */
+	async function mergeCompleted({ targetId }) {
 		notify('People merged. Media files were not deleted.');
 		await goto(`/person/${encodeURIComponent(targetId)}`);
 	}

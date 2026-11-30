@@ -1,21 +1,31 @@
 <script>
 	import { requestJson } from '#lib/rollcall-api.js';
 
-	// Shows both people's faces and what a merge will change before merging
-	// one person into another. `onmerged(targetId)` runs after a successful
-	// merge; `onclosed()` runs whenever the dialog closes.
+	// Shows the target's and every source person's faces and what a merge will
+	// change before merging one or more people into another. Sources merge one
+	// at a time and stop on the first error. `onmerged(outcome)` runs once
+	// merging stops after at least one source merged, including a partial bulk
+	// merge (`outcome.error` set); when nothing merged the error stays in the
+	// dialog. `onclosed()` runs whenever the dialog closes.
 	/** @typedef {{id?: string, cropUrl?: string}} PreviewFace */
 	/** @typedef {{id: string, name?: string, total?: number, faceUrl?: string, faces?: PreviewFace[]}} PreviewPerson */
 	/**
 	 * @typedef {object} MergePlan
-	 * @property {string} sourceId
+	 * @property {string[]} sourceIds
 	 * @property {string} targetId
-	 * @property {PreviewPerson | null} source
+	 * @property {PreviewPerson[]} sources
 	 * @property {PreviewPerson | null} target
 	 * @property {boolean} loading
 	 * @property {string} error
 	 */
-	/** @type {{onmerged?: (targetId: string) => unknown, onclosed?: () => unknown}} */
+	/**
+	 * @typedef {object} MergeOutcome
+	 * @property {string} targetId
+	 * @property {string[]} sourceIds
+	 * @property {number} completed Sources merged before stopping.
+	 * @property {string} error Empty when every source merged.
+	 */
+	/** @type {{onmerged?: (outcome: MergeOutcome) => unknown, onclosed?: () => unknown}} */
 	let { onmerged, onclosed } = $props();
 
 	const FACE_PREVIEW_LIMIT = 12;
@@ -27,22 +37,22 @@
 	let revision = 0;
 
 	/**
-	 * @param {string} sourceId
+	 * @param {string | string[]} sourceIds
 	 * @param {string} targetId
 	 */
-	export async function open(sourceId, targetId) {
+	export async function open(sourceIds, targetId) {
 		const current = ++revision;
-		plan = { sourceId, targetId, source: null, target: null, loading: true, error: '' };
+		const ids = Array.isArray(sourceIds) ? [...sourceIds] : [sourceIds];
+		plan = { sourceIds: ids, targetId, sources: [], target: null, loading: true, error: '' };
 		submitting = false;
 		if (!dialog.open) dialog.showModal();
 		try {
-			/** @type {[PreviewPerson, PreviewPerson]} */
-			const [source, target] = await Promise.all([
-				requestJson(`/api/media/persons/${encodeURIComponent(sourceId)}?limit=1`),
-				requestJson(`/api/media/persons/${encodeURIComponent(targetId)}?limit=1`)
-			]);
+			/** @type {PreviewPerson[]} */
+			const [target, ...sources] = await Promise.all(
+				[targetId, ...ids].map((id) => requestJson(`/api/media/persons/${encodeURIComponent(id)}?limit=1`))
+			);
 			// `plan` is only reset to null by closed(), which also bumps `revision`.
-			if (current === revision) plan = { .../** @type {MergePlan} */ (plan), source, target, loading: false };
+			if (current === revision) plan = { .../** @type {MergePlan} */ (plan), sources, target, loading: false };
 		} catch (error) {
 			if (current === revision) plan = { .../** @type {MergePlan} */ (plan), loading: false, error: /** @type {Error} */ (error).message || 'Could not load the merge preview.' };
 		}
@@ -53,25 +63,34 @@
 	}
 
 	async function confirm() {
-		if (!plan?.source || !plan?.target || submitting) return;
+		if (!plan?.target || !plan.sources.length || submitting) return;
 		submitting = true;
 		// Bind completion to the plan being confirmed: `plan` may be cleared or
-		// replaced by another preview before the PATCH returns.
-		const { sourceId, targetId } = plan;
+		// replaced by another preview before the PATCHes return.
+		const { sourceIds, targetId } = plan;
 		const current = revision;
+		let completed = 0, error = '';
 		try {
-			await requestJson(`/api/media/persons/${encodeURIComponent(sourceId)}`, {
-				method: 'PATCH',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ mergeInto: targetId })
-			});
-			if (current === revision) close();
-			await onmerged?.(targetId);
-		} catch (error) {
-			if (current !== revision) return;
-			plan = { .../** @type {MergePlan} */ (plan), error: /** @type {Error} */ (error).message || 'Could not merge people.' };
-			submitting = false;
+			for (const id of sourceIds) {
+				await requestJson(`/api/media/persons/${encodeURIComponent(id)}`, {
+					method: 'PATCH',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ mergeInto: targetId })
+				});
+				completed++;
+			}
+		} catch (err) {
+			error = /** @type {Error} */ (err).message || 'Could not merge people.';
 		}
+		if (!completed) {
+			// Nothing changed, so keep the preview open to retry or cancel.
+			if (current !== revision) return;
+			plan = { .../** @type {MergePlan} */ (plan), error: sourceIds.length > 1 ? `0 of ${sourceIds.length} completed. ${error}` : error };
+			submitting = false;
+			return;
+		}
+		if (current === revision) close();
+		await onmerged?.({ targetId, sourceIds, completed, error });
 	}
 
 	function closed() {
@@ -88,9 +107,11 @@
 	<h2 id="merge-preview-title">Preview person merge</h2>
 	{#if plan?.loading}
 		<p role="status">Loading faces and merge impact…</p>
-	{:else if plan?.source && plan?.target}
+	{:else if plan?.target && plan.sources.length}
+		{@const target = plan.target}
+		{@const sourceFaces = plan.sources.reduce((sum, person) => sum + (person.faces?.length || 0), 0)}
 		<div class="merge-preview-people">
-			{#each [{ title: 'Keep', person: plan.target }, { title: 'Merge into target', person: plan.source }] as item, index (`${index}-${item.person.id}`)}
+			{#each [{ title: 'Keep', person: target }, ...plan.sources.map((person) => ({ title: 'Merge into target', person }))] as item, index (`${index}-${item.person.id}`)}
 				{@const faces = item.person.faces || []}
 				<section>
 					<h3>{item.title}: {label(item.person)}</h3>
@@ -106,13 +127,13 @@
 			{/each}
 		</div>
 		<p>
-			1 source person will be removed. {label(plan.target)} will keep its name and identity, receive their faces ({(plan.target.faces?.length || 0) + (plan.source.faces?.length || 0)} total), and combine media links without deleting files. Favorites carry over; the cover may change unless pinned. This cannot be undone.
+			{plan.sources.length} source {plan.sources.length === 1 ? 'person' : 'people'} will be removed. {label(target)} will keep its name and identity, receive their faces ({(target.faces?.length || 0) + sourceFaces} total), and combine media links without deleting files. Favorites carry over; the cover may change unless pinned. This cannot be undone.
 		</p>
 	{/if}
 	{#if plan?.error}<p class="auth-error" role="alert">{plan.error}</p>{/if}
 	<div class="merge-preview-actions">
 		<button type="button" class="secondary-action" onclick={close} disabled={submitting}>Cancel</button>
-		<button type="button" onclick={confirm} disabled={submitting || !plan?.source || !plan?.target}>
+		<button type="button" onclick={confirm} disabled={submitting || !plan?.target || !plan?.sources.length}>
 			{submitting ? 'Merging…' : 'Confirm merge'}
 		</button>
 	</div>
