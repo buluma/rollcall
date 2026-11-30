@@ -134,6 +134,81 @@ describe('clipIndex', () => {
     });
   });
 
+  // RC-61: pending files are walked newest-first and a failed file stores no
+  // row, so a run of local failures at the head used to end every round
+  // before a single good file was reached.
+  test('local per-file failures at the head do not block the files behind them', async () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({
+      url: `/media-files/f${i}.jpg`,
+      type: 'image',
+    }));
+    for (const f of many) fs.writeFileSync(path.join(dir, f.url.split('/').pop()), f.url);
+    thumbPath.mockImplementation(async (absPath) => {
+      const n = Number(path.basename(absPath).match(/\d+/)[0]);
+      if (n < 5) return null;
+      const out = `${absPath}.thumb`;
+      fs.writeFileSync(out, 'a.jpg');
+      return out;
+    });
+    const clip = index();
+
+    const result = await clip.backfill(many, { pauseMs: 0, maxConsecutiveFailures: 5 });
+
+    expect(result).toEqual({
+      embedded: 5,
+      failed: 5,
+      stoppedEarly: false,
+      lastError: 'thumbnail_failed',
+    });
+    expect(store.rows.size).toBe(5);
+  });
+
+  test('sidecar failures behind local failures still stop the round early', async () => {
+    const many = Array.from({ length: 8 }, (_, i) => ({
+      url: `/media-files/f${i}.jpg`,
+      type: 'image',
+    }));
+    for (const f of many) fs.writeFileSync(path.join(dir, f.url.split('/').pop()), f.url);
+    thumbPath.mockImplementation(async (absPath) => {
+      if (/f[0-2]\.jpg$/.test(absPath)) return null;
+      const out = `${absPath}.thumb`;
+      fs.writeFileSync(out, 'a.jpg');
+      return out;
+    });
+    sidecar.embedImage.mockResolvedValue({ ok: false, error: 'ECONNREFUSED' });
+
+    const result = await index().backfill(many, { pauseMs: 0, maxConsecutiveFailures: 3 });
+
+    expect(result).toEqual({
+      embedded: 0,
+      failed: 6,
+      stoppedEarly: true,
+      lastError: 'ECONNREFUSED',
+    });
+    expect(sidecar.embedImage).toHaveBeenCalledTimes(3);
+  });
+
+  test('a file that keeps failing locally is set aside until it changes', async () => {
+    thumbPath.mockResolvedValue(null);
+    const clip = index();
+    const one = files.slice(0, 1);
+
+    for (let round = 0; round < 3; round++) {
+      expect((await clip.backfill(one, { pauseMs: 0 })).failed).toBe(1);
+    }
+    expect(await clip.backfill(one, { pauseMs: 0 })).toEqual({
+      embedded: 0,
+      failed: 0,
+      stoppedEarly: false,
+    });
+    expect(thumbPath).toHaveBeenCalledTimes(3);
+
+    // A changed file gets a fresh set of attempts.
+    fs.writeFileSync(path.join(dir, 'a.jpg'), 'a re-downloaded, longer body');
+    expect((await clip.backfill(one, { pauseMs: 0 })).failed).toBe(1);
+    expect(thumbPath).toHaveBeenCalledTimes(4);
+  });
+
   test('prune drops vectors for files that are gone', async () => {
     const clip = index();
     await clip.backfill(files, { pauseMs: 0 });
