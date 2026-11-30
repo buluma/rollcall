@@ -1,9 +1,9 @@
 'use strict';
 
 // Standalone HTTP server for this package — meant to run on a Tailscale node
-// and be hit directly by clients like clipboard-vault-android, with no
-// WhatsApp/MessageForge hop in between. Serves the TikTok resolver routes,
-// and (when ROLLCALL_MEDIA_DIR is set) the face-indexing API and media files.
+// and be hit directly by clients like clipboard-vault-android. Serves the
+// TikTok resolver routes, and (when ROLLCALL_MEDIA_DIR is set) the
+// face-indexing API and media files.
 // It serves no UI: the browser client is the separate SvelteKit service in web/.
 //
 // Host apps that already have their own media scanner should keep embedding

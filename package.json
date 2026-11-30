@@ -2,7 +2,7 @@
   "name": "@buluma/rollcall",
   "version": "0.1.0",
   "packageManager": "bun@1.4.5-canary.1",
-  "description": "Rollcall \u2014 face detection, embedding, and person-clustering library backed by an external ArcFace sidecar (tgdl-faces contract). Extracted from MessageForge's people-grouping feature.",
+  "description": "Rollcall \u2014 face detection, embedding, and person-clustering library backed by an external ArcFace sidecar (tgdl-faces contract).",
   "main": "index.js",
   "scripts": {
     "start": "bun server.js",

@@ -1,6 +1,6 @@
 # Rollcall
 
-Face detection, embedding, and person-clustering — every file that comes in gets checked against who's already known, clustering recurring faces into a roster of people instead of a pile of loose media. Extracted from [MessageForge](https://github.com/buluma/messageforge)'s media people-grouping feature so it can be reused across host apps (MessageForge, a future WhatsApp-alternative bot, `telegram-media-downloader`) without duplicating it in each one.
+Face detection, embedding, and person-clustering — every file that comes in gets checked against who's already known, clustering recurring faces into a roster of people instead of a pile of loose media. Host apps can embed it as a library, or run it as its own standalone server.
 
 This package does **not** run face detection itself. It talks HTTP to an externally managed ArcFace sidecar using the `tgdl-faces` contract (`GET /health`, `POST /detect`, `POST /cluster` — InsightFace `buffalo_l`, 512-dim embeddings). Bring your own sidecar; this library only consumes one.
 
@@ -148,17 +148,15 @@ Standalone-server-only (`bun run start`, see below — ignored when a host app e
 | `ROLLCALL_SESSION_SECRET`      | unset       | Secret used to sign browser sessions; use a long random value                                                                  |
 | `ROLLCALL_COOKIE_SECURE`       | `false`     | Set `true` when HTTPS terminates in front of Rollcall                                                                          |
 
-## What moved here from MessageForge
+## Core modules
 
 - `lib/faceIndexer.js` — detection orchestration, SQLite-backed face-index access, person clustering/matching, face crop generation.
 - `lib/faceRoutes.js` — Express router: `/persons`, `/face-coverage`, `/index-status`, `/index-faces`, `/persons/:id` (rename/merge/link/delete), `/face/:file` (crop static serve).
 - `lib/faceSidecarClient.js` — HTTP client for the `tgdl-faces` sidecar contract.
 
-The original sidecar migration is documented in `docs/FACE-SIDECAR-MIGRATION.md` in the MessageForge repo for the sidecar contract this package implements against.
-
 ## Standalone server (TikTok bridge + persons UI)
 
-For clients that talk to this package directly over the network (e.g. `clipboard-vault-android` over Tailscale, with no WhatsApp/MessageForge hop), run it as its own HTTP server:
+For clients that talk to this package directly over the network (e.g. `clipboard-vault-android` over Tailscale), run it as its own HTTP server:
 
 ```bash
 HOST=100.x.y.z PORT=8012 INDEXER_AUTH_TOKEN=some-shared-secret bun run start
@@ -203,7 +201,7 @@ Deleting a media file (`DELETE /api/media/media` or `/media/batch`) moves upload
 
 The Library shows only unvaulted media, while the dedicated Vault section shows only vaulted media. The underlying filters use `GET /api/media/media-list?vault=vaulted` or `vault=unvaulted`; each response also includes `vaultCounts` for the current search/tag/coverage scope. Files without a `vaultId` are legacy or externally downloaded media that has not been registered in the vault.
 
-`lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` are ported from MessageForge's `plugins/tiktok.js` / `lib/tiktokProfileScraper.js`, stripped of the WhatsApp-send / Telegram-relay / local-download bits — those two modules (and the `/tiktok/resolve` / `/tiktok/profile` routes built on them) never write to disk, they only resolve URLs. `lib/tiktokDownload.js` and `/tiktok/download` are the one exception: they deliberately do download and save into `ROLLCALL_MEDIA_DIR`, see "Face-indexing API" below.
+`lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` (and the `/tiktok/resolve` / `/tiktok/profile` routes built on them) never write to disk, they only resolve URLs. `lib/tiktokDownload.js` and `/tiktok/download` are the one exception: they deliberately do download and save into `ROLLCALL_MEDIA_DIR`, see "Face-indexing API" below.
 
 ### Face-indexing API
 
@@ -229,7 +227,7 @@ It also has a "paste a TikTok link" bar wired to `/tiktok/download`: submitting 
 
 The Add media dialog also supports direct browser uploads. Uploads are checked against their file contents (Sharp for images and container signatures for videos), assigned opaque collision-safe storage names, hashed for deduplication, and indexed asynchronously. Uploading remains successful when the face sidecar is unavailable; the vault record reports `queued`, `indexing`, `indexed`, or `failed` separately from the upload itself.
 
-`lib/mediaScanner.js` is a minimal image/video directory walker for this standalone mode — host apps that embed `createFaceRoutes()` directly typically already have their own scanner (e.g. MessageForge's `lib/mediaRoutes.js`) and should keep using that instead.
+`lib/mediaScanner.js` is a minimal image/video directory walker for this standalone mode — host apps that embed `createFaceRoutes()` directly typically already have their own scanner and should keep using that instead.
 
 ### Maintenance scripts
 
