@@ -88,12 +88,16 @@
 	/** @type {TikTokProfile | null} */
 	let profile = $state(null);
 	let loading = $state(true);
+	// True while pages after the first are still arriving in the background.
+	let loadingMore = $state(false);
 	let pageError = $state('');
 	let toastMessage = $state('');
 	let toastIsError = $state(false);
 	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let toastTimer;
 	let loadRequestId = 0;
+	/** @type {AbortController | undefined} */
+	let loadAbort;
 	let activeRouteId = $state('');
 	let editingName = $state(false);
 	let renameDraft = $state('');
@@ -291,31 +295,43 @@
 	/** @param {string} [id] */
 	async function loadPerson(id = data.personId) {
 		const requestId = ++loadRequestId;
+		// A newly opened person renders its first page at once and appends the
+		// rest. A refresh of the person already shown (after a delete, move or
+		// filter change) keeps the current grid until every page is in, so the
+		// grid does not shrink to one page and lose the scroll position.
+		const progressive = person?.id !== id;
+		// A newer load supersedes this one: stop its remaining page requests.
+		loadAbort?.abort();
+		const abort = new AbortController();
+		loadAbort = abort;
 		loading = true;
+		loadingMore = false;
 		pageError = '';
 		personVaultLocked = false;
 		profile = null;
 		try {
 			const query = new URLSearchParams({ sort: mediaSort, limit: String(PAGE_SIZE), offset: '0' });
 			if (tagFilter) query.set('tag', tagFilter);
-			/** @type {PersonDetail | null} */
-			let firstPage = null;
-			/** @type {PersonFile[]} */
-			const files = [];
-			let offset = 0;
-			for (;;) {
+			const fetchPage = (/** @type {number} */ offset) => {
 				query.set('offset', String(offset));
-				const page = await requestJson(
-					`/api/media/persons/${encodeURIComponent(id)}?${query.toString()}`
-				);
-				if (!firstPage) firstPage = page;
-				files.push(...(page.files || []));
-				offset += (page.files || []).length;
-				if (!page.files?.length || offset >= page.total) break;
-			}
+				return requestJson(`/api/media/persons/${encodeURIComponent(id)}?${query.toString()}`, {
+					signal: abort.signal
+				});
+			};
+			// Render the first page as soon as it arrives; later pages append below.
+			/** @type {PersonDetail} */
+			const firstPage = await fetchPage(0);
 			if (requestId !== loadRequestId) return;
-			person = /** @type {PersonDetail} */ ({ ...firstPage, files });
-			authRequired = false;
+			/** @type {PersonFile[]} */
+			const files = [...(firstPage.files || [])];
+			let offset = files.length;
+			let more = Boolean(files.length) && offset < firstPage.total;
+			if (progressive) {
+				person = { ...firstPage, files: [...files] };
+				loadingMore = more;
+				loading = false;
+				authRequired = false;
+			}
 			const [favorites, names] = await Promise.all([
 				requestJson('/api/media/favorites'),
 				requestJson('/api/media/persons-names')
@@ -323,9 +339,25 @@
 			if (requestId !== loadRequestId) return;
 			favoriteUrls = favorites.favorites || [];
 			personNames = names.persons || [];
+			if (currentHandle) void loadProfile(currentHandle, requestId);
+			while (more) {
+				const page = await fetchPage(offset);
+				if (requestId !== loadRequestId) return;
+				/** @type {PersonFile[]} */
+				const pageFiles = page.files || [];
+				files.push(...pageFiles);
+				if (progressive) /** @type {PersonDetail} */ (person).files.push(...pageFiles);
+				offset += pageFiles.length;
+				more = Boolean(pageFiles.length) && offset < page.total;
+				loadingMore = progressive && more;
+			}
+			if (!progressive) {
+				person = { ...firstPage, files };
+				authRequired = false;
+			}
+			// Prune only once every page is in, so a selection on a later page survives.
 			const loadedUrls = new Set(files.map((file) => file.url));
 			for (const url of selectedUrls) if (!loadedUrls.has(url)) selectedUrls.delete(url);
-			if (currentHandle) void loadProfile(currentHandle, requestId);
 		} catch (error) {
 			if (requestId !== loadRequestId) return;
 			if (error instanceof ApiError && error.status === 401) {
@@ -338,9 +370,14 @@
 				}
 				if (error instanceof ApiError && error.status === 404) person = null;
 				pageError = /** @type {Error} */ (error).message || 'Could not load this person.';
+				// A later page failed after the first rendered: keep what loaded and say so.
+				if (person) notify(`Could not load all media: ${pageError}`, true);
 			}
 		} finally {
-			if (requestId === loadRequestId) loading = false;
+			if (requestId === loadRequestId) {
+				loading = false;
+				loadingMore = false;
+			}
 		}
 	}
 
@@ -1055,8 +1092,8 @@
 				</select>
 				<label class="person-group-control"><input type="checkbox" checked={groupPosts} onchange={(event) => { groupPosts = event.currentTarget.checked; saveBrowseState(); }} /> Group by post</label>
 				<span class="person-selection-help">Selecting a collapsed post selects all its files.</span>
-				{#if selectMode}<button id="person-select-all" type="button" onclick={toggleSelectAll}>{allVisibleSelected ? 'Deselect all' : 'Select all'}</button>{/if}
-				<span class="status-bar" id="person-gallery-count" role="status">{visibleFiles.length} media · {galleryEntries.length} {galleryEntries.length === 1 ? 'post' : 'posts'}</span>
+				{#if selectMode}<button id="person-select-all" type="button" disabled={loadingMore} title={loadingMore ? 'Available once all media has loaded' : undefined} onclick={toggleSelectAll}>{allVisibleSelected ? 'Deselect all' : 'Select all'}</button>{/if}
+				<span class="status-bar" id="person-gallery-count" role="status">{visibleFiles.length} media · {galleryEntries.length} {galleryEntries.length === 1 ? 'post' : 'posts'}{loadingMore ? ` · Loading more media (${person.files.length} of ${person.total})…` : ''}</span>
 			</div>
 			{#if selectMode && selectedCount}
 				<div class="bulk-bar">

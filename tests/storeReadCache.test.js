@@ -85,6 +85,15 @@ describe('cached store reads', () => {
     expect(meta.getMediaMeta('b.jpg').provenance).toEqual(withNew['b.jpg'].provenance);
   });
 
+  test('the shared metadata read is reused until the store changes', () => {
+    const meta = require('../lib/mediaMeta');
+    meta.setMediaMeta('a.jpg', { createdAt: 100 });
+    const first = meta.getSharedMediaMeta();
+    expect(meta.getSharedMediaMeta()).toBe(first);
+    meta.setMediaMeta('a.jpg', { description: 'local edit' });
+    expect(meta.getSharedMediaMeta()['a.jpg'].description).toBe('local edit');
+  });
+
   test('scan results do not share nested objects with the reused metadata', () => {
     const meta = require('../lib/mediaMeta');
     meta.setMediaMeta('a.jpg', { stats: { plays: 1 } });
