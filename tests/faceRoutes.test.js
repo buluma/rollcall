@@ -605,7 +605,7 @@ describe('media sorting', () => {
       }),
     });
     const metaStore = require('../lib/mediaMeta');
-    const spy = jest.spyOn(metaStore, 'getAllMediaMeta').mockReturnValue({
+    const spy = jest.spyOn(metaStore, 'getSharedMediaMeta').mockReturnValue({
       'mid.jpg': { createdAt: 200 },
       'old.jpg': { createdAt: 100 },
       'new.jpg': { createdAt: 300 },
@@ -1163,6 +1163,49 @@ describe('GET /api/media/persons/:id ?tag= filter and aggregate tags', () => {
     const res = await request(app).get('/api/media/persons/p1');
     expect(res.status).toBe(200);
     expect(res.body.faces).toEqual([{ id: 'face1', cropUrl: '/api/media/face/face1.jpg' }]);
+  });
+
+  // The person page reads faces from its first page only, so later pages
+  // leave the array out instead of resending it with every 200 files (RC-63).
+  test('returns faces only with the first page', async () => {
+    const app = buildApp(jest.fn(), {
+      getPersonWithFaces: (id) => ({
+        id,
+        name: 'Alice',
+        count: 1,
+        mediaUrls: ['/media-files/a.jpg', '/media-files/b.jpg'],
+        faces: [{ id: 'face1', cropUrl: '/api/media/face/face1.jpg' }],
+      }),
+    });
+    const first = await request(app).get('/api/media/persons/p1?limit=1&offset=0');
+    expect(first.status).toBe(200);
+    expect(first.body.faces).toEqual([{ id: 'face1', cropUrl: '/api/media/face/face1.jpg' }]);
+    const later = await request(app).get('/api/media/persons/p1?limit=1&offset=1');
+    expect(later.status).toBe(200);
+    expect(later.body).not.toHaveProperty('faces');
+    expect(later.body).toMatchObject({ id: 'p1', count: 1, total: 2, offset: 1, limit: 1 });
+    expect(later.body.files).toHaveLength(1);
+  });
+
+  // Each page re-reads the whole library's metadata; the person page now
+  // requests its pages back to back, so it shares the RC-54 parsed copy.
+  test('reads media metadata through the shared parsed copy', async () => {
+    const metaStore = require('../lib/mediaMeta');
+    const full = jest.spyOn(metaStore, 'getAllMediaMeta');
+    const shared = jest.spyOn(metaStore, 'getSharedMediaMeta').mockReturnValue({
+      'a.jpg': { description: 'hello #tag' },
+    });
+    try {
+      const app = personApp(['/media-files/a.jpg']);
+      const res = await request(app).get('/api/media/persons/p1');
+      expect(res.status).toBe(200);
+      expect(res.body.files[0].description).toBe('hello #tag');
+      expect(shared).toHaveBeenCalled();
+      expect(full).not.toHaveBeenCalled();
+    } finally {
+      full.mockRestore();
+      shared.mockRestore();
+    }
   });
 });
 
