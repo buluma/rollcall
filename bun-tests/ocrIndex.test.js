@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { Buffer } from 'node:buffer';
+import process from 'node:process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
 const {
@@ -13,6 +15,30 @@ const {
   OCR_ROUND_OPTIONS,
 } = require('../lib/ocrIndex');
 const { runBackfillRound } = require('../lib/clipIndex');
+const videoTest =
+  spawnSync('ffmpeg', ['-version']).status === 0 && spawnSync('ffprobe', ['-version']).status === 0
+    ? test
+    : test.skip;
+
+// Real ffmpeg runs are slow on a busy machine; bun's 5 s default is tight.
+const FFMPEG_TEST_TIMEOUT_MS = 20_000;
+
+// A real H.264 clip of `seconds`, for the ffmpeg-backed frame reader.
+function writeClip(file, seconds, extraArgs = []) {
+  execFileSync('ffmpeg', [
+    '-loglevel',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    `testsrc=duration=${seconds}:size=64x64:rate=10`,
+    '-pix_fmt',
+    'yuv420p',
+    ...extraArgs,
+    file,
+  ]);
+}
 
 // Store rows are plain JSON, so a JSON round trip stands in for a real copy.
 const clone = (value) => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
@@ -155,8 +181,127 @@ describe('ocrIndex', () => {
     await expect(readFramesFromDisk(photo, 'image')).resolves.toEqual([fs.readFileSync(photo)]);
   });
 
-  test('a video ffmpeg cannot read yields no frames rather than throwing', async () => {
-    await expect(readFramesFromDisk(path.join(dir, 'clip.mp4'), 'video')).resolves.toEqual([]);
+  // RC-61: an ffmpeg error used to read as "no frames", so the file was
+  // stored with empty text and never retried.
+  test(
+    'a video ffmpeg cannot read is an error, not an empty frame list',
+    async () => {
+      await expect(readFramesFromDisk(path.join(dir, 'clip.mp4'), 'video')).rejects.toThrow();
+    },
+    FFMPEG_TEST_TIMEOUT_MS,
+  );
+
+  test('a missing ffmpeg fails the video so it is retried, instead of storing it empty', async () => {
+    const savedPath = process.env.PATH;
+    process.env.PATH = '/nonexistent';
+    let result;
+    const ocr = index({ readFrames: readFramesFromDisk });
+    try {
+      result = await ocr.backfill(files.slice(1, 2), { pauseMs: 0 });
+    } finally {
+      process.env.PATH = savedPath;
+    }
+
+    expect(result.processed).toBe(0);
+    expect(result.failed).toBe(1);
+    expect(result.lastError).toStartWith('read_failed:');
+    expect(store.rows.size).toBe(0);
+    expect(ocr.pendingFiles(files.slice(1, 2))).toHaveLength(1);
+  });
+
+  videoTest(
+    'a short clip reads the frames it has and skips seeks past its end',
+    async () => {
+      const clipPath = path.join(dir, 'short.mp4');
+      writeClip(clipPath, 2);
+
+      const frames = await readFramesFromDisk(clipPath, 'video');
+
+      expect(frames).toHaveLength(1);
+      expect(frames[0].subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+    },
+    FFMPEG_TEST_TIMEOUT_MS,
+  );
+
+  videoTest(
+    'a short clip is stored normally, not retried',
+    async () => {
+      writeClip(path.join(dir, 'short.mp4'), 2);
+      const short = [{ url: '/media-files/short.mp4', type: 'video' }];
+      sidecar.ocrImage.mockResolvedValue({ ok: true, lines: 1, text: 'HI', confidence: 0.9 });
+      const ocr = index({ readFrames: readFramesFromDisk });
+
+      expect(await ocr.backfill(short, { pauseMs: 0 })).toEqual({
+        processed: 1,
+        failed: 0,
+        stoppedEarly: false,
+        lastError: undefined,
+      });
+      expect(ocr.textFor('/media-files/short.mp4')).toBe('HI');
+      expect(ocr.pendingFiles(short)).toEqual([]);
+    },
+    FFMPEG_TEST_TIMEOUT_MS,
+  );
+
+  videoTest(
+    'one failed frame grab fails the video instead of storing partial text',
+    async () => {
+      // Index up front, data cut off: ffprobe still reports 10 s, but the frame
+      // at 8 s is gone, so ffmpeg fails on that seek only.
+      const clipPath = path.join(dir, 'cut.mp4');
+      writeClip(clipPath, 10, ['-g', '10', '-movflags', '+faststart']);
+      const whole = fs.readFileSync(clipPath);
+      fs.writeFileSync(clipPath, whole.subarray(0, Math.floor(whole.length * 0.6)));
+      const cut = [{ url: '/media-files/cut.mp4', type: 'video' }];
+      const ocr = index({ readFrames: readFramesFromDisk });
+
+      const result = await ocr.backfill(cut, { pauseMs: 0 });
+
+      expect(result.failed).toBe(1);
+      expect(result.lastError).toStartWith('read_failed:ffmpeg');
+      expect(sidecar.ocrImage).not.toHaveBeenCalled();
+      expect(store.rows.size).toBe(0);
+      expect(ocr.pendingFiles(cut)).toHaveLength(1);
+    },
+    FFMPEG_TEST_TIMEOUT_MS,
+  );
+
+  test('local read failures at the head do not block the files behind them', async () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({
+      url: `/media-files/f${i}.jpg`,
+      type: 'image',
+    }));
+    for (const f of many) fs.writeFileSync(path.join(dir, f.url.split('/').pop()), f.url);
+    readFrames.mockImplementation(async (absPath) => {
+      if (Number(path.basename(absPath).match(/\d+/)[0]) < 5) throw new Error('EIO');
+      return [Buffer.from('plain.jpg')];
+    });
+    const ocr = index();
+
+    const result = await ocr.backfill(many, { pauseMs: 0, maxConsecutiveFailures: 5 });
+
+    expect(result).toEqual({
+      processed: 5,
+      failed: 5,
+      stoppedEarly: false,
+      lastError: 'read_failed:EIO',
+    });
+    expect(store.rows.size).toBe(5);
+  });
+
+  test('a file that keeps failing locally is set aside until it changes', async () => {
+    readFrames.mockRejectedValue(new Error('EIO'));
+    const ocr = index();
+    const one = files.slice(0, 1);
+
+    for (let round = 0; round < 3; round++) {
+      expect((await ocr.backfill(one, { pauseMs: 0 })).failed).toBe(1);
+    }
+    expect((await ocr.backfill(one, { pauseMs: 0 })).failed).toBe(0);
+    expect(readFrames).toHaveBeenCalledTimes(3);
+
+    fs.writeFileSync(path.join(dir, 'sign.jpg'), 'a re-downloaded, longer body');
+    expect((await ocr.backfill(one, { pauseMs: 0 })).failed).toBe(1);
   });
 
   test('a background round logs in text-search terms', async () => {
