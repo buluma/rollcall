@@ -35,6 +35,7 @@ const { runMigrationGapScenarios } = require('./e2e-migration-gaps');
 const { runVaultExitScenarios } = require('./e2e-vault-exit');
 const { runAuthShellScenarios } = require('./e2e-auth-shell');
 const { runReviewPolishScenarios } = require('./e2e-review-polish');
+const { runMutationRaceScenarios } = require('./e2e-mutation-races');
 const { parseScenarioArgs, selectScenarios } = require('./e2e-scenario-select');
 
 const ROOT_DIR = path.join(__dirname, '..');
@@ -388,6 +389,7 @@ const SCENARIOS = [
     run: (ctx) => runAuthShellScenarios(ctx.browser, ctx.baseUrl),
   },
   area('review-polish', runReviewPolishScenarios),
+  area('mutation-races', runMutationRaceScenarios),
   { name: 'review', browser: true, run: runReviewScenarios },
 ];
 

@@ -40,6 +40,8 @@
 	let mergeDialog = $state();
 	/** @type {MergePlan | null} */
 	let mergePlan = $state(null);
+	// Shared by all three queue loaders; a mutation reloads its own queue only
+	// while it is still showing, so it can't discard the active queue's response.
 	let requestId = 0;
 	// Bumped by every preview and by closing the dialog, so a late preview response cannot fill a newer plan.
 	let previewRevision = 0;
@@ -134,7 +136,7 @@
 	/** @param {ReviewPerson} person */
 	async function markPerson(person) {
 		busy = true; error = '';
-		try { await requestJson(`/api/media/persons/${encodeURIComponent(person.id)}/quality-review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reviewed: !person.qualityReviewedAt }) }); window.dispatchEvent(new Event('inbox-reviewed')); await loadUnknown(); }
+		try { await requestJson(`/api/media/persons/${encodeURIComponent(person.id)}/quality-review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reviewed: !person.qualityReviewedAt }) }); window.dispatchEvent(new Event('inbox-reviewed')); if (queue === 'unknown') await loadUnknown(); }
 		catch (err) { apiError(err); } finally { busy = false; }
 	}
 	/** @param {ReviewPerson} person */
@@ -181,7 +183,7 @@
 	/** @param {DuplicateMatch} match */
 	async function dismissMatch(match) {
 		busy = true;
-		try { await requestJson('/api/media/duplicate-persons/dismiss', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ personAId: match.personA.id, personBId: match.personB.id }) }); await loadMatches(); }
+		try { await requestJson('/api/media/duplicate-persons/dismiss', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ personAId: match.personA.id, personBId: match.personB.id }) }); if (queue === 'matches') await loadMatches(); }
 		catch (err) { apiError(err); } finally { busy = false; }
 	}
 	/** @param {string[]} urls @param {boolean} reviewed */
@@ -189,7 +191,7 @@
 		if (!urls.length || busy) return; busy = true;
 		try {
 			for (let offset = 0; offset < urls.length; offset += 500) await requestJson('/api/media/inbox/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls: urls.slice(offset, offset + 500), reviewed }) });
-			window.dispatchEvent(new Event('inbox-reviewed')); await loadInbox();
+			window.dispatchEvent(new Event('inbox-reviewed')); if (queue === 'inbox') await loadInbox();
 		} catch (err) { apiError(err); } finally { busy = false; }
 	}
 	/** @param {InboxFile} file */

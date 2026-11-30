@@ -55,16 +55,20 @@
 	async function confirm() {
 		if (!plan?.source || !plan?.target || submitting) return;
 		submitting = true;
+		// Bind completion to the plan being confirmed: `plan` may be cleared or
+		// replaced by another preview before the PATCH returns.
+		const { sourceId, targetId } = plan;
+		const current = revision;
 		try {
-			await requestJson(`/api/media/persons/${encodeURIComponent(plan.sourceId)}`, {
+			await requestJson(`/api/media/persons/${encodeURIComponent(sourceId)}`, {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ mergeInto: plan.targetId })
+				body: JSON.stringify({ mergeInto: targetId })
 			});
-			const { targetId } = plan;
-			close();
+			if (current === revision) close();
 			await onmerged?.(targetId);
 		} catch (error) {
+			if (current !== revision) return;
 			plan = { .../** @type {MergePlan} */ (plan), error: /** @type {Error} */ (error).message || 'Could not merge people.' };
 			submitting = false;
 		}
@@ -80,7 +84,7 @@
 	const label = (/** @type {PreviewPerson} */ person) => person.name || person.id;
 </script>
 
-<dialog class="merge-preview" aria-labelledby="merge-preview-title" bind:this={dialog} onclose={closed}>
+<dialog class="merge-preview" aria-labelledby="merge-preview-title" bind:this={dialog} oncancel={(event) => { if (submitting) event.preventDefault(); }} onclose={closed}>
 	<h2 id="merge-preview-title">Preview person merge</h2>
 	{#if plan?.loading}
 		<p role="status">Loading faces and merge impact…</p>
