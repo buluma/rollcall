@@ -41,6 +41,8 @@
 	/** @type {MergePlan | null} */
 	let mergePlan = $state(null);
 	let requestId = 0;
+	// Bumped by every preview and by closing the dialog, so a late preview response cannot fill a newer plan.
+	let previewRevision = 0;
 	let nameChoices = $derived.by(() => {
 		/** @type {Map<string, number>} */
 		const counts = new Map(), used = new Set();
@@ -153,9 +155,10 @@
 	/** @param {string[]} sourceIds @param {string | undefined} targetId */
 	async function previewMerge(sourceIds, targetId) {
 		if (!targetId || sourceIds.includes(targetId) || !sourceIds.length) { error = 'Choose a different existing person as the merge target.'; return; }
+		const revision = ++previewRevision;
 		mergePlan = { sourceIds, targetId, loading: true, details: [] }; await tick(); /** @type {HTMLDialogElement} */ (mergeDialog).showModal();
-		try { /** @type {PersonDetail[]} */ const details = await Promise.all([targetId, ...sourceIds].map((id) => requestJson(`/api/media/persons/${encodeURIComponent(id)}?limit=1`))); if (mergePlan) mergePlan = { ...mergePlan, loading: false, details }; }
-		catch (err) { if (mergePlan) mergePlan = { ...mergePlan, loading: false, error: /** @type {Error} */ (err).message }; }
+		try { /** @type {PersonDetail[]} */ const details = await Promise.all([targetId, ...sourceIds].map((id) => requestJson(`/api/media/persons/${encodeURIComponent(id)}?limit=1`))); if (mergePlan && revision === previewRevision) mergePlan = { ...mergePlan, loading: false, details }; }
+		catch (err) { if (mergePlan && revision === previewRevision) mergePlan = { ...mergePlan, loading: false, error: /** @type {Error} */ (err).message }; }
 	}
 	async function confirmMerge() {
 		if (!mergePlan?.details?.length) return;
@@ -270,7 +273,7 @@
 		{/if}
 		{#if loading}<p role="status">Loading…</p>{/if}
 		<datalist id="review-person-options">{#each nameChoices as person (person.id)}<option value={person.label}></option>{/each}</datalist>
-		<dialog class="merge-preview" bind:this={mergeDialog} oncancel={(event) => { if (busy) event.preventDefault(); }} onclose={() => (mergePlan = null)}><h2>Preview person merge</h2>{#if mergePlan?.loading}<p>Loading faces and merge impact…</p>{:else if mergePlan?.error}<p role="alert">{mergePlan.error}</p>{:else if mergePlan?.details?.length}<p>Source people will be removed. The target keeps its name and identity, receives their faces and combines media links without deleting files. This cannot be undone.</p><div class="merge-preview-people">{#each mergePlan.details as person, index (person.id)}<section><h3>{index === 0 ? 'Keep' : 'Merge'}: {person.name || person.id}</h3><p>{person.faces?.length || 0} faces · {person.total || 0} media items</p><div class="merge-preview-faces">{#each (person.faces || []).slice(0, 12) as face}{#if face.cropUrl}<img src={face.cropUrl} alt="" />{/if}{/each}</div></section>{/each}</div>{/if}<div class="merge-preview-actions"><button disabled={busy} onclick={() => /** @type {HTMLDialogElement} */ (mergeDialog).close()}>Cancel</button><button disabled={busy || !mergePlan?.details?.length} onclick={confirmMerge}>Confirm merge</button></div></dialog>
+		<dialog class="merge-preview" bind:this={mergeDialog} oncancel={(event) => { if (busy) event.preventDefault(); }} onclose={() => { previewRevision++; mergePlan = null; }}><h2>Preview person merge</h2>{#if mergePlan?.loading}<p>Loading faces and merge impact…</p>{:else if mergePlan?.error}<p role="alert">{mergePlan.error}</p>{:else if mergePlan?.details?.length}<p>Source people will be removed. The target keeps its name and identity, receives their faces and combines media links without deleting files. This cannot be undone.</p><div class="merge-preview-people">{#each mergePlan.details as person, index (person.id)}<section><h3>{index === 0 ? 'Keep' : 'Merge'}: {person.name || person.id}</h3><p>{person.faces?.length || 0} faces · {person.total || 0} media items</p><div class="merge-preview-faces">{#each (person.faces || []).slice(0, 12) as face}{#if face.cropUrl}<img src={face.cropUrl} alt="" />{/if}{/each}</div></section>{/each}</div>{/if}<div class="merge-preview-actions"><button disabled={busy} onclick={() => /** @type {HTMLDialogElement} */ (mergeDialog).close()}>Cancel</button><button disabled={busy || !mergePlan?.details?.length} onclick={confirmMerge}>Confirm merge</button></div></dialog>
 	{/if}
 </main>
 <style>
