@@ -153,3 +153,85 @@ describe('Vault membership', () => {
     }
   });
 });
+
+describe('Vault restore', () => {
+  let mediaDir;
+  let dataDir;
+  let vaultStore;
+  let sqliteStore;
+
+  beforeEach(() => {
+    jest.resetModules();
+    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-media-'));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-data-'));
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    vaultStore = require('../lib/vaultStore');
+    sqliteStore = require('../lib/sqliteStore');
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    fs.rmSync(mediaDir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    delete process.env.ROLLCALL_MEDIA_DIR;
+    delete process.env.ROLLCALL_DATA_DIR;
+  });
+
+  function deleteVaultFile(storageName) {
+    fs.mkdirSync(path.dirname(path.join(mediaDir, storageName)), { recursive: true });
+    fs.writeFileSync(path.join(mediaDir, storageName), 'image bytes');
+    const item = vaultStore.createItem({
+      storageName,
+      originalName: 'kept.jpg',
+      type: 'image',
+      size: 11,
+      sha256: 'c'.repeat(64),
+    });
+    const prepared = vaultStore.prepareDelete(mediaDir, vaultStore.urlFromRel(storageName));
+    vaultStore.completeDelete(prepared);
+    fs.rmSync(path.join(mediaDir, storageName));
+    return { item, trashPath: prepared.trashPath };
+  }
+
+  it('keeps a failed restore retryable without exposing an unvaulted file', () => {
+    const { item, trashPath } = deleteVaultFile('sub dir/nested.jpg');
+    const destination = path.join(mediaDir, 'sub dir/nested.jpg');
+    const set = sqliteStore.set;
+    const failing = jest.spyOn(sqliteStore, 'set').mockImplementation(() => {
+      throw new Error('disk full');
+    });
+
+    expect(() => vaultStore.restore(mediaDir, item.id)).toThrow('disk full');
+    // Neither a Library-visible file nor a lost recovery copy may survive.
+    expect(fs.existsSync(destination)).toBe(false);
+    expect(fs.existsSync(trashPath)).toBe(true);
+    expect(vaultStore.list({ deleted: true })).toEqual([expect.objectContaining({ id: item.id })]);
+
+    failing.mockImplementation(set);
+    const restored = vaultStore.restore(mediaDir, item.id);
+    expect(restored).toMatchObject({ id: item.id, deletedAt: null, indexStatus: 'queued' });
+    expect(fs.readFileSync(destination, 'utf8')).toBe('image bytes');
+    expect(fs.existsSync(trashPath)).toBe(false);
+    expect(vaultStore.isVaulted('sub dir/nested.jpg')).toBe(true);
+  });
+
+  it('rolls the record back when the file copy fails', () => {
+    const { item, trashPath } = deleteVaultFile('copy-fails.jpg');
+    const destination = path.join(mediaDir, 'copy-fails.jpg');
+    const copy = fs.copyFileSync;
+    const failing = jest.spyOn(fs, 'copyFileSync').mockImplementation((_from, to) => {
+      fs.writeFileSync(to, 'partial');
+      throw new Error('copy interrupted');
+    });
+
+    expect(() => vaultStore.restore(mediaDir, item.id)).toThrow('copy interrupted');
+    expect(fs.existsSync(destination)).toBe(false);
+    expect(fs.existsSync(trashPath)).toBe(true);
+    expect(vaultStore.list({ deleted: true })).toEqual([expect.objectContaining({ id: item.id })]);
+
+    failing.mockImplementation(copy);
+    expect(vaultStore.restore(mediaDir, item.id)).toMatchObject({ deletedAt: null });
+    expect(fs.readFileSync(destination, 'utf8')).toBe('image bytes');
+  });
+});
