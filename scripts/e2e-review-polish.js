@@ -75,6 +75,76 @@ async function runReviewPolishScenarios(browser, signIn, baseUrl) {
     assert.equal(await rename.inputValue(), '');
     assert.equal(renames.length, 1);
 
+    // Possible matches: a cancelled preview's late response must not rewrite
+    // the newer preview, so Confirm merges exactly what the dialog shows.
+    await page.route('**/api/media/duplicate-persons', (route) =>
+      route.fulfill({
+        json: {
+          suggestions: [
+            {
+              personA: { id: 'pa', name: 'Alice', faceCount: 3 },
+              personB: { id: 'pb', name: 'Bob', faceCount: 2 },
+              confidence: 0.9,
+            },
+          ],
+        },
+      }),
+    );
+    const people = { pa: { id: 'pa', name: 'Alice' }, pb: { id: 'pb', name: 'Bob' } };
+    const merges = [];
+    let previewGets = 0;
+    let staleFailure = false;
+    let releaseStale;
+    let staleGate = new Promise((resolve) => (releaseStale = resolve));
+    await page.route(/\/api\/media\/persons\/p[ab](\?|$)/, async (route) => {
+      const id = new URL(route.request().url()).pathname.split('/').pop();
+      if (route.request().method() === 'PATCH') {
+        merges.push({ id, body: route.request().postDataJSON() });
+        return route.fulfill({ json: { ok: true } });
+      }
+      // The first preview's two lookups wait until the second preview shows.
+      if (previewGets++ < 2) {
+        await staleGate;
+        if (staleFailure)
+          return route.fulfill({ status: 500, json: { error: 'stale preview failed' } });
+      }
+      return route.fulfill({ json: { ...people[id], faces: [], total: 1 } });
+    });
+    const dialog = page.locator('dialog.merge-preview');
+    const confirm = dialog.getByRole('button', { name: 'Confirm merge' });
+    const previewOutOfOrder = async () => {
+      previewGets = 0;
+      await page.getByRole('button', { name: 'Keep Alice' }).click();
+      await dialog.getByText('Loading faces and merge impact…').waitFor();
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await page.getByRole('button', { name: 'Keep Bob' }).click();
+      await dialog.getByRole('heading', { name: 'Keep: Bob' }).waitFor();
+      releaseStale();
+      // Let the stale responses land before checking nothing changed.
+      for (let waited = 0; previewGets < 4 && waited < 5000; waited += 100) {
+        await page.waitForTimeout(100);
+      }
+      await page.waitForTimeout(300);
+    };
+    await page.goto(`${baseUrl}/review?queue=matches`);
+    await previewOutOfOrder();
+    assert.deepEqual(await dialog.locator('h3').allTextContents(), ['Keep: Bob', 'Merge: Alice']);
+    await confirm.click();
+    for (let waited = 0; !merges.length && waited < 5000; waited += 100) {
+      await page.waitForTimeout(100);
+    }
+    assert.deepEqual(merges, [{ id: 'pa', body: { mergeInto: 'pb' } }]);
+
+    // A stale preview failing after the newer one loaded must not surface.
+    staleFailure = true;
+    staleGate = new Promise((resolve) => (releaseStale = resolve));
+    await page.getByRole('button', { name: 'Keep Alice' }).waitFor();
+    await previewOutOfOrder();
+    assert.equal(await dialog.getByRole('alert').count(), 0);
+    assert.deepEqual(await dialog.locator('h3').allTextContents(), ['Keep: Bob', 'Merge: Alice']);
+    assert.equal(await confirm.isEnabled(), true);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+
     // Inbox: say so when nothing is waiting, keep loading when favorites fail,
     // and explain a locked Vault.
     let inboxResponse = { json: { files: [], total: 0 } };
