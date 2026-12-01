@@ -51,13 +51,39 @@ const requestHeaders = (req) => ({ get: (name) => req.get(name) });
 // thrown away.
 const MAX_INDEX_BATCH_RETRIES = 3;
 const INDEX_RETRY_DELAY_MS = 5000;
+// The sidecar runs on a laptop that can sleep for hours, far longer than the
+// quick retries above (RC-69). A batch still failing after them is parked
+// here, keyed by URL so a file is held once however many batches carried it,
+// and retried on one timer that backs off up to the cap, rather than dropped.
+const DEFERRED_INDEX_RETRY_MS = 60_000;
+const MAX_DEFERRED_INDEX_RETRY_MS = 30 * 60_000;
 
 let pendingIndexFiles = [];
 let draining = false;
+const deferredIndexFiles = new Map();
+let deferredIndexTimer = null;
+let deferredIndexDelay = DEFERRED_INDEX_RETRY_MS;
 
 function queueForIndexing(files) {
   pendingIndexFiles.push(...files);
   if (!draining) drainIndexQueue();
+}
+
+function deferIndexBatch(batch) {
+  for (const file of batch) deferredIndexFiles.set(file.url, file);
+  if (deferredIndexTimer) return;
+  const delay = deferredIndexDelay;
+  deferredIndexDelay = Math.min(delay * 2, MAX_DEFERRED_INDEX_RETRY_MS);
+  logger.warn(
+    `deferring ${deferredIndexFiles.size} file(s) for indexing; retrying in ${delay / 1000}s`,
+  );
+  deferredIndexTimer = setTimeout(() => {
+    deferredIndexTimer = null;
+    const files = Array.from(deferredIndexFiles.values());
+    deferredIndexFiles.clear();
+    queueForIndexing(files);
+  }, delay);
+  deferredIndexTimer.unref?.();
 }
 
 function tiktokRouteOptions() {
@@ -244,6 +270,7 @@ async function drainIndexQueue() {
       pendingIndexFiles = [];
 
       let lastError = null;
+      let threw = false;
       let busy = false;
       for (let attempt = 1; attempt <= MAX_INDEX_BATCH_RETRIES; attempt++) {
         let outcome;
@@ -251,6 +278,7 @@ async function drainIndexQueue() {
           outcome = await faceIndexer.buildIndex(batch);
         } catch (err) {
           lastError = err.message;
+          threw = true;
           break; // unexpected throw, not the usual internal-catch path
         }
 
@@ -281,11 +309,16 @@ async function drainIndexQueue() {
         await new Promise((resolve) => setTimeout(resolve, 1000));
         continue;
       }
-      if (lastError) {
+      if (!lastError) {
+        deferredIndexDelay = DEFERRED_INDEX_RETRY_MS;
+      } else if (threw) {
+        logger.error(`giving up on indexing ${batch.length} file(s): ${lastError}`);
+      } else {
         logger.error(
-          `giving up on indexing ${batch.length} file(s) after ` +
+          `indexing ${batch.length} file(s) still failing after ` +
             `${MAX_INDEX_BATCH_RETRIES} attempts: ${lastError}`,
         );
+        deferIndexBatch(batch);
       }
     }
   } finally {
