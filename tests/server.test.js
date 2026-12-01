@@ -12,6 +12,15 @@ async function advanceTimersByTimeAsync(milliseconds) {
   await Promise.resolve();
 }
 
+// Under Bun a single advance only fires timers that were already pending, so
+// a retry chain (each timer set after the previous attempt resolves) needs
+// the clock moved in steps.
+async function advanceInSteps(milliseconds, step = 5000) {
+  for (let elapsed = 0; elapsed < milliseconds; elapsed += step) {
+    await advanceTimersByTimeAsync(Math.min(step, milliseconds - elapsed));
+  }
+}
+
 // Same reasoning as tests/tiktokRoutes.test.js: factory-mock so jest never
 // has to require the real tiktokProfileScraper, whose jsdom dependency
 // pulls in ESM-only transitives that jest's CJS auto-mock loader chokes on.
@@ -1450,7 +1459,54 @@ describe('standalone server', () => {
       expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(2);
     });
 
-    it('gives up after MAX_INDEX_BATCH_RETRIES consecutive failures', async () => {
+    // RC-69: the sidecar host is a laptop that sleeps for hours, far longer
+    // than the 3 quick attempts. A batch that is still failing afterwards
+    // used to be dropped, leaving those downloads unindexed until someone
+    // ran a full "Scan & index" by hand.
+    it('defers a batch that is still failing after MAX_INDEX_BATCH_RETRIES and retries it later', async () => {
+      process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+      process.env.ROLLCALL_DATA_DIR = dataDir;
+      const request = require('./helpers/nativeFetchRequest');
+      const tiktokDownload = require('../lib/tiktokDownload');
+      const faceIndexer = require('../lib/faceIndexer');
+      const { createApp } = require('../server');
+
+      tiktokDownload.downloadMedia.mockResolvedValue({
+        ok: true,
+        files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+      });
+      const unreachable = { ok: false, error: 'Sidecar unreachable', retryable: true };
+      faceIndexer.buildIndex
+        .mockResolvedValueOnce(unreachable)
+        .mockResolvedValueOnce(unreachable)
+        .mockResolvedValueOnce(unreachable)
+        .mockResolvedValue({ ok: true, indexed: 1, skipped: [], retryable: false });
+
+      const app = createApp();
+      await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
+      await advanceTimersByTimeAsync(0);
+      await advanceTimersByTimeAsync(5000);
+      await advanceTimersByTimeAsync(5000);
+
+      // 3 quick attempts (MAX_INDEX_BATCH_RETRIES), then a pause rather
+      // than hammering a sidecar that is down.
+      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(3);
+      await advanceTimersByTimeAsync(30000);
+      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(3);
+
+      // The deferred batch comes back intact once the first backoff ends.
+      await advanceTimersByTimeAsync(30000);
+      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(4);
+      expect(faceIndexer.buildIndex).toHaveBeenLastCalledWith([
+        { url: '/media-files/tiktok-1.mp4', type: 'video' },
+      ]);
+
+      // Indexed now, so nothing is left to retry.
+      await advanceTimersByTimeAsync(60 * 60_000);
+      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(4);
+    });
+
+    it('backs off longer each time a deferred batch fails again', async () => {
       process.env.ROLLCALL_MEDIA_DIR = mediaDir;
       process.env.ROLLCALL_DATA_DIR = dataDir;
       const request = require('./helpers/nativeFetchRequest');
@@ -1470,15 +1526,61 @@ describe('standalone server', () => {
 
       const app = createApp();
       await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/x' });
-      await advanceTimersByTimeAsync(0);
-      await advanceTimersByTimeAsync(5000);
-      await advanceTimersByTimeAsync(5000);
+      await advanceInSteps(10_000); // attempts at 0s, 5s, 10s
+      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(3);
 
-      // 3 attempts total (MAX_INDEX_BATCH_RETRIES), then stop retrying
-      // this batch — no more calls no matter how much more time passes.
-      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(3);
-      await advanceTimersByTimeAsync(30000);
-      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(3);
+      await advanceInSteps(70_000); // deferred 60s: attempts at 70s, 75s, 80s
+      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(6);
+
+      // Next pause is 120s, so nothing more until 200s.
+      await advanceInSteps(119_000);
+      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(6);
+      await advanceTimersByTimeAsync(1_000);
+      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(7);
+    });
+
+    it('defers each failed file only once when several batches fail', async () => {
+      process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+      process.env.ROLLCALL_DATA_DIR = dataDir;
+      const request = require('./helpers/nativeFetchRequest');
+      const tiktokDownload = require('../lib/tiktokDownload');
+      const faceIndexer = require('../lib/faceIndexer');
+      const { createApp } = require('../server');
+
+      tiktokDownload.downloadMedia
+        .mockResolvedValueOnce({ ok: true, files: [{ url: '/media-files/a.mp4', type: 'video' }] })
+        .mockResolvedValueOnce({
+          ok: true,
+          files: [
+            { url: '/media-files/a.mp4', type: 'video' },
+            { url: '/media-files/b.mp4', type: 'video' },
+          ],
+        });
+      const unreachable = { ok: false, error: 'Sidecar unreachable', retryable: true };
+      faceIndexer.buildIndex
+        .mockResolvedValueOnce(unreachable)
+        .mockResolvedValueOnce(unreachable)
+        .mockResolvedValueOnce(unreachable)
+        .mockResolvedValueOnce(unreachable)
+        .mockResolvedValueOnce(unreachable)
+        .mockResolvedValueOnce(unreachable)
+        .mockResolvedValue({ ok: true, indexed: 2, skipped: [], retryable: false });
+
+      const app = createApp();
+      await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/1' });
+      await advanceInSteps(10_000);
+      await request(app).post('/tiktok/download').send({ url: 'https://vt.tiktok.com/2' });
+      await advanceInSteps(10_000);
+      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(6);
+
+      // One shared retry (still on the first 60s timer) carries both files,
+      // with a.mp4 only once.
+      await advanceInSteps(60_000);
+      expect(faceIndexer.buildIndex).toHaveBeenCalledTimes(7);
+      expect(faceIndexer.buildIndex).toHaveBeenLastCalledWith([
+        { url: '/media-files/a.mp4', type: 'video' },
+        { url: '/media-files/b.mp4', type: 'video' },
+      ]);
     });
 
     // buildIndex() sets status.error for a file it permanently wrote off
