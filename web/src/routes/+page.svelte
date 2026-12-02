@@ -141,8 +141,10 @@
 	/** @param {HTMLElement} node */
 	function autoLoadMore(node) {
 		const observer = new IntersectionObserver(
-			([entry]) => {
-				if (entry.isIntersecting && !restoring && !loading && !loadingMore && peopleOffset < peopleTotal) void loadPeople(false);
+			// A busy main thread can batch several records for the button; only
+			// the newest reflects where it is now.
+			(entries) => {
+				if (entries[entries.length - 1].isIntersecting && !restoring && !loading && !loadingMore && peopleOffset < peopleTotal) void loadPeople(false);
 			},
 			{ rootMargin: '400px' }
 		);
