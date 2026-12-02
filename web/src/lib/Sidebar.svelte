@@ -124,6 +124,7 @@
 		}
 	});
 
+	const STORAGE_DEFER_LIMIT_MS = 3000;
 	let storageRequested = false;
 	async function refreshStorage() {
 		try { storage = formatBytes((await requestJson('/api/media/storage-stats')).mediaBytes); }
@@ -131,9 +132,16 @@
 	}
 
 	$effect(() => {
-		if (deferStorage || storageRequested) return;
-		storageRequested = true;
-		void refreshStorage();
+		if (storageRequested) return;
+		const startStorage = () => {
+			storageRequested = true;
+			void refreshStorage();
+		};
+		if (deferStorage) {
+			const timer = window.setTimeout(startStorage, STORAGE_DEFER_LIMIT_MS);
+			return () => window.clearTimeout(timer);
+		}
+		startStorage();
 	});
 
 	onMount(() => {

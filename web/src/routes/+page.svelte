@@ -265,16 +265,12 @@
 			setAuthStatus(shell.getAuthStatus());
 			restoring = Boolean(returning);
 			await loadPeople(true);
-			await tick();
 			if (!mounted) return;
-			shell.peopleLoaded();
 			if (returning) await restorePosition(returning);
 			restoring = false;
 			if (!authRequired) await loadPersonNames();
 		} catch (error) {
 			restoring = false;
-			auth = /** @type {PageAuth} */ ({ loading: false, configured: false, authenticated: false, via: null });
-			apiOnline = false;
 			pageError = /** @type {Error} */ (error).message || 'Could not connect to the Rollcall API.';
 		}
 	}
@@ -349,7 +345,10 @@
 			if (requestId === listRequestId) {
 				loading = false;
 				loadingMore = false;
-				void tick().then(() => recheckLoadMore?.());
+				void tick().then(() => {
+					if (reset && mounted && requestId === listRequestId) shell.peopleLoaded();
+					recheckLoadMore?.();
+				});
 			}
 		}
 	}

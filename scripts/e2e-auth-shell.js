@@ -124,8 +124,15 @@ async function runAuthShellScenarios(browser, baseUrl) {
       route.fulfill({ json: { sidecar: 'ok', model: 'test', running: false } }),
     );
     let authRequests = 0;
+    let storageRequests = 0;
+    let holdPeople = false;
+    let releasePeople;
+    const peopleGate = new Promise((resolve) => {
+      releasePeople = resolve;
+    });
     let gridWasVisibleAtStorageRequest = false;
     await page.route('**/api/media/storage-stats', async (route) => {
+      storageRequests++;
       gridWasVisibleAtStorageRequest = await page
         .getByRole('region', { name: 'People', exact: true })
         .isVisible();
@@ -137,10 +144,14 @@ async function runAuthShellScenarios(browser, baseUrl) {
         json: { configured: false, required: false, authenticated: false, via: null },
       });
     });
-    await page.route('**/api/media/persons?*', (route) =>
-      route.fulfill({
+    await page.route('**/api/media/persons?*', async (route) => {
+      if (holdPeople) await peopleGate;
+      await route.fulfill({
         json: { persons: [{ id: 'p1', name: 'Fixture Person', count: 2 }], total: 1 },
-      }),
+      });
+    });
+    await page.route('**/api/media/favorites/media', (route) =>
+      route.fulfill({ json: { media: [] } }),
     );
     await page.route('**/api/media/persons-names', (route) =>
       route.fulfill({ json: { persons: [] } }),
@@ -155,6 +166,29 @@ async function runAuthShellScenarios(browser, baseUrl) {
     await page.locator('#sidebar').waitFor({ state: 'visible' });
     assert.equal(await page.getByRole('heading', { name: 'Welcome back' }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Sign out' }).count(), 0);
+
+    const refreshedStorage = page.waitForResponse('**/api/media/storage-stats');
+    await page.evaluate(() => window.dispatchEvent(new Event('rollcall-media-changed')));
+    await refreshedStorage;
+    assert.equal(storageRequests, 2);
+
+    await page.goto(`${baseUrl}/favorites`);
+    await page.getByRole('heading', { name: 'Favorites' }).waitFor();
+    await page.locator('#sidebar').waitFor({ state: 'visible' });
+    await page.getByText('Media: 1.0 KB').waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'Welcome back' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Sign out' }).count(), 0);
+
+    holdPeople = true;
+    try {
+      await page.goto(`${baseUrl}/`);
+      await page.getByText('Loading people…').waitFor();
+      await page.getByText('Media: 1.0 KB').waitFor({ timeout: 10000 });
+      assert(await page.getByText('Loading people…').isVisible());
+    } finally {
+      releasePeople();
+    }
+    await page.getByRole('region', { name: 'People', exact: true }).waitFor();
   } finally {
     await openContext.close();
   }
