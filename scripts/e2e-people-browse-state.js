@@ -44,7 +44,20 @@ async function runPeopleBrowseStateScenarios(browser, signIn, baseUrl, webUrl) {
     await page.locator('.persons-grid .person-card').first().waitFor();
     await page.getByText('Filters and sorting').click();
     await page.getByRole('combobox', { name: 'Sort people by' }).selectOption('latest');
+    const searchResponse = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === '/api/media/persons' &&
+        url.searchParams.get('search') === 'Person' &&
+        url.searchParams.get('sort') === 'latest' &&
+        url.searchParams.get('offset') === '0' &&
+        response.ok()
+      );
+    });
     await page.getByRole('searchbox', { name: 'Search people' }).fill('Person');
+    // The debounced search resets pagination, so wait for it before scrolling.
+    await searchResponse;
+    await page.locator('.persons-grid[aria-busy="false"]').waitFor();
     const cards = page.locator('.persons-grid .person-card');
     // Reaching the bottom of the grid loads the next page.
     for (const expected of [120, 130]) {
