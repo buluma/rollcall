@@ -1971,3 +1971,58 @@ describe('GET /api/media/media-list plain search over on-screen text (OCR)', () 
     expect(res.body.files.map((f) => f.url)).toEqual(['/media-files/sign.jpg']);
   });
 });
+
+describe('Vault-locked grid thumbnails', () => {
+  test('reuses the locked thumbnail set until the database changes', async () => {
+    // A fresh data dir and module set: the spies must land on the instances
+    // the routes use, and sqliteStore must not point at a removed directory.
+    const origEnv = { ...process.env };
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-locked-thumbs-data-'));
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    jest.resetModules();
+    const { createFaceRoutes: freshFaceRoutes } = require('../lib/faceRoutes');
+    const vaultStore = require('../lib/vaultStore');
+    const sqliteStore = require('../lib/sqliteStore');
+    const { thumbFilename } = require('../lib/thumbnailer');
+    const thumbsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-locked-thumbs-'));
+    const frameThumb = (sec) => thumbFilename(`album-frame:${sec}:secret.mp4`);
+    const open = thumbFilename('open.mp4');
+    for (const name of [frameThumb(1), frameThumb(2), open]) {
+      fs.writeFileSync(path.join(thumbsDir, name), 'thumbnail bytes');
+    }
+    const list = jest
+      .spyOn(vaultStore, 'list')
+      .mockReturnValue([{ id: 'v1', storageName: 'secret.mp4', type: 'video' }]);
+    let frames = { '/media-files/secret.mp4': [{ frameSec: 1 }] };
+    const getAlbumFaces = jest.fn(() => frames);
+    try {
+      const app = buildApp(
+        jest.fn(),
+        {
+          mediaThumbsDir: thumbsDir,
+          getAlbumFaces,
+          vaultConfigured: true,
+          vaultSessionSecret: 'test-secret',
+        },
+        freshFaceRoutes,
+      );
+      const thumb = (name) => request(app).get(`/api/media/media-thumbs/${name}`);
+
+      expect((await thumb(frameThumb(1))).status).toBe(403);
+      expect((await thumb(open)).status).toBe(200);
+      expect((await thumb(frameThumb(1))).status).toBe(403);
+      expect(getAlbumFaces).toHaveBeenCalledTimes(1);
+
+      // A later detection adds a frame; any database write invalidates the set.
+      frames = { '/media-files/secret.mp4': [{ frameSec: 1 }, { frameSec: 2 }] };
+      sqliteStore.set('locked-thumbs-test', { bumped: true });
+      expect((await thumb(frameThumb(2))).status).toBe(403);
+      expect(getAlbumFaces).toHaveBeenCalledTimes(2);
+    } finally {
+      list.mockRestore();
+      process.env = origEnv;
+      fs.rmSync(thumbsDir, { recursive: true, force: true });
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});
