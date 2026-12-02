@@ -1,6 +1,6 @@
 <script>
 	import { beforeNavigate, goto } from '$app/navigation';
-	import { onMount, tick } from 'svelte';
+	import { getContext, onMount, tick } from 'svelte';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import {
 		ApiError,
@@ -36,8 +36,9 @@
 
 	/** @typedef {{loading: boolean} & import('#lib/rollcall-api.js').AuthStatus} PageAuth */
 	let auth = $state(/** @type {PageAuth} */ ({ loading: true, configured: false, authenticated: false, via: null }));
+	/** @type {{getAuthStatus: () => import('#lib/rollcall-api.js').AuthStatus, peopleLoaded: () => void}} */
+	const shell = getContext('rollcall-shell');
 	let authRequired = $state(false);
-	let authMode = $state('password');
 	let authPassword = $state('');
 	let authToken = $state('');
 	let authError = $state('');
@@ -240,7 +241,9 @@
 
 	function mediaChanged() { void loadPeople(true); void loadPersonNames(); }
 
+	let mounted = false;
 	onMount(() => {
+		mounted = true;
 		const saved = restoreBrowseState();
 		const focusSearch = new URLSearchParams(window.location.search).get('focus') === 'search';
 		void initialize(saved.activeTab === 'people' ? saved : null).then(async () => {
@@ -250,6 +253,7 @@
 			document.getElementById('search')?.focus();
 		});
 		return () => {
+			mounted = false;
 			clearTimeout(searchTimer);
 			clearTimeout(toastTimer);
 		};
@@ -258,12 +262,12 @@
 	/** @param {BrowseContext | null} [returning] */
 	async function initialize(returning = null) {
 		try {
-			auth = { loading: false, ...(await getAuthStatus()) };
-			apiOnline = true;
-			authMode = auth.configured ? 'password' : 'token';
-			if (auth.configured && !auth.authenticated) return;
+			setAuthStatus(shell.getAuthStatus());
 			restoring = Boolean(returning);
 			await loadPeople(true);
+			await tick();
+			if (!mounted) return;
+			shell.peopleLoaded();
 			if (returning) await restorePosition(returning);
 			restoring = false;
 			if (!authRequired) await loadPersonNames();

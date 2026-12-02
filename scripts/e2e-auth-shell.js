@@ -123,21 +123,35 @@ async function runAuthShellScenarios(browser, baseUrl) {
     await page.route('**/api/media/index-status', (route) =>
       route.fulfill({ json: { sidecar: 'ok', model: 'test', running: false } }),
     );
-    await page.route('**/api/media/storage-stats', (route) =>
-      route.fulfill({ json: { mediaBytes: 1024 } }),
-    );
-    await page.route('**/api/auth/status', (route) =>
-      route.fulfill({
+    let authRequests = 0;
+    let gridWasVisibleAtStorageRequest = false;
+    await page.route('**/api/media/storage-stats', async (route) => {
+      gridWasVisibleAtStorageRequest = await page
+        .getByRole('region', { name: 'People', exact: true })
+        .isVisible();
+      await route.fulfill({ json: { mediaBytes: 1024 } });
+    });
+    await page.route('**/api/auth/status', (route) => {
+      authRequests++;
+      return route.fulfill({
         json: { configured: false, required: false, authenticated: false, via: null },
+      });
+    });
+    await page.route('**/api/media/persons?*', (route) =>
+      route.fulfill({
+        json: { persons: [{ id: 'p1', name: 'Fixture Person', count: 2 }], total: 1 },
       }),
+    );
+    await page.route('**/api/media/persons-names', (route) =>
+      route.fulfill({ json: { persons: [] } }),
     );
     await page.route('**/api/sidebar-counts', (route) =>
       route.fulfill({ json: { unknown: 0, review: 0, inbox: 0 } }),
     );
-    await page.route('**/api/media/favorites/media', (route) =>
-      route.fulfill({ json: { media: [] } }),
-    );
-    await page.goto(`${baseUrl}/favorites`);
+    await page.goto(`${baseUrl}/`);
+    await page.getByText('Media: 1.0 KB').waitFor();
+    assert.equal(authRequests, 1, 'People should reuse the shell session check');
+    assert(gridWasVisibleAtStorageRequest, 'Storage should start after the People grid renders');
     await page.locator('#sidebar').waitFor({ state: 'visible' });
     assert.equal(await page.getByRole('heading', { name: 'Welcome back' }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Sign out' }).count(), 0);
