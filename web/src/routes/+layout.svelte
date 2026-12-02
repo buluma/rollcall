@@ -1,5 +1,5 @@
 <script>
-	import { onMount, tick } from 'svelte';
+	import { onMount, setContext, tick } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import Sidebar from '#lib/Sidebar.svelte';
@@ -12,7 +12,13 @@
 	let { children } = $props();
 	let phase = $state('loading');
 	let configured = $state(false);
-	let authVia = $state('');
+	/** @type {import('#lib/rollcall-api.js').AuthStatus} */
+	let authStatus = $state({ configured: false, required: false, authenticated: false, via: null });
+	let peopleReady = $state(false);
+	setContext('rollcall-shell', {
+		getAuthStatus: () => authStatus,
+		peopleLoaded: () => { peopleReady = true; }
+	});
 	let password = $state('');
 	let token = $state('');
 	let error = $state('');
@@ -33,12 +39,14 @@
 			const status = await getAuthStatus();
 			if (current !== revision) return;
 			configured = Boolean(status.configured);
-			authVia = status.via || '';
+			authStatus = status;
 			phase = (status.required ?? status.configured) && !status.authenticated ? 'signin' : 'ready';
+			if (phase !== 'ready') peopleReady = false;
 			error = '';
 		} catch {
 			if (current !== revision) return;
 			phase = 'offline';
+			peopleReady = false;
 			error = 'Could not connect to Rollcall. Check the connection and try again.';
 		}
 	}
@@ -54,7 +62,7 @@
 			else setStoredToken(token.trim());
 			const status = await getAuthStatus();
 			if (!status.authenticated) throw new Error('Sign-in was not accepted.');
-			authVia = status.via || '';
+			authStatus = status;
 			password = '';
 			token = '';
 			revision++;
@@ -72,6 +80,7 @@
 		const authLost = () => {
 			revision++;
 			phase = 'signin';
+			peopleReady = false;
 			password = '';
 			token = '';
 			error = '';
@@ -88,7 +97,7 @@
 </script>
 
 {#if phase === 'ready'}
-	<Sidebar {authVia} />
+	<Sidebar authVia={authStatus.via || ''} deferStorage={page.route.id === '/' && !peopleReady} />
 	<div class="main-content" id="main-content">{@render children()}</div>
 	<AddMediaDialog />
 	<CommandPalette />

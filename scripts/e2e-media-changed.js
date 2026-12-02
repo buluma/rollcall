@@ -2,9 +2,9 @@
 const assert = require('assert');
 
 // Every page that deletes or downloads media must announce it, so the sidebar
-// (storage, review badge) and any other mounted views refresh. The sidebar
-// only fetches storage stats on mount and on that announcement, which makes
-// a fresh storage-stats request the observable signal.
+// (storage, review badge) and any other mounted views refresh. Once its initial
+// storage fetch begins, a fresh storage-stats request is the observable signal.
+// On People, that initial fetch waits for the grid or the deferral deadline.
 async function runMediaChangedScenarios(browser, signIn, baseUrl) {
   const context = await browser.newContext();
   try {

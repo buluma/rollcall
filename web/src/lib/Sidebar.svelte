@@ -4,8 +4,8 @@
 	import { page } from '$app/state';
 	import { clearStoredToken, passwordLogout, requestJson } from '#lib/rollcall-api.js';
 
-	/** @type {{authVia: string}} */
-	let { authVia } = $props();
+	/** @type {{authVia: string, deferStorage: boolean}} */
+	let { authVia, deferStorage } = $props();
 
 	const groups = [
 		{
@@ -124,6 +124,26 @@
 		}
 	});
 
+	const STORAGE_DEFER_LIMIT_MS = 3000;
+	let storageRequested = false;
+	async function refreshStorage() {
+		try { storage = formatBytes((await requestJson('/api/media/storage-stats')).mediaBytes); }
+		catch { storage = 'unknown'; }
+	}
+
+	$effect(() => {
+		if (storageRequested) return;
+		const startStorage = () => {
+			storageRequested = true;
+			void refreshStorage();
+		};
+		if (deferStorage) {
+			const timer = window.setTimeout(startStorage, STORAGE_DEFER_LIMIT_MS);
+			return () => window.clearTimeout(timer);
+		}
+		startStorage();
+	});
+
 	onMount(() => {
 		mounted = true;
 		shortcutHint = /Mac|iPhone|iPad|iPod/.test(navigator.platform || '') ? '⌘K' : 'Ctrl+K';
@@ -150,17 +170,16 @@
 				indexingProgress = '';
 			}
 		};
-		const refreshStorage = async () => {
-			try { storage = formatBytes((await requestJson('/api/media/storage-stats')).mediaBytes); }
-			catch { storage = 'unknown'; }
-		};
 
 		window.addEventListener('inbox-reviewed', loadReviewCount);
-		const mediaChanged = () => { void loadReviewCount(); void refreshStorage(); void refreshStatus(); };
+		const mediaChanged = () => {
+			void loadReviewCount();
+			if (storageRequested) void refreshStorage();
+			void refreshStatus();
+		};
 		window.addEventListener('rollcall-media-changed', mediaChanged);
 		loadReviewCount();
 		refreshStatus();
-		refreshStorage();
 		const timer = window.setInterval(() => { if (!document.hidden) { loadReviewCount(); refreshStatus(); } }, 15000);
 		return () => { window.clearInterval(timer); window.removeEventListener('inbox-reviewed', loadReviewCount); window.removeEventListener('rollcall-media-changed', mediaChanged); };
 	});
