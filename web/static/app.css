@@ -4005,9 +4005,6 @@ select,
 }
 
 /* Album browsing: compact covers and a quiet, readable hierarchy. */
-#tab-albums {
-  font-family: system-ui, sans-serif;
-}
 #tab-albums .album-card {
   padding: 12px;
   transition:
