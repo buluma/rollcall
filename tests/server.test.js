@@ -808,8 +808,8 @@ describe('standalone server', () => {
       path.join(dataDir, 'media-meta.json'),
       JSON.stringify({
         'clip.mp4': {
-          author: 'Kookie Promotions UG',
-          authorHandle: '@nze.kookie',
+          author: 'Example Creator Studio',
+          authorHandle: '@example.creator',
           authorAvatarUrl: '/api/media/media-thumbs/x-avatar.jpg',
           coverUrl: '/api/media/media-thumbs/x-cover.jpg',
           createdAt: 1783279226,
@@ -835,8 +835,8 @@ describe('standalone server', () => {
       coverUrl: '/api/media/media-thumbs/x-cover.jpg',
       createdAt: 1783279226,
       author: {
-        name: 'Kookie Promotions UG',
-        handle: '@nze.kookie',
+        name: 'Example Creator Studio',
+        handle: '@example.creator',
         avatarUrl: '/api/media/media-thumbs/x-avatar.jpg',
       },
       stats: {

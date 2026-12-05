@@ -226,13 +226,15 @@ describe('tiktokClient.extractHandle', () => {
   it('extracts the @handle from a canonical video URL', () => {
     expect(
       extractHandle(
-        'https://www.tiktok.com/@nze.kookie/video/7659125884741520647?is_from_webapp=1',
+        'https://www.tiktok.com/@example.creator/video/7000000000000000001?is_from_webapp=1',
       ),
-    ).toBe('@nze.kookie');
+    ).toBe('@example.creator');
   });
 
   it('extracts the @handle from a canonical photo-post URL', () => {
-    expect(extractHandle('https://www.tiktok.com/@nze.kookie/photo/123')).toBe('@nze.kookie');
+    expect(extractHandle('https://www.tiktok.com/@example.creator/photo/123')).toBe(
+      '@example.creator',
+    );
   });
 
   it('returns null for a short link (no @handle present)', () => {
@@ -249,9 +251,9 @@ describe('tiktokClient.extractVideoId', () => {
   it('extracts the numeric id from a canonical video URL', () => {
     expect(
       extractVideoId(
-        'https://www.tiktok.com/@nze.kookie/video/7659125884741520647?is_from_webapp=1',
+        'https://www.tiktok.com/@example.creator/video/7000000000000000001?is_from_webapp=1',
       ),
-    ).toBe('7659125884741520647');
+    ).toBe('7000000000000000001');
   });
 
   it('matches the same id regardless of handle in the URL', () => {
@@ -270,7 +272,7 @@ describe('tiktokClient.extractVideoId', () => {
     // already-downloaded on a later run (see tiktokDownload.js's
     // downloadMedia, which persists resolveShareUrl()'s canonical URL
     // as sourceUrl specifically so this matches it).
-    expect(extractVideoId('https://www.tiktok.com/@nze.kookie/photo/123')).toBe('123');
+    expect(extractVideoId('https://www.tiktok.com/@example.creator/photo/123')).toBe('123');
   });
 
   it('returns null for a short link (never resolved to its canonical form)', () => {
