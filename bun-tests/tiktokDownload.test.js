@@ -161,15 +161,15 @@ describe('tiktokDownload.downloadMedia', () => {
       videoUrl: 'https://cdn.example/clean.mp4',
     });
     tiktokClient.resolveShareUrl.mockResolvedValue(
-      'https://www.tiktok.com/@nze.kookie/video/7659125884741520647',
+      'https://www.tiktok.com/@example.creator/video/7000000000000000001',
     );
-    tiktokClient.extractHandle.mockReturnValue('@nze.kookie');
+    tiktokClient.extractHandle.mockReturnValue('@example.creator');
     downloadToFile.mockResolvedValue({ ok: true });
 
     const result = await downloadMedia('https://vt.tiktok.com/x', mediaDir);
 
     expect(tiktokClient.resolveShareUrl).toHaveBeenCalledWith('https://vt.tiktok.com/x');
-    expect(result.files[0].sourceHandle).toBe('@nze.kookie');
+    expect(result.files[0].sourceHandle).toBe('@example.creator');
   });
 
   it('attaches the handle to every image of a photo post', async () => {
@@ -178,12 +178,12 @@ describe('tiktokDownload.downloadMedia', () => {
       isPhotoPost: true,
       images: ['https://cdn.example/1.jpg', 'https://cdn.example/2.jpg'],
     });
-    tiktokClient.extractHandle.mockReturnValue('@nze.kookie');
+    tiktokClient.extractHandle.mockReturnValue('@example.creator');
     downloadToFile.mockResolvedValue({ ok: true });
 
-    const result = await downloadMedia('https://www.tiktok.com/@nze.kookie/photo/1', mediaDir);
+    const result = await downloadMedia('https://www.tiktok.com/@example.creator/photo/1', mediaDir);
 
-    expect(result.files.every((f) => f.sourceHandle === '@nze.kookie')).toBe(true);
+    expect(result.files.every((f) => f.sourceHandle === '@example.creator')).toBe(true);
   });
 
   it("leaves sourceHandle null (not throwing) when the handle can't be resolved", async () => {
@@ -210,14 +210,16 @@ describe('tiktokDownload.downloadMedia', () => {
       ok: true,
       videoUrl: 'https://cdn.example/clean.mp4',
     });
-    tiktokClient.resolveShareUrl.mockResolvedValue('https://www.tiktok.com/@nze.kookie/video/111');
+    tiktokClient.resolveShareUrl.mockResolvedValue(
+      'https://www.tiktok.com/@example.creator/video/111',
+    );
     downloadToFile.mockResolvedValue({ ok: true });
 
     await downloadMedia('https://vt.tiktok.com/x', mediaDir);
 
     expect(mediaMeta.setMediaMeta).toHaveBeenCalledWith(
       expect.any(String),
-      expect.objectContaining({ sourceUrl: 'https://www.tiktok.com/@nze.kookie/video/111' }),
+      expect.objectContaining({ sourceUrl: 'https://www.tiktok.com/@example.creator/video/111' }),
     );
   });
 
@@ -227,14 +229,16 @@ describe('tiktokDownload.downloadMedia', () => {
       isPhotoPost: true,
       images: ['https://cdn.example/1.jpg', 'https://cdn.example/2.jpg'],
     });
-    tiktokClient.resolveShareUrl.mockResolvedValue('https://www.tiktok.com/@nze.kookie/photo/222');
+    tiktokClient.resolveShareUrl.mockResolvedValue(
+      'https://www.tiktok.com/@example.creator/photo/222',
+    );
     downloadToFile.mockResolvedValue({ ok: true });
 
     await downloadMedia('https://vt.tiktok.com/x', mediaDir);
 
     expect(mediaMeta.setMediaMeta).toHaveBeenCalledTimes(2);
     for (const call of mediaMeta.setMediaMeta.mock.calls) {
-      expect(call[1].sourceUrl).toBe('https://www.tiktok.com/@nze.kookie/photo/222');
+      expect(call[1].sourceUrl).toBe('https://www.tiktok.com/@example.creator/photo/222');
     }
   });
 
@@ -258,8 +262,8 @@ describe('tiktokDownload.downloadMedia', () => {
     tiktokClient.resolveVideo.mockResolvedValue({
       ok: true,
       videoUrl: 'https://cdn.example/clean.mp4',
-      author: 'Kookie Promotions UG',
-      authorHandle: '@nze.kookie',
+      author: 'Example Creator Studio',
+      authorHandle: '@example.creator',
       authorAvatar: 'https://cdn.example/avatar.jpg',
       coverUrl: 'https://cdn.example/cover.jpg',
       createTime: 1783279226,
@@ -290,8 +294,8 @@ describe('tiktokDownload.downloadMedia', () => {
     );
     expect(mediaMeta.setMediaMeta).toHaveBeenCalledWith(filename, {
       sourceUrl: 'https://vt.tiktok.com/x',
-      author: 'Kookie Promotions UG',
-      authorHandle: '@nze.kookie',
+      author: 'Example Creator Studio',
+      authorHandle: '@example.creator',
       authorAvatarUrl: expect.stringContaining('-avatar.jpg'),
       coverUrl: expect.stringContaining('-cover.jpg'),
       createdAt: 1783279226,

@@ -1468,7 +1468,7 @@ describe("rebuildPersons defaults a new person's name to the TikTok handle their
   });
 
   test('handle-known faces are keyed by their own handle, never merged across handles by clustering; handle-less faces still fall back to Person N', async () => {
-    // single.jpg: one file, one handle, one new person -> named "@nze.kookie".
+    // single.jpg: one file, one handle, one new person -> named "@example.creator".
     // multiA.jpg + multiB.jpg: two DIFFERENT handles' faces land in the
     // *same* DBSCAN cluster (simulating the real jumbling bug — two
     // people from different accounts' videos clustering as one person by
@@ -1492,7 +1492,7 @@ describe("rebuildPersons defaults a new person's name to the TikTok handle their
       {
         url: '/media-files/single.jpg',
         type: 'image',
-        sourceHandle: '@nze.kookie',
+        sourceHandle: '@example.creator',
       },
       { url: '/media-files/multiA.jpg', type: 'image', sourceHandle: '@alice' },
       { url: '/media-files/multiB.jpg', type: 'image', sourceHandle: '@bob' },
@@ -1560,8 +1560,8 @@ describe("rebuildPersons defaults a new person's name to the TikTok handle their
     expect(persons).toHaveLength(6);
     const byMediaUrl = (url) => persons.find((p) => p.mediaUrls.includes(url));
 
-    expect(byMediaUrl('/media-files/single.jpg').name).toBe('@nze.kookie');
-    expect(byMediaUrl('/media-files/single.jpg').sourceHandles).toEqual(['@nze.kookie']);
+    expect(byMediaUrl('/media-files/single.jpg').name).toBe('@example.creator');
+    expect(byMediaUrl('/media-files/single.jpg').sourceHandles).toEqual(['@example.creator']);
 
     // The actual bug fix: two handles DBSCAN clustered together must still
     // end up as two separate persons, each named after its own handle.
@@ -1912,7 +1912,7 @@ describe("rebuildPersons defaults a new person's name to the TikTok handle their
       {
         url: '/media-files/rescanned.jpg',
         type: 'image',
-        author: { name: 'Kookie', handle: '@nze.kookie', avatarUrl: null },
+        author: { name: 'Example Creator', handle: '@example.creator', avatarUrl: null },
       },
     ];
 
@@ -1936,8 +1936,8 @@ describe("rebuildPersons defaults a new person's name to the TikTok handle their
 
     const persons = faceIndexer.getPersons();
     expect(persons).toHaveLength(1);
-    expect(persons[0].name).toBe('@nze.kookie');
-    expect(persons[0].sourceHandles).toEqual(['@nze.kookie']);
+    expect(persons[0].name).toBe('@example.creator');
+    expect(persons[0].sourceHandles).toEqual(['@example.creator']);
   });
 });
 
