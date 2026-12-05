@@ -266,6 +266,54 @@ describe('ocrIndex', () => {
     FFMPEG_TEST_TIMEOUT_MS,
   );
 
+  test.each(['missing', 'empty'])(
+    'ffmpeg success fails the video when the frame is %s',
+    async (kind) => {
+      const outputLog = path.join(dir, 'outputs');
+      fs.writeFileSync(
+        path.join(dir, 'ffprobe'),
+        `#!/bin/sh\nprintf '%s\\n' '{"streams":[{"duration":"10","avg_frame_rate":"10/1"}]}'\n`,
+        { mode: 0o755 },
+      );
+      fs.writeFileSync(
+        path.join(dir, 'ffmpeg'),
+        `#!/bin/sh
+log="\${0%/*}/outputs"
+seek="$5"
+for out do :; done
+printf '%s\\n' "$out" >> "$log"
+if [ "$seek" != 8 ]; then
+  printf '%s' 'clip.mp4@4' > "$out"
+else
+  ${kind === 'empty' ? ': > "$out"' : ':'}
+fi
+`,
+        { mode: 0o755 },
+      );
+
+      const video = files.slice(1, 2);
+      sidecar.ocrImage.mockResolvedValue({ ok: true, lines: 1, text: 'HI', confidence: 0.9 });
+      const ocr = index({ readFrames: readFramesFromDisk });
+      const savedPath = process.env.PATH;
+      process.env.PATH = dir;
+      let result;
+      try {
+        result = await ocr.backfill(video, { pauseMs: 0 });
+      } finally {
+        process.env.PATH = savedPath;
+      }
+
+      expect(result.failed).toBe(1);
+      expect(result.lastError).toStartWith('read_failed:ffmpeg');
+      expect(sidecar.ocrImage).not.toHaveBeenCalled();
+      expect(store.rows.size).toBe(0);
+      expect(ocr.pendingFiles(video)).toEqual(video);
+      const outputs = fs.readFileSync(outputLog, 'utf8').trim().split('\n');
+      expect(outputs).toHaveLength(3);
+      for (const out of outputs) expect(fs.existsSync(out)).toBe(false);
+    },
+  );
+
   test('local read failures at the head do not block the files behind them', async () => {
     const many = Array.from({ length: 10 }, (_, i) => ({
       url: `/media-files/f${i}.jpg`,
