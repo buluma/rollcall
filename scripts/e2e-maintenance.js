@@ -41,6 +41,11 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     await page.route('**/api/media/index-status', (route) =>
       route.fulfill({ json: { error: 'sidecar down' } }),
     );
+    await page.route('**/api/media/ocr-status', (route) =>
+      route.fulfill({
+        json: { state: 'attention', partial: true, remaining: 2, setAside: 1, failed: 1 },
+      }),
+    );
     await page.route('**/api/media/duplicates/status', (route) =>
       route.fulfill({ status: 500, json: { error: 'unavailable' } }),
     );
@@ -53,6 +58,9 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     await page.goto(`${baseUrl}/?tab=maintenance`);
     await page.waitForURL(/\/maintenance$/);
     await page.getByText('Failed: sidecar down').waitFor();
+    await page
+      .getByText('Needs attention · Partial media scan · 2 queued, 1 set aside, 1 failed')
+      .waitFor();
     await page.getByText('Status unavailable: unavailable').waitFor();
     const recentOperations = page.locator('summary').filter({ hasText: /^Recent operations$/ });
     const similarShots = page.locator('summary').filter({ hasText: /^Similar shots$/ });
@@ -93,6 +101,7 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     await similarResult.waitFor();
     await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
     assert.equal(await page.locator('.similar-shot-group').count(), 0);
+    await page.getByText('Unlock Vault to see OCR status').waitFor();
   } finally {
     await context.close();
   }

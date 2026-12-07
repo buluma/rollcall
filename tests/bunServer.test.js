@@ -54,6 +54,7 @@ describe('Bun standalone HTTP contract', () => {
         PORT: String(port),
         ROLLCALL_MEDIA_DIR: media,
         ROLLCALL_DATA_DIR: data,
+        ROLLCALL_OCR_SEARCH: 'true',
         ROLLCALL_SIDECAR_URL: 'http://127.0.0.1:9',
         INDEXER_AUTH_TOKEN: 'bun-contract-token',
         ROLLCALL_AUTH_PASSWORD_HASH: PASSWORD_HASH,
@@ -72,6 +73,11 @@ describe('Bun standalone HTTP contract', () => {
       expect((await fetch(`${base}/api/sidebar-counts`)).status).toBe(401);
       expect((await fetch(`${base}/API/MEDIA/PERSONS`)).status).toBe(401);
       const headers = { 'X-Indexer-Token': 'bun-contract-token' };
+      expect((await fetch(`${base}/api/media/ocr-status`)).status).toBe(401);
+      const ocrStatus = await fetch(`${base}/api/media/ocr-status`, { headers });
+      expect(ocrStatus.status).toBe(200);
+      expect(ocrStatus.headers.get('cache-control')).toBe('no-store');
+      expect(await ocrStatus.json()).toEqual({ state: 'waiting', lastSuccessAt: null });
       expect((await fetch(`${base}/api/media/persons`, { headers })).status).toBe(200);
       expect((await fetch(`${base}/api/sidebar-counts`, { headers })).status).toBe(200);
       expect(await (await fetch(`${base}/api/auth/status`)).json()).toEqual({

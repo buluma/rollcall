@@ -6,8 +6,8 @@
 	/** @typedef {{title: string, detail: string, error?: boolean, items?: string[]}} Job */
 	/** @typedef {Omit<Job, 'title'>} JobStatus */
 	/**
-	 * Fields read from the four status endpoints; each describer uses its own subset.
-	 * @typedef {{error?: string | null, running?: boolean, phase?: string, done?: number, total?: number, clusterRetries?: number, state?: string, failed?: number, runs?: {ok?: boolean, error?: string, trigger?: string, downloaded?: number, skipped?: number}[]}} JobData
+	 * Fields read from the status endpoints; each describer uses its own subset.
+	 * @typedef {{error?: string | null, running?: boolean, phase?: string, done?: number, total?: number, clusterRetries?: number, state?: string, failed?: number | null, remaining?: number | null, setAside?: number | null, partial?: boolean, lastSuccessAt?: string | null, runs?: {ok?: boolean, error?: string, trigger?: string, downloaded?: number, skipped?: number}[]}} JobData
 	 */
 	/** @typedef {{createdAt: string | number, type: string, sourceName?: string, sourceId?: string, targetName?: string, targetId?: string, faceCount?: number, missingCount?: number, backup?: string}} Operation */
 	/**
@@ -38,6 +38,21 @@
 	const post = (url, body) => requestJson(url, { method: 'POST', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
 	/** @param {JobData} data @returns {JobStatus} */
 	function describeIndex(data) { return data.error ? { detail: `Failed: ${data.error}`, error: true } : { detail: data.running ? `${data.phase}: ${data.done}/${data.total}${data.clusterRetries ? ` · ${data.clusterRetries} clustering retries` : ''}` : 'Idle' }; }
+	const ocrTitle = 'OCR backfill';
+	const ocrStates = { disabled: 'Disabled', waiting: 'Waiting for first run', running: 'Running', pending: 'Waiting for next run', 'up-to-date': 'Up to date', attention: 'Needs attention' };
+	/** @param {JobData} data @returns {JobStatus} */
+	function describeOcr(data) {
+		const state = /** @type {keyof typeof ocrStates} */ (data.state);
+		const details = [ocrStates[state] ?? 'Status unavailable'];
+		if (data.partial) details.push('Partial media scan');
+		if (data.remaining != null) {
+			const counts = `${data.remaining} queued, ${data.setAside} set aside, ${data.failed} failed`;
+			details.push(state === 'running' ? `Previous pass: ${counts}` : counts);
+		}
+		if (data.error) details.push(data.error);
+		if (data.lastSuccessAt) details.push(`Last successful run ${new Date(data.lastSuccessAt).toLocaleString()}`);
+		return { detail: details.join(' · '), error: state === 'attention' };
+	}
 	/** @param {JobData} data @returns {JobStatus} */
 	function describeDuplicates(data) { return data.state === 'failed' ? { detail: `Scan failed${data.error ? `: ${data.error}` : ''}`, error: true } : { detail: data.state === 'running' ? 'Scan in progress' : data.state === 'complete' ? 'Last scan complete' : 'No scan running' }; }
 	/** @param {JobData} data @returns {JobStatus} */
@@ -52,7 +67,7 @@
 	async function loadJobs() {
 		const revision = ++jobsRevision; refreshing = true;
 		/** @type {[string, string, (data: JobData) => JobStatus][]} */
-		const definitions = [['Face indexing', '/api/media/index-status', describeIndex], ['Duplicate scan', '/api/media/duplicates/status', describeDuplicates], ['Profile and favorites download', '/tiktok/download-profile/status', describeDownload], ['Latest scheduled/manual download', '/tiktok/download-history', describeHistory]];
+		const definitions = [['Face indexing', '/api/media/index-status', describeIndex], [ocrTitle, '/api/media/ocr-status', describeOcr], ['Duplicate scan', '/api/media/duplicates/status', describeDuplicates], ['Profile and favorites download', '/tiktok/download-profile/status', describeDownload], ['Latest scheduled/manual download', '/tiktok/download-history', describeHistory]];
 		const results = await Promise.allSettled(definitions.map(([, url]) => /** @type {Promise<JobData>} */ (requestJson(url))));
 		if (!alive || revision !== jobsRevision) return;
 		jobs = results.map((result, i) => ({ title: definitions[i][0], ...(result.status === 'fulfilled' ? definitions[i][2](result.value) : { detail: `Status unavailable: ${/** @type {Error} */ (result.reason).message}`, error: true }) })); refreshing = false;
@@ -96,7 +111,7 @@
 	/** @param {SimilarGroup} group @param {number} index */
 	function openGroup(group, index) { openViewer(group.files, index); }
 	onMount(() => {
-		const locked = () => { similarRevision++; historyRevision++; clearTimeout(timer); groups = []; similar = null; history = []; similarMessage = lockedMessage; historyMessage = lockedMessage; };
+		const locked = () => { similarRevision++; historyRevision++; jobsRevision++; refreshing = false; clearTimeout(timer); groups = []; similar = null; history = []; jobs = jobs.map((job) => job.title === ocrTitle ? { title: ocrTitle, detail: 'Unlock Vault to see OCR status' } : job); similarMessage = lockedMessage; historyMessage = lockedMessage; };
 		window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', refreshAll); refreshAll();
 		return () => { alive = false; jobsRevision++; similarRevision++; historyRevision++; clearTimeout(timer); window.removeEventListener('rollcall-vault-locked', locked); window.removeEventListener('rollcall-media-changed', refreshAll); };
 	});
