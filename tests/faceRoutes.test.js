@@ -1936,6 +1936,137 @@ describe('GET /api/media/media-list ?smart=1 (CLIP search)', () => {
   });
 });
 
+describe('GET /api/media/similar (find more like this)', () => {
+  let tmpDir;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-similar-'));
+  });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const library = [
+    { url: '/media-files/pool.jpg', type: 'image', description: 'summer' },
+    { url: '/media-files/dress.mp4', type: 'video', description: 'red dress' },
+    { url: '/media-files/secret.jpg', type: 'image', description: 'vaulted' },
+    { url: '/media-files/plain.jpg', type: 'image', description: 'nothing' },
+  ];
+
+  function similarApp(overrides = {}, routesFactory = createFaceRoutes) {
+    return buildApp(
+      jest.fn(),
+      {
+        mediaDataDir: tmpDir,
+        scanMediaDir: (dir, base, out) => out.push(...library.map((f) => ({ ...f }))),
+        ...overrides,
+      },
+      routesFactory,
+    );
+  }
+
+  // Ranks whatever candidates it is given against the source.
+  function fakeSimilar() {
+    const scores = {
+      '/media-files/dress.mp4': 0.91,
+      '/media-files/secret.jpg': 0.95,
+      '/media-files/plain.jpg': 0.84,
+    };
+    return jest.fn((url, files) => ({
+      ok: true,
+      results: files
+        .filter((f) => scores[f.url])
+        .map((file) => ({ file, score: scores[file.url] }))
+        .sort((a, b) => b.score - a.score),
+    }));
+  }
+
+  // Earlier suites call jest.resetModules(), so require faceRoutes and
+  // vaultStore together: the spy must land on the instance the routes use.
+  function withVaultedSecret(run) {
+    const { createFaceRoutes: freshFaceRoutes } = require('../lib/faceRoutes');
+    const vaultStore = require('../lib/vaultStore');
+    const decorate = jest
+      .spyOn(vaultStore, 'decorate')
+      .mockImplementation((files) =>
+        files.map((f) => (f.url === '/media-files/secret.jpg' ? { ...f, vaultId: 'v1' } : f)),
+      );
+    const isVaulted = jest
+      .spyOn(vaultStore, 'isVaulted')
+      .mockImplementation((rel) => rel === 'secret.jpg');
+    return Promise.resolve(run(freshFaceRoutes)).finally(() => {
+      decorate.mockRestore();
+      isVaulted.mockRestore();
+    });
+  }
+
+  test('returns the source and its ranked matches, without the source itself', async () => {
+    const clipSimilar = fakeSimilar();
+    const res = await request(similarApp({ clipSimilar })).get(
+      '/api/media/similar?url=%2Fmedia-files%2Fpool.jpg',
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.body.state).toBe('ok');
+    expect(res.body.source).toMatchObject({ url: '/media-files/pool.jpg', description: 'summer' });
+    expect(res.body.files.map((f) => f.url)).toEqual([
+      '/media-files/secret.jpg',
+      '/media-files/dress.mp4',
+      '/media-files/plain.jpg',
+    ]);
+    expect(res.body.files[1].score).toBe(0.91);
+    expect(res.body.total).toBe(3);
+    expect(clipSimilar).toHaveBeenCalledWith('/media-files/pool.jpg', expect.any(Array));
+    expect(clipSimilar.mock.calls[0][1].map((f) => f.url)).not.toContain('/media-files/pool.jpg');
+  });
+
+  test('reports a source that has no vector yet as not indexed', async () => {
+    const clipSimilar = jest.fn(() => ({ ok: false, error: 'not_indexed' }));
+    const res = await request(similarApp({ clipSimilar })).get(
+      '/api/media/similar?url=%2Fmedia-files%2Fpool.jpg',
+    );
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ state: 'not_indexed', files: [], total: 0 });
+    expect(res.body.source.url).toBe('/media-files/pool.jpg');
+  });
+
+  test('400s without a single url, 404s for media not in the library', async () => {
+    const app = similarApp({ clipSimilar: fakeSimilar() });
+    expect((await request(app).get('/api/media/similar')).status).toBe(400);
+    expect((await request(app).get('/api/media/similar?url=a&url=b')).status).toBe(400);
+    const missing = await request(app).get('/api/media/similar?url=%2Fmedia-files%2Fgone.jpg');
+    expect(missing.status).toBe(404);
+  });
+
+  test('503s when CLIP is not wired', async () => {
+    const res = await request(similarApp()).get('/api/media/similar?url=%2Fmedia-files%2Fpool.jpg');
+    expect(res.status).toBe(503);
+    expect(res.body.error).toBe('similar_unavailable');
+  });
+
+  test('while the Vault is locked, vaulted items are neither ranked nor usable as the source', () =>
+    withVaultedSecret(async (routes) => {
+      const clipSimilar = fakeSimilar();
+      const app = similarApp(
+        { clipSimilar, vaultConfigured: true, vaultSessionSecret: 'test-secret' },
+        routes,
+      );
+
+      const res = await request(app).get('/api/media/similar?url=%2Fmedia-files%2Fpool.jpg');
+      expect(res.status).toBe(200);
+      expect(res.body.files.map((f) => f.url)).toEqual([
+        '/media-files/dress.mp4',
+        '/media-files/plain.jpg',
+      ]);
+      expect(clipSimilar.mock.calls[0][1].map((f) => f.url)).not.toContain(
+        '/media-files/secret.jpg',
+      );
+
+      const locked = await request(app).get('/api/media/similar?url=%2Fmedia-files%2Fsecret.jpg');
+      expect(locked.status).toBe(403);
+      expect(locked.body).toEqual({ error: 'Vault locked' });
+    }));
+});
+
 describe('GET /api/media/media-list plain search over on-screen text (OCR)', () => {
   let tmpDir;
   beforeEach(() => {

@@ -5,7 +5,12 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { createClipIndex, runBackfillRound, MIN_MARGIN_OVER_MEDIAN } = require('../lib/clipIndex');
+const {
+  createClipIndex,
+  runBackfillRound,
+  MIN_MARGIN_OVER_MEDIAN,
+  SIMILAR_MARGIN_OVER_MEDIAN,
+} = require('../lib/clipIndex');
 
 // Unit vector pointing mostly along `axis`, so dot products are predictable.
 function vec(axis, strength = 1) {
@@ -300,6 +305,73 @@ describe('clipIndex', () => {
     expect(logger.warn).toHaveBeenCalledWith(
       'clip search: stopped after 2 failures in a row (last: tagger_not_ready); embedded 0, pruned 0 (0/3 files embedded)',
     );
+  });
+
+  describe('similar (find more like this)', () => {
+    // The source a.jpg sits on axis 0. b is a near neighbour, c a weak one,
+    // d and e are unrelated.
+    const vectors = {
+      'a.jpg': vec(0),
+      'b.mp4': vec(0, 0.9),
+      'c.jpg': vec(0, 0.2),
+      'd.jpg': vec(3),
+      'e.jpg': vec(4),
+    };
+    const more = [
+      ...files,
+      { url: '/media-files/d.jpg', type: 'image' },
+      { url: '/media-files/e.jpg', type: 'image' },
+    ];
+
+    async function embedded() {
+      for (const f of more.slice(3))
+        fs.writeFileSync(path.join(dir, f.url.split('/').pop()), f.url);
+      sidecar.embedImage.mockImplementation(async (buf) => ({
+        ok: true,
+        embedding: vectors[buf.toString()],
+      }));
+      const clip = index();
+      await clip.backfill(more, { pauseMs: 0 });
+      return clip;
+    }
+
+    test('ranks other files by their stored vectors, leaving out the source and the noise', async () => {
+      const clip = await embedded();
+      const result = clip.similar('/media-files/a.jpg', more);
+
+      expect(result.ok).toBe(true);
+      expect(result.results.map((r) => r.file.url)).toEqual(['/media-files/b.mp4']);
+      expect(result.results[0].score).toBeCloseTo(0.9, 5);
+      expect(result.considered).toBe(4);
+      expect(
+        result.results.every((r) => r.score >= result.median + SIMILAR_MARGIN_OVER_MEDIAN),
+      ).toBe(true);
+      // No sidecar call: the query is a vector the index already holds.
+      expect(sidecar.embedText).not.toHaveBeenCalled();
+    });
+
+    test('only considers the files it is given', async () => {
+      const clip = await embedded();
+      const result = clip.similar(
+        '/media-files/a.jpg',
+        more.filter((f) => f.url !== '/media-files/b.mp4'),
+      );
+      expect(result.results.map((r) => r.file.url)).not.toContain('/media-files/b.mp4');
+    });
+
+    test('reports a source with no vector yet as not indexed', async () => {
+      const clip = await embedded();
+      expect(clip.similar('/media-files/new.jpg', more)).toEqual({
+        ok: false,
+        error: 'not_indexed',
+      });
+    });
+
+    test('reports a source changed since it was embedded as not indexed', async () => {
+      const clip = await embedded();
+      fs.writeFileSync(path.join(dir, 'a.jpg'), 'edited and longer');
+      expect(clip.similar('/media-files/a.jpg', more)).toEqual({ ok: false, error: 'not_indexed' });
+    });
   });
 
   test('vectorFor returns the stored vector, or null', async () => {
