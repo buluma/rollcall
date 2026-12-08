@@ -125,7 +125,7 @@ const clipIndex = ROLLCALL_MEDIA_DIR
 // Searchable on-screen text (RC-45): Apple Vision OCR on the sidecar.
 const ocrIndex = ROLLCALL_MEDIA_DIR ? createOcrIndex({ resolvePath: mediaPath }) : null;
 const ocrEnabled = Boolean(ocrIndex) && process.env.ROLLCALL_OCR_SEARCH !== 'false';
-const ocrStatus = createOcrStatus(ocrIndex, { enabled: ocrEnabled });
+const ocrStatus = createOcrStatus({ enabled: ocrEnabled });
 
 const BACKFILL_FIRST_RUN_MS = 60_000;
 const BACKFILL_INTERVAL_MS = 10 * 60_000;
@@ -144,7 +144,7 @@ function scheduleBackfill(index, roundOptions, tracker) {
       const files = [];
       const scanComplete = scanMediaDir(ROLLCALL_MEDIA_DIR, ROLLCALL_MEDIA_DIR, files);
       const round = await runBackfillRound(index, files, { logger, ...roundOptions, scanComplete });
-      tracker?.roundFinished(files, round, scanComplete);
+      tracker?.roundFinished(round, scanComplete);
     } catch (err) {
       logger.warn(`${roundOptions.label || 'clip search'}: backfill round failed: ${err.message}`);
       tracker?.roundFailed();
