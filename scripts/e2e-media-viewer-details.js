@@ -91,6 +91,7 @@ async function runMediaViewerDetailScenarios(browser, signIn, baseUrl) {
       'Open original or source',
       'Reveal in Library',
       'More like this',
+      'Save a moment',
       'Delete media',
       'Playback speed 1 times',
       'Fullscreen',

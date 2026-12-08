@@ -1,0 +1,181 @@
+'use strict';
+/* global window, document, HTMLMediaElement */
+const assert = require('assert');
+
+// Moment Albums UI (RC-76, part 2): saving a moment from the viewer, the
+// Albums page's list and an album's own page (reorder, missing source, play
+// at the moment's start). The API is mocked; its rules are covered by
+// tests/momentAlbumRoutes.test.js.
+async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
+  const context = await browser.newContext();
+  try {
+    await signIn(context);
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      window.__seeks = [];
+      const proto = HTMLMediaElement.prototype;
+      let now = 12;
+      proto.play = () => Promise.resolve();
+      proto.pause = () => {};
+      Object.defineProperty(proto, 'readyState', { configurable: true, get: () => 1 });
+      Object.defineProperty(proto, 'duration', { configurable: true, get: () => 60 });
+      Object.defineProperty(proto, 'currentTime', {
+        configurable: true,
+        get: () => now,
+        set(value) {
+          now = value;
+          window.__seeks.push(value);
+        },
+      });
+    });
+
+    const writes = [];
+    let albums = [];
+    const detail = {
+      id: 'album-1',
+      name: 'Punchlines',
+      entryCount: 2,
+      cover: { mediaUrl: '/media-files/clip.mp4', start: 12 },
+      entries: [
+        {
+          id: 'e1',
+          mediaUrl: '/media-files/clip.mp4',
+          start: 12,
+          end: 17,
+          title: 'Setup',
+          type: 'video',
+          missing: false,
+        },
+        {
+          id: 'e2',
+          mediaUrl: '/media-files/gone.mp4',
+          start: 3,
+          end: 6,
+          title: null,
+          type: 'video',
+          missing: true,
+        },
+      ],
+    };
+    await page.route('**/api/media/moment-albums**', async (route) => {
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+      const method = request.method();
+      if (method !== 'GET') writes.push({ method, pathname, body: request.postDataJSON() });
+      if (method === 'GET' && pathname === '/api/media/moment-albums') {
+        return route.fulfill({ json: { albums } });
+      }
+      if (method === 'POST' && pathname === '/api/media/moment-albums') {
+        const album = {
+          id: 'album-1',
+          name: request.postDataJSON().name,
+          entryCount: 0,
+          cover: null,
+          entries: [],
+        };
+        albums = [album];
+        return route.fulfill({ status: 201, json: { album } });
+      }
+      if (method === 'POST' && pathname.endsWith('/entries')) {
+        return route.fulfill({
+          status: 201,
+          json: { entry: { id: 'e1', ...request.postDataJSON() } },
+        });
+      }
+      if (method === 'PUT' && pathname.endsWith('/order')) {
+        const ids = request.postDataJSON().entryIds;
+        detail.entries = ids.map((id) => detail.entries.find((entry) => entry.id === id));
+        return route.fulfill({ json: { album: detail } });
+      }
+      return route.fulfill({ json: { album: detail } });
+    });
+    await page.route('**/api/media/similar-shots**', (route) =>
+      route.fulfill({
+        json: {
+          state: 'complete',
+          offset: 0,
+          groupCount: 1,
+          groups: [
+            {
+              files: [
+                { url: '/media-files/clip.mp4', type: 'video', distance: 0 },
+                { url: '/media-files/other.mp4', type: 'video', distance: 1 },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+
+    // Save a moment from the viewer into a new album.
+    await page.goto(`${baseUrl}/maintenance`);
+    await page
+      .locator('summary')
+      .filter({ hasText: /^Similar shots$/ })
+      .click();
+    await page.locator('.similar-shot-group button').first().click();
+    const viewer = page.getByRole('dialog', { name: 'Media viewer' });
+    await viewer.waitFor();
+    await viewer.getByRole('button', { name: 'Save a moment' }).click();
+    const panel = viewer.getByRole('form', { name: 'Save a moment' });
+    await panel.waitFor();
+    assert.equal(await panel.getByLabel('Start (s)').inputValue(), '12');
+    assert.equal(await panel.getByLabel('End (s)').inputValue(), '17');
+    await panel.getByText('0:12 – 0:17').waitFor();
+    // Typing "n" and "p" in a field must not page through the viewer.
+    await panel.getByLabel('Title (optional)').fill('');
+    await panel.getByLabel('Title (optional)').pressSequentially('np punchline');
+    assert.equal(await viewer.locator('.lightbox-counter').textContent(), '1 / 2');
+    await panel.getByLabel('New album name').fill('Punchlines');
+    await panel.getByRole('button', { name: 'Save moment' }).click();
+    await panel.getByText('Saved 0:12 – 0:17 to “Punchlines”.').waitFor();
+    assert.deepEqual(writes.slice(0, 2), [
+      { method: 'POST', pathname: '/api/media/moment-albums', body: { name: 'Punchlines' } },
+      {
+        method: 'POST',
+        pathname: '/api/media/moment-albums/album-1/entries',
+        body: { mediaUrl: '/media-files/clip.mp4', start: 12, end: 17, title: 'np punchline' },
+      },
+    ]);
+    await page.keyboard.press('Escape');
+
+    // The Albums page lists it and links to the album.
+    albums = [
+      {
+        id: 'album-1',
+        name: 'Punchlines',
+        entryCount: 2,
+        cover: { mediaUrl: '/media-files/clip.mp4', start: 12 },
+      },
+    ];
+    await page.goto(`${baseUrl}/albums`);
+    const card = page.locator('#moment-albums-grid').getByRole('link', { name: /Punchlines/ });
+    await card.getByText('2 moments · starts at 0:12').waitFor();
+    await card.click();
+    await page.waitForURL(/\/albums\/moments\/album-1$/);
+    await page.getByRole('heading', { name: 'Punchlines' }).waitFor();
+    await page.getByText('Source no longer in the library').waitFor();
+
+    // Reorder sends the full new order.
+    await page.getByRole('button', { name: 'Move moment 1 down' }).click();
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll('.moment-entry')][0]?.classList.contains('is-missing'),
+    );
+    assert.deepEqual(writes.at(-1), {
+      method: 'PUT',
+      pathname: '/api/media/moment-albums/album-1/order',
+      body: { entryIds: ['e2', 'e1'] },
+    });
+
+    // Playing a moment opens the viewer at its start.
+    await page.evaluate(() => {
+      window.__seeks = [];
+    });
+    await page.getByRole('button', { name: /^Play moment 2, 0:12 to 0:17$/ }).click();
+    await viewer.waitFor();
+    await page.waitForFunction(() => window.__seeks.includes(12));
+  } finally {
+    await context.close();
+  }
+}
+module.exports = { runMomentAlbumScenarios };

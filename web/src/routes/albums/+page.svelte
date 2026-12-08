@@ -10,6 +10,7 @@
 		requestJson,
 		setStoredToken
 	} from '#lib/rollcall-api.js';
+	import MomentAlbumsSection from '#lib/MomentAlbumsSection.svelte';
 
 	/**
 	 * @typedef {object} AlbumFilters
@@ -553,6 +554,8 @@
 				</div>
 			</form>
 		{/if}
+
+		<MomentAlbumsSection />
 
 		<section class="album-section" aria-labelledby="smart-albums-heading">
 			<h2 id="smart-albums-heading">Smart albums</h2>
