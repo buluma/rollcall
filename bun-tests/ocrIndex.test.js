@@ -13,6 +13,7 @@ const {
   readFramesFromDisk,
   MIN_CONFIDENCE,
   OCR_ROUND_OPTIONS,
+  roundErrorMessage,
 } = require('../lib/ocrIndex');
 const { runBackfillRound } = require('../lib/clipIndex');
 const videoTest =
@@ -164,8 +165,23 @@ describe('ocrIndex', () => {
       failed: 2,
       stoppedEarly: true,
       lastError: 'vision_ocr_not_ready',
+      lastSidecarError: 'vision_ocr_not_ready',
     });
     expect(ocr.pendingFiles(files)).toHaveLength(3);
+  });
+
+  test('a sidecar failure is still reported when a local failure comes after it', async () => {
+    sidecar.ocrImage.mockResolvedValue({ ok: false, error: 'vision_ocr_not_ready', status: 503 });
+    readFrames.mockImplementation(async (absPath) => {
+      if (path.basename(absPath) === 'plain.jpg') throw new Error('EIO');
+      return [Buffer.from('sign.jpg')];
+    });
+
+    const result = await runBackfillRound(index(), files, { pauseMs: 0, ...OCR_ROUND_OPTIONS });
+
+    expect(result.lastError).toBe('read_failed:EIO');
+    expect(result.lastSidecarError).toBe('vision_ocr_not_ready');
+    expect(roundErrorMessage(result)).toBe('OCR service request failed');
   });
 
   test('prune drops text for files that are gone', async () => {
@@ -366,6 +382,15 @@ fi
     expect(logger.info).toHaveBeenCalledWith(
       'text search: read 3, failed 0, pruned 0 (3/3 files read, 2 with text)',
     );
+  });
+
+  test('roundErrorMessage names a sidecar failure over a local one', () => {
+    expect(roundErrorMessage({ failed: 0 })).toBeNull();
+    expect(roundErrorMessage({ lastError: 'file_missing' })).toBe('Could not read media');
+    expect(roundErrorMessage({ lastError: 'read_failed:EIO' })).toBe('Could not read media');
+    expect(
+      roundErrorMessage({ lastError: 'read_failed:EIO', lastSidecarError: 'sidecar_unreachable' }),
+    ).toBe('OCR service request failed');
   });
 
   test('backlog counts changed files even when they have cached OCR', async () => {

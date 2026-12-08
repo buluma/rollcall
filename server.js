@@ -24,7 +24,7 @@ const sqliteStore = require('./lib/sqliteStore');
 const path = require('path');
 const thumbnailer = require('./lib/thumbnailer');
 const { createClipIndex, runBackfillRound } = require('./lib/clipIndex');
-const { createOcrIndex, OCR_ROUND_OPTIONS } = require('./lib/ocrIndex');
+const { createOcrIndex, OCR_ROUND_OPTIONS, roundErrorMessage } = require('./lib/ocrIndex');
 
 const PORT = Number(process.env.PORT || 8012);
 const ROLLCALL_MEDIA_DIR = process.env.ROLLCALL_MEDIA_DIR || null;
@@ -146,12 +146,7 @@ function scheduleBackfill(index, roundOptions, status) {
       if (status) {
         const { remaining, setAside } = index.backlog(files);
         const clean = scanComplete && !round.failed && !round.stoppedEarly && !setAside;
-        let error = null;
-        if (round.lastError) {
-          error = /^(file_missing$|read_failed:)/.test(round.lastError)
-            ? 'Could not read media'
-            : 'OCR service request failed';
-        }
+        const error = roundErrorMessage(round);
         Object.assign(status, {
           state: clean ? (remaining ? 'pending' : 'up-to-date') : 'attention',
           remaining,
