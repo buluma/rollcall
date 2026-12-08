@@ -12,6 +12,14 @@ export function formatCount(n) {
   return `${(n / 1000000).toFixed(n < 10000000 ? 1 : 0)}M`;
 }
 
+// A time inside a clip as m:ss, e.g. where on-screen text was seen.
+/** @param {unknown} seconds */
+export function formatTimestamp(seconds) {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return null;
+  const whole = Math.floor(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
 /** @param {unknown} unixSeconds */
 export function formatDate(unixSeconds) {
   if (typeof unixSeconds !== 'number' || !Number.isFinite(unixSeconds)) return null;

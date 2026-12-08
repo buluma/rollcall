@@ -237,6 +237,7 @@ function faceRouteOptions() {
     clipSimilar: clipIndex ? clipIndex.similar : undefined,
     clipEmbedQuery: clipIndex ? clipIndex.embedQuery : undefined,
     ocrText: ocrIndex ? ocrIndex.textFor : undefined,
+    ocrMatch: ocrIndex ? ocrIndex.matchFor : undefined,
     getOcrStatus: () => ocrStatus,
   };
 }

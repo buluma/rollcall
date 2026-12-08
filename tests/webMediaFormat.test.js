@@ -25,6 +25,15 @@ describe('web media-format', () => {
     expect(format.formatCount(Number.NaN)).toBe(null);
   });
 
+  test('formatTimestamp writes seconds as m:ss for a jump-to-match link', () => {
+    expect(format.formatTimestamp(4)).toBe('0:04');
+    expect(format.formatTimestamp(65.7)).toBe('1:05');
+    expect(format.formatTimestamp(0)).toBe('0:00');
+    expect(format.formatTimestamp(null)).toBe(null);
+    expect(format.formatTimestamp(-1)).toBe(null);
+    expect(format.formatTimestamp(Number.NaN)).toBe(null);
+  });
+
   test('formatDate takes unix seconds and ignores anything else', () => {
     expect(format.formatDate(1735689600)).toBe(
       new Date(1735689600 * 1000).toLocaleDateString(undefined, {
