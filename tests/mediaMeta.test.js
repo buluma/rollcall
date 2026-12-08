@@ -168,6 +168,31 @@ describe('mediaMeta', () => {
       { relPath: 'never-refreshed.mp4', sourceUrl: 'https://tiktok.com/a' },
     ]);
   });
+
+  // The refresh cron was stuck on the same 20 dead posts for weeks: a failed
+  // refresh never moved them back in line. A failed attempt now counts too.
+  test('getRefreshCandidates() puts files tried and failed recently behind older ones', () => {
+    const mediaMeta = require('../lib/mediaMeta');
+    mediaMeta.setMediaMeta('dead.mp4', {
+      sourceUrl: 'https://tiktok.com/dead',
+      metaAttemptedAt: 500,
+    });
+    mediaMeta.setMediaMeta('ok-long-ago.mp4', {
+      sourceUrl: 'https://tiktok.com/old',
+      metaFetchedAt: 100,
+    });
+    mediaMeta.setMediaMeta('dead-then-ok.mp4', {
+      sourceUrl: 'https://tiktok.com/x',
+      metaAttemptedAt: 50,
+      metaFetchedAt: 300,
+    });
+
+    expect(mediaMeta.getRefreshCandidates(10).map((c) => c.relPath)).toEqual([
+      'ok-long-ago.mp4',
+      'dead-then-ok.mp4',
+      'dead.mp4',
+    ]);
+  });
 });
 
 // Split out from the main describe: this one mocks fs itself, so it can't
