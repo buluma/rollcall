@@ -40,6 +40,7 @@ const { runMutationRaceScenarios } = require('./e2e-mutation-races');
 const { runSimilarScenarios } = require('./e2e-similar');
 const { runTextMatchScenarios } = require('./e2e-text-match');
 const { runMomentAlbumScenarios } = require('./e2e-moment-albums');
+const { runSoundScenarios } = require('./e2e-sound');
 const { parseScenarioArgs, selectScenarios } = require('./e2e-scenario-select');
 
 const ROOT_DIR = path.join(__dirname, '..');
@@ -388,6 +389,7 @@ const SCENARIOS = [
   area('similar', runSimilarScenarios),
   area('text-match', runTextMatchScenarios),
   area('moment-albums', runMomentAlbumScenarios),
+  area('sound', runSoundScenarios),
   area('palette', runPaletteScenarios),
   area('migration-gaps', runMigrationGapScenarios),
   area('vault-exit', runVaultExitScenarios),

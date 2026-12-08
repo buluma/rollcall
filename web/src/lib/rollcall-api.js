@@ -27,6 +27,7 @@
  * @property {number} [uploadedAt]
  * @property {string} [indexStatus]
  * @property {number} [score]
+ * @property {{id: string, title: string | null, author: string | null, original: boolean | null}} [music] The TikTok sound the post uses (Sound Trails).
  * @property {{t: number | null, snippet: string}} [textMatch] Where a plain search's text was seen on screen; t is a video time in seconds.
  */
 

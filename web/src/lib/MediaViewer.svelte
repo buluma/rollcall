@@ -361,6 +361,7 @@
 			<!-- Client-side navigation keeps the page, so close before revealing. -->
 			<a class="lightbox-action-btn lightbox-reveal" href={`/library?reveal=${encodeURIComponent(file.url)}`} aria-label="Reveal in Library" title="Reveal in Library" onclick={closeViewer}>⌖</a>
 			<a class="lightbox-action-btn lightbox-more-like-this" href={`/similar?url=${encodeURIComponent(file.url)}`} aria-label="More like this" title="More like this" onclick={closeViewer}>≈</a>
+			{#if file.music?.id}<a class="lightbox-action-btn lightbox-same-sound" href={`/sound?url=${encodeURIComponent(file.url)}`} aria-label="Same sound" title={`Same sound: ${file.music.title || 'unknown title'}`} onclick={closeViewer}>♫</a>{/if}
 			{#if isVideo}<button type="button" class="lightbox-action-btn lightbox-moment-toggle" aria-pressed={momentOpen} aria-label={momentOpen ? 'Close moment panel' : 'Save a moment'} title="Save a moment" onclick={toggleMoment}>✂</button>{/if}
 			{#if reverseSearch && file.type === 'image'}<button type="button" class="lightbox-action-btn lightbox-reverse-search" aria-label="Find similar images" title="Find similar images" onclick={searchSimilar}>⌕</button>{/if}
 			{#if deleteOptions}<button type="button" class="lightbox-action-btn lightbox-delete is-danger" aria-label="Delete media" title="Delete media" disabled={deleteInFlight} onclick={deleteCurrent}>⌫</button>{/if}

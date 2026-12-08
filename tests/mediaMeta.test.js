@@ -44,6 +44,15 @@ describe('mediaMeta', () => {
     expect(reloaded.getMediaMeta('clip.mp4')).toEqual(meta);
   });
 
+  test('applyMediaMeta() exposes the sound as a copy (RC-75)', () => {
+    const mediaMeta = require('../lib/mediaMeta');
+    const stored = { music: { id: '9', title: 'Song', author: 'Band', original: false } };
+    const out = mediaMeta.applyMediaMeta({ url: '/media-files/a.mp4' }, stored);
+    expect(out.music).toEqual(stored.music);
+    out.music.title = 'changed';
+    expect(stored.music.title).toBe('Song');
+  });
+
   test('getMediaMeta() returns null for an unknown file', () => {
     const mediaMeta = require('../lib/mediaMeta');
     expect(mediaMeta.getMediaMeta('never-downloaded.mp4')).toBeNull();
