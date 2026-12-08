@@ -3054,6 +3054,37 @@ button.tag-chip:hover {
   font-size: 11px;
 }
 
+/* Moment albums (RC-76): album cards are links, and the viewer's "Save a
+   moment" panel reuses the info panel's slot (.lightbox-meta). */
+a.moment-album-card {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+.moment-capture {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.moment-capture label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #b8b8be;
+  font-size: 11px;
+}
+.moment-capture-range {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 8px;
+}
+.moment-capture-summary,
+.moment-capture-status {
+  margin: 0;
+  font-size: 11px;
+}
+
 /* ── Overview tab — rolling media player (web/src/routes/overview) ── */
 .overview-intro {
   color: var(--muted);

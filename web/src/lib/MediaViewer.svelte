@@ -3,6 +3,7 @@
 	import { closeViewer, viewer } from '#lib/media-viewer.svelte.js';
 	import { requestJson } from '#lib/rollcall-api.js';
 	import MediaMeta from '#lib/MediaMeta.svelte';
+	import MomentCapture from '#lib/MomentCapture.svelte';
 	import { videoRange } from '#lib/video-range.js';
 
 	// Full-screen media viewer ported from public/lightbox.js. It keeps that
@@ -51,6 +52,10 @@
 	let zoom = $state(1);
 	let speed = $state(1);
 	let zoomMessage = $state('');
+	// The "Save a moment" panel (RC-76) belongs to one video, so it closes on
+	// every item change. It shares the info panel's slot: opening one closes
+	// the other.
+	let momentOpen = $state(false);
 	// Per-open state.
 	let metaOpen = $state(false);
 	let deleteInFlight = $state(false);
@@ -66,6 +71,7 @@
 		zoom = 1;
 		speed = 1;
 		zoomMessage = '';
+		momentOpen = false;
 	});
 	$effect(() => {
 		void viewer.session;
@@ -135,6 +141,16 @@
 		zoom = Math.max(0.5, Math.min(3, next));
 		actualSize = false;
 		zoomMessage = `Zoom ${Math.round(zoom * 100)} percent`;
+	}
+
+	function toggleMeta() {
+		metaOpen = !metaOpen;
+		if (metaOpen) momentOpen = false;
+	}
+
+	function toggleMoment() {
+		momentOpen = !momentOpen;
+		if (momentOpen) metaOpen = false;
 	}
 
 	function cycleSpeed() {
@@ -246,6 +262,9 @@
 			closeViewer();
 			return;
 		}
+		// Typing in the moment panel's fields must not page, play or favorite.
+		const typing = /** @type {Element | null} */ (event.target)?.closest?.('input, textarea, select');
+		if (typing && event.key !== 'Tab') return;
 		if (event.key === 'ArrowLeft' || event.key === 'p') {
 			navigate(-1);
 			return;
@@ -276,7 +295,7 @@
 			return;
 		}
 		if (event.key === 'f' && favoriteOptions) void toggleFavorite();
-		else if (event.key === 'i') metaOpen = !metaOpen;
+		else if (event.key === 'i') toggleMeta();
 		else if (event.key === 'd' && deleteOptions) void deleteCurrent();
 	}
 
@@ -307,7 +326,7 @@
 	aria-label="Media viewer"
 	tabindex="-1"
 	hidden={!file}
-	class:has-meta={metaOpen}
+	class:has-meta={metaOpen || momentOpen}
 	bind:this={root}
 	onclick={(event) => { if (event.target === root || event.target === stage) closeViewer(); }}
 >
@@ -331,7 +350,7 @@
 			<button type="button" class="lightbox-action-btn lightbox-fav" aria-pressed={favorite} aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'} onclick={toggleFavorite}>{favorite ? '★' : '☆'}</button>
 		{/if}
 		{#if file}
-			<button type="button" class="lightbox-action-btn lightbox-info" aria-pressed={metaOpen} aria-label={metaOpen ? 'Hide details' : 'Show details'} onclick={() => (metaOpen = !metaOpen)}>ⓘ</button>
+			<button type="button" class="lightbox-action-btn lightbox-info" aria-pressed={metaOpen} aria-label={metaOpen ? 'Hide details' : 'Show details'} onclick={toggleMeta}>ⓘ</button>
 		{/if}
 		{#if file}
 			<a class="lightbox-action-btn lightbox-download" href={file.url} download={filename} aria-label="Download" title="Download">⬇</a>
@@ -339,6 +358,7 @@
 			<!-- Client-side navigation keeps the page, so close before revealing. -->
 			<a class="lightbox-action-btn lightbox-reveal" href={`/library?reveal=${encodeURIComponent(file.url)}`} aria-label="Reveal in Library" title="Reveal in Library" onclick={closeViewer}>⌖</a>
 			<a class="lightbox-action-btn lightbox-more-like-this" href={`/similar?url=${encodeURIComponent(file.url)}`} aria-label="More like this" title="More like this" onclick={closeViewer}>≈</a>
+			{#if isVideo}<button type="button" class="lightbox-action-btn lightbox-moment-toggle" aria-pressed={momentOpen} aria-label={momentOpen ? 'Close moment panel' : 'Save a moment'} title="Save a moment" onclick={toggleMoment}>✂</button>{/if}
 			{#if reverseSearch && file.type === 'image'}<button type="button" class="lightbox-action-btn lightbox-reverse-search" aria-label="Find similar images" title="Find similar images" onclick={searchSimilar}>⌕</button>{/if}
 			{#if deleteOptions}<button type="button" class="lightbox-action-btn lightbox-delete is-danger" aria-label="Delete media" title="Delete media" disabled={deleteInFlight} onclick={deleteCurrent}>⌫</button>{/if}
 			{#if isImage}
@@ -352,6 +372,9 @@
 		<button type="button" class="lightbox-action-btn lightbox-close" aria-label="Close" bind:this={closeButton} onclick={closeViewer}>×</button>
 	</div>
 	<div class="sr-only" aria-live="polite">{zoomMessage || announcement}</div>
+	{#if file && isVideo && momentOpen}
+		{#key itemKey}<div class="lightbox-meta lightbox-moment"><MomentCapture {file} getVideo={() => stage?.querySelector('video')} /></div>{/key}
+	{/if}
 	<div class="lightbox-meta" hidden={!metaOpen}>
 		{#if file && metaOpen}
 			<MediaMeta file={metaFile} />
