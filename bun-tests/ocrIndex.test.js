@@ -347,8 +347,10 @@ fi
     }
     expect((await ocr.backfill(one, { pauseMs: 0 })).failed).toBe(0);
     expect(readFrames).toHaveBeenCalledTimes(3);
+    expect(ocr.backlog(one)).toEqual({ remaining: 0, setAside: 1 });
 
     fs.writeFileSync(path.join(dir, 'sign.jpg'), 'a re-downloaded, longer body');
+    expect(ocr.backlog(one)).toEqual({ remaining: 1, setAside: 0 });
     expect((await ocr.backfill(one, { pauseMs: 0 })).failed).toBe(1);
   });
 
@@ -364,5 +366,13 @@ fi
     expect(logger.info).toHaveBeenCalledWith(
       'text search: read 3, failed 0, pruned 0 (3/3 files read, 2 with text)',
     );
+  });
+
+  test('backlog counts changed files even when they have cached OCR', async () => {
+    const ocr = index();
+    await ocr.backfill(files, { pauseMs: 0 });
+    expect(ocr.backlog(files)).toEqual({ remaining: 0, setAside: 0 });
+    fs.writeFileSync(path.join(dir, 'sign.jpg'), 'changed media');
+    expect(ocr.backlog(files)).toEqual({ remaining: 1, setAside: 0 });
   });
 });
