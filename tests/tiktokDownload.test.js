@@ -387,6 +387,7 @@ describe('tiktokDownload.refreshMeta', () => {
     expect(tiktokClient.resolveVideo).toHaveBeenCalledWith(
       'https://tiktok.com/@alice/video/1',
       undefined,
+      { metadataOnly: true },
     );
     expect(mediaMeta.setMediaMeta).toHaveBeenCalledWith('clip.mp4', {
       author: 'Alice',
