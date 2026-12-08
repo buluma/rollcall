@@ -55,6 +55,15 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
           type: 'video',
           missing: true,
         },
+        {
+          id: 'e3',
+          mediaUrl: '/media-files/other.mp4',
+          start: 30,
+          end: 33,
+          title: 'Payoff',
+          type: 'video',
+          missing: false,
+        },
       ],
     };
     await page.route('**/api/media/moment-albums**', async (route) => {
@@ -151,6 +160,11 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     await page.goto(`${baseUrl}/albums`);
     const card = page.locator('#moment-albums-grid').getByRole('link', { name: /Punchlines/ });
     await card.getByText('2 moments · starts at 0:12').waitFor();
+    // Covers and moment thumbnails show the frame at the moment's start.
+    assert.match(
+      await card.locator('img').getAttribute('src'),
+      /\/api\/media\/thumb\/clip\.mp4\?full=1&frame=12$/,
+    );
     await card.click();
     await page.waitForURL(/\/albums\/moments\/album-1$/);
     await page.getByRole('heading', { name: 'Punchlines' }).waitFor();
@@ -164,16 +178,35 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     assert.deepEqual(writes.at(-1), {
       method: 'PUT',
       pathname: '/api/media/moment-albums/album-1/order',
-      body: { entryIds: ['e2', 'e1'] },
+      body: { entryIds: ['e2', 'e1', 'e3'] },
     });
 
-    // Playing a moment opens the viewer at its start.
+    // One moment on its own opens at its start and stops at its end.
+    const reachEnd = (seconds) =>
+      viewer.locator('video').evaluate((video, at) => {
+        video.currentTime = at;
+        video.dispatchEvent(new Event('timeupdate'));
+      }, seconds);
     await page.evaluate(() => {
       window.__seeks = [];
     });
     await page.getByRole('button', { name: /^Play moment 2, 0:12 to 0:17$/ }).click();
     await viewer.waitFor();
     await page.waitForFunction(() => window.__seeks.includes(12));
+    await reachEnd(17.1);
+    assert.equal(await viewer.locator('.lightbox-counter').textContent(), '1 / 2');
+    await page.keyboard.press('Escape');
+
+    // "Play album" goes on to the next playable moment, at its start.
+    await page.evaluate(() => {
+      window.__seeks = [];
+    });
+    await page.getByRole('button', { name: 'Play album' }).click();
+    await viewer.waitFor();
+    await page.waitForFunction(() => window.__seeks.includes(12));
+    await reachEnd(17.1);
+    await viewer.locator('.lightbox-counter').getByText('2 / 2').waitFor();
+    await page.waitForFunction(() => window.__seeks.includes(30));
   } finally {
     await context.close();
   }

@@ -4,7 +4,9 @@
 //
 // Seeking waits for metadata, since setting currentTime before the duration
 // is known is ignored by some browsers. The end time pauses playback once and
-// then lets go, so the viewer's own controls can play past it.
+// then lets go, so the viewer's own controls can play past it; `onEnd` runs
+// right after that pause (a moment album playing through moves on to its
+// next moment).
 
 const HAVE_METADATA = 1;
 
@@ -16,8 +18,9 @@ function seconds(value) {
 /**
  * @param {HTMLVideoElement} video
  * @param {{startTime?: unknown, endTime?: unknown}} [range]
+ * @param {() => void} [onEnd]
  */
-export function videoRange(video, range = {}) {
+export function videoRange(video, range = {}, onEnd) {
   const start = seconds(range.startTime);
   const rawEnd = seconds(range.endTime);
   const end = rawEnd != null && rawEnd > (start ?? 0) ? rawEnd : null;
@@ -30,6 +33,7 @@ export function videoRange(video, range = {}) {
     if (end == null || video.currentTime < end) return;
     video.removeEventListener('timeupdate', stop);
     video.pause();
+    onEnd?.();
   };
   if (start != null) {
     if (video.readyState >= HAVE_METADATA) seek();

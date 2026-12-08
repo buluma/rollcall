@@ -1,6 +1,6 @@
 <script>
 	import { onMount } from 'svelte';
-	import { createMomentAlbum, formatClock, listMomentAlbums } from '#lib/moment-albums.js';
+	import { createMomentAlbum, formatClock, listMomentAlbums, momentThumbUrl } from '#lib/moment-albums.js';
 
 	// The Albums page's "Moment albums" section (RC-76): albums of saved video
 	// ranges, made from the media viewer's "Save a moment" panel or here.
@@ -15,9 +15,6 @@
 	let creating = $state(false);
 	let formError = $state('');
 	let revision = 0;
-
-	/** @param {string} url */
-	const thumbUrl = (url) => url.replace(/^\/media-files\//, '/api/media/thumb/');
 
 	async function load() {
 		const current = ++revision;
@@ -99,7 +96,7 @@
 		<div class="albums-grid" id="moment-albums-grid">
 			{#each albums as album (album.id)}
 				<a class="album-card moment-album-card" href={`/albums/moments/${encodeURIComponent(album.id)}`}>
-					{#if album.cover}<img class="album-cover" src={thumbUrl(album.cover.mediaUrl)} alt="" loading="lazy" />{/if}
+					{#if album.cover}<img class="album-cover" src={momentThumbUrl(album.cover.mediaUrl, album.cover.start)} alt="" loading="lazy" />{/if}
 					<h3 title={album.name}>{album.name}</h3>
 					<p class="smart-album-count">{album.entryCount} moment{album.entryCount === 1 ? '' : 's'}{album.cover ? ` · starts at ${formatClock(album.cover.start)}` : ''}</p>
 				</a>

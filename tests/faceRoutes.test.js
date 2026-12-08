@@ -773,6 +773,44 @@ describe('GET /api/media/tags', () => {
     expect(stats.channels[2].mean).toBeGreaterThan(stats.channels[0].mean);
   });
 
+  test("serves a frame at a saved moment's start, but no other unindexed time (RC-76)", async () => {
+    const { execFileSync, spawnSync } = require('child_process');
+    if (
+      spawnSync('ffmpeg', ['-version']).status !== 0 ||
+      spawnSync('ffprobe', ['-version']).status !== 0
+    )
+      return;
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=green:s=320x240:r=10:d=3',
+      '-c:v',
+      'mpeg4',
+      path.join(tmpDir, 'moment.mp4'),
+    ]);
+    const url = '/media-files/moment.mp4';
+    const entriesForMedia = jest.fn((media) => (media === url ? [{ start: 1.5 }] : []));
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      mediaThumbsDir: path.join(tmpDir, '.thumbs'),
+      mediaExts: new Map([['.mp4', 'video']]),
+      scanMediaDir: (dir, base, out) => out.push({ url, type: 'video' }),
+      getAlbumFaces: () => ({}),
+      momentAlbums: { entriesForMedia, listAlbums: () => [] },
+    });
+
+    const moment = await request(app).get('/api/media/thumb/moment.mp4?full=1&frame=1.5');
+    expect(moment.status).toBe(302);
+    expect(moment.headers.location).toContain('/media-thumbs/');
+    const other = await request(app).get('/api/media/thumb/moment.mp4?full=1&frame=2');
+    expect(other.status).toBe(400);
+    expect(other.body.error).toBe('frame is not indexed');
+  });
+
   test('persists a valid custom cover and rejects media outside the album', async () => {
     const tag = '#coverregression';
     const app = buildApp(jest.fn(), {
@@ -2190,6 +2228,7 @@ describe('Vault-locked grid thumbnails', () => {
         {
           mediaThumbsDir: thumbsDir,
           getAlbumFaces,
+          momentAlbums: sqliteStore.momentAlbums,
           vaultConfigured: true,
           vaultSessionSecret: 'test-secret',
         },
@@ -2207,6 +2246,16 @@ describe('Vault-locked grid thumbnails', () => {
       sqliteStore.set('locked-thumbs-test', { bumped: true });
       expect((await thumb(frameThumb(2))).status).toBe(403);
       expect(getAlbumFaces).toHaveBeenCalledTimes(2);
+
+      // A moment saved from the vaulted video is hidden the same way (RC-76).
+      const album = sqliteStore.momentAlbums.createAlbum('Moments');
+      sqliteStore.momentAlbums.addEntry(album.id, {
+        mediaUrl: '/media-files/secret.mp4',
+        start: 3.5,
+        end: 5,
+      });
+      fs.writeFileSync(path.join(thumbsDir, frameThumb(3.5)), 'thumbnail bytes');
+      expect((await thumb(frameThumb(3.5))).status).toBe(403);
     } finally {
       list.mockRestore();
       process.env = origEnv;

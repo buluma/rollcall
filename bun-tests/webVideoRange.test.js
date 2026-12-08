@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, mock, test } from 'bun:test';
 import { videoRange } from '../web/src/lib/video-range.js';
 
 // Opening a video at a start time and stopping at an end time
@@ -63,6 +63,16 @@ describe('videoRange', () => {
     video.currentTime = 5;
     video.listeners.timeupdate();
     expect(video.paused).toBe(true);
+    expect(video.listeners.timeupdate).toBeUndefined();
+  });
+
+  test('reaching the end time calls onEnd once, after pausing (album play-through)', () => {
+    const video = fakeVideo({ readyState: 1, duration: 30 });
+    const onEnd = mock(() => expect(video.paused).toBe(true));
+    videoRange(video, { startTime: 2, endTime: 5 }, onEnd);
+    video.currentTime = 5.1;
+    video.listeners.timeupdate();
+    expect(onEnd).toHaveBeenCalledTimes(1);
     expect(video.listeners.timeupdate).toBeUndefined();
   });
 

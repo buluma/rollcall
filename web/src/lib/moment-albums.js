@@ -58,6 +58,16 @@ export function formatClock(seconds) {
   return `${minutes}:${String(whole).padStart(2, '0')}${fraction ? `.${fraction}` : ''}`;
 }
 
+/**
+ * A cover-size thumbnail of the frame at a moment's start. The server renders
+ * frames only at times something points at, such as a saved moment's start.
+ * @param {string} mediaUrl
+ * @param {number} start
+ */
+export function momentThumbUrl(mediaUrl, start) {
+  return `${mediaUrl.replace(/^\/media-files\//, '/api/media/thumb/')}?full=1&frame=${start}`;
+}
+
 const BASE = '/api/media/moment-albums';
 const album = (/** @type {string} */ id) => `${BASE}/${encodeURIComponent(id)}`;
 const entry = (/** @type {string} */ albumId, /** @type {string} */ entryId) =>
