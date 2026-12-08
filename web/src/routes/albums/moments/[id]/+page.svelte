@@ -8,6 +8,7 @@
 		deleteMomentAlbum,
 		formatClock,
 		getMomentAlbum,
+		momentThumbUrl,
 		removeMoment,
 		renameMomentAlbum,
 		reorderMoments,
@@ -36,8 +37,6 @@
 	const entries = $derived(album?.entries || []);
 	const playable = $derived(entries.filter((entry) => !entry.missing));
 
-	/** @param {string} url */
-	const thumbUrl = (url) => url.replace(/^\/media-files\//, '/api/media/thumb/');
 	/** @param {MomentEntry} entry */
 	const draftFor = (entry) => ({ title: entry.title || '', start: entry.start, end: entry.end });
 	/** @param {MomentEntry} entry */
@@ -93,13 +92,16 @@
 		await load(albumId);
 	}
 
-	/** @param {MomentEntry} entry */
-	function play(entry) {
+	// One moment on its own pauses at its end; "Play album" goes on to the
+	// next moment each time one ends.
+	/** @param {MomentEntry} entry @param {boolean} [playThrough] */
+	function play(entry, playThrough = false) {
 		const index = playable.indexOf(entry);
 		if (index === -1) return;
 		openViewer(
 			playable.map((item) => ({ url: item.mediaUrl, type: 'video', startTime: item.start, endTime: item.end })),
-			index
+			index,
+			{ playThrough }
 		);
 	}
 
@@ -171,10 +173,10 @@
 				{:else}
 					<h1>{album.name}</h1>
 				{/if}
-				<p>{entries.length} moment{entries.length === 1 ? '' : 's'}. Each plays from its start and pauses at its end.</p>
+				<p>{entries.length} moment{entries.length === 1 ? '' : 's'}. "Play album" plays them in order; a single moment pauses at its end.</p>
 			</div>
 			<div class="maintenance-header-actions">
-				{#if playable.length}<button type="button" class="primary-action" onclick={() => play(playable[0])}>Play first moment</button>{/if}
+				{#if playable.length}<button type="button" class="primary-action" onclick={() => play(playable[0], true)}>Play album</button>{/if}
 				{#if !renaming}<button type="button" onclick={() => { newName = album?.name || ''; renaming = true; }}>Rename</button>{/if}
 				<button type="button" class="danger" disabled={busy} onclick={removeAlbum}>Delete album</button>
 			</div>
@@ -190,7 +192,7 @@
 							<div class="moment-entry-thumb moment-entry-missing">Source no longer in the library</div>
 						{:else}
 							<button type="button" class="moment-entry-thumb" aria-label={`Play moment ${index + 1}, ${formatClock(entry.start)} to ${formatClock(entry.end)}`} onclick={() => play(entry)}>
-								<img src={thumbUrl(entry.mediaUrl)} alt="" loading="lazy" />
+								<img src={momentThumbUrl(entry.mediaUrl, entry.start)} alt="" loading="lazy" />
 								<span>▶ {formatClock(entry.start)} – {formatClock(entry.end)}</span>
 							</button>
 						{/if}

@@ -8,6 +8,7 @@ import {
   getMomentAlbum,
   initialRange,
   listMomentAlbums,
+  momentThumbUrl,
   removeMoment,
   renameMomentAlbum,
   reorderMoments,
@@ -24,6 +25,12 @@ describe('moment-albums', () => {
     // At the very end there is no room after the playhead, so take the last five seconds.
     expect(initialRange(60, 60)).toEqual({ start: 55, end: 60 });
     expect(initialRange(Number.NaN, 2)).toEqual({ start: 0, end: 2 });
+  });
+
+  test("momentThumbUrl asks for the frame at the moment's start", () => {
+    expect(momentThumbUrl('/media-files/a%20b.mp4', 12.5)).toBe(
+      '/api/media/thumb/a%20b.mp4?full=1&frame=12.5',
+    );
   });
 
   test('formatClock shows m:ss, with tenths only when there are any', () => {

@@ -219,7 +219,10 @@
 	/** @param {HTMLVideoElement} video @param {import('#lib/media-viewer.svelte.js').ViewerFile} item */
 	function playback(video, item) {
 		let live = true;
-		const range = videoRange(video, item);
+		// A moment album playing in order moves on when a moment's range ends.
+		const range = videoRange(video, item, () => {
+			if (live && viewer.options.playThrough) navigate(1);
+		});
 		video.play()?.catch?.(() => {
 			if (!live) return;
 			video.muted = true;
