@@ -7,7 +7,7 @@
   "scripts": {
     "start": "bun server.js",
     "test": "bun test --isolate ./bun-tests/*.test.js ./tests/*.test.js && bun run test:bun:smoke",
-    "test:bun:smoke": "bun test --isolate ./bun-tests ./tests/reverseImageRoutes.test.js ./tests/reverseImageLibrary.test.js ./tests/reverseImageStore.test.js ./tests/reverseImageIndex.test.js ./tests/reverseImageSearch.test.js ./tests/resplit-persons.test.js ./tests/bunServer.test.js ./tests/bunExpressContract.test.js ./tests/sqliteBunCompatibility.test.js --coverage",
+    "test:bun:smoke": "bun test --isolate ./bun-tests ./tests/reverseImageRoutes.test.js ./tests/momentAlbumRoutes.test.js ./tests/reverseImageLibrary.test.js ./tests/reverseImageStore.test.js ./tests/reverseImageIndex.test.js ./tests/reverseImageSearch.test.js ./tests/resplit-persons.test.js ./tests/bunServer.test.js ./tests/bunExpressContract.test.js ./tests/sqliteBunCompatibility.test.js --coverage",
     "test:watch": "bun test --watch --isolate ./bun-tests/*.test.js ./tests/*.test.js",
     "e2e:smoke": "bun scripts/e2e-smoke.js",
     "lint": "bun scripts/lint.js",
