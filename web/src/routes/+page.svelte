@@ -1,9 +1,11 @@
 <script>
-	import { beforeNavigate, goto } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
+	import { navigating } from '$app/state';
 	import { getContext, onMount, tick } from 'svelte';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, PEOPLE_PILLS, resetPill } from '#lib/filter-pills.js';
+	import { filterParamsPresent, filtersFromParams, filtersToParams, PEOPLE_URL_FILTERS, urlWithFilters } from '#lib/url-filters.js';
 	import {
 		ApiError,
 		clearStoredToken,
@@ -133,7 +135,63 @@
 	}
 
 	// Saved before navigating, while the grid and its scroll position are intact.
-	beforeNavigate(saveBrowseState);
+	// A pending URL write must not land after another page's navigation starts.
+	beforeNavigate(({ to }) => {
+		saveBrowseState();
+		if (!to || to.url.pathname !== window.location.pathname) clearTimeout(urlSyncTimer);
+	});
+
+	// The filters are mirrored into the URL (RC-84) so a filtered People view
+	// can be bookmarked, shared and restored with back/forward.
+	/** @param {Record<string, unknown>} value */
+	const urlFilterKey = (value) => filtersToParams(value, PEOPLE_URL_FILTERS).toString();
+	let urlSyncReady = $state(false);
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let urlSyncTimer;
+
+	// A URL with filter params is the whole filtered view: filters it doesn't
+	// name go back to their defaults.
+	/** @param {URL} url */
+	function applyUrlFilters(url) {
+		clearTimeout(searchTimer);
+		filters = /** @type {PeopleFilters} */ (filtersFromParams(url.searchParams, PEOPLE_URL_FILTERS));
+	}
+
+	// Replaces the history entry; typing waits for the search debounce so a
+	// search isn't one navigation per keystroke.
+	function scheduleUrlSync() {
+		clearTimeout(urlSyncTimer);
+		const shown = filtersFromParams(new URLSearchParams(window.location.search), PEOPLE_URL_FILTERS);
+		urlSyncTimer = setTimeout(syncUrl, filters.search === shown.search ? 0 : 300);
+	}
+
+	function syncUrl() {
+		// Already heading to another page: replacing the entry would cancel that.
+		if (navigating.to && navigating.to.url.pathname !== window.location.pathname) return;
+		const next = urlWithFilters(new URL(window.location.href), filters, PEOPLE_URL_FILTERS);
+		if (next === `${window.location.pathname}${window.location.search}${window.location.hash}`) return;
+		void goto(next, { replace: true, reset: false });
+	}
+
+	$effect(() => {
+		if (!urlSyncReady) return;
+		// Read here so the effect reruns when a filter changes.
+		urlFilterKey(filters);
+		scheduleUrlSync();
+	});
+
+	// Links and back/forward to People keep this page mounted.
+	afterNavigate(({ from, to, type }) => {
+		if (!from || !to || from.url.pathname !== to.url.pathname) return;
+		const params = to.url.searchParams;
+		// Our own URL sync, or a link to what is already showing.
+		if (urlFilterKey(filtersFromParams(params, PEOPLE_URL_FILTERS)) === urlFilterKey(filters)) return;
+		// A plain / link (the sidebar) keeps the current filters; back/forward
+		// restores the whole view the entry showed.
+		if (type !== 'popstate' && !filterParamsPresent(params, PEOPLE_URL_FILTERS)) return;
+		applyUrlFilters(to.url);
+		void loadPeople(true);
+	});
 
 	// The Load more button doubles as the sentinel for incremental paging.
 	// Paused while a returning visit reloads its earlier pages.
@@ -249,8 +307,16 @@
 	onMount(() => {
 		mounted = true;
 		const saved = restoreBrowseState();
-		const focusSearch = new URLSearchParams(window.location.search).get('focus') === 'search';
-		void initialize(saved.activeTab === 'people' ? saved : null).then(async () => {
+		const sessionFilters = urlFilterKey(filters);
+		const url = new URL(window.location.href);
+		// URL filters (RC-84) win over the session's; with none, the session's
+		// filters stay and are written into the URL.
+		if (filterParamsPresent(url.searchParams, PEOPLE_URL_FILTERS)) applyUrlFilters(url);
+		urlSyncReady = true;
+		const focusSearch = url.searchParams.get('focus') === 'search';
+		// Earlier pages and the scroll position only belong to the view that was left.
+		const returning = saved.activeTab === 'people' && urlFilterKey(filters) === sessionFilters;
+		void initialize(returning ? saved : null).then(async () => {
 			// "/" from a person page lands here to search People.
 			if (!focusSearch) return;
 			await tick();
@@ -259,6 +325,7 @@
 		return () => {
 			mounted = false;
 			clearTimeout(searchTimer);
+			clearTimeout(urlSyncTimer);
 			clearTimeout(toastTimer);
 		};
 	});

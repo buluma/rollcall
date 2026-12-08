@@ -1,10 +1,12 @@
 <script>
-	import { goto } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
+	import { navigating } from '$app/state';
 	import { onMount, tick } from 'svelte';
 	import MediaCard from '#lib/MediaCard.svelte';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, FAVORITES_PILLS, resetPill } from '#lib/filter-pills.js';
 	import { sourceLabel } from '#lib/library-summary.js';
+	import { filterParamsPresent, filtersFromParams, filtersToParams, FAVORITES_URL_FILTERS, urlWithFilters } from '#lib/url-filters.js';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import {
 		ApiError,
@@ -148,6 +150,56 @@
 			// Browsing still works if session storage is unavailable.
 		}
 	}
+
+	// The filters are mirrored into the URL (RC-84) so a filtered Favorites
+	// view can be bookmarked, shared and restored with back/forward.
+	/** @param {Record<string, unknown>} value */
+	const urlFilterKey = (value) => filtersToParams(value, FAVORITES_URL_FILTERS).toString();
+	// Not until the first load, which drops a person or source with no favorites.
+	let urlSyncReady = $state(false);
+
+	// A URL with filter params is the whole filtered view: filters it doesn't
+	// name go back to their defaults.
+	/** @param {URL} url */
+	function applyUrlFilters(url) {
+		filters = /** @type {FavoriteFilters} */ (filtersFromParams(url.searchParams, FAVORITES_URL_FILTERS));
+		saveBrowseState();
+	}
+
+	// Replaces the history entry with the current filters.
+	function syncUrl() {
+		// Already heading to another page: replacing the entry would cancel that.
+		if (navigating.to && navigating.to.url.pathname !== window.location.pathname) return;
+		const next = urlWithFilters(new URL(window.location.href), filters, FAVORITES_URL_FILTERS);
+		if (next === `${window.location.pathname}${window.location.search}${window.location.hash}`) return;
+		void goto(next, { replace: true, reset: false });
+	}
+
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let urlSyncTimer;
+	$effect(() => {
+		if (!urlSyncReady) return;
+		// Read here so the effect reruns when a filter changes.
+		urlFilterKey(filters);
+		clearTimeout(urlSyncTimer);
+		urlSyncTimer = setTimeout(syncUrl, 0);
+	});
+
+	beforeNavigate(({ to }) => {
+		if (!to || to.url.pathname !== window.location.pathname) clearTimeout(urlSyncTimer);
+	});
+
+	// Links and back/forward to Favorites keep this page mounted.
+	afterNavigate(({ from, to, type }) => {
+		if (!from || !to || from.url.pathname !== to.url.pathname) return;
+		const params = to.url.searchParams;
+		// Our own URL sync, or a link to what is already showing.
+		if (urlFilterKey(filtersFromParams(params, FAVORITES_URL_FILTERS)) === urlFilterKey(filters)) return;
+		// A plain /favorites link (the sidebar) keeps the current filters;
+		// back/forward restores the whole view the entry showed.
+		if (type !== 'popstate' && !filterParamsPresent(params, FAVORITES_URL_FILTERS)) return;
+		applyUrlFilters(to.url);
+	});
 
 	/** @param {keyof FavoriteFilters} key @param {string} value */
 	function changeFilter(key, value) {
@@ -340,6 +392,13 @@
 	onMount(() => {
 		const savedBrowseState = readBrowseState();
 		restoreBrowseState(savedBrowseState);
+		const sessionFilters = urlFilterKey(filters);
+		const url = new URL(window.location.href);
+		// URL filters (RC-84) win over the session's; with none, the session's
+		// filters stay and are written into the URL after the first load.
+		if (filterParamsPresent(url.searchParams, FAVORITES_URL_FILTERS)) applyUrlFilters(url);
+		// The scroll position only belongs to the view that was left.
+		const sameView = urlFilterKey(filters) === sessionFilters;
 		let mounted = true;
 		const mediaChanged = (/** @type {Event} */ event) => {
 			if (!isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void loadFavoriteMedia();
@@ -347,8 +406,9 @@
 		window.addEventListener('rollcall-media-changed', mediaChanged);
 		void (async () => {
 			await initialize();
+			if (mounted) urlSyncReady = true;
 			await tick();
-			if (mounted && Number.isFinite(savedBrowseState.scrollY)) {
+			if (mounted && sameView && Number.isFinite(savedBrowseState.scrollY)) {
 				window.scrollTo(0, /** @type {number} */ (savedBrowseState.scrollY));
 			}
 		})();
@@ -356,6 +416,7 @@
 			mounted = false;
 			favoriteRequestId++;
 			clearTimeout(toastTimer);
+			clearTimeout(urlSyncTimer);
 			window.removeEventListener('rollcall-media-changed', mediaChanged);
 			saveBrowseState();
 		};
