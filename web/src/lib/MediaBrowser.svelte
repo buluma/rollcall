@@ -3,6 +3,8 @@
 	import { onMount, tick } from 'svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { formatTimestamp } from '#lib/media-format.js';
+	import ActiveFilters from '#lib/ActiveFilters.svelte';
+	import { activePills, LIBRARY_PILLS, resetPill } from '#lib/filter-pills.js';
 	import {
 		ApiError,
 		deleteMediaBatch,
@@ -57,7 +59,7 @@
 		{ value: 'older', label: 'Older' }
 	];
 	const TYPE_OPTIONS = [
-		{ value: '', label: 'All types' },
+		{ value: '', label: 'All' },
 		{ value: 'image', label: 'Photos' },
 		{ value: 'video', label: 'Videos' }
 	];
@@ -174,15 +176,7 @@
 	let hasMore = $derived(mediaOffset < mediaTotal);
 	let selectedFiles = $derived(mediaFiles.filter((file) => selectedUrls.includes(file.url)));
 	let selectedHasLibraryFiles = $derived(selectedFiles.some((file) => !file.vaultId));
-	let activeFilters = $derived.by(() => {
-		const result = [];
-		if (filters.search.trim()) result.push(`${smartActive ? 'Smart search' : 'Search'}: ${filters.search.trim()}`);
-		if (filters.date) result.push(`Date: ${DATE_OPTIONS.find((item) => item.value === filters.date)?.label || filters.date}`);
-		if (filters.tag) result.push(`Tag: ${filters.tag}`);
-		if (filters.type) result.push(filters.type === 'image' ? 'Photos' : 'Videos');
-		if (filters.coverage) result.push(`Face status: ${filters.coverage}`);
-		return result;
-	});
+	let activeFilters = $derived(activePills({ ...filters, smart: smartActive }, LIBRARY_PILLS));
 	let visibleTags = $derived.by(() => {
 		if (tagsExpanded || mediaTags.length <= 10) return mediaTags;
 		const first = mediaTags.slice(0, 10);
@@ -821,6 +815,15 @@
 		void loadMedia(true);
 	}
 
+	/** @param {string} key */
+	function removeFilter(key) {
+		if (key === 'search') clearTimeout(searchTimer);
+		filters = resetPill(filters, key, LIBRARY_PILLS);
+		selectedCollectionId = '';
+		saveBrowseState();
+		void loadMedia(true);
+	}
+
 	function clearFilters() {
 		clearTimeout(searchTimer);
 		filters = { ...filters, search: '', tag: null, coverage: null, type: null, date: '' };
@@ -1300,14 +1303,20 @@
 				<summary aria-controls="library-panel-2">Collections</summary>
 			</details>
 			<div class="control-panel-content" id="library-panel-0" hidden={!filtersPanelOpen}>
+				<label class="sr-only" for="media-sort">Sort library media</label>
+				<select id="media-sort" aria-label="Sort library media" value={filters.sort} onchange={(event) => changeDisplay('sort', event.currentTarget.value)}>
+					<option value="date-desc">Sort: newest first</option><option value="date-asc">Sort: oldest first</option><option value="name">Sort: filename A–Z</option>
+				</select>
 				<label class="sr-only" for="media-date-filter">Filter media by date</label>
 				<select id="media-date-filter" aria-label="Filter media by date" value={filters.date} onchange={(event) => changeFilter('date', event.currentTarget.value)}>
 					{#each DATE_OPTIONS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
 				</select>
 				<div id="media-type-filter" class="tag-list-bar" aria-label="Filter by media type">
+					<span class="filter-group-label" aria-hidden="true">Type</span>
 					{#each TYPE_OPTIONS as option (option.value)}<button class="tag-chip" class:active={filters.type === (option.value || null)} type="button" aria-pressed={filters.type === (option.value || null)} onclick={() => changeFilter('type', option.value)}>{option.label}</button>{/each}
 				</div>
 				<div id="media-coverage-filter" class="tag-list-bar" aria-label="Filter by face coverage">
+					<span class="filter-group-label" aria-hidden="true">Faces</span>
 					{#each COVERAGE_OPTIONS as option (option.value)}<button class="tag-chip" class:active={filters.coverage === (option.value || null)} type="button" aria-pressed={filters.coverage === (option.value || null)} onclick={() => changeFilter('coverage', option.value)}>{option.label}</button>{/each}
 				</div>
 				{#if mediaTags.length}
@@ -1320,15 +1329,11 @@
 			<div class="control-panel-content" id="library-panel-1" hidden={!displayPanelOpen}>
 				<label class="sr-only" for="media-view">Library media layout</label>
 				<select id="media-view" aria-label="Library media layout" value={filters.view} onchange={(event) => changeDisplay('view', event.currentTarget.value)}>
-					<option value="date">Date</option><option value="grid">Grid</option>
-				</select>
-				<label class="sr-only" for="media-sort">Sort library media</label>
-				<select id="media-sort" aria-label="Sort library media" value={filters.sort} onchange={(event) => changeDisplay('sort', event.currentTarget.value)}>
-					<option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="name">Filename A–Z</option>
+					<option value="date">Group by: date</option><option value="grid">Group by: none</option>
 				</select>
 				<label class="sr-only" for="media-density">Library grid density</label>
 				<select id="media-density" aria-label="Library grid density" value={filters.density} onchange={(event) => changeDisplay('density', event.currentTarget.value)}>
-					<option value="compact">Compact</option><option value="standard">Standard</option><option value="comfortable">Comfortable</option>
+					<option value="compact">Density: compact</option><option value="standard">Density: standard</option><option value="comfortable">Density: comfortable</option>
 				</select>
 			</div>
 			<div class="control-panel-content" id="library-panel-2" hidden={!collectionsPanelOpen}>
@@ -1343,10 +1348,7 @@
 			</div>
 		</div>
 
-		<div class="active-filter-summary">
-			<span id="library-active-filters" role="status">{activeFilters.join(' · ')}</span>
-			{#if activeFilters.length}<button id="library-clear-filters" type="button" onclick={clearFilters}>Clear filters</button>{/if}
-		</div>
+		<ActiveFilters id="library-active-filters" clearId="library-clear-filters" pills={activeFilters} onRemove={removeFilter} onClear={clearFilters} />
 		{#if showDateIndicator}<div id="media-date-indicator" class="date-sticky-indicator" aria-hidden="true">{virtualWindow.month}</div>{/if}
 		{#if coverageSummary}<section class="toolbar"><span id="coverage" class="coverage">{coverageSummary}</span></section>{/if}
 		{#if smartStatus}<p id="smart-search-status" class="coverage" role="status">{smartStatus}</p>{/if}

@@ -2,6 +2,8 @@
 	import { goto } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
 	import MediaCard from '#lib/MediaCard.svelte';
+	import ActiveFilters from '#lib/ActiveFilters.svelte';
+	import { activePills, FAVORITES_PILLS, resetPill } from '#lib/filter-pills.js';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import {
 		ApiError,
@@ -76,7 +78,6 @@
 		else files.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
 		return files;
 	});
-	let hasFilters = $derived(Boolean(filters.type || filters.person || filters.source || filters.date));
 	let summary = $derived(
 		`${visibleFiles.length} of ${favoriteFiles.length} favorite${favoriteFiles.length === 1 ? '' : 's'}`
 	);
@@ -159,6 +160,14 @@
 
 	function clearFilters() {
 		filters = { ...filters, person: null, source: null, date: '', type: null };
+		saveBrowseState();
+	}
+
+	const activeFilters = $derived(activePills(filters, FAVORITES_PILLS));
+
+	/** @param {string} key */
+	function removeFilter(key) {
+		filters = resetPill(filters, key, FAVORITES_PILLS);
 		saveBrowseState();
 	}
 
@@ -408,14 +417,15 @@
 		</div>
 
 		<div id="fav-type-filter" class="tag-list-bar favorites-type-filter" aria-label="Filter favorites by media type">
+			<span class="filter-group-label" aria-hidden="true">Type</span>
 			{#each TYPE_OPTIONS as option (option.value)}
 				<button class="tag-chip" class:active={filters.type === (option.value || null)} type="button" aria-pressed={filters.type === (option.value || null)} onclick={() => changeFilter('type', option.value)}>{option.label}</button>
 			{/each}
 		</div>
 
+		<ActiveFilters id="favorites-active-filters" clearId="favorites-clear-filters" pills={activeFilters} onRemove={removeFilter} onClear={clearFilters} />
 		<div class="favorites-summary-row">
 			<p id="favorites-summary" aria-live="polite">{summary}</p>
-			{#if hasFilters}<button id="favorites-clear-filters" type="button" onclick={clearFilters}>Clear filters</button>{/if}
 		</div>
 
 		{#if pageError}<p class="auth-error" role="alert">{pageError}</p>{/if}

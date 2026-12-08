@@ -1,0 +1,85 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  activePills,
+  FAVORITES_PILLS,
+  LIBRARY_PILLS,
+  PEOPLE_PILLS,
+  resetPill,
+} from '../web/src/lib/filter-pills.js';
+
+// Active-filter pills shared by People, Library and Favorites (RC-82).
+describe('filter-pills', () => {
+  test('Library lists each active filter with a readable label', () => {
+    const filters = {
+      search: '  dinner ',
+      smart: false,
+      date: 'week',
+      tag: '#food',
+      type: 'video',
+      coverage: 'no-faces',
+      sort: 'date-asc',
+    };
+    expect(activePills(filters, LIBRARY_PILLS)).toEqual([
+      { key: 'search', label: 'Search: dinner' },
+      { key: 'date', label: 'Date: Last 7 days' },
+      { key: 'tag', label: 'Tag: #food' },
+      { key: 'type', label: 'Type: Videos' },
+      { key: 'coverage', label: 'Faces: No faces' },
+    ]);
+  });
+
+  test('a smart search is labelled as such', () => {
+    expect(activePills({ search: 'red dress', smart: true }, LIBRARY_PILLS)).toEqual([
+      { key: 'search', label: 'Smart search: red dress' },
+    ]);
+  });
+
+  test('nothing set means no pills', () => {
+    expect(
+      activePills({ search: '', date: '', tag: null, type: null, coverage: null }, LIBRARY_PILLS),
+    ).toEqual([]);
+  });
+
+  test('People shows its default "hide singles" as a pill, so the hidden people are explained', () => {
+    expect(
+      activePills(
+        { search: '', hideSingles: true, favoritesOnly: true, date: 'older', sort: 'count' },
+        PEOPLE_PILLS,
+      ),
+    ).toEqual([
+      { key: 'hideSingles', label: 'Hiding people with one match' },
+      { key: 'favoritesOnly', label: 'Favorites only' },
+      { key: 'date', label: 'Date: Older' },
+    ]);
+  });
+
+  test('Favorites names the person and source', () => {
+    expect(
+      activePills(
+        { type: 'image', person: '@chef', source: 'tiktok.com', date: '' },
+        FAVORITES_PILLS,
+      ),
+    ).toEqual([
+      { key: 'type', label: 'Type: Photos' },
+      { key: 'person', label: 'Person: @chef' },
+      { key: 'source', label: 'Source: tiktok.com' },
+    ]);
+  });
+
+  test('an unknown option value still shows, as itself', () => {
+    expect(activePills({ date: 'last-year' }, LIBRARY_PILLS)).toEqual([
+      { key: 'date', label: 'Date: last-year' },
+    ]);
+  });
+
+  test('resetPill gives back the filters with only that one cleared', () => {
+    const filters = { search: 'x', tag: '#a', hideSingles: true, date: 'week' };
+    expect(resetPill(filters, 'tag', LIBRARY_PILLS)).toEqual({ ...filters, tag: null });
+    expect(resetPill(filters, 'search', LIBRARY_PILLS)).toEqual({ ...filters, search: '' });
+    expect(resetPill(filters, 'hideSingles', PEOPLE_PILLS)).toEqual({
+      ...filters,
+      hideSingles: false,
+    });
+    expect(filters.tag).toBe('#a');
+  });
+});

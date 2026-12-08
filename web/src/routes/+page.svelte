@@ -2,6 +2,8 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { getContext, onMount, tick } from 'svelte';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
+	import ActiveFilters from '#lib/ActiveFilters.svelte';
+	import { activePills, PEOPLE_PILLS, resetPill } from '#lib/filter-pills.js';
 	import {
 		ApiError,
 		clearStoredToken,
@@ -375,6 +377,15 @@
 		loadPeople(true);
 	}
 
+	const activeFilters = $derived(activePills(filters, PEOPLE_PILLS));
+
+	/** @param {string} key */
+	function removeFilter(key) {
+		if (key === 'search') clearTimeout(searchTimer);
+		filters = resetPill(filters, key, PEOPLE_PILLS);
+		loadPeople(true);
+	}
+
 	/** @param {Event & {currentTarget: HTMLInputElement}} event */
 	function handleSearchInput(event) {
 		filters.search = event.currentTarget.value;
@@ -617,6 +628,7 @@
 					</select>
 				</div>
 			</section>
+			<ActiveFilters id="people-active-filters" pills={activeFilters} onRemove={removeFilter} onClear={clearFilters} />
 
 			{#if pageError}
 				<p class="empty-state error-state" role="alert">Could not load people: {pageError}</p>
