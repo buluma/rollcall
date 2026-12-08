@@ -90,12 +90,12 @@ describe('ocrIndex', () => {
       'clip.mp4@8': { text: 'POV: dinner at 7:30', confidence: 0.88 },
       'plain.jpg': { text: '', confidence: 0 },
     };
-    // Photos are one "frame" (the file); videos are frames at 1, 4 and 8 s.
+    // Photos are one "frame" (the file, with no time); videos are frames at 1, 4 and 8 s.
     readFrames = mock(async (absPath, type) => {
       const name = path.basename(absPath);
       return type === 'video'
-        ? [1, 4, 8].map((s) => Buffer.from(`${name}@${s}`))
-        : [Buffer.from(name)];
+        ? [1, 4, 8].map((s) => ({ seconds: s, image: Buffer.from(`${name}@${s}`) }))
+        : [{ seconds: null, image: Buffer.from(name) }];
     });
     sidecar = {
       ocrImage: mock(async (buf) => ({ ok: true, lines: 1, ...frameText[buf.toString()] })),
@@ -197,9 +197,80 @@ describe('ocrIndex', () => {
     expect(store.rows.size).toBe(1);
   });
 
+  describe('per-frame text for jumping to a match (RC-73)', () => {
+    test("a video keeps each frame's text with its time; a photo has no frames", async () => {
+      const ocr = index();
+      await ocr.backfill(files, { pauseMs: 0 });
+      const rows = [...store.rows.values()];
+      expect(rows.find((r) => r.url === '/media-files/clip.mp4').frames).toEqual([
+        { t: 4, text: 'POV: dinner at 7:30' },
+        { t: 8, text: 'POV: dinner at 7:30' },
+      ]);
+      expect(rows.find((r) => r.url === '/media-files/sign.jpg').frames).toBeUndefined();
+    });
+
+    test('matchFor gives the first frame that shows the text, with a snippet', async () => {
+      const ocr = index();
+      await ocr.backfill(files, { pauseMs: 0 });
+      expect(ocr.matchFor('/media-files/clip.mp4', 'dinner')).toEqual({
+        t: 4,
+        snippet: 'POV: dinner at 7:30',
+      });
+      expect(ocr.matchFor('/media-files/sign.jpg', 'lake ellis')).toEqual({
+        t: null,
+        snippet: 'WELCOME TO LAKE ELLIS',
+      });
+    });
+
+    test('matchFor is null for no match, no text, unread files or an empty query', async () => {
+      const ocr = index();
+      await ocr.backfill(files, { pauseMs: 0 });
+      expect(ocr.matchFor('/media-files/clip.mp4', 'breakfast')).toBe(null);
+      expect(ocr.matchFor('/media-files/plain.jpg', 'dinner')).toBe(null);
+      expect(ocr.matchFor('/media-files/unread.mp4', 'dinner')).toBe(null);
+      expect(ocr.matchFor('/media-files/clip.mp4', '  ')).toBe(null);
+    });
+
+    test('a long text is cut to a window around the match', async () => {
+      const words = Array.from({ length: 40 }, (_, i) => `word${i}`);
+      words[25] = 'NEEDLE';
+      frameText['sign.jpg'] = { text: words.join(' '), confidence: 0.9 };
+      const ocr = index();
+      await ocr.backfill(files.slice(0, 1), { pauseMs: 0 });
+
+      const { snippet } = ocr.matchFor('/media-files/sign.jpg', 'needle');
+      expect(snippet).toContain('NEEDLE');
+      expect(snippet.startsWith('…')).toBe(true);
+      expect(snippet.endsWith('…')).toBe(true);
+      expect(snippet.length).toBeLessThan(words.join(' ').length);
+    });
+
+    test('a video read before frame times were kept is re-read; its text stays searchable meanwhile', async () => {
+      const ocr = index();
+      await ocr.backfill(files, { pauseMs: 0 });
+      // An older row: same file state, merged text, no frames.
+      for (const [key, row] of store.rows) {
+        if (row.url === '/media-files/clip.mp4') store.rows.set(key, { ...row, frames: undefined });
+      }
+      const reloaded = index();
+
+      expect(reloaded.pendingFiles(files).map((f) => f.url)).toEqual(['/media-files/clip.mp4']);
+      expect(reloaded.textFor('/media-files/clip.mp4')).toBe('POV: dinner at 7:30');
+      expect(reloaded.matchFor('/media-files/clip.mp4', 'dinner')).toEqual({
+        t: null,
+        snippet: 'POV: dinner at 7:30',
+      });
+
+      await reloaded.backfill(files, { pauseMs: 0 });
+      expect(reloaded.matchFor('/media-files/clip.mp4', 'dinner').t).toBe(4);
+    });
+  });
+
   test('reads a photo from disk as its own bytes', async () => {
     const photo = path.join(dir, 'sign.jpg');
-    await expect(readFramesFromDisk(photo, 'image')).resolves.toEqual([fs.readFileSync(photo)]);
+    await expect(readFramesFromDisk(photo, 'image')).resolves.toEqual([
+      { seconds: null, image: fs.readFileSync(photo) },
+    ]);
   });
 
   // RC-61: an ffmpeg error used to read as "no frames", so the file was
@@ -239,7 +310,8 @@ describe('ocrIndex', () => {
       const frames = await readFramesFromDisk(clipPath, 'video');
 
       expect(frames).toHaveLength(1);
-      expect(frames[0].subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+      expect(frames[0].seconds).toBe(1);
+      expect(frames[0].image.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
     },
     FFMPEG_TEST_TIMEOUT_MS,
   );
@@ -345,7 +417,7 @@ fi
     for (const f of many) fs.writeFileSync(path.join(dir, f.url.split('/').pop()), f.url);
     readFrames.mockImplementation(async (absPath) => {
       if (Number(path.basename(absPath).match(/\d+/)[0]) < 5) throw new Error('EIO');
-      return [Buffer.from('plain.jpg')];
+      return [{ seconds: null, image: Buffer.from('plain.jpg') }];
     });
     const ocr = index();
 

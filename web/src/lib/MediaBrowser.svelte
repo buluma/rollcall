@@ -2,6 +2,7 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
+	import { formatTimestamp } from '#lib/media-format.js';
 	import {
 		ApiError,
 		deleteMediaBatch,
@@ -1078,10 +1079,13 @@
 		if (applyReveal(to.url) || applyTagLink(to.url)) void loadMedia(true);
 	});
 
-	/** @param {LibraryFile} file */
-	function openMedia(file) {
+	// `startTime` opens a video at that moment, e.g. where a search's
+	// on-screen text was seen (RC-73); only the opened item carries it.
+	/** @param {LibraryFile} file @param {number | null} [startTime] */
+	function openMedia(file, startTime = null) {
 		const index = mediaFiles.findIndex((item) => item.url === file.url);
-		openViewer(mediaFiles, Math.max(0, index), {
+		const files = startTime == null ? mediaFiles : mediaFiles.map((item, i) => (i === index ? { ...item, startTime } : item));
+		openViewer(files, Math.max(0, index), {
 			favorite: {
 				isFavorite: (/** @type {string} */ url) => favoriteUrls.includes(url),
 				onToggleFavorite: toggleFavorite
@@ -1427,6 +1431,10 @@
 									</div>
 									<div class="media-card-meta">
 										<span>{file.type === 'video' ? 'Video' : 'Photo'} · {formatDate(file.createdAt)}</span>
+										{#if file.textMatch}
+											{@const at = file.type === 'video' ? formatTimestamp(file.textMatch.t) : null}
+											<div class="media-text-match"><span class="media-text-match-snippet" title={`On screen: ${file.textMatch.snippet}`}>“{file.textMatch.snippet}”</span>{#if at}<button class="media-text-match-jump" type="button" aria-label={`Play ${filename(file.url)} from ${at}, where this text appears`} onclick={() => void openMedia(file, file.textMatch?.t)}>▶ {at}</button>{/if}</div>
+										{/if}
 										{#if file.author || file.stats || file.description}
 											<details class="person-card-details"><summary>Details &amp; tags</summary>
 												{#if file.author}<div class="media-author">{#if file.author.avatarUrl}<img class="media-author-avatar" src={file.author.avatarUrl} alt="" loading="lazy" />{/if}{#if file.author.handle}<a href={authorHref(file.author.handle)} target="_blank" rel="noopener noreferrer">{file.author.handle}</a>{:else}<span>{file.author.name}</span>{/if}</div>{/if}

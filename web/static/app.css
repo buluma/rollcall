@@ -1364,6 +1364,32 @@ button:disabled {
   color: var(--muted);
 }
 
+/* Where a Library search's text was seen on screen (RC-73). */
+.media-text-match {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 9px;
+}
+
+.media-text-match-snippet {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.media-text-match-jump {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: 9px;
+}
+
 .media-tags {
   display: flex;
   flex-wrap: wrap;

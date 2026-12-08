@@ -2101,6 +2101,64 @@ describe('GET /api/media/media-list plain search over on-screen text (OCR)', () 
     const res = await request(ocrApp(undefined)).get('/api/media/media-list?search=weekend');
     expect(res.body.files.map((f) => f.url)).toEqual(['/media-files/sign.jpg']);
   });
+
+  describe('textMatch: where the search text was seen (RC-73)', () => {
+    function matchApp(ocrMatch, extra = {}) {
+      return buildApp(jest.fn(), {
+        mediaDataDir: tmpDir,
+        scanMediaDir: (dir, base, out) => {
+          out.push({ url: '/media-files/clip.mp4', type: 'video', description: 'evening' });
+          out.push({ url: '/media-files/sign.jpg', type: 'image', description: 'dinner plans' });
+        },
+        ocrText: (url) => (url === '/media-files/clip.mp4' ? 'POV: dinner at 7:30' : ''),
+        ocrMatch,
+        ...extra,
+      });
+    }
+
+    test('attaches the snippet and frame time to hits on the page', async () => {
+      const ocrMatch = jest.fn((url) =>
+        url === '/media-files/clip.mp4' ? { t: 4, snippet: 'POV: dinner at 7:30' } : null,
+      );
+      const res = await request(matchApp(ocrMatch)).get(
+        '/api/media/media-list?search=Dinner&sort=name',
+      );
+
+      expect(res.status).toBe(200);
+      const byUrl = Object.fromEntries(res.body.files.map((f) => [f.url, f]));
+      expect(byUrl['/media-files/clip.mp4'].textMatch).toEqual({
+        t: 4,
+        snippet: 'POV: dinner at 7:30',
+      });
+      // A caption-only hit has no on-screen match.
+      expect(byUrl['/media-files/sign.jpg'].textMatch).toBeUndefined();
+      expect(ocrMatch).toHaveBeenCalledWith('/media-files/clip.mp4', 'dinner');
+    });
+
+    test('only looks up the returned page, and not at all without a search', async () => {
+      const ocrMatch = jest.fn(() => ({ t: null, snippet: 'x' }));
+      await request(matchApp(ocrMatch)).get('/api/media/media-list?search=e&limit=1');
+      expect(ocrMatch).toHaveBeenCalledTimes(1);
+
+      ocrMatch.mockClear();
+      const res = await request(matchApp(ocrMatch)).get('/api/media/media-list');
+      expect(ocrMatch).not.toHaveBeenCalled();
+      expect(res.body.files.every((f) => f.textMatch === undefined)).toBe(true);
+    });
+
+    test('a smart search never carries text matches', async () => {
+      const ocrMatch = jest.fn(() => ({ t: 4, snippet: 'x' }));
+      const clipSearch = jest.fn(async (text, files) => ({
+        ok: true,
+        results: files.map((file) => ({ file, score: 0.3 })),
+      }));
+      const res = await request(matchApp(ocrMatch, { clipSearch })).get(
+        '/api/media/media-list?smart=1&search=dinner',
+      );
+      expect(res.status).toBe(200);
+      expect(ocrMatch).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('Vault-locked grid thumbnails', () => {

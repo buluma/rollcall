@@ -38,6 +38,7 @@ const { runAuthShellScenarios } = require('./e2e-auth-shell');
 const { runReviewPolishScenarios } = require('./e2e-review-polish');
 const { runMutationRaceScenarios } = require('./e2e-mutation-races');
 const { runSimilarScenarios } = require('./e2e-similar');
+const { runTextMatchScenarios } = require('./e2e-text-match');
 const { parseScenarioArgs, selectScenarios } = require('./e2e-scenario-select');
 
 const ROOT_DIR = path.join(__dirname, '..');
@@ -384,6 +385,7 @@ const SCENARIOS = [
   area('media-polish', runMediaPolishScenarios),
   area('smart-search', runSmartSearchScenarios),
   area('similar', runSimilarScenarios),
+  area('text-match', runTextMatchScenarios),
   area('palette', runPaletteScenarios),
   area('migration-gaps', runMigrationGapScenarios),
   area('vault-exit', runVaultExitScenarios),

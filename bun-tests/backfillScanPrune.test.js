@@ -99,7 +99,9 @@ describe('background backfill rounds after a partial media scan', () => {
     ocr = createOcrIndex({
       store: ocrStore,
       resolvePath,
-      readFrames: async (absPath) => [Buffer.from(path.basename(absPath))],
+      readFrames: async (absPath) => [
+        { seconds: null, image: Buffer.from(path.basename(absPath)) },
+      ],
       sidecar: {
         ocrImage: mock(async (buf) => ({
           ok: true,
