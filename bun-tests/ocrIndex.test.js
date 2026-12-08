@@ -13,6 +13,8 @@ const {
   readFramesFromDisk,
   MIN_CONFIDENCE,
   OCR_ROUND_OPTIONS,
+  roundErrorMessage,
+  createOcrStatus,
 } = require('../lib/ocrIndex');
 const { runBackfillRound } = require('../lib/clipIndex');
 const videoTest =
@@ -110,6 +112,8 @@ describe('ocrIndex', () => {
       failed: 0,
       stoppedEarly: false,
       lastError: undefined,
+      remaining: 0,
+      setAside: 0,
     });
     expect(ocr.textFor('/media-files/sign.jpg')).toBe('WELCOME TO LAKE ELLIS');
     expect(ocr.textFor('/media-files/clip.mp4')).toBe('POV: dinner at 7:30');
@@ -164,8 +168,25 @@ describe('ocrIndex', () => {
       failed: 2,
       stoppedEarly: true,
       lastError: 'vision_ocr_not_ready',
+      lastSidecarError: 'vision_ocr_not_ready',
+      remaining: 3,
+      setAside: 0,
     });
     expect(ocr.pendingFiles(files)).toHaveLength(3);
+  });
+
+  test('a sidecar failure is still reported when a local failure comes after it', async () => {
+    sidecar.ocrImage.mockResolvedValue({ ok: false, error: 'vision_ocr_not_ready', status: 503 });
+    readFrames.mockImplementation(async (absPath) => {
+      if (path.basename(absPath) === 'plain.jpg') throw new Error('EIO');
+      return [Buffer.from('sign.jpg')];
+    });
+
+    const result = await runBackfillRound(index(), files, { pauseMs: 0, ...OCR_ROUND_OPTIONS });
+
+    expect(result.lastError).toBe('read_failed:EIO');
+    expect(result.lastSidecarError).toBe('vision_ocr_not_ready');
+    expect(roundErrorMessage(result)).toBe('OCR service request failed');
   });
 
   test('prune drops text for files that are gone', async () => {
@@ -308,6 +329,8 @@ describe('ocrIndex', () => {
         failed: 0,
         stoppedEarly: false,
         lastError: undefined,
+        remaining: 0,
+        setAside: 0,
       });
       expect(ocr.textFor('/media-files/short.mp4')).toBe('HI');
       expect(ocr.pendingFiles(short)).toEqual([]);
@@ -405,6 +428,8 @@ fi
       failed: 5,
       stoppedEarly: false,
       lastError: 'read_failed:EIO',
+      remaining: 5,
+      setAside: 0,
     });
     expect(store.rows.size).toBe(5);
   });
@@ -415,9 +440,17 @@ fi
     const one = files.slice(0, 1);
 
     for (let round = 0; round < 3; round++) {
-      expect((await ocr.backfill(one, { pauseMs: 0 })).failed).toBe(1);
+      expect(await ocr.backfill(one, { pauseMs: 0 })).toMatchObject({
+        failed: 1,
+        remaining: round < 2 ? 1 : 0,
+        setAside: round < 2 ? 0 : 1,
+      });
     }
-    expect((await ocr.backfill(one, { pauseMs: 0 })).failed).toBe(0);
+    expect(await ocr.backfill(one, { pauseMs: 0 })).toMatchObject({
+      failed: 0,
+      remaining: 0,
+      setAside: 1,
+    });
     expect(readFrames).toHaveBeenCalledTimes(3);
     expect(ocr.backlog(one)).toEqual({ remaining: 0, setAside: 1 });
 
@@ -434,10 +467,89 @@ fi
       ...OCR_ROUND_OPTIONS,
     });
 
-    expect(result).toEqual({ processed: 3, failed: 0, pruned: 0, stoppedEarly: false });
+    expect(result).toEqual({
+      processed: 3,
+      failed: 0,
+      pruned: 0,
+      stoppedEarly: false,
+      remaining: 0,
+      setAside: 0,
+    });
     expect(logger.info).toHaveBeenCalledWith(
       'text search: read 3, failed 0, pruned 0 (3/3 files read, 2 with text)',
     );
+  });
+
+  test('roundErrorMessage names a sidecar failure over a local one', () => {
+    expect(roundErrorMessage({ failed: 0 })).toBeNull();
+    expect(roundErrorMessage({ lastError: 'file_missing' })).toBe('Could not read media');
+    expect(roundErrorMessage({ lastError: 'read_failed:EIO' })).toBe('Could not read media');
+    expect(
+      roundErrorMessage({ lastError: 'read_failed:EIO', lastSidecarError: 'sidecar_unreachable' }),
+    ).toBe('OCR service request failed');
+  });
+
+  test('OCR status follows a round through to up-to-date', async () => {
+    const ocr = index();
+    const tracker = createOcrStatus();
+    expect(tracker.status).toEqual({ state: 'waiting', lastSuccessAt: null });
+    expect(createOcrStatus({ enabled: false }).status.state).toBe('disabled');
+
+    tracker.roundStarted();
+    expect(tracker.status.state).toBe('running');
+    const round = await runBackfillRound(ocr, files, { pauseMs: 0, ...OCR_ROUND_OPTIONS });
+    tracker.roundFinished(round, true);
+
+    expect(tracker.status).toEqual({
+      state: 'up-to-date',
+      remaining: 0,
+      setAside: 0,
+      failed: 0,
+      partial: false,
+      error: null,
+      lastSuccessAt: expect.any(String),
+    });
+  });
+
+  test('a round reports its backlog without statting every file again', async () => {
+    const ocr = index();
+    const tracker = createOcrStatus();
+    await ocr.backfill(files, { pauseMs: 0 });
+    fs.writeFileSync(path.join(dir, 'sign.jpg'), 'changed media');
+    sidecar.ocrImage.mockResolvedValue({ ok: false, error: 'vision_ocr_not_ready', status: 503 });
+    const round = await ocr.backfill(files, { pauseMs: 0 });
+
+    // The CommonJS fs object lib/ocrIndex.js calls, not the ESM import above.
+    const cjsFs = require('fs');
+    const original = cjsFs.statSync;
+    const statSync = mock(original);
+    cjsFs.statSync = statSync;
+    try {
+      tracker.roundFinished(round, true);
+    } finally {
+      cjsFs.statSync = original;
+    }
+
+    expect(statSync).not.toHaveBeenCalled();
+    expect(tracker.status).toMatchObject({ state: 'attention', remaining: 1, setAside: 0 });
+    expect(ocr.backlog(files)).toEqual({ remaining: 1, setAside: 0 });
+  });
+
+  test('a round that throws keeps the last known scan completeness', async () => {
+    const tracker = createOcrStatus();
+    tracker.roundFinished({ failed: 0, stoppedEarly: false, remaining: 0, setAside: 0 }, false);
+    expect(tracker.status.partial).toBe(true);
+
+    tracker.roundFailed();
+
+    expect(tracker.status).toMatchObject({
+      state: 'attention',
+      remaining: null,
+      setAside: null,
+      failed: null,
+      partial: true,
+      error: 'OCR backfill failed',
+    });
   });
 
   test('backlog counts changed files even when they have cached OCR', async () => {
