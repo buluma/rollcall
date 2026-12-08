@@ -418,13 +418,18 @@ describe('tiktokDownload.refreshMeta', () => {
     expect(mediaMeta.setMediaMeta.mock.calls[1][1]).not.toHaveProperty('music');
   });
 
-  it('reports failure (and does not touch mediaMeta) when resolveVideo fails', async () => {
+  // A failed refresh records only when it was tried, so the next run moves
+  // on to other files instead of retrying the same dead posts forever.
+  it('reports failure and records only the attempt time when resolveVideo fails', async () => {
     tiktokClient.resolveVideo.mockResolvedValue({ ok: false, error: 'video_not_found' });
 
     const result = await refreshMeta('clip.mp4', 'https://tiktok.com/@alice/video/1');
 
     expect(result).toEqual({ ok: false, relPath: 'clip.mp4', error: 'video_not_found' });
-    expect(mediaMeta.setMediaMeta).not.toHaveBeenCalled();
+    expect(mediaMeta.setMediaMeta).toHaveBeenCalledTimes(1);
+    expect(mediaMeta.setMediaMeta).toHaveBeenCalledWith('clip.mp4', {
+      metaAttemptedAt: expect.any(Number),
+    });
   });
 
   it('reports failure (and does not throw) when resolveVideo itself throws', async () => {
@@ -433,6 +438,8 @@ describe('tiktokDownload.refreshMeta', () => {
     const result = await refreshMeta('clip.mp4', 'https://tiktok.com/@alice/video/1');
 
     expect(result).toEqual({ ok: false, relPath: 'clip.mp4', error: 'network down' });
-    expect(mediaMeta.setMediaMeta).not.toHaveBeenCalled();
+    expect(mediaMeta.setMediaMeta).toHaveBeenCalledWith('clip.mp4', {
+      metaAttemptedAt: expect.any(Number),
+    });
   });
 });
