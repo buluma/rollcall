@@ -3565,6 +3565,14 @@ a.moment-album-card {
   padding: 3px 8px;
   font-size: 10px;
 }
+.tag-search {
+  min-width: 0;
+  width: 180px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 3px 8px;
+  font-size: 11px;
+}
 .filter-group-label {
   align-self: center;
   margin-right: 2px;
