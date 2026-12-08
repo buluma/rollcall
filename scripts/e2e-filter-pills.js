@@ -60,6 +60,37 @@ async function runFilterPillScenarios(browser, signIn, baseUrl) {
     assert.equal(await page.locator('#media-view option:checked').textContent(), 'Group by: date');
     assert.match(await page.locator('#media-density option:checked').textContent(), /^Density: /);
 
+    // Hashtags (RC-83): generic tags stay out of the quick-picks but can be
+    // found by name, and the count line is formatted and adds up.
+    await page.route('**/api/media/tags', (route) =>
+      route.fulfill({
+        json: {
+          tags: [
+            { tag: '#fyp', count: 2000, generic: true },
+            { tag: '#nairobi', count: 40, generic: false },
+            { tag: '#food', count: 12, generic: false },
+          ],
+        },
+      }),
+    );
+    await page.reload();
+    if (await page.locator('#library-panel-0').isHidden()) await filtersSummary.click();
+    const tagList = page.locator('#media-tag-list');
+    await tagList.getByRole('button', { name: '#nairobi (40)' }).waitFor();
+    assert.equal(await tagList.getByRole('button', { name: /#fyp/ }).count(), 0);
+    await page.locator('#media-tag-search').fill('FYP');
+    await page.locator('#media-tag-search').dispatchEvent('change');
+    await page.getByRole('button', { name: 'Remove filter: Tag: #fyp' }).waitFor();
+    assert.equal(await page.locator('#media-tag-search').inputValue(), '');
+    // The chosen generic tag now shows among the chips, selected.
+    await tagList.locator('.tag-chip.active', { hasText: '#fyp' }).waitFor();
+    await page.locator('#library-clear-filters').click();
+    await page.locator('#library-active-filters').waitFor({ state: 'detached' });
+    assert.match(
+      await page.locator('#media-type-summary').textContent(),
+      /^Showing [\d,]+ · [\d,]+ photos? · [\d,]+ videos?( · [\d,]+ more in the Vault)?$/,
+    );
+
     // Favorites: a type filter becomes a pill, and "Clear all" clears it.
     await page.goto(`${baseUrl}/favorites`);
     await page.locator('#fav-type-filter').getByRole('button', { name: 'Photos' }).click();

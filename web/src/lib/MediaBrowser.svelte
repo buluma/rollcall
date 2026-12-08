@@ -5,6 +5,7 @@
 	import { formatTimestamp } from '#lib/media-format.js';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, LIBRARY_PILLS, resetPill } from '#lib/filter-pills.js';
+	import { coverageLine, quickPickTags, viewSummary } from '#lib/library-summary.js';
 	import {
 		ApiError,
 		deleteMediaBatch,
@@ -108,9 +109,12 @@
 	let mediaTotal = $state(0);
 	/** @type {Partial<import('#lib/rollcall-api.js').MediaListPage['typeCounts']>} */
 	let typeCounts = $state({});
+	// Matches on each side of the Vault for the current filters (before the
+	// type filter), from /media-list's vaultCounts.
+	let vaultCounts = $state(/** @type {{vaulted?: number, unvaulted?: number}} */ ({}));
 	/** @type {MediaTag[]} */
 	let mediaTags = $state([]);
-	let tagsExpanded = $state(false);
+	let tagQuery = $state('');
 	/** @type {string[]} */
 	let favoriteUrls = $state([]);
 	/** @type {Record<string, string>} */
@@ -177,20 +181,17 @@
 	let selectedFiles = $derived(mediaFiles.filter((file) => selectedUrls.includes(file.url)));
 	let selectedHasLibraryFiles = $derived(selectedFiles.some((file) => !file.vaultId));
 	let activeFilters = $derived(activePills({ ...filters, smart: smartActive }, LIBRARY_PILLS));
-	let visibleTags = $derived.by(() => {
-		if (tagsExpanded || mediaTags.length <= 10) return mediaTags;
-		const first = mediaTags.slice(0, 10);
-		if (filters.tag && !first.some((item) => item.tag === filters.tag)) {
-			const selected = mediaTags.find((item) => item.tag === filters.tag);
-			return selected ? [...first, selected] : first;
-		}
-		return first;
-	});
-	let typeSummary = $derived.by(() => {
-		const images = Number.isFinite(typeCounts.image) ? /** @type {number} */ (typeCounts.image) : 0;
-		const videos = Number.isFinite(typeCounts.video) ? /** @type {number} */ (typeCounts.video) : 0;
-		return `This view: ${images} ${images === 1 ? 'photo' : 'photos'} · ${videos} ${videos === 1 ? 'video' : 'videos'}`;
-	});
+	let visibleTags = $derived(quickPickTags(mediaTags, filters.tag, 10));
+	let typeSummary = $derived(
+		viewSummary({
+			total: mediaTotal,
+			typeCounts,
+			// vaultCounts ignore the type filter, so only name the other side
+			// when no type is picked.
+			elsewhere: filters.type ? 0 : (filters.vault === 'vaulted' ? vaultCounts.unvaulted : vaultCounts.vaulted) || 0,
+			scope: filters.vault === 'vaulted' ? 'vault' : 'library'
+		})
+	);
 
 	/**
 	 * @param {LibraryFile[]} files @param {string} view @param {string} sort @param {number} columnCount
@@ -599,6 +600,7 @@
 					mediaOffset = 0;
 					mediaTotal = 0;
 					typeCounts = {};
+					vaultCounts = {};
 					vaultPeople = [];
 					return;
 				}
@@ -640,6 +642,7 @@
 			mediaOffset = offset + pageFiles.length;
 			mediaTotal = typeof result.total === 'number' ? result.total : mediaFiles.length;
 			typeCounts = result.typeCounts || {};
+			vaultCounts = result.vaultCounts || {};
 			smartCoverage = result.smart || null;
 			smartError = '';
 			if (reset) await loadMediaTags();
@@ -652,6 +655,7 @@
 				mediaOffset = 0;
 				mediaTotal = 0;
 				typeCounts = {};
+				vaultCounts = {};
 			}
 			vaultLocked = false;
 			smartCoverage = null;
@@ -698,16 +702,11 @@
 				/** @type {Promise<{indexed?: string[], detected?: string[]}>} */ (requestJson('/api/media/face-coverage')),
 				fetchMediaList(new URLSearchParams({ limit: '1', offset: '0' }))
 			]);
-			const indexed = (coverage.indexed || []).length;
-			const detected = (coverage.detected || []).length;
-			const total = Number.isFinite(totals.total) ? totals.total : null;
-			const parts = [
-				total === null ? `${indexed} indexed` : `${total} total`,
-				`${detected} with faces`,
-				`${Math.max(0, indexed - detected)} without faces`
-			];
-			if (total !== null) parts.push(`${Math.max(0, total - indexed)} unscanned`);
-			coverageSummary = `All media: ${parts.join(' · ')}`;
+			coverageSummary = coverageLine({
+				total: Number.isFinite(totals.total) ? totals.total : null,
+				indexed: (coverage.indexed || []).length,
+				detected: (coverage.detected || []).length
+			});
 		} catch (error) {
 			coverageSummary = '';
 			if (error instanceof ApiError && error.status === 401) handleApiError(error);
@@ -805,6 +804,15 @@
 		saveBrowseState();
 		void tick().then(syncViewport);
 		if (key === 'sort') void loadMedia(true);
+	}
+
+	// A tag chosen from the search box, by exact name (any case, # optional).
+	function pickTag() {
+		const wanted = tagQuery.trim().toLowerCase().replace(/^#?/, '#');
+		const match = mediaTags.find((item) => item.tag.toLowerCase() === wanted);
+		if (!match) return;
+		tagQuery = '';
+		if (filters.tag !== match.tag) setTagFilter(match.tag);
 	}
 
 	/** @param {string | null} tag */
@@ -1161,6 +1169,7 @@
 		mediaOffset = 0;
 		mediaTotal = 0;
 		typeCounts = {};
+		vaultCounts = {};
 		trashOpen = false;
 		vaultPeople = [];
 		vaultPeopleError = '';
@@ -1322,7 +1331,9 @@
 				{#if mediaTags.length}
 					<div id="media-tag-list" class="tag-list-bar">
 						{#each visibleTags as item (item.tag)}<button class="tag-chip" class:active={filters.tag === item.tag} type="button" title={`${item.tag} (${item.count})`} onclick={() => setTagFilter(item.tag)}>{item.tag} ({item.count})</button>{/each}
-						{#if mediaTags.length > 10}<button class="tag-list-toggle" type="button" aria-expanded={tagsExpanded} onclick={() => { tagsExpanded = !tagsExpanded; void tick().then(syncViewport); }}>{tagsExpanded ? 'Show fewer tags' : `Show all ${mediaTags.length} tags`}</button>{/if}
+						<label class="sr-only" for="media-tag-search">Find a hashtag</label>
+						<input id="media-tag-search" class="tag-search" type="search" list="media-tag-options" placeholder={`Find any of ${mediaTags.length} tags…`} bind:value={tagQuery} onchange={pickTag} />
+						<datalist id="media-tag-options">{#each mediaTags as item (item.tag)}<option value={item.tag}>{item.count}</option>{/each}</datalist>
 					</div>
 				{/if}
 			</div>

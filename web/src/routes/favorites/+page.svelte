@@ -4,6 +4,7 @@
 	import MediaCard from '#lib/MediaCard.svelte';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, FAVORITES_PILLS, resetPill } from '#lib/filter-pills.js';
+	import { sourceLabel } from '#lib/library-summary.js';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import {
 		ApiError,
@@ -89,9 +90,7 @@
 
 	/** @param {MediaFile} file */
 	function favoriteSourceLabel(file) {
-		if (!file.sourceUrl) return 'Local media';
-		const match = String(file.sourceUrl).match(/^https?:\/\/([^/]+)/i);
-		return match ? match[1].replace(/^www\./, '') : 'Other source';
+		return sourceLabel(file.sourceUrl);
 	}
 
 	/** @param {MediaFile} file */
@@ -405,11 +404,14 @@
 				<option value="">All people</option>
 				{#each personOptions as person (person)}<option value={person}>{person}</option>{/each}
 			</select>
+			<!-- Only worth offering when favorites come from more than one place. -->
+			{#if sourceOptions.length > 1 || filters.source}
 			<label class="sr-only" for="fav-source-filter">Filter favorites by source</label>
 			<select id="fav-source-filter" aria-label="Filter favorites by source" value={filters.source || ''} onchange={(event) => changeFilter('source', event.currentTarget.value)}>
 				<option value="">All sources</option>
 				{#each sourceOptions as source (source)}<option value={source}>{source}</option>{/each}
 			</select>
+			{/if}
 			<label class="sr-only" for="fav-date-filter">Filter favorites by date</label>
 			<select id="fav-date-filter" aria-label="Filter favorites by date" value={filters.date} onchange={(event) => changeFilter('date', event.currentTarget.value)}>
 				{#each DATE_OPTIONS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
