@@ -74,6 +74,34 @@ describe('tiktokClient.resolveVideo', () => {
     expect(tiktokScraper.resolveUsername).not.toHaveBeenCalled();
   });
 
+  // tikwm's free tier answers "Free Api Limit: 1 request/second." with
+  // code -1. With a single lookup that used to count as a failed refresh.
+  it('waits and retries once when tikwm says the free-tier limit was hit', async () => {
+    globalThis.fetch
+      .mockResolvedValueOnce(jsonResponse({ code: -1, msg: 'Free Api Limit: 1 request/second.' }))
+      .mockResolvedValueOnce(
+        jsonResponse({ data: { play: 'https://cdn.example/a.mp4', id: 'abc' } }),
+      );
+    const started = Date.now();
+    const result = await resolveVideo('https://www.tiktok.com/@user/video/123', undefined, {
+      metadataOnly: true,
+    });
+    expect(result.ok).toBe(true);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1000);
+  });
+
+  it('gives up after two rate-limited retries', async () => {
+    globalThis.fetch.mockImplementation(async () =>
+      jsonResponse({ code: -1, msg: 'Free Api Limit: 1 request/second.' }),
+    );
+    const result = await resolveVideo('https://www.tiktok.com/@user/video/123', undefined, {
+      metadataOnly: true,
+    });
+    expect(result.ok).toBe(false);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+  });
+
   it('prefers the watermark-free "play" URL over "wmplay" from TikWM', async () => {
     globalThis.fetch.mockResolvedValue(
       jsonResponse({
