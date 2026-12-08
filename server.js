@@ -200,6 +200,7 @@ function faceRouteOptions() {
     saveCollection: faceIndexer.saveCollection,
     updateSavedCollection: faceIndexer.updateSavedCollection,
     deleteSavedCollection: faceIndexer.deleteSavedCollection,
+    momentAlbums: sqliteStore.momentAlbums,
     onInboxReviewed: () => {
       cachedSidebarCounts = null;
     },
