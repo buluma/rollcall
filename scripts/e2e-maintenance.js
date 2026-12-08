@@ -20,7 +20,10 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     };
     await page.route('**/api/media/reconciliation**', async (route) => {
       if (route.request().method() === 'POST') {
-        posts.push({ url: route.request().url(), body: route.request().postDataJSON() });
+        posts.push({
+          url: route.request().url(),
+          body: route.request().postDataJSON(),
+        });
         return route.fulfill({ json: { total: 1 } });
       }
       return route.fulfill({ json: report });
@@ -41,10 +44,21 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     await page.route('**/api/media/index-status', (route) =>
       route.fulfill({ json: { error: 'sidecar down' } }),
     );
+    let pageLocked = false;
     await page.route('**/api/media/ocr-status', (route) =>
-      route.fulfill({
-        json: { state: 'attention', partial: true, remaining: 2, setAside: 1, failed: 1 },
-      }),
+      route.fulfill(
+        pageLocked
+          ? { status: 403, json: { error: 'Unlock Vault first' } }
+          : {
+              json: {
+                state: 'attention',
+                partial: true,
+                remaining: 2,
+                setAside: 1,
+                failed: 1,
+              },
+            },
+      ),
     );
     await page.route('**/api/media/duplicates/status', (route) =>
       route.fulfill({ status: 500, json: { error: 'unavailable' } }),
@@ -97,11 +111,48 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
         !window.document.querySelector('#reconcile-repair').disabled,
     );
     assert.equal(confirmations, 2);
-    assert.deepStrictEqual(posts[0].body, { previewDigest: 'preview', confirmLargeRepair: true });
+    assert.deepStrictEqual(posts[0].body, {
+      previewDigest: 'preview',
+      confirmLargeRepair: true,
+    });
     await similarResult.waitFor();
+    pageLocked = true;
     await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
     assert.equal(await page.locator('.similar-shot-group').count(), 0);
     await page.getByText('Unlock Vault to see OCR status').waitFor();
+    await page.getByText('Face indexing').waitFor();
+    assert.equal(await page.getByText('Status unavailable: Unlock Vault').count(), 0);
+
+    // A lock that lands while the first status load is still in flight must not leave the Jobs list empty.
+    const lockedPage = await context.newPage();
+    let releaseStatus;
+    const statusGate = new Promise((resolve) => {
+      releaseStatus = resolve;
+    });
+    let vaultLocked = false;
+    await lockedPage.route('**/api/media/index-status', async (route) => {
+      await statusGate;
+      await route.fulfill({ json: { running: false } });
+    });
+    await lockedPage.route('**/api/media/ocr-status', async (route) => {
+      await statusGate;
+      await route.fulfill(
+        vaultLocked
+          ? { status: 403, json: { error: 'Unlock Vault first' } }
+          : { json: { state: 'up-to-date' } },
+      );
+    });
+    await lockedPage.goto(`${baseUrl}/maintenance`);
+    await lockedPage.waitForFunction(
+      () => window.document.querySelector('#maintenance-refresh-btn')?.disabled,
+    );
+    vaultLocked = true;
+    await lockedPage.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
+    releaseStatus();
+    const jobs = lockedPage.locator('#maintenance-jobs');
+    await jobs.getByText('Face indexing').waitFor();
+    await jobs.getByText('Unlock Vault to see OCR status').waitFor();
+    assert.equal(await jobs.locator('.maintenance-error', { hasText: /unlock vault/i }).count(), 0);
   } finally {
     await context.close();
   }

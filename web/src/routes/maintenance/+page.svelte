@@ -39,6 +39,7 @@
 	/** @param {JobData} data @returns {JobStatus} */
 	function describeIndex(data) { return data.error ? { detail: `Failed: ${data.error}`, error: true } : { detail: data.running ? `${data.phase}: ${data.done}/${data.total}${data.clusterRetries ? ` · ${data.clusterRetries} clustering retries` : ''}` : 'Idle' }; }
 	const ocrTitle = 'OCR backfill';
+	const ocrLockedDetail = 'Unlock Vault to see OCR status';
 	const ocrStates = { disabled: 'Disabled', waiting: 'Waiting for first run', running: 'Running', pending: 'Waiting for next run', 'up-to-date': 'Up to date', attention: 'Needs attention' };
 	/** @param {JobData} data @returns {JobStatus} */
 	function describeOcr(data) {
@@ -70,7 +71,7 @@
 		const definitions = [['Face indexing', '/api/media/index-status', describeIndex], [ocrTitle, '/api/media/ocr-status', describeOcr], ['Duplicate scan', '/api/media/duplicates/status', describeDuplicates], ['Profile and favorites download', '/tiktok/download-profile/status', describeDownload], ['Latest scheduled/manual download', '/tiktok/download-history', describeHistory]];
 		const results = await Promise.allSettled(definitions.map(([, url]) => /** @type {Promise<JobData>} */ (requestJson(url))));
 		if (!alive || revision !== jobsRevision) return;
-		jobs = results.map((result, i) => ({ title: definitions[i][0], ...(result.status === 'fulfilled' ? definitions[i][2](result.value) : { detail: `Status unavailable: ${/** @type {Error} */ (result.reason).message}`, error: true }) })); refreshing = false;
+		jobs = results.map((result, i) => ({ title: definitions[i][0], ...(result.status === 'fulfilled' ? definitions[i][2](result.value) : definitions[i][0] === ocrTitle && /unlock vault/i.test(/** @type {Error} */ (result.reason).message) ? { detail: ocrLockedDetail } : { detail: `Status unavailable: ${/** @type {Error} */ (result.reason).message}`, error: true }) })); refreshing = false;
 	}
 	async function loadHistory() {
 		const revision = ++historyRevision;
@@ -111,7 +112,8 @@
 	/** @param {SimilarGroup} group @param {number} index */
 	function openGroup(group, index) { openViewer(group.files, index); }
 	onMount(() => {
-		const locked = () => { similarRevision++; historyRevision++; jobsRevision++; refreshing = false; clearTimeout(timer); groups = []; similar = null; history = []; jobs = jobs.map((job) => job.title === ocrTitle ? { title: ocrTitle, detail: 'Unlock Vault to see OCR status' } : job); similarMessage = lockedMessage; historyMessage = lockedMessage; };
+		// Reload jobs rather than cancelling them: a lock during the first load would otherwise leave the list empty.
+		const locked = () => { similarRevision++; historyRevision++; clearTimeout(timer); groups = []; similar = null; history = []; jobs = jobs.map((job) => job.title === ocrTitle ? { title: ocrTitle, detail: ocrLockedDetail } : job); similarMessage = lockedMessage; historyMessage = lockedMessage; void loadJobs(); };
 		window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', refreshAll); refreshAll();
 		return () => { alive = false; jobsRevision++; similarRevision++; historyRevision++; clearTimeout(timer); window.removeEventListener('rollcall-vault-locked', locked); window.removeEventListener('rollcall-media-changed', refreshAll); };
 	});
