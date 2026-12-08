@@ -112,6 +112,8 @@ describe('ocrIndex', () => {
       failed: 0,
       stoppedEarly: false,
       lastError: undefined,
+      remaining: 0,
+      setAside: 0,
     });
     expect(ocr.textFor('/media-files/sign.jpg')).toBe('WELCOME TO LAKE ELLIS');
     expect(ocr.textFor('/media-files/clip.mp4')).toBe('POV: dinner at 7:30');
@@ -167,6 +169,8 @@ describe('ocrIndex', () => {
       stoppedEarly: true,
       lastError: 'vision_ocr_not_ready',
       lastSidecarError: 'vision_ocr_not_ready',
+      remaining: 3,
+      setAside: 0,
     });
     expect(ocr.pendingFiles(files)).toHaveLength(3);
   });
@@ -253,6 +257,8 @@ describe('ocrIndex', () => {
         failed: 0,
         stoppedEarly: false,
         lastError: undefined,
+        remaining: 0,
+        setAside: 0,
       });
       expect(ocr.textFor('/media-files/short.mp4')).toBe('HI');
       expect(ocr.pendingFiles(short)).toEqual([]);
@@ -350,6 +356,8 @@ fi
       failed: 5,
       stoppedEarly: false,
       lastError: 'read_failed:EIO',
+      remaining: 5,
+      setAside: 0,
     });
     expect(store.rows.size).toBe(5);
   });
@@ -360,9 +368,17 @@ fi
     const one = files.slice(0, 1);
 
     for (let round = 0; round < 3; round++) {
-      expect((await ocr.backfill(one, { pauseMs: 0 })).failed).toBe(1);
+      expect(await ocr.backfill(one, { pauseMs: 0 })).toMatchObject({
+        failed: 1,
+        remaining: round < 2 ? 1 : 0,
+        setAside: round < 2 ? 0 : 1,
+      });
     }
-    expect((await ocr.backfill(one, { pauseMs: 0 })).failed).toBe(0);
+    expect(await ocr.backfill(one, { pauseMs: 0 })).toMatchObject({
+      failed: 0,
+      remaining: 0,
+      setAside: 1,
+    });
     expect(readFrames).toHaveBeenCalledTimes(3);
     expect(ocr.backlog(one)).toEqual({ remaining: 0, setAside: 1 });
 
@@ -379,7 +395,14 @@ fi
       ...OCR_ROUND_OPTIONS,
     });
 
-    expect(result).toEqual({ processed: 3, failed: 0, pruned: 0, stoppedEarly: false });
+    expect(result).toEqual({
+      processed: 3,
+      failed: 0,
+      pruned: 0,
+      stoppedEarly: false,
+      remaining: 0,
+      setAside: 0,
+    });
     expect(logger.info).toHaveBeenCalledWith(
       'text search: read 3, failed 0, pruned 0 (3/3 files read, 2 with text)',
     );
@@ -396,14 +419,14 @@ fi
 
   test('OCR status follows a round through to up-to-date', async () => {
     const ocr = index();
-    const tracker = createOcrStatus(ocr);
+    const tracker = createOcrStatus();
     expect(tracker.status).toEqual({ state: 'waiting', lastSuccessAt: null });
-    expect(createOcrStatus(ocr, { enabled: false }).status.state).toBe('disabled');
+    expect(createOcrStatus({ enabled: false }).status.state).toBe('disabled');
 
     tracker.roundStarted();
     expect(tracker.status.state).toBe('running');
     const round = await runBackfillRound(ocr, files, { pauseMs: 0, ...OCR_ROUND_OPTIONS });
-    tracker.roundFinished(files, round, true);
+    tracker.roundFinished(round, true);
 
     expect(tracker.status).toEqual({
       state: 'up-to-date',
@@ -416,9 +439,33 @@ fi
     });
   });
 
+  test('a round reports its backlog without statting every file again', async () => {
+    const ocr = index();
+    const tracker = createOcrStatus();
+    await ocr.backfill(files, { pauseMs: 0 });
+    fs.writeFileSync(path.join(dir, 'sign.jpg'), 'changed media');
+    sidecar.ocrImage.mockResolvedValue({ ok: false, error: 'vision_ocr_not_ready', status: 503 });
+    const round = await ocr.backfill(files, { pauseMs: 0 });
+
+    // The CommonJS fs object lib/ocrIndex.js calls, not the ESM import above.
+    const cjsFs = require('fs');
+    const original = cjsFs.statSync;
+    const statSync = mock(original);
+    cjsFs.statSync = statSync;
+    try {
+      tracker.roundFinished(round, true);
+    } finally {
+      cjsFs.statSync = original;
+    }
+
+    expect(statSync).not.toHaveBeenCalled();
+    expect(tracker.status).toMatchObject({ state: 'attention', remaining: 1, setAside: 0 });
+    expect(ocr.backlog(files)).toEqual({ remaining: 1, setAside: 0 });
+  });
+
   test('a round that throws keeps the last known scan completeness', async () => {
-    const tracker = createOcrStatus(index());
-    tracker.roundFinished(files, { failed: 0, stoppedEarly: false }, false);
+    const tracker = createOcrStatus();
+    tracker.roundFinished({ failed: 0, stoppedEarly: false, remaining: 0, setAside: 0 }, false);
     expect(tracker.status.partial).toBe(true);
 
     tracker.roundFailed();
