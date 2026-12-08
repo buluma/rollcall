@@ -53,6 +53,38 @@ describe('tiktokClient.resolveVideo', () => {
     expect(result.videoUrl).toBe('https://cdn.example/clean.mp4');
   });
 
+  it('keeps the sound a TikWM video uses (RC-75)', async () => {
+    global.fetch.mockResolvedValue(
+      jsonResponse({
+        data: {
+          play: 'https://cdn.example/clean.mp4',
+          id: 'abc',
+          music: 'https://cdn.example/sound.mp3',
+          music_info: {
+            id: '7301234567890123456',
+            title: 'Espresso',
+            author: 'Sabrina',
+            original: false,
+          },
+        },
+      }),
+    );
+    const result = await resolveVideo('https://www.tiktok.com/@user/video/123');
+    expect(result.music).toEqual({
+      id: '7301234567890123456',
+      title: 'Espresso',
+      author: 'Sabrina',
+      original: false,
+    });
+  });
+
+  it('has no sound when TikWM gives none', async () => {
+    global.fetch.mockResolvedValue(
+      jsonResponse({ data: { play: 'https://cdn.example/a.mp4', id: 'abc' } }),
+    );
+    expect((await resolveVideo('https://www.tiktok.com/@user/video/123')).music).toBe(null);
+  });
+
   it('falls back to hdplay when only hdplay is present (not null)', async () => {
     global.fetch.mockResolvedValue(
       jsonResponse({

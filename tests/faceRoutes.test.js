@@ -2105,6 +2105,91 @@ describe('GET /api/media/similar (find more like this)', () => {
     }));
 });
 
+describe('GET /api/media/sound (Sound Trails, RC-75)', () => {
+  let tmpDir;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-sound-'));
+  });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const espresso = { id: '730', title: 'Espresso', author: 'Sabrina', original: false };
+  const library = [
+    { url: '/media-files/a.mp4', type: 'video', music: espresso },
+    { url: '/media-files/b.mp4', type: 'video', music: { ...espresso } },
+    { url: '/media-files/secret.mp4', type: 'video', music: { ...espresso } },
+    { url: '/media-files/other.mp4', type: 'video', music: { id: '999', title: 'Other' } },
+    { url: '/media-files/silent.mp4', type: 'video' },
+  ];
+
+  function soundApp(overrides = {}, routesFactory = createFaceRoutes) {
+    return buildApp(
+      jest.fn(),
+      {
+        mediaDataDir: tmpDir,
+        scanMediaDir: (dir, base, out) => out.push(...library.map((f) => ({ ...f }))),
+        ...overrides,
+      },
+      routesFactory,
+    );
+  }
+
+  test('lists the other library media using the same sound', async () => {
+    const res = await request(soundApp()).get('/api/media/sound?url=%2Fmedia-files%2Fa.mp4');
+    expect(res.status).toBe(200);
+    expect(res.body.sound).toEqual(espresso);
+    expect(res.body.source.url).toBe('/media-files/a.mp4');
+    expect(res.body.files.map((f) => f.url)).toEqual([
+      '/media-files/b.mp4',
+      '/media-files/secret.mp4',
+    ]);
+    expect(res.body.total).toBe(2);
+  });
+
+  test('a file with no known sound says so instead of matching everything', async () => {
+    const res = await request(soundApp()).get('/api/media/sound?url=%2Fmedia-files%2Fsilent.mp4');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ sound: null, files: [], total: 0 });
+  });
+
+  test('400s without a single url, 404s for media not in the library', async () => {
+    const app = soundApp();
+    expect((await request(app).get('/api/media/sound')).status).toBe(400);
+    expect((await request(app).get('/api/media/sound?url=a&url=b')).status).toBe(400);
+    expect((await request(app).get('/api/media/sound?url=%2Fmedia-files%2Fgone.mp4')).status).toBe(
+      404,
+    );
+  });
+
+  test('while the Vault is locked, vaulted media is neither listed nor usable as the source', async () => {
+    const { createFaceRoutes: freshFaceRoutes } = require('../lib/faceRoutes');
+    const vaultStore = require('../lib/vaultStore');
+    const decorate = jest
+      .spyOn(vaultStore, 'decorate')
+      .mockImplementation((files) =>
+        files.map((f) => (f.url === '/media-files/secret.mp4' ? { ...f, vaultId: 'v1' } : f)),
+      );
+    const isVaulted = jest
+      .spyOn(vaultStore, 'isVaulted')
+      .mockImplementation((rel) => rel === 'secret.mp4');
+    try {
+      const app = soundApp(
+        { vaultConfigured: true, vaultSessionSecret: 'test-secret' },
+        freshFaceRoutes,
+      );
+      const res = await request(app).get('/api/media/sound?url=%2Fmedia-files%2Fa.mp4');
+      expect(res.body.files.map((f) => f.url)).toEqual(['/media-files/b.mp4']);
+      expect(res.body.total).toBe(1);
+      const locked = await request(app).get('/api/media/sound?url=%2Fmedia-files%2Fsecret.mp4');
+      expect(locked.status).toBe(403);
+    } finally {
+      decorate.mockRestore();
+      isVaulted.mockRestore();
+    }
+  });
+});
+
 describe('GET /api/media/media-list plain search over on-screen text (OCR)', () => {
   let tmpDir;
   beforeEach(() => {

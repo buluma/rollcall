@@ -200,6 +200,28 @@ describe('tiktokDownload.downloadMedia', () => {
     );
   });
 
+  it('persists the sound the post uses (RC-75)', async () => {
+    const music = {
+      id: '7301234567890123456',
+      title: 'Espresso',
+      author: 'Sabrina',
+      original: false,
+    };
+    tiktokClient.resolveVideo.mockResolvedValue({
+      ok: true,
+      videoUrl: 'https://cdn.example/clean.mp4',
+      music,
+    });
+    downloadToFile.mockResolvedValue({ ok: true });
+
+    await downloadMedia('https://www.tiktok.com/@a/video/1', mediaDir);
+
+    expect(mediaMeta.setMediaMeta).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ music }),
+    );
+  });
+
   it('persists the canonical URL as sourceUrl for every image of a photo post too', async () => {
     tiktokClient.resolveVideo.mockResolvedValue({
       ok: true,
@@ -383,6 +405,17 @@ describe('tiktokDownload.refreshMeta', () => {
     const merged = mediaMeta.setMediaMeta.mock.calls[0][1];
     expect(merged).not.toHaveProperty('createdAt');
     expect(merged).not.toHaveProperty('coverUrl');
+  });
+
+  it('fills in the sound when the refresh finds one, and keeps a stored one when it does not', async () => {
+    const music = { id: '1', title: 'Song', author: 'Band', original: false };
+    tiktokClient.resolveVideo.mockResolvedValueOnce({ ok: true, music });
+    await refreshMeta('clip.mp4', 'https://tiktok.com/@alice/video/1');
+    expect(mediaMeta.setMediaMeta.mock.calls[0][1].music).toEqual(music);
+
+    tiktokClient.resolveVideo.mockResolvedValueOnce({ ok: true, music: null });
+    await refreshMeta('clip.mp4', 'https://tiktok.com/@alice/video/1');
+    expect(mediaMeta.setMediaMeta.mock.calls[1][1]).not.toHaveProperty('music');
   });
 
   it('reports failure (and does not touch mediaMeta) when resolveVideo fails', async () => {

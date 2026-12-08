@@ -202,6 +202,8 @@ describe('tiktokProfileScraper', () => {
             commentCount: 2,
             shareCount: 1,
           },
+          // No music_info in this response, so no known sound (RC-75).
+          music: null,
         },
       ],
       hasMore: true,
