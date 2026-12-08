@@ -11,7 +11,9 @@
 // open can tell it no longer applies.
 /**
  * A file the viewer can show: at least a url, plus whatever metadata the page has.
- * @typedef {Partial<import('#lib/rollcall-api.js').MediaFile> & {url: string}} ViewerFile
+ * A video item can also point at a moment inside it: `startTime` opens it
+ * there and `endTime` pauses it there, both in seconds (see video-range.js).
+ * @typedef {Partial<import('#lib/rollcall-api.js').MediaFile> & {url: string, startTime?: number, endTime?: number}} ViewerFile
  */
 /**
  * @typedef {object} ViewerOptions

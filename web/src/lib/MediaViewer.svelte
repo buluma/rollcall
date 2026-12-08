@@ -3,6 +3,7 @@
 	import { closeViewer, viewer } from '#lib/media-viewer.svelte.js';
 	import { requestJson } from '#lib/rollcall-api.js';
 	import MediaMeta from '#lib/MediaMeta.svelte';
+	import { videoRange } from '#lib/video-range.js';
 
 	// Full-screen media viewer ported from public/lightbox.js. It keeps that
 	// file's markup and classes (.lightbox, .lightbox-stage, …) so app.css
@@ -197,10 +198,12 @@
 	// Plays a video as it appears, falling back to muted when the browser
 	// blocks autoplay with sound (only the opening click is a user gesture,
 	// not the auto-advance to the next clip). On leaving it, the clip is
-	// stopped and its source released so it doesn't keep downloading.
-	/** @param {HTMLVideoElement} video */
-	function playback(video) {
+	// stopped and its source released so it doesn't keep downloading. An item
+	// with startTime/endTime opens at that moment and pauses at its end.
+	/** @param {HTMLVideoElement} video @param {import('#lib/media-viewer.svelte.js').ViewerFile} item */
+	function playback(video, item) {
 		let live = true;
+		const range = videoRange(video, item);
 		video.play()?.catch?.(() => {
 			if (!live) return;
 			video.muted = true;
@@ -209,6 +212,7 @@
 		return {
 			destroy() {
 				live = false;
+				range.destroy();
 				video.pause();
 				video.removeAttribute('src');
 				video.load();
@@ -313,7 +317,7 @@
 			{#key `${viewer.session}:${viewer.index}:${file.url}`}
 				{#if isVideo}
 					<!-- svelte-ignore a11y_media_has_caption -->
-					<video class="lightbox-media" src={file.url} poster={file.coverUrl || undefined} controls playsinline use:playback onended={() => navigate(1)}></video>
+					<video class="lightbox-media" src={file.url} poster={file.coverUrl || undefined} controls playsinline use:playback={file} onended={() => navigate(1)}></video>
 				{:else}
 					<img class="lightbox-media" src={file.url} alt={file.url} style:width={zoom === 1 ? null : `${zoom * 100}%`} />
 				{/if}

@@ -154,6 +154,65 @@ async function runMediaViewerScenarios(browser, signIn, baseUrl) {
     await page.keyboard.press('Escape');
 
     assert.deepEqual(legacyScripts, [], 'these pages should not load the legacy viewer');
+
+    // A viewer item with startTime opens the clip at that moment and pauses at endTime.
+    const rangePage = await context.newPage();
+    await rangePage.addInitScript(() => {
+      window.__range = { seeks: [], pauses: 0 };
+      const proto = HTMLMediaElement.prototype;
+      let now = 0;
+      proto.play = () => Promise.resolve();
+      proto.pause = () => {
+        window.__range.pauses += 1;
+      };
+      Object.defineProperty(proto, 'readyState', { configurable: true, get: () => 1 });
+      Object.defineProperty(proto, 'duration', { configurable: true, get: () => 60 });
+      Object.defineProperty(proto, 'currentTime', {
+        configurable: true,
+        get: () => now,
+        set(value) {
+          now = value;
+          window.__range.seeks.push(value);
+        },
+      });
+    });
+    await rangePage.route('**/api/media/similar-shots**', (route) =>
+      route.fulfill({
+        json: {
+          state: 'complete',
+          offset: 0,
+          groupCount: 1,
+          groups: [
+            {
+              files: [
+                {
+                  url: '/media-files/clip.mp4',
+                  type: 'video',
+                  distance: 0,
+                  startTime: 12,
+                  endTime: 15,
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    await rangePage.goto(`${baseUrl}/maintenance`);
+    await rangePage
+      .locator('summary')
+      .filter({ hasText: /^Similar shots$/ })
+      .click();
+    await rangePage.locator('.similar-shot-group button').first().click();
+    const rangeVideo = rangePage.locator('.lightbox video');
+    await rangeVideo.waitFor();
+    await rangePage.waitForFunction(() => window.__range.seeks.includes(12));
+    const pausesBeforeEnd = await rangePage.evaluate(() => window.__range.pauses);
+    await rangeVideo.evaluate((video) => {
+      video.currentTime = 15;
+      video.dispatchEvent(new Event('timeupdate'));
+    });
+    assert.equal(await rangePage.evaluate(() => window.__range.pauses), pausesBeforeEnd + 1);
   } finally {
     await context.close();
   }
