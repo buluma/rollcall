@@ -39,6 +39,41 @@ describe('tiktokClient.resolveVideo', () => {
     globalThis.fetch = nativeFetch;
   });
 
+  // Metadata refreshes (RC-75 catch-up) need one tikwm answer: the TikTok
+  // API step always failed (~3.5 s) and the extra tikwm variants and
+  // fallbacks only repeat the ~10 s "gone" answer for deleted posts.
+  it('with metadataOnly, asks tikwm once and nothing else', async () => {
+    globalThis.fetch.mockResolvedValue(
+      jsonResponse({
+        data: {
+          play: 'https://cdn.example/a.mp4',
+          id: 'abc',
+          music_info: { id: '9', title: 'Song', author: 'Band', original: false },
+        },
+      }),
+    );
+    const result = await resolveVideo('https://www.tiktok.com/@user/video/123', undefined, {
+      metadataOnly: true,
+    });
+    expect(result.ok).toBe(true);
+    expect(result.music.id).toBe('9');
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(String(globalThis.fetch.mock.calls[0][0])).toStartWith('https://tikwm.com/api/');
+    expect(tiktokScraper.resolveUsername).not.toHaveBeenCalled();
+  });
+
+  it('with metadataOnly, a post tikwm cannot find fails after that one request', async () => {
+    globalThis.fetch.mockResolvedValue(
+      jsonResponse({ code: -1, msg: 'Url parsing is failed! Please check url.' }),
+    );
+    const result = await resolveVideo('https://www.tiktok.com/@user/video/123', undefined, {
+      metadataOnly: true,
+    });
+    expect(result).toEqual({ ok: false, error: 'all_strategies_failed' });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(tiktokScraper.resolveUsername).not.toHaveBeenCalled();
+  });
+
   it('prefers the watermark-free "play" URL over "wmplay" from TikWM', async () => {
     globalThis.fetch.mockResolvedValue(
       jsonResponse({
