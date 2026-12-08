@@ -24,7 +24,7 @@ const sqliteStore = require('./lib/sqliteStore');
 const path = require('path');
 const thumbnailer = require('./lib/thumbnailer');
 const { createClipIndex, runBackfillRound } = require('./lib/clipIndex');
-const { createOcrIndex, OCR_ROUND_OPTIONS, roundErrorMessage } = require('./lib/ocrIndex');
+const { createOcrIndex, createOcrStatus, OCR_ROUND_OPTIONS } = require('./lib/ocrIndex');
 
 const PORT = Number(process.env.PORT || 8012);
 const ROLLCALL_MEDIA_DIR = process.env.ROLLCALL_MEDIA_DIR || null;
@@ -125,50 +125,29 @@ const clipIndex = ROLLCALL_MEDIA_DIR
 // Searchable on-screen text (RC-45): Apple Vision OCR on the sidecar.
 const ocrIndex = ROLLCALL_MEDIA_DIR ? createOcrIndex({ resolvePath: mediaPath }) : null;
 const ocrEnabled = Boolean(ocrIndex) && process.env.ROLLCALL_OCR_SEARCH !== 'false';
-const ocrStatus = { state: ocrEnabled ? 'waiting' : 'disabled', lastSuccessAt: null };
+const ocrStatus = createOcrStatus(ocrIndex, { enabled: ocrEnabled });
 
 const BACKFILL_FIRST_RUN_MS = 60_000;
 const BACKFILL_INTERVAL_MS = 10 * 60_000;
 
 // Keeps an index in step with the media dir: new downloads are processed
 // within one interval, deleted files are dropped. A round that is still
-// running when the next tick fires is left to finish.
-function scheduleBackfill(index, roundOptions, status) {
+// running when the next tick fires is left to finish. `tracker` (OCR only)
+// records each round for Maintenance.
+function scheduleBackfill(index, roundOptions, tracker) {
   let running = false;
   const tick = async () => {
     if (running) return;
     running = true;
-    if (status) status.state = 'running';
+    tracker?.roundStarted();
     try {
       const files = [];
       const scanComplete = scanMediaDir(ROLLCALL_MEDIA_DIR, ROLLCALL_MEDIA_DIR, files);
       const round = await runBackfillRound(index, files, { logger, ...roundOptions, scanComplete });
-      if (status) {
-        const { remaining, setAside } = index.backlog(files);
-        const clean = scanComplete && !round.failed && !round.stoppedEarly && !setAside;
-        const error = roundErrorMessage(round);
-        Object.assign(status, {
-          state: clean ? (remaining ? 'pending' : 'up-to-date') : 'attention',
-          remaining,
-          setAside,
-          failed: round.failed,
-          partial: !scanComplete,
-          error,
-          ...(clean && !remaining ? { lastSuccessAt: new Date().toISOString() } : {}),
-        });
-      }
+      tracker?.roundFinished(files, round, scanComplete);
     } catch (err) {
       logger.warn(`${roundOptions.label || 'clip search'}: backfill round failed: ${err.message}`);
-      if (status) {
-        Object.assign(status, {
-          state: 'attention',
-          remaining: null,
-          setAside: null,
-          failed: null,
-          partial: false,
-          error: 'OCR backfill failed',
-        });
-      }
+      tracker?.roundFailed();
     } finally {
       running = false;
     }
@@ -232,7 +211,7 @@ function faceRouteOptions() {
     clipSimilar: clipIndex ? clipIndex.similar : undefined,
     clipEmbedQuery: clipIndex ? clipIndex.embedQuery : undefined,
     ocrText: ocrIndex ? ocrIndex.textFor : undefined,
-    getOcrStatus: () => ocrStatus,
+    getOcrStatus: () => ocrStatus.status,
   };
 }
 

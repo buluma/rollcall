@@ -14,6 +14,7 @@ const {
   MIN_CONFIDENCE,
   OCR_ROUND_OPTIONS,
   roundErrorMessage,
+  createOcrStatus,
 } = require('../lib/ocrIndex');
 const { runBackfillRound } = require('../lib/clipIndex');
 const videoTest =
@@ -391,6 +392,45 @@ fi
     expect(
       roundErrorMessage({ lastError: 'read_failed:EIO', lastSidecarError: 'sidecar_unreachable' }),
     ).toBe('OCR service request failed');
+  });
+
+  test('OCR status follows a round through to up-to-date', async () => {
+    const ocr = index();
+    const tracker = createOcrStatus(ocr);
+    expect(tracker.status).toEqual({ state: 'waiting', lastSuccessAt: null });
+    expect(createOcrStatus(ocr, { enabled: false }).status.state).toBe('disabled');
+
+    tracker.roundStarted();
+    expect(tracker.status.state).toBe('running');
+    const round = await runBackfillRound(ocr, files, { pauseMs: 0, ...OCR_ROUND_OPTIONS });
+    tracker.roundFinished(files, round, true);
+
+    expect(tracker.status).toEqual({
+      state: 'up-to-date',
+      remaining: 0,
+      setAside: 0,
+      failed: 0,
+      partial: false,
+      error: null,
+      lastSuccessAt: expect.any(String),
+    });
+  });
+
+  test('a round that throws keeps the last known scan completeness', async () => {
+    const tracker = createOcrStatus(index());
+    tracker.roundFinished(files, { failed: 0, stoppedEarly: false }, false);
+    expect(tracker.status.partial).toBe(true);
+
+    tracker.roundFailed();
+
+    expect(tracker.status).toMatchObject({
+      state: 'attention',
+      remaining: null,
+      setAside: null,
+      failed: null,
+      partial: true,
+      error: 'OCR backfill failed',
+    });
   });
 
   test('backlog counts changed files even when they have cached OCR', async () => {
