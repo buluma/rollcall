@@ -1,11 +1,19 @@
 <script>
-	import { afterNavigate, goto } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
+	import { navigating } from '$app/state';
 	import { onMount, tick } from 'svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { formatTimestamp } from '#lib/media-format.js';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, LIBRARY_PILLS, resetPill } from '#lib/filter-pills.js';
 	import { coverageLine, quickPickTags, viewSummary } from '#lib/library-summary.js';
+	import {
+		filterParamsPresent,
+		filtersFromParams,
+		filtersToParams,
+		LIBRARY_URL_FILTERS,
+		urlWithFilters
+	} from '#lib/url-filters.js';
 	import {
 		ApiError,
 		deleteMediaBatch,
@@ -125,6 +133,11 @@
 	let savedCollections = $state([]);
 	let selectedCollectionId = $state('');
 	let requestedCollectionId = '';
+	// The filters are mirrored into the URL (RC-84) only once the first load
+	// has applied any ?collection=, so that link isn't dropped before it's read.
+	let urlSyncReady = $state(false);
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let urlSyncTimer;
 	/** @type {string[]} */
 	let selectedUrls = $state([]);
 	let selectMode = $state(false);
@@ -355,6 +368,55 @@
 			// The view still works if session storage is unavailable.
 		}
 	}
+
+	// The URL-mirrored filters (RC-84) in canonical form, for comparing states.
+	/** @param {Record<string, unknown>} value */
+	const urlFilterKey = (value) => filtersToParams(value, LIBRARY_URL_FILTERS).toString();
+
+	// A bare ?tag= (Albums, the command palette, a tag chip) is a tag link: it
+	// keeps the other filters, unlike a URL describing a whole filtered view.
+	/** @param {URLSearchParams} params */
+	const isTagLink = (params) =>
+		Boolean(params.get('tag')) && LIBRARY_URL_FILTERS.every((def) => def.key === 'tag' || !params.has(def.param));
+
+	// A URL with filter params is the whole filtered view: filters it doesn't
+	// name are cleared. Display settings (view, density) stay as they were.
+	/** @param {URL} url */
+	function applyUrlFilters(url) {
+		clearTimeout(searchTimer);
+		filters = { ...filters, ...filtersFromParams(url.searchParams, LIBRARY_URL_FILTERS) };
+		saveBrowseState();
+	}
+
+	// Writes the filters (and the open saved collection) into the address bar,
+	// replacing the history entry. Typing waits for the search debounce so a
+	// search isn't one navigation per keystroke.
+	function scheduleUrlSync() {
+		clearTimeout(urlSyncTimer);
+		const shown = filtersFromParams(new URLSearchParams(window.location.search), LIBRARY_URL_FILTERS);
+		urlSyncTimer = setTimeout(syncUrl, filters.search === shown.search ? 0 : 300);
+	}
+
+	function syncUrl() {
+		// Leaving the page (or already heading elsewhere): replacing the entry
+		// now would cancel that navigation.
+		if (navigating.to && navigating.to.url.pathname !== window.location.pathname) return;
+		const current = new URL(window.location.href);
+		if (selectedCollectionId) current.searchParams.set('collection', selectedCollectionId);
+		else current.searchParams.delete('collection');
+		const next = urlWithFilters(current, filters, LIBRARY_URL_FILTERS, ['reveal']);
+		if (next === `${window.location.pathname}${window.location.search}${window.location.hash}`) return;
+		// SvelteKit 3 replaced keepFocus/noScroll with reset: false.
+		void goto(next, { replace: true, reset: false });
+	}
+
+	$effect(() => {
+		if (!urlSyncReady) return;
+		// Read here so the effect reruns when they change.
+		urlFilterKey(filters);
+		void selectedCollectionId;
+		scheduleUrlSync();
+	});
 
 	function resetMeasurements() {
 		rowMeasurements = {};
@@ -716,11 +778,13 @@
 	async function loadInitialData(collectionId = '') {
 		if (!collectionId) {
 			await Promise.all([loadMedia(true), loadFavorites(), loadSavedCollections(), loadCoverageSummary()]);
+			urlSyncReady = true;
 			return;
 		}
 		await Promise.all([loadFavorites(), loadSavedCollections(), loadCoverageSummary()]);
 		selectedCollectionId = collectionId;
 		if (!applyCollection(false)) selectedCollectionId = '';
+		urlSyncReady = true;
 		await loadMedia(true);
 	}
 
@@ -1039,8 +1103,9 @@
 	}
 
 	// "Reveal in Library" links carry the file URL in ?reveal=. Search for that
-	// file name with every filter that could hide it cleared, then drop the
-	// parameter (and any ?tag=) so a reload doesn't reapply it.
+	// file name with every filter that could hide it cleared. The URL sync then
+	// drops the parameter (writing the search in its place) so a reload doesn't
+	// reapply it; until the first load it is the mount-time read that matters.
 	/** @param {URL} url */
 	function applyReveal(url) {
 		const reveal = url.searchParams.get('reveal');
@@ -1054,19 +1119,13 @@
 		clearTimeout(searchTimer);
 		filters = { ...filters, search: name, tag: null, coverage: null, type: null, date: '' };
 		saveBrowseState();
-		const next = new URL(url.href);
-		next.searchParams.delete('reveal');
-		next.searchParams.delete('tag');
-		// SvelteKit 3 replaced keepFocus/noScroll with reset: false; the old options
-		// were ignored in production, so scroll and focus reset after this update.
-		void goto(`${next.pathname}${next.search}${next.hash}`, { replace: true, reset: false });
+		if (urlSyncReady) syncUrl();
 		return true;
 	}
 
 	// Tag links (Albums, the command palette) carry ?tag=. Show everything with
-	// that tag: a leftover search would silently narrow it. The tag lives in the
-	// browse state from here on, so drop the parameter; otherwise clearing the
-	// tag and reloading would bring it back.
+	// that tag: a leftover search would silently narrow it. The tag then stays
+	// in the URL as one of the mirrored filters (RC-84).
 	/** @param {URL} url */
 	function applyTagLink(url) {
 		const tag = url.searchParams.get('tag');
@@ -1075,19 +1134,38 @@
 		filters = { ...filters, search: '', tag };
 		selectedCollectionId = '';
 		saveBrowseState();
-		const next = new URL(url.href);
-		next.searchParams.delete('tag');
-		// SvelteKit 3 replaced keepFocus/noScroll with reset: false; the old options
-		// were ignored in production, so scroll and focus reset after this update.
-		void goto(`${next.pathname}${next.search}${next.hash}`, { replace: true, reset: false });
 		return true;
 	}
 
-	// Reveal and tag links from within the Library keep this component
-	// mounted, so the mount-time check in onMount doesn't see the new URL.
-	afterNavigate(({ from, to }) => {
+	// Links and back/forward within the Library keep this component mounted,
+	// so the mount-time check in onMount doesn't see the new URL.
+	afterNavigate(({ from, to, type }) => {
 		if (!from || !to || from.url.pathname !== to.url.pathname) return;
-		if (applyReveal(to.url) || applyTagLink(to.url)) void loadMedia(true);
+		if (applyReveal(to.url)) {
+			void loadMedia(true);
+			return;
+		}
+		const params = to.url.searchParams;
+		const collection = params.get('collection') || '';
+		// Our own URL sync, or a link to what is already showing.
+		if (urlFilterKey(filtersFromParams(params, LIBRARY_URL_FILTERS)) === urlFilterKey(filters) && collection === selectedCollectionId) return;
+		if (type !== 'popstate') {
+			// A plain /library link (the sidebar) keeps the current filters.
+			if (isTagLink(params)) applyTagLink(to.url);
+			else if (filterParamsPresent(params, LIBRARY_URL_FILTERS)) applyUrlFilters(to.url);
+			else return;
+		} else {
+			// Back/forward: the entry's URL is the whole view it showed.
+			applyUrlFilters(to.url);
+			selectedCollectionId = savedCollections.some((item) => item.id === collection) ? collection : '';
+		}
+		resetMeasurements();
+		void loadMedia(true);
+	});
+
+	// A pending URL write must not land after another page's navigation starts.
+	beforeNavigate(({ to }) => {
+		if (!to || to.url.pathname !== window.location.pathname) clearTimeout(urlSyncTimer);
 	});
 
 	// `startTime` opens a video at that moment, e.g. where a search's
@@ -1215,10 +1293,17 @@
 
 	onMount(() => {
 		const saved = restoreBrowseState();
-		const params = new URLSearchParams(window.location.search);
-		requestedCollectionId = params.get('collection') || '';
-		const linked = applyReveal(new URL(window.location.href)) || applyTagLink(new URL(window.location.href));
-		const restoreScrollY = !requestedCollectionId && !linked && saved.activeTab === (isVault ? 'vault' : 'photos') && Number.isFinite(saved.scrollY) ? saved.scrollY : 0;
+		const sessionFilters = urlFilterKey(filters);
+		const url = new URL(window.location.href);
+		requestedCollectionId = url.searchParams.get('collection') || '';
+		// URL filters (RC-84) win over the session's; with none, the session's
+		// filters stay and are written into the URL after the first load.
+		const revealed = applyReveal(url);
+		if (!revealed && isTagLink(url.searchParams)) applyTagLink(url);
+		else if (!revealed && filterParamsPresent(url.searchParams, LIBRARY_URL_FILTERS)) applyUrlFilters(url);
+		// Scroll back only to the view that was left, e.g. after a reload.
+		const sameView = !revealed && urlFilterKey(filters) === sessionFilters;
+		const restoreScrollY = !requestedCollectionId && sameView && saved.activeTab === (isVault ? 'vault' : 'photos') && Number.isFinite(saved.scrollY) ? saved.scrollY : 0;
 		const onScroll = () => {
 			if (scrollRaf) return;
 			scrollRaf = requestAnimationFrame(() => {
@@ -1241,6 +1326,7 @@
 			mediaRequestId++;
 			trashRequestId++;
 			clearTimeout(searchTimer);
+			clearTimeout(urlSyncTimer);
 			clearTimeout(toastTimer);
 			if (scrollRaf) cancelAnimationFrame(scrollRaf);
 			window.removeEventListener('scroll', onScroll);

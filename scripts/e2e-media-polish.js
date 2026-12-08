@@ -21,13 +21,18 @@ async function runMediaPolishScenarios(browser, signIn, baseUrl) {
     const searchValue = () => document.getElementById('photo-search')?.value;
 
     // A tag link replaces a leftover search instead of silently combining
-    // with it, and doesn't stay in the URL.
+    // with it; the tag then stays in the URL as a filter (RC-84).
     await page.goto(`${baseUrl}/library`);
     await searchBox.fill('leftover');
     await page.waitForFunction(() => document.getElementById('photo-search')?.value === 'leftover');
     await page.waitForTimeout(500);
     await page.goto(`${baseUrl}/library?tag=${encodeURIComponent('#fixture')}`);
-    await page.waitForURL((url) => url.pathname === '/library' && !url.searchParams.has('tag'));
+    await page.waitForURL(
+      (url) =>
+        url.pathname === '/library' &&
+        url.searchParams.get('tag') === '#fixture' &&
+        !url.searchParams.has('search'),
+    );
     await page.waitForFunction(() => document.getElementById('photo-search')?.value === '');
     assert.equal(lastList().get('tag'), '#fixture');
     assert.equal(lastList().has('search'), false);
@@ -49,7 +54,9 @@ async function runMediaPolishScenarios(browser, signIn, baseUrl) {
     await page.getByRole('option', { name: /#palette/ }).waitFor();
     await palette.press('Enter');
     await page.waitForFunction(() => document.getElementById('photo-search')?.value === '');
-    await page.waitForURL((url) => url.pathname === '/library' && !url.searchParams.has('tag'));
+    await page.waitForURL(
+      (url) => url.pathname === '/library' && url.searchParams.get('tag') === '#palette',
+    );
     for (let waited = 0; lastList().get('tag') !== '#palette' && waited < 5000; waited += 100) {
       await page.waitForTimeout(100);
     }
@@ -62,6 +69,7 @@ async function runMediaPolishScenarios(browser, signIn, baseUrl) {
     for (let waited = 0; lastList().has('tag') && waited < 5000; waited += 100) {
       await page.waitForTimeout(100);
     }
+    await page.waitForURL((url) => url.pathname === '/library' && !url.searchParams.has('tag'));
     await page.reload();
     await page.waitForLoadState('networkidle');
     assert.equal(lastList().has('tag'), false);
