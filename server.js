@@ -234,6 +234,7 @@ function faceRouteOptions() {
     clipSearch: clipIndex ? clipIndex.search : undefined,
     clipStatus: clipIndex ? clipIndex.status : undefined,
     clipVectorFor: clipIndex ? clipIndex.vectorFor : undefined,
+    clipSimilar: clipIndex ? clipIndex.similar : undefined,
     clipEmbedQuery: clipIndex ? clipIndex.embedQuery : undefined,
     ocrText: ocrIndex ? ocrIndex.textFor : undefined,
     getOcrStatus: () => ocrStatus,

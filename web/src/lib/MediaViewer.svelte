@@ -338,6 +338,7 @@
 			<a class="lightbox-action-btn lightbox-source" href={file.sourceUrl || file.url} target="_blank" rel="noopener noreferrer" aria-label="Open original or source" title="Open original or source">↗</a>
 			<!-- Client-side navigation keeps the page, so close before revealing. -->
 			<a class="lightbox-action-btn lightbox-reveal" href={`/library?reveal=${encodeURIComponent(file.url)}`} aria-label="Reveal in Library" title="Reveal in Library" onclick={closeViewer}>⌖</a>
+			<a class="lightbox-action-btn lightbox-more-like-this" href={`/similar?url=${encodeURIComponent(file.url)}`} aria-label="More like this" title="More like this" onclick={closeViewer}>≈</a>
 			{#if reverseSearch && file.type === 'image'}<button type="button" class="lightbox-action-btn lightbox-reverse-search" aria-label="Find similar images" title="Find similar images" onclick={searchSimilar}>⌕</button>{/if}
 			{#if deleteOptions}<button type="button" class="lightbox-action-btn lightbox-delete is-danger" aria-label="Delete media" title="Delete media" disabled={deleteInFlight} onclick={deleteCurrent}>⌫</button>{/if}
 			{#if isImage}
