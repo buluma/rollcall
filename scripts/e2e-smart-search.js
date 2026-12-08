@@ -20,7 +20,7 @@ async function runSmartSearchScenarios(browser, signIn, baseUrl) {
     });
     const lastList = () => listRequests.at(-1);
     const searchBox = page.getByRole('searchbox', { name: 'Search media' });
-    const toggle = page.getByRole('button', { name: 'Smart' });
+    const toggle = page.getByRole('button', { name: 'Smart', exact: true });
     const status = page.locator('#smart-search-status');
 
     // Sidecar down: the request goes out as a smart search, and the failure
@@ -37,7 +37,7 @@ async function runSmartSearchScenarios(browser, signIn, baseUrl) {
 
     // The choice survives a reload, like the other Library browse state.
     await page.reload();
-    await page.getByRole('button', { name: 'Smart', pressed: true }).waitFor();
+    await page.getByRole('button', { name: 'Smart', exact: true, pressed: true }).waitFor();
     await page.waitForFunction(
       () => document.getElementById('photo-search')?.value === 'red dress',
     );

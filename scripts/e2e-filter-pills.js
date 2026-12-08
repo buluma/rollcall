@@ -1,0 +1,73 @@
+'use strict';
+/* global document */
+const assert = require('assert');
+
+// Active-filter pills (RC-82): People, Library and Favorites show what is
+// filtering the view, even with the filter panel closed, and each pill or
+// "Clear all" removes it.
+async function runFilterPillScenarios(browser, signIn, baseUrl) {
+  const context = await browser.newContext();
+  try {
+    await signIn(context);
+    const page = await context.newPage();
+    const pills = (id) => page.locator(`#${id} .active-filter-pill`);
+
+    // People hides one-match people by default; the pill says so.
+    await page.goto(`${baseUrl}/`);
+    const peoplePill = page.getByRole('button', {
+      name: 'Remove filter: Hiding people with one match',
+    });
+    await peoplePill.waitFor();
+    assert.equal(
+      await page.locator('#people-filter-panel').isHidden(),
+      true,
+      'shown with the panel closed',
+    );
+    await peoplePill.click();
+    await peoplePill.waitFor({ state: 'detached' });
+    assert.equal(await pills('people-active-filters').count(), 0);
+
+    // Library: a chosen type and face status become pills, labelled.
+    await page.goto(`${baseUrl}/library`);
+    const filtersSummary = page.locator('summary', { hasText: /^Filters/ });
+    if (await page.locator('#library-panel-0').isHidden()) await filtersSummary.click();
+    await page.locator('#media-type-filter').getByRole('button', { name: 'Videos' }).click();
+    await page.locator('#media-coverage-filter').getByRole('button', { name: 'No faces' }).click();
+    await page.getByRole('button', { name: 'Remove filter: Type: Videos' }).waitFor();
+    await page.getByRole('button', { name: 'Remove filter: Faces: No faces' }).waitFor();
+    await filtersSummary.click();
+    await page.locator('#library-panel-0').waitFor({ state: 'hidden' });
+    assert.equal(
+      await pills('library-active-filters').count(),
+      2,
+      'still visible with Filters closed',
+    );
+    await page.getByRole('button', { name: 'Remove filter: Type: Videos' }).click();
+    await page
+      .getByRole('button', { name: 'Remove filter: Type: Videos' })
+      .waitFor({ state: 'detached' });
+    assert.deepEqual(await pills('library-active-filters').allTextContents(), ['Faces: No faces×']);
+    await page.locator('#library-clear-filters').click();
+    await page.locator('#library-active-filters').waitFor({ state: 'detached' });
+
+    // Sort sits with the filters and every select says what it sets.
+    if (await page.locator('#library-panel-0').isHidden()) await filtersSummary.click();
+    assert.equal(
+      await page.locator('#library-panel-0 #media-sort option:checked').textContent(),
+      'Sort: newest first',
+    );
+    await page.locator('summary', { hasText: /^Display$/ }).click();
+    assert.equal(await page.locator('#media-view option:checked').textContent(), 'Group by: date');
+    assert.match(await page.locator('#media-density option:checked').textContent(), /^Density: /);
+
+    // Favorites: a type filter becomes a pill, and "Clear all" clears it.
+    await page.goto(`${baseUrl}/favorites`);
+    await page.locator('#fav-type-filter').getByRole('button', { name: 'Photos' }).click();
+    await page.getByRole('button', { name: 'Remove filter: Type: Photos' }).waitFor();
+    await page.locator('#favorites-clear-filters').click();
+    await page.waitForFunction(() => !document.querySelector('#favorites-active-filters'));
+  } finally {
+    await context.close();
+  }
+}
+module.exports = { runFilterPillScenarios };
