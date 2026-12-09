@@ -121,7 +121,16 @@
 
 <svelte:head><title>Maintenance · Rollcall</title></svelte:head>
 <main>
-	<section class="review-header"><div><h1>Maintenance</h1><p>Monitor Rollcall jobs and run recurring work from your external scheduler.</p></div><div class="maintenance-header-actions"><button id="maintenance-refresh-btn" disabled={refreshing} onclick={refreshAll}>Refresh status</button><a class="maintenance-dashboard-link" href="https://tikwmapi.com/dashboard" target="_blank" rel="noopener noreferrer">TikwmAPI dashboard</a></div></section>
+	<header class="workspace-heading maintenance-heading">
+		<div>
+			<h1>Maintenance</h1>
+			<p>Monitor Rollcall jobs and run recurring work from your external scheduler.</p>
+		</div>
+		<div class="maintenance-header-actions">
+			<button id="maintenance-refresh-btn" disabled={refreshing} onclick={refreshAll}>Refresh status</button>
+			<a class="maintenance-dashboard-link" href="https://tikwmapi.com/dashboard" target="_blank" rel="noopener noreferrer">TikwmAPI dashboard</a>
+		</div>
+	</header>
 	<div class="maintenance-sections">
 		<section class="maintenance-tools"><h2>Library reconciliation</h2><p>Compare files on disk with indexed records. Repair removes references to missing files; media files and import metadata are preserved.</p>
 			<button id="reconcile-inspect" disabled={inspecting || indexing} onclick={() => inspect()}>Inspect library</button> <button id="reconcile-repair" disabled={inspecting || indexing || !report?.missing?.length || Boolean(report?.blockedReason)} onclick={() => inspect(true)}>Repair missing references</button> <button id="reconcile-index" disabled={inspecting || indexing || !report?.unindexed?.length} onclick={indexUnindexed}>Index unindexed files</button>
@@ -141,6 +150,14 @@
 </main>
 
 <style>
+	.maintenance-heading {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 16px;
+	}
+
 	.maintenance-tools > summary { cursor: pointer; }
 	.maintenance-tools > summary h2 { display: inline; }
 </style>

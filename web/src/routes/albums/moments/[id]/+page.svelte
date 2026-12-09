@@ -158,7 +158,7 @@
 </script>
 
 <svelte:head><title>{album ? `${album.name} · Moment album` : 'Moment album'} · Rollcall</title></svelte:head>
-<main class="moment-album-page">
+<main>
 	<p><a href="/albums">← Albums</a></p>
 	{#if album}
 		<section class="review-header">
@@ -227,9 +227,6 @@
 </main>
 
 <style>
-	.moment-album-page {
-		padding: 22px 26px 48px;
-	}
 	.moment-album-rename {
 		display: flex;
 		flex-wrap: wrap;

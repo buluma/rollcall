@@ -1197,10 +1197,6 @@
 		margin-top: 10px;
 	}
 
-	.person-page-view main {
-		padding: 22px 26px 48px;
-	}
-
 	.person-page-view .media-thumb {
 		display: grid;
 		place-items: center;
@@ -1232,10 +1228,6 @@
 	@media (max-width: 768px) {
 		.person-detail-header {
 			padding: 12px 16px;
-		}
-
-		.person-page-view main {
-			padding: 16px 16px 36px;
 		}
 	}
 </style>

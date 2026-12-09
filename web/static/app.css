@@ -143,6 +143,18 @@ h1 {
   font-size: 16px;
 }
 
+.rollcall-wordmark {
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.06em;
+  text-decoration: none;
+}
+
+.rollcall-wordmark span {
+  color: var(--accent);
+}
+
 /* person.html's name + face/confidence/media-count line, side by side
    with a separator instead of stacked on their own lines. */
 .title-row {
@@ -2239,7 +2251,6 @@ button.tag-chip:hover {
   min-height: 56px;
 }
 .sidebar-header h1 {
-  font-size: 13px;
   margin: 0;
   white-space: nowrap;
   overflow: hidden;

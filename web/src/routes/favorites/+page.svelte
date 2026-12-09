@@ -428,7 +428,7 @@
 	<meta name="description" content="Browse your saved photos and videos in Rollcall." />
 </svelte:head>
 
-<main class="favorites-page">
+<main>
 	{#if auth.loading}
 		<p class="empty-state" role="status">Connecting to Rollcall…</p>
 	{:else if authRequired}
@@ -519,10 +519,6 @@
 </main>
 
 <style>
-	.favorites-page {
-		padding: 22px 26px 48px;
-	}
-
 	.favorites-toolbar {
 		justify-content: flex-start;
 		margin-bottom: 12px;
@@ -547,10 +543,6 @@
 	}
 
 	@media (max-width: 768px) {
-		.favorites-page {
-			padding: 16px 12px 36px;
-		}
-
 		.favorites-toolbar > select {
 			flex: 1 1 150px;
 			min-width: 0;

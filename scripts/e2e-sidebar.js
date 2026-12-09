@@ -20,6 +20,7 @@ async function drawer(page, open) {
     .waitFor({ state: open ? 'visible' : 'hidden' });
   assert.equal(await page.locator('.sidebar-backdrop').isVisible(), open);
   assert.equal(await page.locator('.sidebar-nav .sidebar-label').first().isVisible(), open);
+  assert.equal(await page.locator('.sidebar-header h1').isVisible(), open);
 }
 
 async function collapsed(page, expected) {
@@ -32,6 +33,7 @@ async function collapsed(page, expected) {
     .first()
     .waitFor({ state: expected ? 'hidden' : 'visible' });
   assert.equal(await page.locator('.sidebar-nav .sidebar-label').first().isVisible(), !expected);
+  assert.equal(await page.locator('.sidebar-header h1').isVisible(), !expected);
   assert.equal(await page.locator('.sidebar-backdrop').count(), 0);
 }
 
@@ -49,6 +51,25 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
       await page.goto(baseUrl + url);
       await ready(page);
       await collapsed(page, false);
+      if (url === '/') {
+        const wordmark = (selector) =>
+          page.locator(selector).evaluate((element) => {
+            const { color, fontFamily, fontSize, fontWeight, letterSpacing } =
+              window.getComputedStyle(element);
+            return {
+              text: element.textContent,
+              color,
+              fontFamily,
+              fontSize,
+              fontWeight,
+              letterSpacing,
+            };
+          });
+        const sidebar = '.sidebar-header h1';
+        const header = '.people-header a';
+        assert.deepEqual(await wordmark(sidebar), await wordmark(header));
+        assert.deepEqual(await wordmark(`${sidebar} span`), await wordmark(`${header} span`));
+      }
       await page.locator('#sidebar-toggle').click();
       await collapsed(page, true);
       await page.reload();
