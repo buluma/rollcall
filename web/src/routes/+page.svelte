@@ -12,7 +12,6 @@
 		getAuthStatus,
 		getStoredToken,
 		passwordLogin,
-		passwordLogout,
 		requestJson,
 		setStoredToken
 	} from '#lib/rollcall-api.js';
@@ -581,19 +580,6 @@
 		}
 	}
 
-	async function signOut() {
-		try {
-			if (auth.via === 'token') clearStoredToken();
-			else await passwordLogout();
-			auth = { loading: false, ...(await getAuthStatus()) };
-			people = [];
-			personNames = [];
-			if (!auth.configured) await loadPeople(true);
-		} catch (error) {
-			notify(/** @type {Error} */ (error).message || 'Could not sign out.', true);
-		}
-	}
-
 	/** @param {string} id */
 	function personDetailHref(id) {
 		return `/person/${encodeURIComponent(id)}`;
@@ -625,11 +611,6 @@
 				<span class="api-status-dot" aria-hidden="true"></span>
 				{apiOnline ? 'Connected' : 'Connecting'}
 			</span>
-			{#if auth.authenticated}
-				<button type="button" class="secondary-action" onclick={signOut}>
-					{auth.via === 'token' ? 'Forget token' : 'Sign out'}
-				</button>
-			{/if}
 		</div>
 	</header>
 

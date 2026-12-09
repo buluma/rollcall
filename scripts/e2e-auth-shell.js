@@ -44,7 +44,21 @@ async function runAuthShellScenarios(browser, baseUrl) {
     const csrf = (await context.cookies()).find((cookie) => cookie.name === 'rollcall_csrf')?.value;
     assert(csrf, 'A successful sign-in supplies a CSRF cookie');
     const secondTab = await context.newPage();
-    await secondTab.goto(`${baseUrl}/person/p1`);
+    // Signing out lives only in the sidebar, not in page headers.
+    for (const [route, ready] of [
+      ['/', secondTab.getByRole('heading', { name: 'People' })],
+      ['/person/p1', secondTab.locator('#person-title')],
+    ]) {
+      await secondTab.goto(`${baseUrl}${route}`);
+      await ready.waitFor();
+      const signOutButtons = secondTab.getByRole('button', { name: 'Sign out' });
+      assert.equal(await signOutButtons.count(), 1, `One Sign out button on ${route}`);
+      assert.equal(
+        await signOutButtons.evaluate((button) => button.classList.contains('sidebar-auth-action')),
+        true,
+        `The Sign out button on ${route} must be the sidebar's`,
+      );
+    }
     await page.getByRole('button', { name: 'Sign out' }).click();
     await secondTab.getByRole('heading', { name: 'Welcome back' }).waitFor();
     await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
