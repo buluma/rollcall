@@ -83,6 +83,22 @@ async function runPeopleBrowseStateScenarios(browser, signIn, baseUrl, webUrl) {
       await page.getByRole('link', { name: 'Previous person' }).getAttribute('href'),
       '/person/p101',
     );
+    // A live prev/next control is a link, not a button, so it must get the
+    // same boxed style instead of the browser's default link look.
+    const navLinkStyle = await page.getByRole('link', { name: 'Next person' }).evaluate((link) => {
+      const style = window.getComputedStyle(link);
+      return {
+        border: style.borderTopStyle,
+        underline: style.textDecorationLine,
+        height: link.getBoundingClientRect().height,
+      };
+    });
+    assert.equal(navLinkStyle.border, 'solid', 'prev/next links should be boxed like the buttons');
+    assert.equal(navLinkStyle.underline, 'none', 'prev/next links should not be underlined');
+    assert.ok(
+      navLinkStyle.height >= 28,
+      `prev/next links should be control-sized, got ${navLinkStyle.height}px`,
+    );
 
     await page.getByRole('link', { name: 'All people' }).click();
     await page.waitForURL((url) => url.pathname === '/');

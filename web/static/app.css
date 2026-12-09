@@ -280,7 +280,13 @@ h1 a:hover {
   gap: 4px;
 }
 
+/* Live prev/next controls are links; only the disabled end-of-list ones are
+   buttons. Both need the same box. */
+.person-nav-btns a,
 .person-nav-btns button {
+  display: inline-grid;
+  place-items: center;
+  text-decoration: none;
   background: none;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -292,6 +298,7 @@ h1 a:hover {
   min-height: var(--control-size);
 }
 
+.person-nav-btns a:hover,
 .person-nav-btns button:hover:not(:disabled) {
   color: var(--text);
   background: var(--card-bg);
@@ -950,7 +957,7 @@ button:disabled {
   border-radius: 999px;
   width: var(--control-size);
   height: var(--control-size);
-  font-size: 13px;
+  font-size: 25px;
   line-height: 1;
   cursor: pointer;
   color: #fff;
