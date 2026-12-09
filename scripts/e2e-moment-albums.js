@@ -128,6 +128,27 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     await viewer.getByRole('button', { name: 'Save a moment' }).click();
     const panel = viewer.getByRole('form', { name: 'Save a moment' });
     await panel.waitFor();
+    // The panel's fields share the People search/filter control look.
+    for (const field of [panel.getByLabel('Start (s)'), panel.locator('select')]) {
+      const look = await field.evaluate((element) => {
+        const style = window.getComputedStyle(element);
+        return {
+          background: style.backgroundColor,
+          border: `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`,
+          radius: style.borderTopLeftRadius,
+          height: element.getBoundingClientRect().height,
+        };
+      });
+      assert.deepEqual(
+        { ...look, height: look.height >= 38 },
+        {
+          background: 'rgb(28, 28, 31)',
+          border: '1px solid rgb(48, 48, 52)',
+          radius: '8px',
+          height: true,
+        },
+      );
+    }
     assert.equal(await panel.getByLabel('Start (s)').inputValue(), '12');
     assert.equal(await panel.getByLabel('End (s)').inputValue(), '17');
     await panel.getByText('0:12 – 0:17').waitFor();
