@@ -3,6 +3,8 @@
 	import { navigating } from '$app/state';
 	import { getContext, onMount, tick } from 'svelte';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
+	import PersonPicker from '#lib/PersonPicker.svelte';
+	import { exactPerson, personLabel } from '#lib/person-picker.js';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, PEOPLE_PILLS, resetPill } from '#lib/filter-pills.js';
 	import { filterParamsPresent, filtersFromParams, filtersToParams, PEOPLE_URL_FILTERS, urlWithFilters } from '#lib/url-filters.js';
@@ -25,7 +27,7 @@
 	 * @property {string} [faceUrl]
 	 * @property {boolean} [favorite]
 	 */
-	/** @typedef {{id: string, name?: string}} PersonName */
+	/** @typedef {{id: string, name?: string, faceUrl?: string | null, count?: number}} PersonName */
 	/** @typedef {{search: string, hideSingles: boolean, favoritesOnly: boolean, sort: string, date: string}} PeopleFilters */
 	/** @typedef {Record<string, unknown> & {personOrder?: unknown, scrollY?: unknown}} BrowseContext */
 
@@ -64,6 +66,9 @@
 	let renameDrafts = $state({});
 	/** @type {Record<string, string>} */
 	let mergeDrafts = $state({});
+	// The person last picked from each card's "Merge into" list, by card.
+	/** @type {Record<string, string>} */
+	let mergeTargets = {};
 	/** @type {PersonName[]} */
 	let personNames = $state([]);
 	/** @type {MergePreviewDialog} */
@@ -73,22 +78,6 @@
 	let searchTimer;
 	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let toastTimer;
-
-	const mergeChoices = $derived.by(() => {
-		const counts = new Map();
-		for (const person of personNames) {
-			const name = person.name || person.id;
-			counts.set(name, (counts.get(name) || 0) + 1);
-		}
-		const used = new Set();
-		return personNames.map((person) => {
-			const name = person.name || person.id;
-			let label = (counts.get(name) || 0) > 1 ? `${name} (${person.id.slice(-6)})` : name;
-			while (used.has(label)) label = `${label} (${person.id})`;
-			used.add(label);
-			return { id: person.id, label };
-		});
-	});
 
 	/** @returns {BrowseContext} */
 	function readBrowseContext() {
@@ -539,12 +528,23 @@
 
 	/** @param {PersonCard} source */
 	function startMerge(source) {
-		const selection = mergeChoices.find((item) => item.label === mergeDrafts[source.id]);
-		if (!selection || selection.id === source.id) {
-			notify('Choose another person from the suggestions.', true);
+		const typed = (mergeDrafts[source.id] || '').trim();
+		const picked = personNames.find((item) => item.id === mergeTargets[source.id]);
+		// A picked person counts only while the field still shows their name;
+		// otherwise accept typed text that names exactly one other person.
+		const target = picked && personLabel(picked) === typed ? picked : exactPerson(personNames, typed, { excludeId: source.id });
+		if (!target || target.id === source.id) {
+			notify('Choose another person from the list.', true);
 			return;
 		}
-		void mergePreview.open(source.id, selection.id);
+		void mergePreview.open(source.id, target.id);
+	}
+
+	/** @param {string} id @returns {Promise<PersonName[]>} */
+	async function loadMergeSuggestions(id) {
+		/** @type {{suggestions?: PersonName[]}} */
+		const result = await requestJson(`/api/media/persons/${encodeURIComponent(id)}/merge-suggestions`);
+		return result.suggestions || [];
 	}
 
 	async function mergeCompleted() {
@@ -741,7 +741,7 @@
 									<div class="control-panel-content">
 										<label>
 											Merge into
-											<input type="text" list="person-merge-options" placeholder="Choose a person" bind:value={mergeDrafts[person.id]} />
+											<PersonPicker people={personNames} excludeId={person.id} loadSuggestions={() => loadMergeSuggestions(person.id)} label={`Merge ${personName(person)} into another person`} placeholder="Choose a person" bind:value={mergeDrafts[person.id]} onpick={(target) => (mergeTargets[person.id] = target.id)} />
 										</label>
 										<button type="button" onclick={() => startMerge(person)}>Preview merge</button>
 										<button type="button" class="danger" onclick={() => deletePerson(person)}>Delete person</button>
@@ -763,10 +763,6 @@
 	{#if toastMessage}
 		<div class="people-toast" class:error={toastIsError} role="status" aria-live="polite">{toastMessage}</div>
 	{/if}
-
-	<datalist id="person-merge-options">
-		{#each mergeChoices as choice (choice.id)}<option value={choice.label}></option>{/each}
-	</datalist>
 
 	<MergePreviewDialog bind:this={mergePreview} onmerged={mergeCompleted} />
 </div>

@@ -2136,6 +2136,79 @@ button.tag-chip:hover {
   white-space: nowrap;
 }
 
+/* Person picker (web/src/lib/PersonPicker.svelte): the "Merge into…" and
+   "Move to…" list, shown as a popover so menus and panels can't clip it. */
+.person-picker-list {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card-bg);
+  color: var(--text);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+.person-picker-section {
+  padding: 6px 8px 4px;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.person-picker-option {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.person-picker-option.active {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.person-picker-option img,
+.person-picker-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--bg);
+}
+.person-picker-avatar {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+.person-picker-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.person-picker-meta {
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.person-picker-empty {
+  padding: 12px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+
 .command-palette-empty {
   padding: 16px;
   text-align: center;

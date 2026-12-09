@@ -43,6 +43,15 @@ async function runPersonMergeScenarios(browser, signIn, baseUrl, webUrl) {
         },
       }),
     );
+    await page.route('**/api/media/persons/p1/merge-suggestions', (route) =>
+      route.fulfill({
+        json: {
+          suggestions: [
+            { id: 'p2', name: 'Bob', faceUrl: '/favicon.svg', count: 13, confidence: 0.9 },
+          ],
+        },
+      }),
+    );
     const merges = [];
     await page.route(/\/api\/media\/persons\/p\d(\?|$)/, (route) => {
       const id = new URL(route.request().url()).pathname.split('/').pop();
@@ -55,12 +64,34 @@ async function runPersonMergeScenarios(browser, signIn, baseUrl, webUrl) {
 
     const dialog = page.getByRole('dialog', { name: 'Preview person merge' });
 
-    // Person page: unmatched text is cleared without opening anything.
+    // Person page: an empty field lists look-alikes with their cover, face
+    // count and match, and the keyboard picks one.
     await page.goto(`${baseUrl}/person/p1`);
     await page.getByText('More actions').click();
     const mergeInput = page.getByRole('combobox', {
       name: 'Merge this person into another person',
     });
+    const picker = page.getByRole('listbox', { name: 'Merge this person into another person' });
+    await mergeInput.click();
+    await picker.getByText('Looks similar').waitFor();
+    const suggestion = picker.getByRole('option', { name: /Bob/ });
+    await suggestion.getByText('13 faces · 90% alike').waitFor();
+    assert.equal(await suggestion.locator('img').getAttribute('src'), '/favicon.svg');
+    await mergeInput.press('Enter');
+    await dialog.getByRole('heading', { name: 'Keep: Bob' }).waitFor();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+
+    // Typing narrows the list, and Escape closes only the list.
+    await mergeInput.fill('Ali');
+    await picker.getByText('No matching people.').waitFor();
+    await mergeInput.fill('Bo');
+    await picker.getByRole('option', { name: /Bob/ }).waitFor();
+    await mergeInput.press('Escape');
+    await picker.waitFor({ state: 'hidden' });
+    await page.locator('.person-header-actions .control-panel-content').waitFor();
+
+    // Unmatched text is cleared without opening anything.
     await mergeInput.fill('Nobody');
     await mergeInput.press('Enter');
     await page.waitForFunction(
@@ -97,13 +128,34 @@ async function runPersonMergeScenarios(browser, signIn, baseUrl, webUrl) {
     await page.waitForURL((url) => url.pathname === '/person/p2');
     assert.deepEqual(merges, [{ id: 'p1', body: { mergeInto: 'p2' } }]);
 
-    // People grid uses the same preview.
+    // People grid: the list opens over the card menu instead of being clipped
+    // by it, and a clicked person is the one the preview merges into.
     await page.goto(`${baseUrl}/`);
+    await page.locator('summary[aria-label="More actions for Alice"]').click();
+    const cardInput = page.getByRole('combobox', { name: 'Merge Alice into another person' });
+    await cardInput.fill('b');
+    const cardOption = page
+      .getByRole('listbox', { name: 'Merge Alice into another person' })
+      .getByRole('option', { name: /Bob/ });
+    await cardOption.click();
+    assert.equal(await cardInput.inputValue(), 'Bob');
+    await page
+      .locator('.person-card', { hasText: 'Alice' })
+      .getByRole('button', { name: 'Preview merge' })
+      .click();
+    await dialog.getByText('Showing 12 of 13 faces.').waitFor();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+
+    // Typing a full name without picking still works. Cancelling the preview
+    // was a click outside the card menu, so reopen it.
     await page.locator('summary[aria-label="More actions for Alice"]').click();
     await page
       .locator('.person-card', { hasText: 'Alice' })
       .getByPlaceholder('Choose a person')
       .fill('Bob');
+    // Escape closes the list over the button, not the card menu.
+    await cardInput.press('Escape');
     await page
       .locator('.person-card', { hasText: 'Alice' })
       .getByRole('button', { name: 'Preview merge' })

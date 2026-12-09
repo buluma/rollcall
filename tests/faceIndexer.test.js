@@ -3987,3 +3987,132 @@ describe('getDuplicatePersonSuggestions', () => {
     expect(suggestions).toHaveLength(0);
   });
 });
+
+describe('getMergeSuggestions', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+
+  let dataDir;
+  let origEnv;
+
+  beforeEach(() => {
+    origEnv = { ...process.env };
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-merge-'));
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    process.env.ROLLCALL_CLUSTER_EPSILON = '1.05';
+    jest.resetModules();
+  });
+
+  afterEach(() => {
+    process.env = origEnv;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    jest.resetModules();
+  });
+
+  // See getDuplicatePersonSuggestions' tests: centroids must be 512-dim.
+  function vec(x) {
+    return [x, ...new Array(511).fill(0)];
+  }
+
+  function writeIndex(persons) {
+    fs.writeFileSync(
+      path.join(dataDir, 'rollcall-index.json'),
+      JSON.stringify({
+        version: 2,
+        model: 'buffalo_l',
+        dim: 512,
+        indexed: [],
+        indexedUrls: [],
+        faces: [],
+        persons,
+      }),
+    );
+  }
+
+  test("returns one person's closest look-alikes, closest first, without the person", () => {
+    writeIndex([
+      { id: 'p1', name: 'Alice', faceCount: 3, faceUrl: '/a.jpg', centroid: vec(0) },
+      { id: 'p2', name: '@alice_far', faceCount: 2, faceUrl: '/b.jpg', centroid: vec(0.3) },
+      { id: 'p3', name: '@alice_near', faceCount: 4, faceUrl: '/c.jpg', centroid: vec(0.1) },
+      // Under 72% confidence (distance 0.609), like the duplicate queue.
+      { id: 'p4', name: 'Weak', faceCount: 1, centroid: vec(-0.609) },
+      { id: 'p5', name: 'No centroid', faceCount: 1, centroid: null },
+    ]);
+
+    const faceIndexer = require('../lib/faceIndexer');
+    const suggestions = faceIndexer.getMergeSuggestions('p1');
+
+    expect(suggestions.map(({ id }) => id)).toEqual(['p3', 'p2']);
+    expect(suggestions[0]).toMatchObject({
+      id: 'p3',
+      name: '@alice_near',
+      faceUrl: '/c.jpg',
+      faceCount: 4,
+    });
+    expect(suggestions[0].confidence).toBeCloseTo(1 - 0.1 / 2.1, 5);
+  });
+
+  test('leaves out pairs dismissed as not the same person', () => {
+    writeIndex([
+      { id: 'p1', name: 'Alice', faceCount: 3, centroid: vec(0) },
+      { id: 'p2', name: '@alice_alt', faceCount: 2, centroid: vec(0.1) },
+    ]);
+
+    const faceIndexer = require('../lib/faceIndexer');
+    faceIndexer.dismissDuplicatePersonSuggestion('p2', 'p1');
+    expect(faceIndexer.getMergeSuggestions('p1')).toEqual([]);
+  });
+
+  test('caps the result at the requested limit', () => {
+    writeIndex([
+      { id: 'p0', name: 'Origin', faceCount: 1, centroid: vec(0) },
+      ...Array.from({ length: 8 }, (_, i) => ({
+        id: `p${i + 1}`,
+        name: `Person ${i + 1}`,
+        faceCount: 1,
+        centroid: vec((i + 1) * 0.01),
+      })),
+    ]);
+
+    const faceIndexer = require('../lib/faceIndexer');
+    expect(faceIndexer.getMergeSuggestions('p0').map(({ id }) => id)).toEqual([
+      'p1',
+      'p2',
+      'p3',
+      'p4',
+      'p5',
+    ]);
+    expect(faceIndexer.getMergeSuggestions('p0', { limit: 2 })).toHaveLength(2);
+  });
+
+  // getDuplicatePersonSuggestions gives up past 500 people because it
+  // compares every pair; one person against the rest stays cheap.
+  test('still works for libraries past the duplicate scan cap', () => {
+    writeIndex([
+      { id: 'p0', name: 'Origin', faceCount: 1, centroid: vec(0) },
+      { id: 'twin', name: 'Twin', faceCount: 1, centroid: vec(0.05) },
+      ...Array.from({ length: 600 }, (_, i) => ({
+        id: `far${i}`,
+        name: `Far ${i}`,
+        faceCount: 1,
+        centroid: vec(100 + i),
+      })),
+    ]);
+
+    const faceIndexer = require('../lib/faceIndexer');
+    expect(faceIndexer.getDuplicatePersonSuggestions().capped).toBe(true);
+    expect(faceIndexer.getMergeSuggestions('p0').map(({ id }) => id)).toEqual(['twin']);
+  });
+
+  test('returns nothing for an unknown person or one with no centroid', () => {
+    writeIndex([
+      { id: 'p1', name: 'Alice', faceCount: 1, centroid: null },
+      { id: 'p2', name: 'Bob', faceCount: 1, centroid: vec(0) },
+    ]);
+
+    const faceIndexer = require('../lib/faceIndexer');
+    expect(faceIndexer.getMergeSuggestions('missing')).toEqual([]);
+    expect(faceIndexer.getMergeSuggestions('p1')).toEqual([]);
+  });
+});

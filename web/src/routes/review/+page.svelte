@@ -1,13 +1,15 @@
 <script>
 	import { onMount } from 'svelte';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
+	import PersonPicker from '#lib/PersonPicker.svelte';
+	import { exactPerson, personLabel } from '#lib/person-picker.js';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { ApiError, fetchMediaList, getAuthStatus, getStoredToken, isOwnMediaChange, notifyMediaChanged, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
 	// Tags this page's media-changed announcements; it reloads its own inbox.
 	const MEDIA_CHANGE_SOURCE = Symbol('review');
 
 	/** @typedef {{id: string, name?: string, faceUrl?: string, favorite?: boolean, count?: number, qualityReviewedAt?: number | null}} ReviewPerson */
-	/** @typedef {{id: string, name?: string}} PersonName */
+	/** @typedef {{id: string, name?: string, faceUrl?: string | null, count?: number}} PersonName */
 	/** @typedef {{id: string, name: string, faceUrl?: string, faceCount: number}} MatchPerson */
 	/** @typedef {{personA: MatchPerson, personB: MatchPerson, confidence: number}} DuplicateMatch */
 	/** @typedef {import('#lib/rollcall-api.js').MediaFile} InboxFile */
@@ -43,18 +45,22 @@
 	// Shared by all three queue loaders; a mutation reloads its own queue only
 	// while it is still showing, so it can't discard the active queue's response.
 	let requestId = 0;
-	let nameChoices = $derived.by(() => {
-		/** @type {Map<string, number>} */
-		const counts = new Map(), used = new Set();
-		for (const person of names) counts.set(person.name || person.id, (counts.get(person.name || person.id) || 0) + 1);
-		return names.map((person) => {
-			let label = person.name || person.id;
-			if (/** @type {number} */ (counts.get(label)) > 1) label = `${label} (${person.id.slice(-6)})`;
-			while (used.has(label)) label = `${label} (${person.id})`;
-			used.add(label);
-			return { ...person, label };
-		});
-	});
+	// The person last picked in each "Merge into" field ('' is the bulk field).
+	/** @type {Record<string, string>} */
+	let pickedTargets = {};
+	// A picked person counts only while the field still shows their name;
+	// otherwise accept typed text that names exactly one person.
+	/** @param {string} field @param {string} [text] */
+	function targetFor(field, text = '') {
+		const picked = names.find((item) => item.id === pickedTargets[field]);
+		return picked && personLabel(picked) === text.trim() ? picked.id : exactPerson(names, text)?.id;
+	}
+	/** @param {string} id @returns {Promise<PersonName[]>} */
+	async function loadMergeSuggestions(id) {
+		/** @type {{suggestions?: PersonName[]}} */
+		const result = await requestJson(`/api/media/persons/${encodeURIComponent(id)}/merge-suggestions`);
+		return result.suggestions || [];
+	}
 
 	/** @param {unknown} err */
 	function apiError(err) {
@@ -250,7 +256,7 @@
 		{#if error}<p role="alert">{error}</p>{/if}{#if message}<p role="status">{message}</p>{/if}
 		{#if queue === 'unknown'}
 			<section class="review-header"><div class="review-header-text"><h2>Unknown people</h2><p>Name people, mark them reviewed, or merge them into someone you know.</p></div><div class="review-header-controls"><select aria-label="Unknown person review status" value={statusFilter} onchange={(event) => { statusFilter = event.currentTarget.value; void loadUnknown(); }}><option value="unreviewed">Unreviewed people</option><option value="reviewed">Reviewed people</option><option value="all">All unknown people</option></select><button type="button" class="secondary" disabled={busy} onclick={refresh}>Refresh</button></div></section>
-			<div class="review-bulk-actions"><label><input type="checkbox" checked={people.length > 0 && selected.length === people.length} disabled={busy || !people.length} onchange={(event) => (selected = event.currentTarget.checked ? people.map((person) => person.id) : [])} /> Select displayed</label><span>{selected.length} selected</span><input list="review-person-options" placeholder="Merge into person" aria-label="Bulk merge target" bind:value={targetLabel} /><button disabled={busy || !selected.length} onclick={() => previewMerge(selected, nameChoices.find((item) => item.label === targetLabel)?.id)}>Merge selected</button><button class="danger" disabled={busy || !selected.length} onclick={() => deletePeople(selected)}>Delete selected</button></div>
+			<div class="review-bulk-actions"><label><input type="checkbox" checked={people.length > 0 && selected.length === people.length} disabled={busy || !people.length} onchange={(event) => (selected = event.currentTarget.checked ? people.map((person) => person.id) : [])} /> Select displayed</label><span>{selected.length} selected</span><PersonPicker people={names} placeholder="Merge into person" label="Bulk merge target" bind:value={targetLabel} onpick={(target) => (pickedTargets[''] = target.id)} /><button disabled={busy || !selected.length} onclick={() => previewMerge(selected, targetFor('', targetLabel))}>Merge selected</button><button class="danger" disabled={busy || !selected.length} onclick={() => deletePeople(selected)}>Delete selected</button></div>
 			{#if !loading && !people.length}
 				<p class="empty-state">No people match this review filter.{statusFilter === 'all' ? '' : ' Try All unknown people to see the full queue.'}</p>
 				{#if statusFilter !== 'all'}<div class="empty-state-actions"><button type="button" onclick={() => { statusFilter = 'all'; void loadUnknown(); }}>Show all unknown people</button></div>{/if}
@@ -261,7 +267,7 @@
 				<a class="review-person-name" href={`/person/${encodeURIComponent(person.id)}`}>{person.name || person.id}</a>
 				<p class="review-face-count">{person.count ?? 0} faces</p>
 				<div class="review-field"><label for={`rename-${person.id}`}>Name</label><div class="review-input-row"><input id={`rename-${person.id}`} value={renameDrafts[person.id] || ''} oninput={(event) => (renameDrafts[person.id] = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void renamePerson(person); } else if (event.key === 'Escape') renameDrafts[person.id] = ''; }} /><button class="secondary" disabled={busy} onclick={() => renamePerson(person)}>Rename</button></div></div>
-				<div class="review-field"><label for={`merge-${person.id}`}>Merge into</label><div class="review-input-row"><input id={`merge-${person.id}`} list="review-person-options" value={mergeDrafts[person.id] || ''} oninput={(event) => (mergeDrafts[person.id] = event.currentTarget.value)} /><button class="secondary" disabled={busy} onclick={() => previewMerge([person.id], nameChoices.find((item) => item.label === mergeDrafts[person.id])?.id)}>Preview</button></div></div>
+				<div class="review-field"><label for={`merge-${person.id}`}>Merge into</label><div class="review-input-row"><PersonPicker id={`merge-${person.id}`} people={names} excludeId={person.id} loadSuggestions={() => loadMergeSuggestions(person.id)} label={`Merge ${person.name || person.id} into`} placeholder="" bind:value={mergeDrafts[person.id]} onpick={(target) => (pickedTargets[person.id] = target.id)} /><button class="secondary" disabled={busy} onclick={() => previewMerge([person.id], targetFor(person.id, mergeDrafts[person.id]))}>Preview</button></div></div>
 				<div class="review-card-actions"><button disabled={busy} onclick={() => markPerson(person)}>{person.qualityReviewedAt ? 'Mark unreviewed' : 'Mark reviewed'}</button><button class="danger" disabled={busy} onclick={() => deletePeople([person.id])}>Delete</button></div>
 			</article>{/each}</section>
 			{#if people.length < total}<button class="load-more" disabled={loading || busy} onclick={() => loadUnknown(false)}>Load more unknown people</button>{/if}
@@ -276,7 +282,6 @@
 			{#if inbox.length < inboxTotal}<button class="load-more" disabled={loading || busy} onclick={() => loadInbox(false)}>Load more arrivals</button>{/if}
 		{/if}
 		{#if loading}<p role="status">Loading…</p>{/if}
-		<datalist id="review-person-options">{#each nameChoices as person (person.id)}<option value={person.label}></option>{/each}</datalist>
 		<MergePreviewDialog bind:this={mergePreview} onmerged={mergeCompleted} />
 	{/if}
 </main>
@@ -287,14 +292,15 @@
 	.review-header { flex-wrap:wrap; align-items:center; }
 	.review-header-text { flex:1 1 300px; }
 	.review-header-controls { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-	.review-input-row input { min-height:40px; padding:8px; border:1px solid var(--border); border-radius:6px; background:var(--bg); color:var(--text); }
+	.review-input-row :global(input) { min-height:40px; padding:8px; border:1px solid var(--border); border-radius:6px; background:var(--bg); color:var(--text); }
 	/* Same look as the person page's gallery selects; background-color, not the
 	   shorthand, so the global chevron background-image survives. */
 	.review-header-controls select, .toolbar select { min-height:38px; max-width:100%; padding-top:8px; padding-bottom:8px; border:1px solid var(--border); border-radius:8px; background-color:var(--card-bg); color:var(--text); font-size:12px; cursor:pointer; }
 	.review-header-controls select:hover, .toolbar select:hover { border-color:var(--muted); }
 	.review-header-controls select option, .toolbar select option { background:var(--card-bg); color:var(--text); }
-	.review-bulk-actions input[list] { min-height:38px; padding:8px 12px; border:1px solid var(--border); border-radius:8px; background-color:var(--card-bg); color:var(--text); font-size:12px; }
-	.review-bulk-actions input[list]:hover { border-color:var(--muted); }
+	/* PersonPicker renders the field, so it's reached with :global(). */
+	.review-bulk-actions :global(input[role='combobox']) { min-height:38px; padding:8px 12px; border:1px solid var(--border); border-radius:8px; background-color:var(--card-bg); color:var(--text); font-size:12px; }
+	.review-bulk-actions :global(input[role='combobox']:hover) { border-color:var(--muted); }
 	.person-card { display:flex; flex-direction:column; gap:8px; padding:12px; }
 	.review-select { display:flex; align-items:center; gap:8px; }
 	.review-photo { position:relative; }
@@ -306,7 +312,7 @@
 	.review-face-count { margin:0; color:var(--muted); font-size:12px; }
 	.review-field { display:grid; gap:4px; font-size:12px; color:var(--muted); }
 	.review-input-row { display:flex; gap:6px; align-items:stretch; }
-	.review-input-row input { width:0; flex:1 1 auto; }
+	.review-input-row :global(input) { width:0; flex:1 1 auto; }
 	.review-input-row button { flex:0 0 auto; }
 	.review-card-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:auto; }
 	.review-card-actions button { flex:1 1 auto; }
