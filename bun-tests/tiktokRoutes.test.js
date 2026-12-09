@@ -1276,6 +1276,33 @@ describe('tiktokRoutes', () => {
         expect(counts.has('id-@gone')).toBe(false);
       });
 
+      // Real 1.5s pacing between profiles, hence the longer timeout.
+      it('a run where three or more accounts go missing at once neither counts nor resets misses', async () => {
+        const errors = { '@a': 'user_not_found', '@b': null, '@c': null };
+        const { run, unfavoritePerson } = missingAccountApp(errors);
+
+        const first = await run(); // @a's first miss
+        expect(first.body.missingAccountsIgnored).toBe(false);
+
+        errors['@b'] = 'secUid_not_found';
+        errors['@c'] = 'secUid_not_found';
+        const second = await run(); // scraper blip: all three
+        const third = await run();
+        expect(second.body.missingAccountsIgnored).toBe(true);
+        expect(third.body.missingAccountsIgnored).toBe(true);
+        expect(third.body.unfavorited).toEqual([]);
+        expect(unfavoritePerson).not.toHaveBeenCalled();
+
+        // The blips left @b and @c with no strike and @a with its one.
+        errors['@b'] = null;
+        errors['@c'] = null;
+        const fourth = await run();
+        expect(fourth.body.unfavorited).toEqual([
+          { personId: 'id-@a', name: '@a', error: 'user_not_found' },
+        ]);
+        expect(unfavoritePerson.mock.calls).toEqual([['id-@a']]);
+      }, 20000);
+
       it('only reports missing accounts when unfavoritePerson is not wired', async () => {
         const getPersons = () => [
           { id: 'p1', name: '@gone', favorite: true, sourceHandles: ['@gone'] },
