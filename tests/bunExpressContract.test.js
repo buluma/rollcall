@@ -400,6 +400,8 @@ describe('Bun and Express standalone route contracts', () => {
       { path: '/api/media/persons?sort=invalid', token: true },
       { path: '/api/media/persons/contract-person', token: true },
       { path: '/api/media/persons/missing-person', token: true },
+      { path: '/api/media/persons/contract-person/merge-suggestions', token: true },
+      { path: '/api/media/persons/missing-person/merge-suggestions', token: true },
       { path: '/api/media/face-coverage', token: true },
       { path: '/api/media/index-status', token: true },
       { path: '/api/media/ocr-status', token: true },

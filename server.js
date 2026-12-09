@@ -179,6 +179,7 @@ function faceRouteOptions() {
     reconcileLibrary: faceIndexer.reconcileLibrary,
     getOperationHistory: faceIndexer.getOperationHistory,
     getDuplicatePersonSuggestions: faceIndexer.getDuplicatePersonSuggestions,
+    getMergeSuggestions: faceIndexer.getMergeSuggestions,
     dismissDuplicatePersonSuggestion: faceIndexer.dismissDuplicatePersonSuggestion,
     renamePerson: faceIndexer.renamePerson,
     mergePerson: faceIndexer.mergePerson,

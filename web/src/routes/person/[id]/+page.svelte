@@ -3,6 +3,7 @@
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
+	import PersonPicker from '#lib/PersonPicker.svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import {
 		ApiError,
@@ -35,8 +36,7 @@
 	 * @property {PersonFace[]} [faces]
 	 * @property {PersonFile[]} files
 	 */
-	/** @typedef {{id: string, name?: string}} PersonName */
-	/** @typedef {{id: string, label: string}} NameChoice */
+	/** @typedef {{id: string, name?: string, faceUrl?: string | null, count?: number}} PersonName */
 	/** @typedef {{key: string, files: PersonFile[]}} PostGroup */
 	/**
 	 * @typedef {object} TikTokProfile
@@ -174,7 +174,7 @@
 		}
 		return top;
 	});
-	let nameChoices = $derived.by(() => disambiguateNames(personNames.filter((item) => item.id !== data.personId)));
+	let otherPeople = $derived(personNames.filter((item) => item.id !== data.personId));
 
 	$effect(() => {
 		const id = data.personId;
@@ -487,13 +487,19 @@
 		}
 	}
 
-	// Opens the preview only for an exact suggestion; anything else is cleared,
-	// as the legacy page did, rather than guessing which person was meant.
-	/** @param {InputEvent} event */
-	function chooseMergeTarget(event) {
-		const targetId = nameChoices.find((item) => item.label === event.currentTarget.value)?.id;
-		if (person && targetId && targetId !== person.id) void mergePreview.open(person.id, targetId);
+	// Opens the preview only for a person picked from the list; unmatched
+	// text is cleared by the picker rather than guessing who was meant.
+	/** @param {PersonName} target */
+	function chooseMergeTarget(target) {
+		if (person && target.id !== person.id) void mergePreview.open(person.id, target.id);
 		else mergeDraft = '';
+	}
+
+	/** @returns {Promise<PersonName[]>} */
+	async function loadMergeSuggestions() {
+		/** @type {{suggestions?: PersonName[]}} */
+		const result = await requestJson(`/api/media/persons/${encodeURIComponent(data.personId)}/merge-suggestions`);
+		return result.suggestions || [];
 	}
 
 	/** @param {{targetId: string}} outcome */
@@ -748,14 +754,8 @@
 		}
 	}
 
-	/** @param {PersonFace} face @param {InputEvent} event */
-	async function moveFace(face, event) {
-		const label = event.currentTarget.value;
-		const targetId = nameChoices.find((item) => item.label === label)?.id;
-		if (!targetId) {
-			moveDrafts = { ...moveDrafts, [face.id]: '' };
-			return;
-		}
+	/** @param {PersonFace} face @param {string} targetId */
+	async function moveFace(face, targetId) {
 		try {
 			await requestJson(`/api/media/faces/${encodeURIComponent(face.id)}`, {
 				method: 'PATCH',
@@ -885,27 +885,6 @@
 	function hashtags(description = '') {
 		return [...new Set(description.match(/#[\p{L}\p{N}_]+/gu) || [])];
 	}
-
-	/**
-	 * @param {PersonName[]} items
-	 * @returns {NameChoice[]}
-	 */
-	function disambiguateNames(items) {
-		/** @type {Map<string, number>} */
-		const counts = new Map();
-		for (const item of items) {
-			const name = item.name || item.id;
-			counts.set(name, (counts.get(name) || 0) + 1);
-		}
-		const used = new Set();
-		return items.map((item) => {
-			const name = item.name || item.id;
-			let label = /** @type {number} */ (counts.get(name)) > 1 ? `${name} (${item.id.slice(-6)})` : name;
-			while (used.has(label)) label = `${label} (${item.id})`;
-			used.add(label);
-			return { id: item.id, label };
-		});
-	}
 </script>
 
 <svelte:head>
@@ -960,7 +939,7 @@
 									<button class="autoname-btn" type="button" disabled={downloadingProfile} onclick={downloadProfile}>Download profile media</button>
 								{/if}
 								<label>Merge into another person
-									<input type="text" list="person-move-options" placeholder="Choose person…" aria-label="Merge this person into another person" title={nameChoices.length ? 'Merge this person into another person' : 'No other people to merge into yet'} bind:value={mergeDraft} onchange={chooseMergeTarget} disabled={!nameChoices.length} />
+									<PersonPicker people={otherPeople} loadSuggestions={loadMergeSuggestions} label="Merge this person into another person" placeholder="Choose person…" title={otherPeople.length ? 'Merge this person into another person' : 'No other people to merge into yet'} bind:value={mergeDraft} onpick={chooseMergeTarget} disabled={!otherPeople.length} />
 								</label>
 							</div>
 						</details>
@@ -1041,8 +1020,8 @@
 							<img src={face.cropUrl} alt="Detected face" loading="lazy" />
 							<button type="button" class="face-reject-btn" aria-label="Remove this face detection" title="Not this person — remove this face detection" onclick={() => rejectFace(face)}>×</button>
 							<label class="face-reject-select"><input type="checkbox" checked={pendingRejectIds.includes(face.id)} onchange={() => toggleFaceSelection(face.id)} /> Reject</label>
-							{#if nameChoices.length}
-								<input class="face-move-input" type="text" list="person-move-options" placeholder="Move to…" aria-label="Move this face to another person" value={moveDrafts[face.id] || ''} oninput={(event) => (moveDrafts = { ...moveDrafts, [face.id]: event.currentTarget.value })} onchange={(event) => void moveFace(face, event)} />
+							{#if otherPeople.length}
+								<PersonPicker class="face-move-input" people={otherPeople} label="Move this face to another person" placeholder="Move to…" bind:value={moveDrafts[face.id]} onpick={(target) => void moveFace(face, target.id)} />
 							{/if}
 							{#if face.pinned}<button type="button" class="face-unpin-btn" onclick={() => updateFace(face, { unpin: true }, 'Face will be reclustered on the next scan.')}>Unpin</button>{/if}
 							<button type="button" class="face-cover-btn" title={face.isCover ? 'Revert to the automatic cover' : 'Set as the cover photo'} onclick={() => updateFace(face, { setCover: true }, face.isCover ? 'Automatic cover restored.' : 'Cover photo updated.')}>{face.isCover ? '★ Cover' : '☆ Set as cover'}</button>
@@ -1135,9 +1114,6 @@
 			<p class="empty-state error-state" role="alert">{pageError}</p>
 		{/if}
 	</main>
-	<datalist id="person-move-options">
-		{#each nameChoices as choice (choice.id)}<option value={choice.label}></option>{/each}
-	</datalist>
 	<MergePreviewDialog bind:this={mergePreview} onmerged={mergeCompleted} onclosed={() => (mergeDraft = '')} />
 
 	{#if toastMessage}<div class="toast-container"><div class:toast-error={toastIsError} class="toast" role={toastIsError ? 'alert' : 'status'}><span>{toastMessage}</span><button type="button" class="toast-dismiss" aria-label="Dismiss" onclick={() => (toastMessage = '')}>×</button></div></div>{/if}

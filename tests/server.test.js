@@ -667,7 +667,7 @@ describe('standalone server', () => {
     expect(unfiltered.body.total).toBe(2);
   });
 
-  it('/api/media/persons-names returns every person as {id,name}, unpaginated', async () => {
+  it('/api/media/persons-names returns every person as {id,name,faceUrl,count}, unpaginated', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
     const many = Array.from({ length: 201 }, (_, i) => ({
@@ -696,7 +696,8 @@ describe('standalone server', () => {
     // Past the DEFAULT_PAGE_SIZE (60) and MAX_PAGE_SIZE (200) /persons
     // clamps to — this route is intentionally unpaginated.
     expect(res.body.persons).toHaveLength(201);
-    expect(res.body.persons[0]).toEqual({ id: 'p0', name: 'Person 0' });
+    // faceUrl and count feed the person picker's thumbnails and face counts.
+    expect(res.body.persons[0]).toEqual({ id: 'p0', name: 'Person 0', faceUrl: null, count: 1 });
   });
 
   it('/api/media/persons/:id returns the person with mediaUrls resolved to {url,type}, 404s if missing', async () => {
@@ -1270,6 +1271,26 @@ describe('standalone server', () => {
     expect(lockedPeople.map(({ faceUrl }) => faceUrl)).toEqual([
       '/api/media/face/pMixed.jpg',
       null,
+    ]);
+    const pickerCovers = (await locked.get('/api/media/persons-names')).body.persons;
+    expect(pickerCovers.map(({ faceUrl }) => faceUrl)).toEqual([
+      '/api/media/face/pMixed.jpg',
+      null,
+    ]);
+
+    // Merge suggestions follow the same rules: no Vault-only people while
+    // locked, and no cover whose source face is in the Vault.
+    const suggestions = async (client, id) =>
+      client.get(`/api/media/persons/${id}/merge-suggestions`);
+    const lockedSuggestions = (await suggestions(locked, 'pMixed')).body.suggestions;
+    expect(lockedSuggestions).toEqual([
+      { id: 'pVaultCover', name: 'Person 3', faceUrl: null, count: 2, confidence: 1 },
+    ]);
+    expect((await suggestions(locked, 'pHidden')).status).toBe(404);
+    expect((await suggestions(locked, 'nobody')).status).toBe(404);
+    expect((await suggestions(agent, 'pMixed')).body.suggestions.map(({ id }) => id)).toEqual([
+      'pHidden',
+      'pVaultCover',
     ]);
 
     // A cover matching none of the person's crops can't be traced, so it stays hidden.
