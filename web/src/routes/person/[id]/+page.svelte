@@ -14,7 +14,6 @@
 		moveVaultMedia,
 		notifyMediaChanged,
 		passwordLogin,
-		passwordLogout,
 		requestJson,
 		setStoredToken
 	} from '#lib/rollcall-api.js';
@@ -440,19 +439,6 @@
 			if (!auth.configured) clearStoredToken();
 		} finally {
 			authSubmitting = false;
-		}
-	}
-
-	async function signOut() {
-		const signedOutToken = auth.via === 'token';
-		try {
-			if (signedOutToken) clearStoredToken();
-			else await passwordLogout();
-			auth = { loading: false, ...(await getAuthStatus()) };
-			authRequired = signedOutToken || Boolean(auth.configured && !auth.authenticated);
-			person = null;
-		} catch (error) {
-			notify(/** @type {Error} */ (error).message || 'Could not sign out.', true);
 		}
 	}
 
@@ -980,7 +966,6 @@
 						</details>
 						<button class="autoname-btn favorite-btn" type="button" aria-pressed={Boolean(person.favorite)} disabled={favoriteBusy} onclick={togglePersonFavorite}>{person.favorite ? '★ Favorited' : '☆ Favorite'}</button>
 						<button class="select-toggle" type="button" aria-pressed={selectMode} class:active={selectMode} onclick={() => setSelectMode(!selectMode)}>{selectMode ? 'Cancel' : 'Select'}</button>
-						{#if auth.authenticated}<button class="secondary-action" type="button" onclick={signOut}>{auth.via === 'token' ? 'Forget token' : 'Sign out'}</button>{/if}
 					</div>
 				</div>
 				{#if downloadStatus}<p class="download-status" class:success={downloadOutcome === 'success'} class:error={downloadOutcome === 'error'} role="status">{downloadStatus}</p>{/if}
