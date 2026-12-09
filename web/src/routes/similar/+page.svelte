@@ -73,7 +73,7 @@
 </script>
 
 <svelte:head><title>More like this · Rollcall</title></svelte:head>
-<main class="similar-page">
+<main>
 	<section class="review-header"><div><h1>More like this</h1><p>Media that looks similar to this item. Videos are compared by their thumbnail frame.</p></div></section>
 	{#if result}
 		<section class="similar-source" aria-label="Source item">
@@ -103,9 +103,6 @@
 </main>
 
 <style>
-	.similar-page {
-		padding: 22px 26px 48px;
-	}
 	.similar-source {
 		max-width: 220px;
 		margin-bottom: 16px;

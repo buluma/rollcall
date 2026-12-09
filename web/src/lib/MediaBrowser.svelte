@@ -1578,10 +1578,6 @@
 	.vault-lock-panel { position: static; display: flex; justify-content: center; padding: 32px 0; }
 	.vault-lock-panel .vault-lock-box { padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-bg); }
 	.vault-leave { align-self: center; color: var(--text); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
-	.library-page {
-		padding: 22px 26px 48px;
-	}
-
 	.library-auth-panel {
 		max-width: 520px;
 		margin: 48px auto;
@@ -1649,11 +1645,5 @@
 
 	.vault-lock-box {
 		max-width: 520px;
-	}
-
-	@media (max-width: 768px) {
-		.library-page {
-			padding: 16px 16px 36px;
-		}
 	}
 </style>

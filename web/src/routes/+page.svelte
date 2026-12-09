@@ -619,7 +619,7 @@
 
 <div class="people-shell">
 	<header class="people-header">
-		<a class="brand" href="/" aria-label="Rollcall home">rollcall<span>.</span></a>
+		<a class="rollcall-wordmark" href="/" aria-label="Rollcall home">rollcall<span>.</span></a>
 		<div class="people-header-actions">
 			<span class="api-status" class:online={apiOnline} role="status" aria-live="polite">
 				<span class="api-status-dot" aria-hidden="true"></span>
@@ -801,18 +801,6 @@
 		justify-content: space-between;
 		gap: 20px;
 		padding: 14px 24px;
-	}
-
-	.brand {
-		color: var(--text);
-		font-size: 20px;
-		font-weight: 700;
-		letter-spacing: -0.06em;
-		text-decoration: none;
-	}
-
-	.brand span {
-		color: var(--accent);
 	}
 
 	.people-header-actions,

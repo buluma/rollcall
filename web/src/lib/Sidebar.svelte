@@ -212,7 +212,7 @@
 	aria-label="Main navigation"
 >
 	<div class="sidebar-header">
-		<h1>Rollcall</h1>
+		<h1 class="rollcall-wordmark" aria-label="Rollcall">rollcall<span>.</span></h1>
 		<button
 			type="button"
 			class="sidebar-toggle"

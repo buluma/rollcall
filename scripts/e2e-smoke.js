@@ -1,5 +1,5 @@
 'use strict';
-/* global document */
+/* global document, window */
 
 const assert = require('assert');
 const fs = require('fs');
@@ -275,6 +275,29 @@ async function runCoreScenarios({ browser, baseUrl }) {
   assert.strictEqual(await page.locator('.media-date-header').count(), 2);
   await page.reload({ waitUntil: 'networkidle' });
   assert.strictEqual(await viewSelect.inputValue(), 'timeline', 'Timeline choice should persist');
+
+  for (const route of [
+    '/',
+    '/albums',
+    '/library',
+    '/vault',
+    '/favorites',
+    '/maintenance',
+    '/person/p1',
+  ]) {
+    await page.goto(`${baseUrl}${route}`);
+    const main = page.locator('#main-content main');
+    const padding = () => main.evaluate((element) => window.getComputedStyle(element).padding);
+    assert.strictEqual(await padding(), '16px 24px 40px', `${route} desktop padding`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const hasTopBar = route === '/' || route === '/person/p1';
+    assert.strictEqual(
+      await padding(),
+      hasTopBar ? '16px 24px 40px' : '64px 24px 40px',
+      `${route} mobile padding`,
+    );
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
 
   await context.close();
   const freshContext = await browser.newContext();

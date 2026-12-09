@@ -73,7 +73,7 @@
 </script>
 
 <svelte:head><title>Same sound · Rollcall</title></svelte:head>
-<main class="similar-page">
+<main>
 	<section class="review-header">
 		<div>
 			<h1>Same sound</h1>
@@ -112,9 +112,6 @@
 </main>
 
 <style>
-	.similar-page {
-		padding: 22px 26px 48px;
-	}
 	.similar-source {
 		max-width: 220px;
 		margin-bottom: 16px;
