@@ -2639,6 +2639,9 @@ button.tag-chip:hover {
 .sidebar.collapsed .sidebar-footer .sidebar-label {
   display: none;
 }
+.sidebar.collapsed .sidebar-storage-row {
+  justify-content: center;
+}
 
 /* ── Main content ── */
 .main-content {
