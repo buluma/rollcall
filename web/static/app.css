@@ -672,6 +672,11 @@ button:disabled {
   margin-bottom: 32px;
 }
 
+.review-unknown-section h2 {
+  margin: 0 0 16px;
+  font-size: 16px;
+}
+
 /* "Possible duplicates" nudge, backed by GET /api/media/duplicate-persons
    — see getDuplicatePersonSuggestions()'s docstring in faceIndexer.js.
    Dismissal is persisted by the server, so this stays a plain list rather
@@ -694,7 +699,7 @@ button:disabled {
 
 .review-header h2 {
   margin: 0 0 4px;
-  font-size: 18px;
+  font-size: 16px;
 }
 
 .review-header p {
@@ -2634,6 +2639,9 @@ button.tag-chip:hover {
 .sidebar.collapsed .sidebar-footer .sidebar-label {
   display: none;
 }
+.sidebar.collapsed .sidebar-storage-row {
+  justify-content: center;
+}
 
 /* ── Main content ── */
 .main-content {
@@ -3534,6 +3542,12 @@ a.moment-album-card {
   border-radius: 12px;
   margin: 20px 0;
 }
+
+.maintenance-tools h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
 .maintenance-tools button,
 #similar-threshold {
   background: #202020;
@@ -4423,6 +4437,11 @@ select,
   margin-top: 2rem;
   padding-top: 1rem;
   border-top: 1px solid var(--border);
+}
+
+.reverse-search h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
 }
 
 .reverse-form {
