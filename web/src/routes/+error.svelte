@@ -1,6 +1,7 @@
 <script>
 	import { page } from '$app/state';
 	let notFound = $derived(page.status === 404);
+	let canRetry = $derived(page.status >= 500 && page.status < 600);
 </script>
 <svelte:head><title>{notFound ? 'Page not found' : 'Something went wrong'} · Rollcall</title></svelte:head>
 <main class="error-page"><div class="content">
@@ -13,8 +14,14 @@
 	</div>
 	<p class="eyebrow">{notFound ? 'ERROR 404 · PAGE NOT FOUND' : `ERROR ${page.status}`}</p>
 	<h1>{notFound ? 'This page slipped out of frame.' : 'Something went out of focus.'}</h1>
-	<p class="description">{notFound ? 'We couldn’t find the page you’re looking for. It may have moved, or the link might have a typo.' : 'We couldn’t load this page. Try again, or head back to your library.'}</p>
-	<div class="actions"><a class="primary" href="/">Back to people <span aria-hidden="true">→</span></a><a class="secondary" href="/library">Browse library</a></div>
+	<p class="description">{notFound ? 'We couldn’t find the page you’re looking for. It may have moved, or the link might have a typo.' : canRetry ? 'We couldn’t load this page. Try again, or head back to your library.' : 'We couldn’t load this page.'}</p>
+	<div class="actions">
+		{#if canRetry}
+			<button type="button" class="primary" onclick={() => window.location.reload()}>Try again</button>
+		{/if}
+		<a class={canRetry ? 'secondary' : 'primary'} href="/">Back to people <span aria-hidden="true">→</span></a>
+		<a class="secondary" href="/library">Browse library</a>
+	</div>
 	<p class="hint">Your collection is right where you left it.</p>
 </div></main>
 <style>
@@ -33,10 +40,11 @@
 	h1 { margin:0; color:var(--text); font-size:clamp(28px, 4vw, 42px); line-height:1.13; letter-spacing:-.045em; }
 	.description { max-width:420px; margin:18px auto 0; color:var(--muted); font-size:15px; line-height:1.7; }
 	.actions { display:flex; justify-content:center; flex-wrap:wrap; gap:10px; margin-top:28px; }
-	.actions a { display:inline-flex; align-items:center; justify-content:center; gap:18px; min-height:44px; padding:0 18px; border:1px solid var(--border); border-radius:8px; font-size:13px; font-weight:700; text-decoration:none; transition:transform .15s, background .15s; }
-	.actions a:hover { transform:translateY(-2px); }.actions a:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+	.actions :is(a, button) { display:inline-flex; align-items:center; justify-content:center; gap:18px; min-height:44px; padding:0 18px; border:1px solid var(--border); border-radius:8px; font-size:13px; font-weight:700; text-decoration:none; transition:transform .15s, background .15s; }
+	.actions :is(a, button):hover { transform:translateY(-2px); }.actions :is(a, button):focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+	.actions button { font-family:inherit; cursor:pointer; }
 	.actions .primary { color:white; background:var(--accent); border-color:var(--accent); }.actions .secondary { color:var(--text); background:var(--card-bg); }
 	.hint { margin:32px 0 0; color:var(--muted); font-size:12px; }
-	@media (prefers-reduced-motion:reduce) { .actions a { transition:none; } }
+	@media (prefers-reduced-motion:reduce) { .actions :is(a, button) { transition:none; } }
 	@media (max-width:480px) { .error-page { min-height:75dvh; padding:36px 18px; }.illustration { transform:scale(.85); margin-bottom:8px; } }
 </style>

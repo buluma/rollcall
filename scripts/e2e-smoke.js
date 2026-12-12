@@ -241,6 +241,39 @@ async function runCoreScenarios({ browser, baseUrl }) {
   await signIn(context, baseUrl);
   const page = await context.newPage();
 
+  await page.goto(`${baseUrl}/missing-page`);
+  const errorPage = page.locator('.error-page');
+  const retry = errorPage.getByRole('button', { name: 'Try again' });
+  const people = errorPage.getByRole('link', { name: 'Back to people' });
+  const library = errorPage.getByRole('link', { name: 'Browse library' });
+  await errorPage.getByText(/ERROR 404/).waitFor();
+  assert.equal(await retry.count(), 0);
+  assert.equal(await library.getAttribute('href'), '/library');
+  await people.click();
+  await page.waitForURL(`${baseUrl}/`);
+
+  // Fail the profile data request once, then let the retry reach the real page.
+  const profile = page.locator('.person-card-image-link').first();
+  await profile.waitFor();
+  const target = `${baseUrl}/person/smoke-person?from=bookmark&view=grid`;
+  await page.route(
+    '**/person/smoke-person/__data.json**',
+    (route) => route.fulfill({ status: 503, json: { message: 'Service unavailable' } }),
+    { times: 1 },
+  );
+  // Follow the link without hover or focus preloading the one-off failure.
+  await profile.evaluate((link, href) => {
+    link.setAttribute('href', href);
+    link.click();
+  }, target);
+  await errorPage.getByText('ERROR 503').waitFor();
+  assert.equal(await people.getAttribute('href'), '/');
+  assert.equal(await library.getAttribute('href'), '/library');
+  assert.equal(await retry.count(), 1);
+  await retry.click();
+  await page.getByRole('heading', { name: 'Smoke Person' }).waitFor();
+  assert.equal(page.url(), target);
+
   await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
   await page.locator('.persons-grid .person-card').first().waitFor();
   assert.strictEqual(await page.locator('.person-card-name').first().textContent(), 'Smoke Person');
