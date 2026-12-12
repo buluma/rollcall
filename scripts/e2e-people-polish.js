@@ -3,7 +3,7 @@
 const assert = require('assert');
 
 // Small People and person-page behaviors the legacy pages had: infinite
-// scroll, an empty-state shortcut to the Library, Escape handling, "/" from a
+// scroll, People empty-state actions, Escape handling, "/" from a
 // person, reported bulk-favorite failures, cleared unknown "Move to" names,
 // and busy/result states on the Favorite and Download buttons.
 async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
@@ -25,6 +25,8 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
     const person = (id) => ({ id, name: `Person ${id.slice(1)}`, count: 3, confidence: 0.9 });
     await page.route(/\/api\/media\/persons\?/, (route) => {
       const params = new URL(route.request().url()).searchParams;
+      if (params.get('search') === 'unmatched')
+        return route.fulfill({ json: { persons: [], total: 0 } });
       const offset = Number(params.get('offset') || 0);
       const limit = Number(params.get('limit') || 60);
       return route.fulfill({
@@ -139,11 +141,21 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
     await page.getByRole('heading', { name: 'People', exact: true }).click();
     await page.waitForFunction(() => !document.querySelector('details.person-actions-menu[open]'));
 
-    // An empty People view offers a way into the Library.
+    const emptyActions = page.locator('.empty-state-actions');
+    await page.getByRole('searchbox', { name: 'Search people' }).fill('unmatched');
+    await page.getByText('No people match the current filters.').waitFor();
+    const clear = emptyActions.getByRole('button', { name: 'Clear filters' });
+    assert.match((await clear.getAttribute('class')) || '', /primary-action/);
+    await clear.press('Enter');
+    await page.locator('.persons-grid .person-card').first().waitFor();
+    assert.equal(new URL(page.url()).pathname, '/');
+
     ids = [];
-    await page.reload();
-    await page.getByRole('button', { name: 'Open Library' }).click();
-    await page.waitForURL((url) => url.pathname === '/library');
+    await page.goto(`${baseUrl}/?singles=show`);
+    await emptyActions.getByRole('button', { name: 'Add media' }).press('Enter');
+    await page.getByRole('dialog', { name: 'Add media' }).waitFor();
+    assert.equal(new URL(page.url()).pathname, '/');
+    await page.getByRole('button', { name: 'Close add media dialog' }).click();
 
     // "/" on a person page jumps to the People search.
     await page.goto(`${baseUrl}/person/p001`);
