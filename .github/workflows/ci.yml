@@ -8,6 +8,14 @@ on:
 permissions:
   contents: read
 
+# One CI run per branch/PR at a time. A newer push to a PR cancels the
+# superseded run outright; on master the running build is left to finish and
+# only the newest queued push waits behind it (older queued pushes are
+# dropped), so a burst of merges tests the tip instead of every commit.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
