@@ -30,7 +30,7 @@
 	let scanBusy = $state(false), cancelBusy = $state(false), moreBusy = $state(false), offset = $state(0);
 	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let timer;
-	let similarRevision = 0, historyRevision = 0, jobsRevision = 0, alive = true;
+	let reconcileRevision = 0, similarRevision = 0, historyRevision = 0, jobsRevision = 0, alive = true;
 	const lockedMessage = 'Locked: results can include Vault items. Unlock the Vault to see them.';
 	/** @param {unknown} err */
 	const errorText = (err) => /unlock vault/i.test(/** @type {Error} */ (err).message) ? lockedMessage : /** @type {Error} */ (err).message;
@@ -85,14 +85,37 @@
 		let confirmLargeRepair = false;
 		// The early return above guarantees a report when repairing.
 		if (repair && /** @type {ReconcileReport} */ (report).largeRepair) { confirmLargeRepair = window.confirm('This removes references to at least 25% of tracked media. Verify the mount and affected people before proceeding. A database backup will be saved.'); if (!confirmLargeRepair) return; }
+		const revision = reconcileRevision;
 		const digest = report?.previewDigest; inspecting = true; reconcileMessage = ''; report = null;
-		try { if (repair) await post('/api/media/reconciliation/repair', { previewDigest: digest, confirmLargeRepair }); /** @type {ReconcileReport} */ const data = await requestJson('/api/media/reconciliation'); if (alive) report = data; }
-		catch (err) { if (alive) reconcileMessage = /** @type {Error} */ (err).message; } finally { if (alive) inspecting = false; }
+		try {
+			if (repair) {
+				await post('/api/media/reconciliation/repair', { previewDigest: digest, confirmLargeRepair });
+				if (!alive || revision !== reconcileRevision) return;
+			}
+			/** @type {ReconcileReport} */
+			const data = await requestJson('/api/media/reconciliation');
+			if (alive && revision === reconcileRevision) report = data;
+		} catch (err) {
+			if (alive && revision === reconcileRevision) reconcileMessage = /** @type {Error} */ (err).message;
+		} finally {
+			if (alive) inspecting = false;
+		}
 	}
 	async function indexUnindexed() {
-		if (indexing || inspecting || !report?.unindexed?.length) return; indexing = true; report = null;
-		try { /** @type {{total: number}} */ const result = await post('/api/media/reconciliation/index-unindexed'); if (alive) { reconcileMessage = `Queued ${result.total} unindexed files. Inspect again after face indexing finishes.`; refreshAll(); } }
-		catch (err) { if (alive) reconcileMessage = /** @type {Error} */ (err).message; } finally { if (alive) indexing = false; }
+		if (indexing || inspecting || !report?.unindexed?.length) return;
+		const revision = reconcileRevision;
+		indexing = true; report = null;
+		try {
+			/** @type {{total: number}} */
+			const result = await post('/api/media/reconciliation/index-unindexed');
+			if (!alive || revision !== reconcileRevision) return;
+			reconcileMessage = `Queued ${result.total} unindexed files. Inspect again after face indexing finishes.`;
+			refreshAll();
+		} catch (err) {
+			if (alive && revision === reconcileRevision) reconcileMessage = /** @type {Error} */ (err).message;
+		} finally {
+			if (alive) indexing = false;
+		}
 	}
 	async function loadSimilar(append = false) {
 		const revision = ++similarRevision; clearTimeout(timer); moreBusy = true;
@@ -113,7 +136,13 @@
 	function openGroup(group, index) { openViewer(group.files, index); }
 	onMount(() => {
 		// Reload jobs rather than cancelling them: a lock during the first load would otherwise leave the list empty.
-		const locked = () => { similarRevision++; historyRevision++; clearTimeout(timer); groups = []; similar = null; history = []; jobs = jobs.map((job) => job.title === ocrTitle ? { title: ocrTitle, detail: ocrLockedDetail } : job); similarMessage = lockedMessage; historyMessage = lockedMessage; void loadJobs(); };
+		const locked = () => {
+			// Invalidate Vault-inclusive responses without allowing overlapping repairs.
+			reconcileRevision++; report = null; reconcileMessage = '';
+			similarRevision++; historyRevision++; clearTimeout(timer); groups = []; similar = null; history = [];
+			jobs = jobs.map((job) => job.title === ocrTitle ? { title: ocrTitle, detail: ocrLockedDetail } : job);
+			similarMessage = lockedMessage; historyMessage = lockedMessage; void loadJobs();
+		};
 		window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', refreshAll); refreshAll();
 		return () => { alive = false; jobsRevision++; similarRevision++; historyRevision++; clearTimeout(timer); window.removeEventListener('rollcall-vault-locked', locked); window.removeEventListener('rollcall-media-changed', refreshAll); };
 	});

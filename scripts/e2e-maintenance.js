@@ -157,12 +157,58 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     assert.match(posts[1].url, /reconciliation\/index-unindexed$/);
     assert.equal(await actions.count(), 0);
     await similarResult.waitFor();
+    const lockVault = () =>
+      page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
+    const results = page.locator('#reconcile-report');
     pageLocked = true;
-    await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
+    await lockVault();
     assert.equal(await page.locator('.similar-shot-group').count(), 0);
     await page.getByText('Unlock Vault to see OCR status').waitFor();
     await page.getByText('Face indexing', { exact: true }).waitFor();
     assert.equal(await page.getByText('Status unavailable: Unlock Vault').count(), 0);
+
+    assert.equal((await results.textContent()).trim(), '', 'lock clears queued file counts');
+
+    // Lock with a filename visible and other sensitive details still collapsed.
+    pageLocked = false;
+    await inspect.click();
+    await missing.getByText('Missing files: 1').click();
+    await missing.getByText('/media-files/missing.jpg').waitFor();
+    await lockVault();
+    assert.equal((await results.textContent()).trim(), '', 'lock clears the entire preview');
+    assert.equal(await actions.count(), 0);
+
+    // Deliver the lock between each request and its response.
+    async function lockDuringRequest(path, button, json) {
+      await page.route(
+        `**/api/media/reconciliation${path}`,
+        async (route) => {
+          await lockVault();
+          await route.fulfill({ json });
+        },
+        { times: 1 },
+      );
+      await button.click();
+      await page.locator('#reconcile-inspect:enabled').waitFor();
+      assert.equal(
+        (await results.textContent()).trim(),
+        '',
+        `stale response from reconciliation${path}`,
+      );
+      assert.equal(await actions.count(), 0);
+    }
+
+    await lockDuringRequest('', inspect, mixed);
+    await inspect.click();
+    await lockDuringRequest('/repair', repair, {});
+    await inspect.click();
+    await lockDuringRequest(
+      '/index-unindexed',
+      unindexed.getByRole('button', { name: 'Index unindexed files' }),
+      { total: 2 },
+    );
+    await inspect.click();
+    await repair.waitFor();
 
     // A lock that lands while the first status load is still in flight must not leave the Jobs list empty.
     const lockedPage = await context.newPage();
