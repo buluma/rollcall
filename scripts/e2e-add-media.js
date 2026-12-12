@@ -30,6 +30,25 @@ async function runAddMediaScenarios(browser, signIn, baseUrl) {
     await dialog.waitFor({ state: 'hidden' });
     assert.equal(await add.evaluate((node) => node === node.ownerDocument.activeElement), true);
     assert.equal(new URL(page.url()).pathname, '/maintenance');
+    // The profile limit field is optional: empty leaves the server default, a value is sent as `limit`.
+    await page.route('**/tiktok/download-profile', (route) =>
+      route.fulfill({ json: { username: 'alice', downloaded: 0, skipped: 3, failed: [] } }),
+    );
+    await add.click();
+    await dialog.getByText('TikTok profile').click();
+    await dialog.getByLabel('TikTok username').fill('alice');
+    const profileRequest = async () => {
+      const request = page.waitForRequest('**/tiktok/download-profile');
+      await dialog.getByRole('button', { name: 'Download profile' }).click();
+      const body = (await request).postDataJSON();
+      await dialog.getByText('@alice: downloaded 0, skipped 3 already-saved.').waitFor();
+      return body;
+    };
+    assert.equal((await profileRequest()).limit, undefined);
+    await dialog.getByLabel('Newest posts to check').fill('700');
+    assert.equal((await profileRequest()).limit, 700);
+    await dialog.getByRole('button', { name: 'Close add media dialog' }).click();
+    await dialog.waitFor({ state: 'hidden' });
     await add.click();
     await dialog.getByRole('button', { name: 'Close add media dialog' }).click();
     await dialog.waitFor({ state: 'hidden' });
