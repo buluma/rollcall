@@ -166,6 +166,10 @@
 	});
 </script>
 
+{#snippet icon(/** @type {string} */ path)}
+	<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d={path} /></svg>
+{/snippet}
+
 <svelte:head><title>Slideshow · Rollcall</title></svelte:head>
 <main>
 	{#if auth.loading}<p role="status">Connecting to Rollcall…</p>
@@ -177,9 +181,47 @@
 		<div class="overview-player" id="overview-player" bind:this={player}><div class="overview-media-container media-viewer-stage" id="overview-media-container">
 			{#if current?.type === 'video'}<video id="overview-video" src={current.url} muted={muted} playsinline bind:this={video} onended={() => { if (!paused) advance(1); }}></video>{:else if current}<img id="overview-image" src={current.url.replace(/^\/media-files\//, '/api/media/thumb/')} alt={filename(current.url)} />{/if}
 			{#if current && hasMediaMeta(current)}<div id="overview-caption" class="overview-caption media-viewer-meta"><MediaMeta file={current} /></div>{/if}
-			<button id="overview-prev" type="button" class="overview-nav overview-prev-btn" aria-label="Previous" onclick={() => advance(-1)}>◀</button><button id="overview-next" type="button" class="overview-nav overview-next-btn" aria-label="Next" onclick={() => advance(1)}>▶</button>
-		</div><div class="overview-controls"><button id="overview-shuffle-btn" type="button" aria-label="Shuffle" aria-pressed={shuffled} class:active={shuffled} onclick={toggleShuffle}>🔀</button><button id="overview-play-btn" type="button" aria-label={paused ? 'Play slideshow' : 'Pause slideshow'} aria-pressed={!paused} onclick={togglePause}>{paused ? '▶' : '❚❚'}</button><button id="overview-mute-btn" type="button" aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onclick={toggleMute}>{muted ? '🔇' : '🔊'}</button><button id="overview-fullscreen-btn" type="button" aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} aria-pressed={fullscreen} onclick={toggleFullscreen}>⛶</button><label class="overview-interval-label">Interval <select id="overview-interval" aria-label="Slideshow interval per image" value={interval} onchange={(event) => { const value = Number(event.currentTarget.value); if (INTERVALS.includes(value)) { interval = value; savePreference('overview-interval-ms', value); } }}>{#each INTERVALS as value (value)}<option value={value}>{value / 1000}s</option>{/each}</select></label><span id="overview-counter">{media.length ? index + 1 : 0} / {media.length}</span></div></div>
+			<button id="overview-prev" type="button" class="overview-nav overview-prev-btn" aria-label="Previous" onclick={() => advance(-1)}>
+				{@render icon('M15 5l-7 7 7 7')}
+				<span class="control-tip" role="tooltip">Previous slide</span>
+			</button>
+			<button id="overview-next" type="button" class="overview-nav overview-next-btn" aria-label="Next" onclick={() => advance(1)}>
+				{@render icon('M9 5l7 7-7 7')}
+				<span class="control-tip" role="tooltip">Next slide</span>
+			</button>
+		</div>
+		<div class="overview-controls">
+			<button id="overview-play-btn" type="button" aria-label={paused ? 'Play slideshow' : 'Pause slideshow'} aria-pressed={!paused} onclick={togglePause}>
+				{@render icon(paused ? 'M6 3l14 9-14 9z' : 'M8 4v16M16 4v16')}
+				<span>{paused ? 'Play' : 'Pause'}</span>
+				<span class="control-tip" role="tooltip">{paused ? 'Play slideshow' : 'Pause slideshow'}</span>
+			</button>
+			<button id="overview-shuffle-btn" type="button" aria-label="Shuffle" aria-pressed={shuffled} class:active={shuffled} onclick={toggleShuffle}>
+				{@render icon('M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3c2 0 3-2 4-4m4-4c1-2 2-4 4-4h3m-3-3 3 3-3 3')}
+				<span class="control-tip" role="tooltip">{shuffled ? 'Turn shuffle off' : 'Turn shuffle on'}</span>
+			</button>
+			<button id="overview-mute-btn" type="button" aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onclick={toggleMute}>
+				{@render icon(muted ? 'M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6' : 'M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14')}
+				<span class="control-tip" role="tooltip">{muted ? 'Unmute' : 'Mute'}</span>
+			</button>
+			<button id="overview-fullscreen-btn" type="button" aria-label={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} aria-pressed={fullscreen} onclick={toggleFullscreen}>
+				{@render icon(fullscreen ? 'M3 8h5V3m8 0v5h5m0 8h-5v5M8 21v-5H3' : 'M8 3H3v5m13-5h5v5m0 8v5h-5M8 21H3v-5')}
+				<span class="control-tip" role="tooltip">{fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}</span>
+			</button>
+			<label class="overview-interval-label">Interval <select id="overview-interval" aria-label="Slideshow interval per image" value={interval} onchange={(event) => { const value = Number(event.currentTarget.value); if (INTERVALS.includes(value)) { interval = value; savePreference('overview-interval-ms', value); } }}>{#each INTERVALS as value (value)}<option value={value}>{value / 1000}s</option>{/each}</select></label><span id="overview-counter">{media.length ? index + 1 : 0} / {media.length}</span></div></div>
 		{#if !loading && !media.length && !error}<p id="overview-empty-state" class="empty-state">{allMedia.length ? 'No media matches the selected slideshow filters.' : 'No media to play yet — add media to your library.'}</p>{/if}
 	{/if}
 </main>
-<style>.auth-panel form { display:grid; gap:10px; }</style>
+<style>
+	.auth-panel form { display:grid; gap:10px; }
+	.overview-controls button { position:relative; }
+	#overview-play-btn { width:auto; min-width:100px; padding:0 16px; gap:8px; font-weight:600; background:var(--accent); border-color:var(--accent); color:white; }
+	.control-tip {
+		display:none; position:absolute; bottom:calc(100% + 4px); left:50%; transform:translateX(-50%);
+		z-index:3; padding:5px 8px; border-radius:5px; background:var(--text); color:var(--bg);
+		font-size:12px; font-weight:normal; line-height:1.3; white-space:nowrap; pointer-events:none;
+	}
+	button:hover .control-tip, button:focus-visible .control-tip { display:block; }
+	.overview-prev-btn .control-tip { left:0; transform:none; }
+	.overview-next-btn .control-tip { left:auto; right:0; transform:none; }
+</style>
