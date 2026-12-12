@@ -339,7 +339,7 @@
 				if (url.pathname !== canonical) {
 					// Replace the history entry with a navigation to the canonical route.
 					url.pathname = canonical;
-					await goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+					await goto(url, { replaceState: true });
 					return;
 				}
 			}
