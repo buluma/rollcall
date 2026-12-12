@@ -33,7 +33,7 @@ async function runFaceRejectScenarios(browser, signIn, baseUrl) {
     });
 
     await page.goto(`${baseUrl}/person/p1`);
-    await page.getByRole('button', { name: 'Review 3 detected faces' }).click();
+    await page.getByRole('button', { name: 'Review faces (3)' }).click();
     const marks = page.locator('.face-reject-select input');
     await marks.nth(0).check();
     await marks.nth(1).check();
