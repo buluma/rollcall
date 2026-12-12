@@ -633,7 +633,7 @@
 			setSelectMode(false);
 			notifyMediaChanged(MEDIA_CHANGE_SOURCE);
 			await loadPerson();
-			notify(`${add ? 'Added' : 'Returned'} ${total} file(s) to the ${add ? 'Vault' : 'Library'}${skipped ? ` (${skipped} skipped)` : ''}.${error ? ` ${/** @type {Error} */ (error).message}` : ''}`, Boolean(error));
+			notify(`${add ? 'Added' : 'Returned'} ${total} file${total === 1 ? '' : 's'} to the ${add ? 'Vault' : 'Library'}${skipped ? ` (${skipped} skipped)` : ''}.${error ? ` ${/** @type {Error} */ (error).message}` : ''}`, Boolean(error));
 		} catch (error) {
 			handleApiError(error);
 		} finally {
@@ -931,7 +931,7 @@
 						<details class="person-actions-menu">
 							<summary>More actions</summary>
 							<div class="control-panel-content">
-								<button class="autoname-btn" type="button" disabled={vaultMoving} onclick={() => moveVaultPerson(!(/** @type {PersonDetail} */ (person).vaulted))}>{person.vaulted ? 'Remove person from Vault' : 'Add person and media to Vault'}</button>
+								<button class="autoname-btn" type="button" disabled={vaultMoving} onclick={() => moveVaultPerson(!(/** @type {PersonDetail} */ (person).vaulted))}>{person.vaulted ? 'Move person to People' : 'Add person and media to Vault'}</button>
 								{#if currentHandle && currentHandle !== person.name}
 									<button class="autoname-btn" type="button" onclick={() => renamePerson(currentHandle)}>Use {currentHandle.startsWith('@') ? currentHandle : `@${currentHandle}`}</button>
 								{/if}
@@ -1064,7 +1064,7 @@
 					<span>{selectedCount} selected</span>
 					<button type="button" onclick={bulkFavorite}>★ Favorite</button>
 					{#if selectedFiles.some((file) => !file.vaultId)}<button type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(true)}>Add to Vault</button>{/if}
-					{#if selectedFiles.some((file) => file.vaultId)}<button type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(false)}>Remove from Vault</button>{/if}
+					{#if selectedFiles.some((file) => file.vaultId)}<button type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(false)}>Move to Library</button>{/if}
 					<button type="button" class="danger" onclick={bulkDelete}>Delete</button>
 				</div>
 			{/if}

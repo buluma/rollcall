@@ -30,4 +30,4 @@ The first complete filesystem scan establishes a baseline with unknown arrival d
 
 Open a person and choose **More actions → Add person and media to Vault**. Vault lists that person under **People in Vault**. Their indexed media and downloads from their known handles go to the Vault, including media linked to them by later scans.
 
-Use **Select → Add to Vault** in the Library or a person's gallery, and **Select → Remove from Vault** in the Vault or a person's gallery. Removing a person returns their files to the Library, except files you added separately or that belong to another person in the Vault. Removing a specific file returns it to the Library even if its person stays in the Vault.
+Use **Select → Add to Vault** in the Library or a person's gallery, and **Select → Move to Library** in the Vault or a person's gallery. **Move person to People** returns the profile to People and its files to the Library. Files added separately or shared with another vaulted person stay in the Vault. Moving a specific file to the Library works even if its person stays in the Vault.

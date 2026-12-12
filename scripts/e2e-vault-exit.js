@@ -8,7 +8,8 @@ async function runVaultExitScenarios(browser, signIn, baseUrl) {
     await page.goto(`${baseUrl}/person/p1`);
     await page.getByText('More actions', { exact: true }).click();
     await page.getByRole('button', { name: 'Add person and media to Vault' }).click();
-    await page.getByRole('button', { name: 'Remove person from Vault' }).waitFor();
+    await page.getByText(/Added Smoke Person and .* to the Vault/).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Move person to People' }).count(), 1);
 
     await page.goto(`${baseUrl}/vault`);
     const people = page.getByRole('region', { name: 'People in Vault' });
@@ -17,10 +18,7 @@ async function runVaultExitScenarios(browser, signIn, baseUrl) {
     await page.getByRole('button', { name: 'Open image second.jpg' }).waitFor();
     await page.getByRole('button', { name: 'Select', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Select first.jpg' }).check();
-    await page
-      .locator('#media-bulk-bar')
-      .getByRole('button', { name: 'Remove from Vault' })
-      .click();
+    await page.locator('#media-bulk-bar').getByRole('button', { name: 'Move to Library' }).click();
     await page.getByRole('button', { name: 'Open image second.jpg' }).waitFor();
     await page.getByRole('button', { name: 'Open image first.jpg' }).waitFor({ state: 'hidden' });
 
@@ -32,17 +30,34 @@ async function runVaultExitScenarios(browser, signIn, baseUrl) {
     await page.getByText('Added 1 file to the Vault.').waitFor();
 
     await page.goto(`${baseUrl}/vault`);
-    await people.getByRole('button', { name: 'Remove from Vault' }).click();
+    await people.getByRole('button', { name: 'Move person to People' }).click();
     await people.waitFor({ state: 'hidden' });
+    await page.getByText('Smoke Person returned to People.').waitFor();
     await page.getByRole('button', { name: 'Open image first.jpg' }).waitFor();
     await page.getByRole('button', { name: 'Open image second.jpg' }).waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'Select', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Select first.jpg' }).check();
-    await page
-      .locator('#media-bulk-bar')
-      .getByRole('button', { name: 'Remove from Vault' })
-      .click();
+    await page.locator('#media-bulk-bar').getByRole('button', { name: 'Move to Library' }).click();
     await page.getByText('Returned 1 file to the Library.').waitFor();
+
+    await page.goto(`${baseUrl}/?singles=show`);
+    await page.locator('.person-card-name').filter({ hasText: 'Smoke Person' }).waitFor();
+    await page.goto(`${baseUrl}/person/p1`);
+    const actions = page.getByText('More actions', { exact: true });
+    await actions.click();
+    await page.getByRole('button', { name: 'Add person and media to Vault' }).click();
+    await page.getByRole('button', { name: 'Move person to People' }).waitFor();
+    await actions.click();
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await page.locator('#person-select-all').click();
+    await page.getByRole('button', { name: 'Move to Library', exact: true }).click();
+    await page.getByText('Returned 2 files to the Library.').waitFor();
+    await actions.click();
+    await page.getByRole('button', { name: 'Move person to People' }).click();
+    await page.getByText('Smoke Person returned to People.').waitFor();
+    await page.goto(`${baseUrl}/library`);
+    await page.getByRole('button', { name: 'Open image first.jpg' }).waitFor();
+    await page.getByRole('button', { name: 'Open image second.jpg' }).waitFor();
 
     await page.route('**/api/vault/status', (route) =>
       route.fulfill({ json: { configured: true, unlocked: false } }),
