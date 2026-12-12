@@ -1,4 +1,5 @@
 <script>
+	import { replaceState } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import PersonPicker from '#lib/PersonPicker.svelte';
@@ -138,7 +139,10 @@
 	function selectQueue(next) {
 		queue = next; selected = []; error = ''; message = '';
 		const url = new URL(window.location.href); url.searchParams.set('queue', next);
-		window.history.replaceState(null, '', url); void refresh();
+		// SvelteKit's replaceState keeps the router's history metadata. The raw
+		// history API dropped it, so Back/Forward onto this entry only updated the URL
+		// and could leave the previous page rendered.
+		void replaceState(url, {}); void refresh();
 	}
 	/** @param {ReviewPerson} person */
 	async function markPerson(person) {
