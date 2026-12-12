@@ -120,6 +120,14 @@
 </script>
 
 <svelte:head><title>Maintenance · Rollcall</title></svelte:head>
+{#snippet fileList(/** @type {string} */ label, /** @type {string[]} */ urls)}
+	<details>
+		<summary>{label}: {urls.length}</summary>
+		{#each urls.slice(0, 100) as url}<p>{url}</p>{/each}
+		{#if urls.length > 100}Showing the first 100 entries.{/if}
+	</details>
+{/snippet}
+
 <main>
 	<header class="workspace-heading maintenance-heading">
 		<div>
@@ -132,9 +140,45 @@
 		</div>
 	</header>
 	<div class="maintenance-sections">
-		<section class="maintenance-tools"><h2>Library reconciliation</h2><p>Compare files on disk with indexed records. Repair removes references to missing files; media files and import metadata are preserved.</p>
-			<button id="reconcile-inspect" disabled={inspecting || indexing} onclick={() => inspect()}>Inspect library</button> <button id="reconcile-repair" disabled={inspecting || indexing || !report?.missing?.length || Boolean(report?.blockedReason)} onclick={() => inspect(true)}>Repair missing references</button> <button id="reconcile-index" disabled={inspecting || indexing || !report?.unindexed?.length} onclick={indexUnindexed}>Index unindexed files</button>
-			<div id="reconcile-report" aria-live="polite">{#if reconcileMessage}<p>{reconcileMessage}</p>{/if}{#if report}<p>{report.diskCount} files on disk · {report.indexedCount} indexed records</p>{#each [['Missing files', report.missing], ['Unindexed files', report.unindexed], ['Metadata without a file (retained)', report.staleMetadata]] as [label, urls]}<details><summary>{label}: {urls.length}</summary>{#each urls.slice(0, 100) as url}<p>{url}</p>{/each}{#if urls.length > 100}Showing the first 100 entries.{/if}</details>{/each}<details><summary>Affected people: {(report.affectedPeople || []).length}</summary>{#each report.affectedPeople || [] as person}<p>{person.name || person.id}: {person.removed ? 'person will be removed' : 'missing media references will be removed'}</p>{/each}</details>{#if report.blockedReason}<p class="maintenance-error">{report.blockedReason}</p>{/if}{/if}</div>
+		<section class="maintenance-tools">
+			<h2>Library reconciliation</h2>
+			<p>Compare files on disk with indexed records. Inspection makes no changes.</p>
+			<button id="reconcile-inspect" disabled={inspecting || indexing} onclick={() => inspect()}>Inspect library</button>
+			<div id="reconcile-report" aria-live="polite">
+				{#if reconcileMessage}<p>{reconcileMessage}</p>{/if}
+				{#if report}
+					<p>{report.diskCount} files on disk · {report.indexedCount} indexed records</p>
+					{#if report.missing.length}
+						<div class="finding" role="group" aria-label="Missing files">
+							<div>
+								{@render fileList('Missing files', report.missing)}
+								<p>Repair removes missing references and preserves media files and import metadata.</p>
+								<details>
+									<summary>Affected people: {(report.affectedPeople || []).length}</summary>
+									{#each report.affectedPeople || [] as person}
+										<p>{person.name || person.id}: {person.removed ? 'person will be removed' : 'missing media references will be removed'}</p>
+									{/each}
+								</details>
+							</div>
+							{#if !report.blockedReason}
+								<button id="reconcile-repair" disabled={inspecting || indexing} onclick={() => inspect(true)}>Repair missing references</button>
+							{/if}
+						</div>
+					{/if}
+					{#if report.blockedReason}<p class="maintenance-error">{report.blockedReason}</p>{/if}
+					{#if report.unindexed.length}
+						<div class="finding" role="group" aria-label="Unindexed files">
+							{@render fileList('Unindexed files', report.unindexed)}
+							<button id="reconcile-index" disabled={inspecting || indexing} onclick={indexUnindexed}>Index unindexed files</button>
+						</div>
+					{/if}
+					{#if report.staleMetadata.length}
+						<div class="finding">{@render fileList('Metadata without a file (retained)', report.staleMetadata)}</div>
+					{:else if !report.missing.length && !report.unindexed.length && !report.blockedReason}
+						<p>No discrepancies found.</p>
+					{/if}
+				{/if}
+			</div>
 		</section>
 		<details class="maintenance-tools">
 			<summary><h2>Recent operations</h2></summary>
@@ -158,6 +202,17 @@
 		gap: 16px;
 	}
 
+	.finding {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 12px 0;
+		border-top: 1px solid #333;
+	}
+
+	.finding summary { cursor: pointer; }
 	.maintenance-tools > summary { cursor: pointer; }
 	.maintenance-tools > summary h2 { display: inline; }
 </style>

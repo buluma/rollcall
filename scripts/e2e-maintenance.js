@@ -8,23 +8,24 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     await signIn(context);
     const page = await context.newPage();
     const posts = [];
-    const report = {
-      diskCount: 2,
+    const mixed = {
+      diskCount: 3,
       indexedCount: 2,
       missing: ['/media-files/missing.jpg'],
-      unindexed: ['/media-files/new.jpg'],
-      staleMetadata: [],
+      unindexed: ['/media-files/a.jpg', '/media-files/b.jpg'],
+      staleMetadata: ['one.jpg', 'two.jpg', 'three.jpg'],
       affectedPeople: [{ name: 'Alice', removed: true }],
       previewDigest: 'preview',
       largeRepair: true,
     };
+    let report = { diskCount: 2, indexedCount: 2, missing: [], unindexed: [], staleMetadata: [] };
     await page.route('**/api/media/reconciliation**', async (route) => {
       if (route.request().method() === 'POST') {
         posts.push({
           url: route.request().url(),
           body: route.request().postDataJSON(),
         });
-        return route.fulfill({ json: { total: 1 } });
+        return route.fulfill({ json: { total: report.unindexed.length } });
       }
       return route.fulfill({ json: report });
     });
@@ -101,14 +102,46 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     await similarShots.click();
     await similarResult.waitFor({ state: 'hidden' });
     await similarShots.click();
-    await page.getByRole('button', { name: 'Inspect library' }).click();
+    const inspect = page.getByRole('button', { name: 'Inspect library' });
+    const actions = page.locator('#reconcile-repair, #reconcile-index');
+    assert.equal(await actions.count(), 0);
+    await inspect.click();
+    await page.getByText('No discrepancies found.').waitFor();
+    assert.equal(await actions.count(), 0);
+
+    report = {
+      ...mixed,
+      diskCount: 0,
+      unindexed: [],
+      blockedReason: 'Library is empty; verify the media mount before repairing.',
+    };
+    await inspect.click();
+    await page.getByText(report.blockedReason).waitFor();
+    assert.equal(await actions.count(), 0);
+    assert.equal(posts.length, 0);
+
+    report = mixed;
+    await inspect.click();
+    const missing = page.getByRole('group', { name: 'Missing files', exact: true });
+    const unindexed = page.getByRole('group', { name: 'Unindexed files', exact: true });
+    await missing.getByText('Missing files: 1').waitFor();
+    await unindexed.getByText('Unindexed files: 2').waitFor();
+    await page.getByText('Metadata without a file (retained): 3').waitFor();
     await page.getByText('Affected people: 1').waitFor();
+    const repair = missing.getByRole('button', { name: 'Repair missing references' });
+    // Declining the second confirmation must leave the preview intact.
+    page.once('dialog', (dialog) => {
+      page.once('dialog', (warning) => void warning.dismiss());
+      void dialog.accept();
+    });
+    await repair.click();
+    assert.equal(posts.length, 0);
     let confirmations = 0;
     page.on('dialog', (dialog) => {
       confirmations++;
       void dialog.accept();
     });
-    await page.getByRole('button', { name: 'Repair missing references' }).click();
+    await repair.click();
     await page.waitForFunction(
       () =>
         window.document.querySelector('#reconcile-repair') &&
@@ -119,12 +152,16 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
       previewDigest: 'preview',
       confirmLargeRepair: true,
     });
+    await unindexed.getByRole('button', { name: 'Index unindexed files' }).click();
+    await page.getByText(/Queued 2 unindexed files/).waitFor();
+    assert.match(posts[1].url, /reconciliation\/index-unindexed$/);
+    assert.equal(await actions.count(), 0);
     await similarResult.waitFor();
     pageLocked = true;
     await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
     assert.equal(await page.locator('.similar-shot-group').count(), 0);
     await page.getByText('Unlock Vault to see OCR status').waitFor();
-    await page.getByText('Face indexing').waitFor();
+    await page.getByText('Face indexing', { exact: true }).waitFor();
     assert.equal(await page.getByText('Status unavailable: Unlock Vault').count(), 0);
 
     // A lock that lands while the first status load is still in flight must not leave the Jobs list empty.
