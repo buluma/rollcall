@@ -26,6 +26,7 @@
 	 * @typedef {object} PersonDetail
 	 * @property {string} id
 	 * @property {string} [name]
+	 * @property {string} [slug]
 	 * @property {string} [identityHandle]
 	 * @property {number} count
 	 * @property {number} [confidence]
@@ -36,7 +37,7 @@
 	 * @property {PersonFace[]} [faces]
 	 * @property {PersonFile[]} files
 	 */
-	/** @typedef {{id: string, name?: string, faceUrl?: string | null, count?: number}} PersonName */
+	/** @typedef {{id: string, slug?: string | null, name?: string, faceUrl?: string | null, count?: number}} PersonName */
 	/** @typedef {{key: string, files: PersonFile[]}} PostGroup */
 	/**
 	 * @typedef {object} TikTokProfile
@@ -154,11 +155,11 @@
 			storedOrder = [];
 		}
 		const byId = new Map(personNames.map((item) => [item.id, item]));
-		return Array.isArray(storedOrder) && storedOrder.includes(data.personId)
+		return Array.isArray(storedOrder) && storedOrder.includes(person?.id ?? data.personId)
 			? /** @type {PersonName[]} */ (storedOrder.map((/** @type {string} */ id) => byId.get(id)).filter(Boolean))
 			: personNames;
 	});
-	let personIndex = $derived(orderedPeople.findIndex((item) => item.id === data.personId));
+	let personIndex = $derived(orderedPeople.findIndex((item) => item.id === person?.id));
 	let previousPerson = $derived(personIndex > 0 ? orderedPeople[personIndex - 1] : null);
 	let nextPerson = $derived(
 		personIndex >= 0 && personIndex < orderedPeople.length - 1 ? orderedPeople[personIndex + 1] : null
@@ -174,7 +175,7 @@
 		}
 		return top;
 	});
-	let otherPeople = $derived(personNames.filter((item) => item.id !== data.personId));
+	let otherPeople = $derived(personNames.filter((item) => item.id !== person?.id));
 
 	$effect(() => {
 		const id = data.personId;
@@ -277,7 +278,7 @@
 				BROWSE_CONTEXT_KEY,
 				JSON.stringify({
 					...previous,
-					personId: data.personId,
+					personId: person?.id,
 					personTagFilter: tagFilter,
 					personMediaSort: mediaSort,
 					personTypeFilter: typeFilter,
@@ -292,7 +293,7 @@
 	}
 
 	/** @param {string} [id] */
-	async function loadPerson(id = data.personId) {
+	async function loadPerson(id = person?.id ?? data.personId) {
 		const requestId = ++loadRequestId;
 		// A newly opened person renders its first page at once and appends the
 		// rest. A refresh of the person already shown (after a delete, move or
@@ -309,7 +310,7 @@
 		personVaultLocked = false;
 		profile = null;
 		try {
-			const query = new URLSearchParams({ sort: mediaSort, limit: String(PAGE_SIZE), offset: '0' });
+			const query = new URLSearchParams({ by: 'path', sort: mediaSort, limit: String(PAGE_SIZE), offset: '0' });
 			if (tagFilter) query.set('tag', tagFilter);
 			const fetchPage = (/** @type {number} */ offset) => {
 				query.set('offset', String(offset));
@@ -319,8 +320,29 @@
 			};
 			// Render the first page as soon as it arrives; later pages append below.
 			/** @type {PersonDetail} */
-			const firstPage = await fetchPage(0);
+			let firstPage = await fetchPage(0);
 			if (requestId !== loadRequestId) return;
+			if (!person && id !== firstPage.id) {
+				// Restore the same saved tag when opening the profile by slug.
+				const requestedTag = tagFilter;
+				restoreBrowseState(firstPage.id);
+				if (tagFilter !== requestedTag) {
+					if (tagFilter) query.set('tag', tagFilter);
+					else query.delete('tag');
+					firstPage = await fetchPage(0);
+					if (requestId !== loadRequestId) return;
+				}
+			}
+			if (firstPage.slug) {
+				const url = new URL(window.location.href);
+				const canonical = `/person/${encodeURIComponent(firstPage.slug)}`;
+				if (url.pathname !== canonical) {
+					// Keep the loaded route and its gallery state while replacing the bookmark.
+					url.pathname = canonical;
+					await goto(url, { shallow: true, replace: true });
+					if (requestId !== loadRequestId) return;
+				}
+			}
 			/** @type {PersonFile[]} */
 			const files = [...(firstPage.files || [])];
 			let offset = files.length;
@@ -498,7 +520,7 @@
 	/** @returns {Promise<PersonName[]>} */
 	async function loadMergeSuggestions() {
 		/** @type {{suggestions?: PersonName[]}} */
-		const result = await requestJson(`/api/media/persons/${encodeURIComponent(data.personId)}/merge-suggestions`);
+		const result = await requestJson(`/api/media/persons/${encodeURIComponent(person?.id ?? data.personId)}/merge-suggestions`);
 		return result.suggestions || [];
 	}
 
@@ -612,7 +634,7 @@
 				body: JSON.stringify({ vaulted })
 			});
 			notifyMediaChanged(MEDIA_CHANGE_SOURCE);
-			if (id === data.personId) {
+			if (id === person?.id) {
 				await loadPerson(id);
 				notify(vaulted ? `Added ${name || id} and ${result.total} media file(s) to the Vault.` : `${name || id} returned to People.`);
 			}
@@ -904,12 +926,12 @@
 				<a href={person?.vaulted || personVaultLocked ? '/vault' : '/?restore=1'} class="back-link">&larr; {person?.vaulted || personVaultLocked ? 'Vault' : 'All people'}</a>
 				<span class="person-nav-btns">
 					{#if previousPerson}
-						<a href={`/person/${encodeURIComponent(previousPerson.id)}`} aria-label="Previous person" title="Previous person">&#8249;</a>
+						<a href={`/person/${encodeURIComponent(previousPerson.slug || previousPerson.id)}`} aria-label="Previous person" title="Previous person">&#8249;</a>
 					{:else if orderedPeople.length > 1}
 						<button type="button" disabled aria-label="No previous person">&#8249;</button>
 					{/if}
 					{#if nextPerson}
-						<a href={`/person/${encodeURIComponent(nextPerson.id)}`} aria-label="Next person" title="Next person">&#8250;</a>
+						<a href={`/person/${encodeURIComponent(nextPerson.slug || nextPerson.id)}`} aria-label="Next person" title="Next person">&#8250;</a>
 					{:else if orderedPeople.length > 1}
 						<button type="button" disabled aria-label="No next person">&#8250;</button>
 					{/if}

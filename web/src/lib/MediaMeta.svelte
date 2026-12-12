@@ -1,6 +1,6 @@
 <script>
 	import { captionText, extractHashtags, formatDate, statEntries } from '#lib/media-format.js';
-	import { personIdForHandle } from '#lib/person-lookup.js';
+	import { personPathSegmentForHandle } from '#lib/person-lookup.js';
 
 	// A media file's captured TikTok metadata: author, stats, caption, hashtags
 	// and date, with the same markup and classes as legacy renderMediaCardMeta.
@@ -22,8 +22,8 @@
 		personHref = '';
 		if (!current) return;
 		let live = true;
-		void personIdForHandle(current).then((id) => {
-			if (live && id) personHref = `/person/${encodeURIComponent(id)}`;
+		void personPathSegmentForHandle(current).then((segment) => {
+			if (live && segment) personHref = `/person/${encodeURIComponent(segment)}`;
 		});
 		return () => {
 			live = false;

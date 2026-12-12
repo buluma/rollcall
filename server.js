@@ -185,6 +185,7 @@ function faceRouteOptions() {
     mergePerson: faceIndexer.mergePerson,
     deletePerson: faceIndexer.deletePerson,
     getPersonWithFaces: faceIndexer.getPersonWithFaces,
+    resolvePersonPath: faceIndexer.resolvePersonPath,
     rejectFace: faceIndexer.rejectFace,
     reassignFace: faceIndexer.reassignFace,
     unpinFace: faceIndexer.unpinFace,

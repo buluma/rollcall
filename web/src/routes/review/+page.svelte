@@ -9,7 +9,7 @@
 	// Tags this page's media-changed announcements; it reloads its own inbox.
 	const MEDIA_CHANGE_SOURCE = Symbol('review');
 
-	/** @typedef {{id: string, name?: string, faceUrl?: string, favorite?: boolean, count?: number, qualityReviewedAt?: number | null}} ReviewPerson */
+	/** @typedef {{id: string, slug?: string | null, name?: string, faceUrl?: string, favorite?: boolean, count?: number, qualityReviewedAt?: number | null}} ReviewPerson */
 	/** @typedef {{id: string, name?: string, faceUrl?: string | null, count?: number}} PersonName */
 	/** @typedef {{id: string, name: string, faceUrl?: string, faceCount: number}} MatchPerson */
 	/** @typedef {{personA: MatchPerson, personB: MatchPerson, confidence: number}} DuplicateMatch */
@@ -300,8 +300,8 @@
 			{:else if people.length}<p class="review-count" role="status">{total} {total === 1 ? 'person' : 'people'} to review</p>{/if}
 			<section class="persons-grid" aria-label="Unknown people">{#each people as person (person.id)}<article class="person-card">
 				<label class="review-select"><input type="checkbox" checked={selected.includes(person.id)} disabled={busy} onchange={(event) => (selected = event.currentTarget.checked ? [...selected, person.id] : selected.filter((id) => id !== person.id))} /> Select</label>
-				<div class="review-photo"><a href={`/person/${encodeURIComponent(person.id)}`} aria-label={`View ${person.name || person.id}`}>{#if person.faceUrl}<img src={person.faceUrl} alt="" loading="lazy" />{/if}</a><button class="review-favorite" type="button" aria-pressed={Boolean(person.favorite)} aria-label={person.favorite ? 'Remove from favorites' : 'Add to favorites'} onclick={() => togglePersonFavorite(person)}>{person.favorite ? '★' : '☆'}</button></div>
-				<a class="review-person-name" href={`/person/${encodeURIComponent(person.id)}`}>{person.name || person.id}</a>
+				<div class="review-photo"><a href={`/person/${encodeURIComponent(person.slug || person.id)}`} aria-label={`View ${person.name || person.id}`}>{#if person.faceUrl}<img src={person.faceUrl} alt="" loading="lazy" />{/if}</a><button class="review-favorite" type="button" aria-pressed={Boolean(person.favorite)} aria-label={person.favorite ? 'Remove from favorites' : 'Add to favorites'} onclick={() => togglePersonFavorite(person)}>{person.favorite ? '★' : '☆'}</button></div>
+				<a class="review-person-name" href={`/person/${encodeURIComponent(person.slug || person.id)}`}>{person.name || person.id}</a>
 				<p class="review-face-count">{person.count ?? 0} faces</p>
 				<div class="review-field"><label for={`rename-${person.id}`}>Name</label><div class="review-input-row"><input id={`rename-${person.id}`} value={renameDrafts[person.id] || ''} oninput={(event) => (renameDrafts[person.id] = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void renamePerson(person); } else if (event.key === 'Escape') renameDrafts[person.id] = ''; }} /><button class="secondary" disabled={busy} onclick={() => renamePerson(person)}>Rename</button></div></div>
 				<div class="review-field"><label for={`merge-${person.id}`}>Merge into</label><div class="review-input-row"><PersonPicker id={`merge-${person.id}`} people={names} excludeId={person.id} loadSuggestions={() => loadMergeSuggestions(person.id)} label={`Merge ${person.name || person.id} into`} placeholder="" bind:value={mergeDrafts[person.id]} onpick={(target) => (pickedTargets[person.id] = target.id)} /><button class="secondary" disabled={busy} onclick={() => previewMerge([person.id], targetFor(person.id, mergeDrafts[person.id]))}>Preview</button></div></div>

@@ -126,7 +126,7 @@
 	/** @type {string[]} */
 	let favoriteUrls = $state([]);
 	/** @type {Record<string, string>} */
-	let personIdsByName = $state({});
+	let personPathsByName = $state({});
 	/** @type {Promise<Record<string, string>> | undefined} */
 	let personNamesPromise;
 	/** @type {SavedCollection[]} */
@@ -591,9 +591,9 @@
 
 	/** @param {string} handle */
 	function authorHref(handle) {
-		const personId = personIdsByName[handle.toLowerCase()];
-		return personId
-			? `/person/${encodeURIComponent(personId)}`
+		const personPath = personPathsByName[handle.toLowerCase()];
+		return personPath
+			? `/person/${encodeURIComponent(personPath)}`
 			: `https://www.tiktok.com/${handle.startsWith('@') ? handle : `@${handle}`}`;
 	}
 
@@ -615,13 +615,13 @@
 	function loadPersonNames() {
 		if (!personNamesPromise) {
 			personNamesPromise = requestJson('/api/media/persons-names')
-				.then((/** @type {{persons?: {id?: string, name?: string}[]}} */ result) => {
+				.then((/** @type {{persons?: {id?: string, slug?: string | null, name?: string}[]}} */ result) => {
 					/** @type {Record<string, string>} */
 					const next = {};
 					for (const person of result.persons || []) {
-						if (person.name && person.id) next[person.name.toLowerCase()] = person.id;
+						if (person.name && person.id) next[person.name.toLowerCase()] = person.slug || person.id;
 					}
-					personIdsByName = next;
+					personPathsByName = next;
 					return next;
 				})
 				.catch((error) => {
