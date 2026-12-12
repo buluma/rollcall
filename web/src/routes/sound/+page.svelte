@@ -1,5 +1,6 @@
 <script>
 	import { onMount } from 'svelte';
+	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import MediaCard from '#lib/MediaCard.svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
@@ -19,6 +20,12 @@
 	let message = $state('');
 	let loading = $state(false);
 	let revision = 0;
+	let returnUrl = $state('');
+
+	// Keep the original browsing location when a match becomes the source.
+	afterNavigate(({ from, to }) => {
+		if (from && from.route.id !== to?.route.id) returnUrl = from.url.href;
+	});
 
 	/** @param {unknown} err */
 	function describeError(err) {
@@ -74,6 +81,7 @@
 
 <svelte:head><title>Same sound · Rollcall</title></svelte:head>
 <main>
+	<a class="back-link" href={returnUrl || '/library'}>{returnUrl ? 'Back to browsing' : 'Back to Library'}</a>
 	<section class="review-header">
 		<div>
 			<h1>Same sound</h1>
@@ -85,7 +93,8 @@
 		</div>
 	</section>
 	{#if result}
-		<section class="similar-source" aria-label="Source item">
+		<section class="similar-source" aria-labelledby="source-heading">
+			<h2 id="source-heading">Source clip</h2>
 			<MediaCard file={result.source} onOpen={() => result && openViewer([result.source], 0)} />
 		</section>
 	{/if}
@@ -103,7 +112,8 @@
 		{/if}
 	</div>
 	{#if result?.files.length}
-		<section id="sound-media-grid" class="media-grid" aria-label="Clips with the same sound">
+		<h2 id="matches-heading">Other clips using this sound</h2>
+		<section id="sound-media-grid" class="media-grid" aria-labelledby="matches-heading">
 			{#each result.files as file (file.url)}
 				<MediaCard {file} onOpen={openMatch} />
 			{/each}
@@ -112,6 +122,11 @@
 </main>
 
 <style>
+	h2 {
+		font-size: 16px;
+		margin: 0 0 8px;
+	}
+
 	.similar-source {
 		max-width: 220px;
 		margin-bottom: 16px;
