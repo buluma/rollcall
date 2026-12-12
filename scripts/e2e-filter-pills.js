@@ -61,7 +61,9 @@ async function runFilterPillScenarios(browser, signIn, baseUrl) {
     assert.equal(await page.locator('#media-view option:checked').textContent(), 'Group by: date');
     assert.match(await page.locator('#media-density option:checked').textContent(), /^Density: /);
 
-    await page.locator('#media-view').pressSequentially('Group by: none');
+    // selectOption sets the value once; typing into a native select relies on
+    // typeahead, which fires change per matching key and raced the re-render.
+    await page.locator('#media-view').selectOption({ label: 'Group by: none' });
     assert.equal(await page.locator('#media-view').inputValue(), 'grid');
     await page.locator('summary', { hasText: /^Collections$/ }).press('Enter');
     const saveFilters = page.getByRole('button', { name: 'Save these filters' });
@@ -75,7 +77,7 @@ async function runFilterPillScenarios(browser, signIn, baseUrl) {
       .locator('option', { hasText: 'Video collection' })
       .waitFor({ state: 'attached' });
     await page.locator('#library-clear-filters').press('Enter');
-    await collection.pressSequentially('Video collection');
+    await collection.selectOption({ label: 'Video collection' });
     await page.getByRole('button', { name: 'Remove filter: Type: Videos' }).waitFor();
     await page.locator('#library-clear-filters').press('Enter');
 
