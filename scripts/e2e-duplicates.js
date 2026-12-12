@@ -10,7 +10,13 @@ async function runDuplicatesScenarios(browser, signIn, baseUrl) {
     const page = await context.newPage();
     const exact = [
       { url: '/media-files/first.jpg', type: 'image', matchType: 'exact', similarity: 100 },
-      { url: '/media-files/second.jpg', type: 'image', matchType: 'exact', similarity: 100 },
+      {
+        url: '/media-files/second%20copy.jpg',
+        size: 2048,
+        type: 'image',
+        matchType: 'exact',
+        similarity: 100,
+      },
     ];
     const visual = [
       { url: '/media-files/visual-a.jpg', type: 'image', similarity: 91 },
@@ -52,9 +58,17 @@ async function runDuplicatesScenarios(browser, signIn, baseUrl) {
     await exactGroup.waitFor();
     assert.equal(await exactGroup.locator('input:checked').count(), 1);
     assert.equal(await visualGroup.locator('input:checked').count(), 0);
+    assert.equal(await exactGroup.getByText('Keeping 1 · Marked for deletion 1').count(), 1);
+    assert.equal(await visualGroup.getByText('Keeping 2 · Marked for deletion 0').count(), 1);
+    const secondCard = exactGroup.locator('article').nth(1);
+    assert.equal(await secondCard.getByText('second copy.jpg', { exact: true }).count(), 1);
+    assert.equal(await secondCard.getByText('2.0 KB', { exact: true }).count(), 1);
+    assert.equal(await secondCard.getByText('Marked for deletion', { exact: true }).count(), 1);
     const visualCopy = visualGroup.getByRole('checkbox').nth(1);
     await visualCopy.check();
     await exactGroup.getByRole('button', { name: 'Keep this one' }).nth(1).click();
+    await secondCard.getByText('Keeping', { exact: true }).waitFor();
+    await visualGroup.getByText('Keeping 1 · Marked for deletion 1').waitFor();
     // Wait for the re-rendered checked state rather than reading it once after the click.
     await page.waitForFunction(
       ([first, second, visualB]) => {
@@ -73,6 +87,10 @@ async function runDuplicatesScenarios(browser, signIn, baseUrl) {
     const visualOriginal = visualGroup.getByRole('checkbox').first();
     await visualOriginal.check();
     await visualOriginal.uncheck();
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await page.getByRole('button', { name: 'Delete selected' }).click();
+    assert.equal(submitted, undefined);
+    assert.equal(await page.locator('.dup-group article').count(), 4);
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Delete selected' }).click();
     await page.getByRole('alert').filter({ hasText: '1 file could not be deleted' }).waitFor();
