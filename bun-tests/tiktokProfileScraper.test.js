@@ -10,6 +10,8 @@ const originalLaunch = chromium.launch;
 const chromiumMock = { launch: mock() };
 chromium.launch = chromiumMock.launch;
 mock.module('../lib/fetchTransport', () => httpMocks);
+const directMocks = { listPosts: mock() };
+mock.module('../lib/tiktokDirect', () => directMocks);
 // tiktokProfileScraper.js also requires jsdom and playwright (for
 // resolveUsername(), unused by the tests below) — jsdom's own dependency
 // chain (html-encoding-sniffer -> @exodus/bytes) is ESM-only and jest's
@@ -556,5 +558,85 @@ describe('tiktokProfileScraper.fetchFollowingViaTikwmApi', () => {
 
     expect(result.ok).toBe(false);
     expect(result.error).toBe('fetch_failed:timeout of 15000ms exceeded');
+  });
+});
+
+describe('tiktokProfileScraper.getProfileWithPosts with yt-dlp', () => {
+  let origEnv;
+  let http;
+  const profileHtml = `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">${JSON.stringify({
+    __DEFAULT_SCOPE__: {
+      'webapp.user-detail': {
+        userInfo: {
+          user: { id: 'id-1', secUid: 'sec-1', uniqueId: 'Creator' },
+          stats: { followerCount: 1, followingCount: 1, heartCount: 1, videoCount: 1 },
+        },
+      },
+    },
+  })}</script>`;
+
+  beforeEach(() => {
+    origEnv = { ...process.env };
+    clearScraperModules();
+    resetMocks();
+    directMocks.listPosts = mock();
+    http = require('../lib/fetchTransport');
+    process.env.TIKTOK_YTDLP_PATH = '/opt/yt-dlp';
+    delete process.env.TIKWM_API_KEY;
+    http.get.mockImplementation(async (url) => {
+      if (String(url).includes('tikwmapi')) {
+        return {
+          data: {
+            code: 0,
+            data: { videos: [{ video_id: '9', author: {} }], hasMore: false, cursor: 0 },
+          },
+        };
+      }
+      if (String(url).includes('/@')) return { data: profileHtml };
+      throw new Error('unexpected request');
+    });
+  });
+
+  afterEach(() => {
+    process.env = origEnv;
+  });
+
+  it('lists posts with yt-dlp without touching the metered listing', async () => {
+    process.env.TIKWM_API_KEY = 'test-key';
+    directMocks.listPosts.mockResolvedValue({ ok: true, videos: [{ id: '1', url: 'u' }] });
+    const { getProfileWithPosts } = require('../lib/tiktokProfileScraper');
+
+    const result = await getProfileWithPosts('creator', { count: 5 });
+
+    expect(result).toMatchObject({ ok: true, videos: [{ id: '1' }], errors: { posts: null } });
+    expect(directMocks.listPosts).toHaveBeenCalledWith('creator', 5);
+    expect(http.get.mock.calls.some(([url]) => String(url).includes('tikwmapi'))).toBe(false);
+  });
+
+  it('falls back to the metered listing when yt-dlp fails and a key is configured', async () => {
+    process.env.TIKWM_API_KEY = 'test-key';
+    directMocks.listPosts.mockResolvedValue({ ok: false, error: 'yt_dlp_extraction_failed' });
+    const { getProfileWithPosts } = require('../lib/tiktokProfileScraper');
+
+    const result = await getProfileWithPosts('creator');
+
+    expect(result.ok).toBe(true);
+    expect(result.errors.posts).toBeNull();
+    expect(result.videos.map((video) => video.id)).toEqual(['9']);
+  });
+
+  it('keeps a resolved profile ok with errors.posts set when yt-dlp fails without a key', async () => {
+    directMocks.listPosts.mockResolvedValue({ ok: false, error: 'yt_dlp_extraction_failed' });
+    const { getProfileWithPosts } = require('../lib/tiktokProfileScraper');
+
+    const result = await getProfileWithPosts('creator');
+
+    expect(result).toMatchObject({
+      ok: true,
+      profile: { uniqueId: 'Creator' },
+      videos: [],
+      errors: { profile: null, posts: 'yt_dlp_extraction_failed' },
+    });
+    expect(result.error).toBeUndefined();
   });
 });

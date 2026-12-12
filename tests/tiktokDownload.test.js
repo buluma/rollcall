@@ -81,11 +81,12 @@ describe('tiktokDownload.downloadMedia', () => {
 
   it('uses direct video bytes and only fills missing metadata from TikWM', async () => {
     const url = 'https://www.tiktok.com/@u/video/1';
-    tiktokDirect.resolvePost.mockResolvedValue({
-      ok: true,
-      authorHandle: '@u',
-      likes: 0,
-      videoCandidates: [{ url: 'https://cdn.example/direct.mp4' }],
+    let workDir;
+    tiktokDirect.resolvePost.mockImplementation(async (_url, _quality, options) => {
+      workDir = options.workDir;
+      const localFile = path.join(workDir, 'video.mp4');
+      fs.writeFileSync(localFile, Buffer.alloc(2048));
+      return { ok: true, authorHandle: '@u', likes: 0, localFile };
     });
     tiktokClient.resolveVideo.mockResolvedValue({
       ok: true,
@@ -95,8 +96,15 @@ describe('tiktokDownload.downloadMedia', () => {
     });
     downloadToFile.mockResolvedValue({ size: 1024 });
 
-    expect((await downloadMedia(url, mediaDir)).ok).toBe(true);
-    expect(downloadToFile.mock.calls[0][0]).toEqual([{ url: 'https://cdn.example/direct.mp4' }]);
+    const result = await downloadMedia(url, mediaDir);
+    expect(result.ok).toBe(true);
+    // yt-dlp's file is moved into the library, not refetched from TikTok's CDN.
+    expect(downloadToFile).not.toHaveBeenCalled();
+    const saved = decodeURIComponent(result.files[0].url.replace('/media-files/', ''));
+    expect(fs.statSync(path.join(mediaDir, saved)).size).toBe(2048);
+    expect(path.dirname(workDir)).toBe(mediaDir);
+    expect(path.basename(workDir)).toMatch(/^\.rollcall-download-/);
+    expect(fs.existsSync(workDir)).toBe(false);
     expect(tiktokClient.resolveVideo).toHaveBeenCalledTimes(1);
     expect(tiktokClient.resolveVideo).toHaveBeenCalledWith(url, undefined, { metadataOnly: true });
     expect(mediaMeta.setMediaMeta.mock.calls[0][1]).toMatchObject({
@@ -122,6 +130,20 @@ describe('tiktokDownload.downloadMedia', () => {
     expect(downloadToFile).toHaveBeenCalledTimes(2);
     expect(downloadToFile.mock.calls[1][0]).toEqual(fallback);
     expect(mediaMeta.recordImport).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the direct failure alongside the TikWM failure when both fail', async () => {
+    tiktokDirect.resolvePost.mockResolvedValue({ ok: false, error: 'yt_dlp_extraction_failed' });
+    tiktokClient.resolveVideo.mockResolvedValue({ ok: false, error: 'fetch_failed:timeout' });
+
+    const result = await downloadMedia('https://www.tiktok.com/@u/video/1', mediaDir);
+
+    expect(result).toEqual({
+      ok: false,
+      error: 'yt_dlp_extraction_failed',
+      fallbackError: 'fetch_failed:timeout',
+    });
+    expect(fs.readdirSync(mediaDir)).toEqual([]);
   });
 
   it('downloads each image of a photo post', async () => {

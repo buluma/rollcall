@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,6 +31,15 @@ describe('direct TikTok providers', () => {
     });
   }
 
+  // Writes `bytes` to the path after --output, like yt-dlp with --no-simulate, then prints JSON.
+  function downloadingExtractor(binary, output, bytes) {
+    writeFileSync(
+      binary,
+      `#!/bin/sh\nwhile [ "$#" -gt 0 ]; do\n  if [ "$1" = --output ]; then head -c ${bytes} /dev/zero > "$2"; fi\n  shift\ndone\ncat <<'JSON'\n${JSON.stringify(output)}\nJSON\n`,
+      { mode: 0o755 },
+    );
+  }
+
   it('deduplicates export handles, pages locally, and scopes the list to its owner', async () => {
     const exportData = {
       Activity: {
@@ -43,6 +52,17 @@ describe('direct TikTok providers', () => {
     const result = await readFollowingExport(config.TIKWM_FOLLOWING_USERNAME, 1);
     expect(result).toEqual({ ok: true, users: [{ uniqueId: 'Alice' }], total: 2, hasMore: true });
     expect(await readFollowingExport('someone.else', 1)).toBeNull();
+    // Shapes TikTok's own JSON export uses: the array sits under a "Following" key.
+    for (const shape of [
+      { Activity: { 'Following List': { Following: [{ Date: 'd', UserName: 'Carol' }] } } },
+      { 'Profile And Settings': { Following: { Following: [{ UserName: 'Carol' }] } } },
+    ]) {
+      writeFileSync(config.TIKTOK_FOLLOWING_EXPORT, JSON.stringify(shape));
+      expect(await readFollowingExport(config.TIKWM_FOLLOWING_USERNAME, 5)).toMatchObject({
+        ok: true,
+        users: [{ uniqueId: 'Carol' }],
+      });
+    }
     writeFileSync(config.TIKTOK_FOLLOWING_EXPORT, '{}');
     expect((await readFollowingExport(config.TIKWM_FOLLOWING_USERNAME, 1)).ok).toBe(false);
   });
@@ -65,31 +85,75 @@ describe('direct TikTok providers', () => {
     expect((await listPosts('Creator', 1)).videos).toHaveLength(1);
   });
 
-  it('maps direct video metadata and photo messages and rejects non-TikTok inputs', async () => {
-    extractor(config.TIKTOK_YTDLP_PATH, {
-      url: 'https://cdn.example/video.mp4',
-      uploader_id: 'Creator',
-      like_count: 0,
-      http_headers: { Referer: 'https://www.tiktok.com/' },
+  it('downloads direct videos through yt-dlp and maps its metadata', async () => {
+    downloadingExtractor(
+      config.TIKTOK_YTDLP_PATH,
+      {
+        uploader: 'creator',
+        uploader_id: '53279706535428096',
+        channel: 'Creator Nickname',
+        timestamp: '1733900000',
+        like_count: 0,
+      },
+      2048,
+    );
+    const workDir = mkdtempSync(join(dir, 'work-'));
+    const video = await resolvePost('https://www.tiktok.com/@Creator/video/123', undefined, {
+      workDir,
     });
-    extractor(config.TIKTOK_GALLERY_DL_PATH, [
-      [3, 'https://cdn.example/1.jpg', { extension: 'jpg', desc: 'Caption' }],
-      [3, 'https://cdn.example/sound.mp3', { extension: 'mp3' }],
-    ]);
-    const video = await resolvePost('https://www.tiktok.com/@Creator/video/123');
     expect(video).toMatchObject({
+      ok: true,
+      localFile: join(workDir, 'video.mp4'),
+      author: 'Creator Nickname',
       authorHandle: '@Creator',
+      createTime: 1733900000,
       likes: 0,
-      videoCandidates: [
-        { url: 'https://cdn.example/video.mp4', headers: { Referer: 'https://www.tiktok.com/' } },
-      ],
     });
+    expect(readFileSync(video.localFile)).toHaveLength(2048);
+    // Without a work directory there is nowhere to put the bytes.
+    expect(await resolvePost('https://www.tiktok.com/@Creator/video/123')).toBeNull();
+
+    downloadingExtractor(config.TIKTOK_YTDLP_PATH, {}, 10);
+    expect(
+      await resolvePost('https://www.tiktok.com/@Creator/video/123', undefined, {
+        workDir: mkdtempSync(join(dir, 'work-')),
+      }),
+    ).toEqual({ ok: false, error: 'yt_dlp_extraction_failed' });
+    expect(
+      await resolvePost('https://example.com/@Creator/video/123', undefined, { workDir }),
+    ).toBeNull();
+  });
+
+  it('keeps only image slides of a photo post and fails on a partial slide set', async () => {
+    const post = {
+      desc: 'Caption',
+      createTime: '1733900000',
+      stats: { diggCount: 5 },
+      statsV2: { diggCount: '5', playCount: '12' },
+      imagePost: { images: [{}, {}] },
+    };
+    extractor(config.TIKTOK_GALLERY_DL_PATH, [
+      [2, post],
+      [3, 'https://cdn.example/1.webp', { ...post, type: 'image', extension: 'webp' }],
+      [3, 'https://cdn.example/2.jpeg', { ...post, type: 'image', extension: 'jpeg' }],
+      [3, 'https://cdn.example/sound.mp3', { ...post, type: 'audio', extension: 'mp3' }],
+    ]);
     const photo = await resolvePost('https://www.tiktok.com/@Creator/photo/124');
     expect(photo).toMatchObject({
       isPhotoPost: true,
-      images: ['https://cdn.example/1.jpg'],
+      images: ['https://cdn.example/1.webp', 'https://cdn.example/2.jpeg'],
       description: 'Caption',
+      createTime: 1733900000,
+      likes: 5,
+      plays: 12,
     });
-    expect(await resolvePost('https://example.com/@Creator/video/123')).toBeNull();
+
+    extractor(config.TIKTOK_GALLERY_DL_PATH, [
+      [3, 'https://cdn.example/1.jpeg', { ...post, type: 'image', extension: 'jpeg' }],
+    ]);
+    expect(await resolvePost('https://www.tiktok.com/@Creator/photo/124')).toEqual({
+      ok: false,
+      error: 'gallery_dl_extraction_failed',
+    });
   });
 });
