@@ -22,7 +22,7 @@
 		{
 			label: 'Review',
 			items: [
-				{ label: 'Review', tab: 'review', icon: 'review' },
+				{ label: 'Review queues', tab: 'review', icon: 'review' },
 				{ label: 'Duplicates', tab: 'duplicates', icon: 'duplicates' }
 			]
 		},
@@ -246,6 +246,8 @@
 						class="sidebar-item"
 						class:active={itemIsActive(item)}
 						aria-current={itemIsActive(item) ? 'page' : undefined}
+						aria-label={item.tab === 'review' ? item.label : undefined}
+						aria-describedby={item.tab === 'review' && reviewCount > 0 ? 'review-count' : undefined}
 						title={item.label}
 						onclick={closeMobileSidebar}
 					>

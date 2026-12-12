@@ -52,6 +52,8 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
       await ready(page);
       await collapsed(page, false);
       if (url === '/') {
+        const review = page.locator('.sidebar-item[href="/review"] .sidebar-label');
+        assert.equal(await review.innerText(), 'Review queues');
         const wordmark = (selector) =>
           page.locator(selector).evaluate((element) => {
             const { color, fontFamily, fontSize, fontWeight, letterSpacing } =
@@ -90,6 +92,11 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
     await page.goto(baseUrl + '/');
     await ready(page);
     await collapsed(page, true);
+    const queues = page.getByRole('link', { name: 'Review queues', exact: true });
+    assert.equal(await queues.count(), 1);
+    await queues.click();
+    await page.waitForURL((url) => url.pathname === '/review');
+    await page.locator('.sidebar-item[href="/review"][aria-current="page"]').waitFor();
   } finally {
     await desktop.close();
   }
@@ -199,7 +206,7 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
     await page.locator('.person-card-image-link').first().click();
     await page.waitForURL((url) => url.pathname === '/person/smoke-person');
     await ready(page);
-    await page.locator('.sidebar-item[href="/review"]').click();
+    await page.getByRole('link', { name: 'Review queues', exact: true }).click();
     await page.waitForURL(/\/review/);
     await page.locator('.sidebar-item[href="/review"][aria-current="page"]').waitFor();
     for (const name of ['New media', 'Unknown people', 'Possible matches']) {
