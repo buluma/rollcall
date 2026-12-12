@@ -853,6 +853,27 @@ describe('tiktokRoutes', () => {
       });
     });
 
+    it('raises the ceiling to 1000 when yt-dlp lists posts', async () => {
+      const config = require('../lib/config');
+      const previous = config.TIKTOK_YTDLP_PATH;
+      config.TIKTOK_YTDLP_PATH = '/opt/yt-dlp';
+      try {
+        tiktokScraper.getProfileWithPosts.mockResolvedValue({
+          ok: true,
+          profile: { uniqueId: 'someuser' },
+          videos: [],
+        });
+        await request(buildApp({ downloadDir: '/tmp/media' }))
+          .post('/tiktok/download-profile')
+          .send({ username: 'someuser', limit: 9999 });
+        expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledWith('someuser', {
+          count: 1000,
+        });
+      } finally {
+        config.TIKTOK_YTDLP_PATH = previous;
+      }
+    });
+
     it('rejects a second request while one is in progress (409), and releases the lock once it finishes', async () => {
       let resolveProfile;
       tiktokScraper.getProfileWithPosts.mockImplementationOnce(

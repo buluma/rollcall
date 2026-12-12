@@ -625,6 +625,19 @@ describe('tiktokProfileScraper.getProfileWithPosts with yt-dlp', () => {
     expect(result.videos.map((video) => video.id)).toEqual(['9']);
   });
 
+  it('caps the metered fallback at 300 posts even for a deeper yt-dlp limit', async () => {
+    process.env.TIKWM_API_KEY = 'test-key';
+    directMocks.listPosts.mockResolvedValue({ ok: false, error: 'yt_dlp_extraction_failed' });
+    const { getProfileWithPosts } = require('../lib/tiktokProfileScraper');
+
+    await getProfileWithPosts('creator', { count: 1000 });
+
+    expect(directMocks.listPosts).toHaveBeenCalledWith('creator', 1000);
+    const [, request] = http.get.mock.calls.find(([url]) => String(url).includes('tikwmapi'));
+    // 300 posts over TIKWM_MAX_PAGES (10) pages, not 1000 over 10.
+    expect(request.params.count).toBe(30);
+  });
+
   it('keeps a resolved profile ok with errors.posts set when yt-dlp fails without a key', async () => {
     directMocks.listPosts.mockResolvedValue({ ok: false, error: 'yt_dlp_extraction_failed' });
     const { getProfileWithPosts } = require('../lib/tiktokProfileScraper');
