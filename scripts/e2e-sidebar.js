@@ -238,6 +238,15 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
     await page.goForward();
     await page.waitForURL(/\/review/);
     await page.locator('.sidebar-item[href="/review"][aria-current="page"]').waitFor();
+    // Switching queues rewrites this entry's URL. Returning to it must render
+    // Review again, not just change the address bar over the previous page.
+    await page.locator('.sidebar-item[href="/"]').click();
+    await page.waitForURL((url) => url.pathname === '/');
+    await page.locator('.person-card-image-link').first().waitFor();
+    await page.goBack();
+    await page.waitForURL(/\/review\?queue=unknown/);
+    await page.getByRole('button', { name: 'Unknown people', exact: true }).waitFor();
+    assert.equal(await page.locator('.person-card-image-link').count(), 0);
   } finally {
     await history.close();
   }
