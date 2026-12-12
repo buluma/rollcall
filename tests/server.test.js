@@ -1081,12 +1081,18 @@ describe('standalone server', () => {
       cover,
       gridThumb,
       '/api/media/persons/p1',
-      '/api/media/persons/alice?by=path',
       '/api/media/vault/persons',
     ]) {
       expect((await locked.get(url)).status).toBe(403);
       expect((await agent.get(url)).status).toBe(200);
     }
+    // Slugs are guessable names, so a locked slug lookup must look exactly
+    // like an unknown one rather than confirm that a vaulted person exists.
+    const lockedSlug = await locked.get('/api/media/persons/alice?by=path');
+    const unknownSlug = await locked.get('/api/media/persons/nobody?by=path');
+    expect(lockedSlug.status).toBe(404);
+    expect(lockedSlug.body).toEqual(unknownSlug.body);
+    expect((await agent.get('/api/media/persons/alice?by=path')).status).toBe(200);
     expect(
       (await locked.get('/api/media/media-list?vault=unvaulted')).body.files.map(({ url }) => url),
     ).toEqual([unrelated]);

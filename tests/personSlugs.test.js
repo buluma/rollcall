@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { Database } = require('bun:sqlite');
 const { createFaceIndexStore } = require('../lib/faceIndexStore');
 
@@ -40,5 +43,35 @@ test('backfills unique person slugs and preserves them through renames, rebuilds
     expect(createFaceIndexStore(db).resolvePersonPath('p3').slug).toBe('first-name');
   } finally {
     db.close();
+  }
+});
+
+// Every process that requires sqliteStore builds this store, so opening an
+// already-backfilled database must not need the write lock another process
+// may be holding.
+test('opening a backfilled database does not take the write lock', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-slugs-'));
+  const file = path.join(dir, 'rollcall.sqlite');
+  const db = new Database(file);
+  const writer = new Database(file);
+  try {
+    db.exec(
+      'CREATE TABLE rollcall_index_persons (entry_key TEXT PRIMARY KEY, ordinal INTEGER NOT NULL, value TEXT NOT NULL)',
+    );
+    const insert = db.prepare('INSERT INTO rollcall_index_persons VALUES (?, ?, ?)');
+    insert.run('p1', 0, JSON.stringify({ id: 'p1', name: 'Alice' }));
+    // Never gets a slug, so it must not count as a pending backfill.
+    insert.run('p2', 1, JSON.stringify({ id: 'p2', name: 'Person 2', nameSource: 'default' }));
+    createFaceIndexStore(db);
+    writer.exec('BEGIN IMMEDIATE');
+    expect(createFaceIndexStore(db).resolvePersonPath('alice')).toEqual({
+      id: 'p1',
+      slug: 'alice',
+    });
+  } finally {
+    if (writer.inTransaction) writer.exec('ROLLBACK');
+    writer.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
