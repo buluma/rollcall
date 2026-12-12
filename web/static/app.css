@@ -826,6 +826,10 @@ button:disabled {
   border: 0;
 }
 
+.add-media-section .profile-limit {
+  width: 7.5em;
+}
+
 .add-media-scan {
   display: flex;
   align-items: center;
