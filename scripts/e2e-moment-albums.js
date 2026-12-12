@@ -181,6 +181,18 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     await page.goto(`${baseUrl}/albums`);
     const card = page.locator('#moment-albums-grid').getByRole('link', { name: /Punchlines/ });
     await card.getByText('2 moments · starts at 0:12').waitFor();
+    const smart = page.getByRole('region', { name: 'Smart albums' });
+    const moments = page.getByRole('region', { name: 'Moment albums' });
+    const hashtags = page.getByRole('region', { name: 'Hashtag albums' });
+    assert.equal(await smart.getByRole('button', { name: 'New smart album' }).count(), 1);
+    await smart.getByRole('button', { name: 'New smart album' }).press('Enter');
+    await smart.getByLabel('Name', { exact: true }).waitFor();
+    await smart.getByRole('button', { name: 'Cancel' }).click();
+    await moments.getByText(/Save a moment/).waitFor();
+    await moments.getByRole('button', { name: 'New moment album' }).press('Enter');
+    await moments.getByLabel('Name', { exact: true }).waitFor();
+    await moments.getByRole('button', { name: 'Cancel' }).click();
+    await hashtags.getByText(/automatically/i).waitFor();
     // Covers and moment thumbnails show the frame at the moment's start.
     assert.match(
       await card.locator('img').getAttribute('src'),

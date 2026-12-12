@@ -467,7 +467,7 @@
 
 <svelte:head>
 	<title>Albums · Rollcall</title>
-	<meta name="description" content="Browse saved collections and hashtag albums in Rollcall." />
+	<meta name="description" content="Browse moment, smart and hashtag albums in Rollcall." />
 </svelte:head>
 
 <main class="albums-page" id="tab-albums">
@@ -492,7 +492,6 @@
 	{:else}
 		<header class="workspace-heading">
 			<h1>Albums</h1>
-			<p>Saved filters and the hashtags your media shares.</p>
 		</header>
 
 		<div class="tab-toolbar albums-toolbar">
@@ -505,73 +504,66 @@
 					<option value="name">Name</option>
 				</select>
 			</label>
-			<button id="smart-album-new" type="button" class="primary-action" onclick={openNewAlbum}>New smart album</button>
 		</div>
-
-		{#if formOpen}
-			<form id="smart-album-form" class="smart-album-form" onsubmit={saveAlbum}>
-				<h3>{editingAlbumId ? 'Edit smart album' : 'New smart album'}</h3>
-				<div class="smart-album-fields">
-					<label for="smart-album-name">Name
-						<input id="smart-album-name" type="text" maxlength="80" required placeholder="e.g. Recent videos" bind:value={formName} />
-					</label>
-					<label for="smart-album-search">Search
-						<input id="smart-album-search" type="search" placeholder="Filename, creator, caption" bind:value={formFilters.search} />
-					</label>
-					<label for="smart-album-tag">Hashtag
-						<input id="smart-album-tag" type="text" placeholder="#tag" bind:value={formFilters.tag} />
-					</label>
-					<label for="smart-album-type">Media type
-						<select id="smart-album-type" bind:value={formFilters.type}>
-							<option value="">All media</option><option value="image">Photos</option><option value="video">Videos</option>
-						</select>
-					</label>
-					<label for="smart-album-coverage">Face status
-						<select id="smart-album-coverage" bind:value={formFilters.coverage}>
-							<option value="">Any status</option><option value="faces">Faces detected</option><option value="no-faces">No faces</option><option value="unscanned">Unscanned</option>
-						</select>
-					</label>
-					<label for="smart-album-date">Date
-						<select id="smart-album-date" bind:value={formFilters.date}>
-							{#each DATE_OPTIONS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
-						</select>
-					</label>
-					<label for="smart-album-vault">Location
-						<select id="smart-album-vault" bind:value={formFilters.vault}>
-							<option value="unvaulted">Library</option><option value="vaulted">Vault</option>
-						</select>
-					</label>
-					<label for="smart-album-sort">Sort
-						<select id="smart-album-sort" bind:value={formFilters.sort}>
-							<option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="name">Filename A–Z</option>
-						</select>
-					</label>
-				</div>
-				<div class="smart-album-actions">
-					<button id="smart-album-save" type="submit" class="primary-action" disabled={formSaving}>{formSaving ? 'Saving…' : 'Save album'}</button>
-					<button id="smart-album-cancel" type="button" onclick={closeAlbumForm}>Cancel</button>
-					{#if formError}<span id="smart-album-status" role="alert">{formError}</span>{/if}
-				</div>
-			</form>
-		{/if}
 
 		<MomentAlbumsSection />
 
 		<section class="album-section" aria-labelledby="smart-albums-heading">
 			<h2 id="smart-albums-heading">Smart albums</h2>
-			<p class="album-section-intro">Saved filters update as your media changes.</p>
+			<p class="album-section-intro">Each album automatically shows the media that matches its saved filters.</p>
+			{#if !formOpen}<button id="smart-album-new" type="button" class="primary-action" onclick={openNewAlbum}>New smart album</button>{/if}
+			{#if formOpen}
+				<form id="smart-album-form" class="smart-album-form" onsubmit={saveAlbum}>
+					<h3>{editingAlbumId ? 'Edit smart album' : 'New smart album'}</h3>
+					<div class="smart-album-fields">
+						<label for="smart-album-name">Name
+							<input id="smart-album-name" type="text" maxlength="80" required placeholder="e.g. Recent videos" bind:value={formName} />
+						</label>
+						<label for="smart-album-search">Search
+							<input id="smart-album-search" type="search" placeholder="Filename, creator, caption" bind:value={formFilters.search} />
+						</label>
+						<label for="smart-album-tag">Hashtag
+							<input id="smart-album-tag" type="text" placeholder="#tag" bind:value={formFilters.tag} />
+						</label>
+						<label for="smart-album-type">Media type
+							<select id="smart-album-type" bind:value={formFilters.type}>
+								<option value="">All media</option><option value="image">Photos</option><option value="video">Videos</option>
+							</select>
+						</label>
+						<label for="smart-album-coverage">Face status
+							<select id="smart-album-coverage" bind:value={formFilters.coverage}>
+								<option value="">Any status</option><option value="faces">Faces detected</option><option value="no-faces">No faces</option><option value="unscanned">Unscanned</option>
+							</select>
+						</label>
+						<label for="smart-album-date">Date
+							<select id="smart-album-date" bind:value={formFilters.date}>
+								{#each DATE_OPTIONS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
+							</select>
+						</label>
+						<label for="smart-album-vault">Location
+							<select id="smart-album-vault" bind:value={formFilters.vault}>
+								<option value="unvaulted">Library</option><option value="vaulted">Vault</option>
+							</select>
+						</label>
+						<label for="smart-album-sort">Sort
+							<select id="smart-album-sort" bind:value={formFilters.sort}>
+								<option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="name">Filename A–Z</option>
+							</select>
+						</label>
+					</div>
+					<div class="smart-album-actions">
+						<button id="smart-album-save" type="submit" class="primary-action" disabled={formSaving}>{formSaving ? 'Saving…' : 'Save album'}</button>
+						<button id="smart-album-cancel" type="button" onclick={closeAlbumForm}>Cancel</button>
+						{#if formError}<span id="smart-album-status" role="alert">{formError}</span>{/if}
+					</div>
+				</form>
+			{/if}
 			{#if collectionError}
 				<p class="empty-state" role="alert">Could not load smart albums: {collectionError}</p>
 			{:else if loading && collections.length === 0}
 				<p class="empty-state" role="status">Loading smart albums…</p>
 			{:else if filteredCollections.length === 0}
-				<div class="album-empty">
-					<div>
-						<strong>{searching ? 'No matching smart albums.' : 'No smart albums yet.'}</strong>
-						{#if !searching}<p>Save filters to keep a collection up to date automatically.</p>{/if}
-					</div>
-					{#if !searching}<button id="smart-album-empty-new" type="button" class="primary-action" onclick={openNewAlbum}>Create smart album</button>{/if}
-				</div>
+				<p class="empty-state">{searching ? 'No matching smart albums.' : 'No smart albums yet.'}</p>
 			{:else}
 				<div class="albums-grid" id="smart-albums-grid">
 					{#each visibleCollections as collection (collection.id)}
@@ -596,7 +588,7 @@
 
 		<section class="album-section" aria-labelledby="hashtag-albums-heading">
 			<h2 id="hashtag-albums-heading">Hashtag albums</h2>
-			<p class="album-section-intro">Generated automatically from hashtags in your media. <span id="album-result-count" aria-live="polite">{visibleHashtagCount}</span></p>
+			<p class="album-section-intro">Each hashtag automatically groups the photos and videos that use it. <span id="album-result-count" aria-live="polite">{visibleHashtagCount}</span></p>
 			{#if tagError}
 				<p class="empty-state" role="alert">Could not load hashtags: {tagError}</p>
 			{:else if loading && tags.length === 0}

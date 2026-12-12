@@ -64,7 +64,8 @@
 
 <section class="album-section" aria-labelledby="moment-albums-heading">
 	<h2 id="moment-albums-heading">Moment albums</h2>
-	<p class="album-section-intro">Clips cut from your videos. In the media viewer, use ✂ to save a moment.</p>
+	<p class="album-section-intro">Collect video excerpts here. Open a video and choose ✂ Save a moment to add a time range to an album.</p>
+	{#if !loading && !error && !formOpen}<button id="moment-album-new" type="button" class="primary-action" onclick={() => (formOpen = true)}>New moment album</button>{/if}
 	{#if formOpen}
 		<form id="moment-album-form" class="smart-album-form" onsubmit={create}>
 			<div class="smart-album-fields">
@@ -84,15 +85,8 @@
 	{:else if loading && !albums.length}
 		<p class="empty-state" role="status">Loading moment albums…</p>
 	{:else if !albums.length}
-		<div class="album-empty">
-			<div>
-				<strong>No moment albums yet.</strong>
-				<p>Open a video, press ✂ and save a moment to start one.</p>
-			</div>
-			{#if !formOpen}<button id="moment-album-empty-new" type="button" class="primary-action" onclick={() => (formOpen = true)}>Create moment album</button>{/if}
-		</div>
+		<p class="empty-state">No moment albums yet.</p>
 	{:else}
-		{#if !formOpen}<button id="moment-album-new" type="button" class="secondary album-more" onclick={() => (formOpen = true)}>New moment album</button>{/if}
 		<div class="albums-grid" id="moment-albums-grid">
 			{#each albums as album (album.id)}
 				<a class="album-card moment-album-card" href={`/albums/moments/${encodeURIComponent(album.id)}`}>
