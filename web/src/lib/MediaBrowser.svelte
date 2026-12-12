@@ -1392,7 +1392,7 @@
 				<summary aria-controls="library-panel-0">Filters {#if activeFilters.length}<span>({activeFilters.length})</span>{/if}</summary>
 			</details>
 			<details class="control-panel" bind:open={displayPanelOpen} ontoggle={scheduleViewportSync}>
-				<summary aria-controls="library-panel-1">Display</summary>
+				<summary aria-controls="library-panel-1">View</summary>
 			</details>
 			<details class="control-panel" bind:open={collectionsPanelOpen} ontoggle={scheduleViewportSync}>
 				<summary aria-controls="library-panel-2">Collections</summary>
@@ -1434,13 +1434,12 @@
 				</select>
 			</div>
 			<div class="control-panel-content" id="library-panel-2" hidden={!collectionsPanelOpen}>
-				<a id="fav-pill" class="favorite-pill" href="/favorites">★ Favorites</a>
 				<label class="sr-only" for="saved-collection">Open a saved collection</label>
-				<select id="saved-collection" aria-label="Open a saved collection" bind:value={selectedCollectionId} onchange={() => applyCollection()}>
+				<select id="saved-collection" aria-label="Open a saved collection" value={selectedCollectionId} onchange={(event) => { selectedCollectionId = event.currentTarget.value; applyCollection(); }}>
 					<option value="">Saved collections</option>
 					{#each savedCollections as collection (collection.id)}<option value={collection.id}>{collection.name}</option>{/each}
 				</select>
-				<button id="save-collection-btn" type="button" title="Save the current Library filters" onclick={saveCollection}>Save collection</button>
+				{#if activeFilters.length}<button id="save-collection-btn" type="button" onclick={saveCollection}>Save these filters</button>{/if}
 				{#if selectedCollectionId}<button id="delete-collection-btn" type="button" onclick={deleteCollection}>Delete collection</button>{/if}
 			</div>
 		</div>

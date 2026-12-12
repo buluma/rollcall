@@ -56,9 +56,29 @@ async function runFilterPillScenarios(browser, signIn, baseUrl) {
       await page.locator('#library-panel-0 #media-sort option:checked').textContent(),
       'Sort: newest first',
     );
-    await page.locator('summary', { hasText: /^Display$/ }).click();
+    const view = page.locator('summary', { hasText: /^View$/ });
+    assert.equal(await view.count(), 1);
+    await view.press('Enter');
     assert.equal(await page.locator('#media-view option:checked').textContent(), 'Group by: date');
     assert.match(await page.locator('#media-density option:checked').textContent(), /^Density: /);
+
+    await page.locator('#media-view').pressSequentially('Group by: none');
+    assert.equal(await page.locator('#media-view').inputValue(), 'grid');
+    await page.locator('summary', { hasText: /^Collections$/ }).press('Enter');
+    const saveFilters = page.getByRole('button', { name: 'Save these filters' });
+    assert.equal(await saveFilters.count(), 0);
+    assert.equal(await page.locator('#library-panel-2 a[href="/favorites"]').count(), 0);
+    await page.locator('#media-type-filter').getByRole('button', { name: 'Videos' }).press('Enter');
+    page.once('dialog', (dialog) => dialog.accept('Video collection'));
+    await saveFilters.press('Enter');
+    const collection = page.getByRole('combobox', { name: 'Open a saved collection' });
+    await collection
+      .locator('option', { hasText: 'Video collection' })
+      .waitFor({ state: 'attached' });
+    await page.locator('#library-clear-filters').press('Enter');
+    await collection.pressSequentially('Video collection');
+    await page.getByRole('button', { name: 'Remove filter: Type: Videos' }).waitFor();
+    await page.locator('#library-clear-filters').press('Enter');
 
     // Hashtags (RC-83): generic tags stay out of the quick-picks but can be
     // found by name, and the count line is formatted and adds up.
