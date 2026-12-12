@@ -351,7 +351,10 @@
 			if (firstPage.slug) {
 				const url = new URL(window.location.href);
 				const canonical = `/person/${encodeURIComponent(firstPage.slug)}`;
-				if (url.pathname !== canonical) {
+				// Only rewrite the entry this load was for. A load that finishes
+				// after back/forward navigation left the page would otherwise
+				// replace that other entry (e.g. Review) with this profile.
+				if (url.pathname === `/person/${encodeURIComponent(id)}` && url.pathname !== canonical) {
 					// Replace the history entry with a navigation to the canonical route.
 					url.pathname = canonical;
 					canonicalHandoff = { segment: firstPage.slug, id: firstPage.id, tag: tagFilter, sort: mediaSort, page: firstPage };
