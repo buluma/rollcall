@@ -329,13 +329,56 @@ async function runInboxScenarios({ browser, baseUrl }) {
     1,
     'opening media must not review it',
   );
-  await inboxPage.getByRole('button', { name: 'Mark displayed items reviewed' }).click();
+  const bulkReview = (label) => inboxPage.getByRole('button', { name: label, exact: true });
+  assert.equal(await bulkReview('Mark 1 Library item reviewed').count(), 1);
+  await bulkReview('Mark 1 Library item reviewed').press('Enter');
+  await inboxPage
+    .getByRole('status')
+    .filter({ hasText: 'Marked 1 Library item reviewed.' })
+    .waitFor();
+  assert.equal(
+    await inboxPage.evaluate(() => document.activeElement.textContent),
+    'New media inbox',
+  );
   await inboxPage.locator('[aria-label="New media"] .media-card').waitFor({ state: 'detached' });
   await inboxPage.getByLabel('Inbox review status').selectOption('reviewed');
   await inboxPage.locator('[aria-label="New media"] .media-card').first().waitFor();
   assert.strictEqual(await inboxPage.locator('[aria-label="New media"] .media-card').count(), 1);
   await inboxPage.reload({ waitUntil: 'networkidle' });
   assert.strictEqual(await inboxPage.getByLabel('Inbox review status').inputValue(), 'reviewed');
+  const files = Array.from({ length: 15 }, (_, i) => ({
+    url: `/media-files/inbox-${i}.jpg`,
+    type: 'image',
+    inboxReviewedAt: i < 12 ? null : 1,
+  }));
+  await inboxPage.route('**/api/media/media-list?**', async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('inbox') !== 'all') return route.continue();
+    const shown = params.get('vault') === 'vaulted' ? files.slice(-1) : files;
+    await route.fulfill({ json: { files: shown, total: shown.length } });
+  });
+  await inboxPage.route('**/api/media/inbox/review', async (route) => {
+    const eligible = files.filter((file) => !file.inboxReviewedAt);
+    assert.deepEqual(route.request().postDataJSON(), {
+      urls: eligible.map((f) => f.url),
+      reviewed: true,
+    });
+    for (const file of eligible) file.inboxReviewedAt = 1;
+    await route.fulfill({ json: { updated: eligible.length, reviewed: true } });
+  });
+  await inboxPage.getByLabel('Inbox review status').selectOption('all');
+  await bulkReview('Mark 12 Library items reviewed').waitFor();
+  await inboxPage.getByLabel('Inbox media scope').selectOption('vaulted');
+  await inboxPage.getByRole('button', { name: 'Open inbox-14.jpg' }).waitFor();
+  assert.equal(await inboxPage.locator('[aria-label="New media"] .media-card').count(), 1);
+  assert.equal(await bulkReview('Mark 0 Vault items reviewed').isDisabled(), true);
+  await inboxPage.getByLabel('Inbox media scope').selectOption('unvaulted');
+  await bulkReview('Mark 12 Library items reviewed').click();
+  await inboxPage
+    .getByRole('status')
+    .filter({ hasText: 'Marked 12 Library items reviewed.' })
+    .waitFor();
+  assert.equal(await bulkReview('Mark 0 Library items reviewed').isDisabled(), true);
   await inboxContext.close();
 }
 

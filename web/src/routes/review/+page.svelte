@@ -27,6 +27,9 @@
 	let names = $state([]);
 	/** @type {InboxFile[]} */
 	let inbox = $state([]);
+	let eligibleUrls = $derived(inbox.filter((file) => !file.inboxReviewedAt).map((file) => file.url));
+	/** @type {HTMLHeadingElement | undefined} */
+	let inboxHeading = $state();
 	/** @type {string[]} */
 	let favorites = $state([]);
 	/** @type {string[]} */
@@ -194,13 +197,43 @@
 		try { await requestJson('/api/media/duplicate-persons/dismiss', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ personAId: match.personA.id, personBId: match.personB.id }) }); if (queue === 'matches') await loadMatches(); }
 		catch (err) { apiError(err); } finally { busy = false; }
 	}
+	/** @param {number} count @param {string} scope */
+	function inboxItemCount(count, scope) {
+		return `${count} ${scope === 'vaulted' ? 'Vault' : 'Library'} item${count === 1 ? '' : 's'}`;
+	}
 	/** @param {string[]} urls @param {boolean} reviewed */
-	async function reviewInbox(urls, reviewed) {
-		if (!urls.length || busy) return; busy = true;
+	async function reviewInbox(urls, reviewed, bulk = false) {
+		if (!urls.length || busy || loading) return;
+		if (bulk) inboxHeading?.focus();
+		busy = true;
+		message = ''; error = '';
+		const scope = inboxScope, filter = inboxFilter;
+		let completed = 0;
 		try {
-			for (let offset = 0; offset < urls.length; offset += 500) await requestJson('/api/media/inbox/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls: urls.slice(offset, offset + 500), reviewed }) });
-			window.dispatchEvent(new Event('inbox-reviewed')); if (queue === 'inbox') await loadInbox();
-		} catch (err) { apiError(err); } finally { busy = false; }
+			for (let offset = 0; offset < urls.length; offset += 500) {
+				/** @type {{updated: number}} */
+				const result = await requestJson('/api/media/inbox/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls: urls.slice(offset, offset + 500), reviewed }) });
+				completed += result.updated;
+			}
+		} catch (err) { apiError(err); }
+		finally {
+			if (completed) {
+				window.dispatchEvent(new Event('inbox-reviewed'));
+				if (queue === 'inbox' && scope === inboxScope && filter === inboxFilter) {
+					const mutationError = error;
+					await loadInbox();
+					if (queue === 'inbox' && scope === inboxScope && filter === inboxFilter) {
+						if (bulk) message = `Marked ${inboxItemCount(completed, scope)} reviewed.`;
+						if (mutationError && !error) error = mutationError;
+					}
+				}
+			}
+			busy = false;
+		}
+	}
+	function changeInboxView() {
+		inbox = []; inboxTotal = 0; message = '';
+		void loadInbox();
 	}
 	/** @param {InboxFile} file */
 	function openMedia(file) {
@@ -276,9 +309,9 @@
 			{#if !loading && !matches.length}<p class="empty-state">No possible matches need review.</p>{/if}
 			{#each matches as match (`${match.personA.id}:${match.personB.id}`)}<div class="duplicate-suggestion-row">{#if match.personA.faceUrl}<img src={match.personA.faceUrl} alt="" />{/if}{#if match.personB.faceUrl}<img src={match.personB.faceUrl} alt="" />{/if}<span>{match.personA.name} ↔ {match.personB.name}</span><span>{Math.round(match.confidence * 100)}% match · {match.personA.faceCount} vs {match.personB.faceCount} faces</span><button disabled={busy} onclick={() => previewMerge([match.personB.id], match.personA.id)}>Keep {match.personA.name}</button><button disabled={busy} onclick={() => previewMerge([match.personA.id], match.personB.id)}>Keep {match.personB.name}</button><button disabled={busy} onclick={() => dismissMatch(match)}>Keep separate</button></div>{/each}
 		{:else}
-			<section class="toolbar"><h2>New media inbox</h2><select aria-label="Inbox media scope" value={inboxScope} onchange={(event) => { inboxScope = event.currentTarget.value; void loadInbox(); }}><option value="unvaulted">Library</option><option value="vaulted">Vault</option></select><select aria-label="Inbox review status" value={inboxFilter} onchange={(event) => { inboxFilter = event.currentTarget.value; void loadInbox(); }}><option value="unreviewed">Unreviewed</option><option value="reviewed">Reviewed</option><option value="all">All arrivals</option></select><button disabled={loading || busy} onclick={() => loadInbox()}>Refresh</button><button disabled={busy || !inbox.some((file) => !file.inboxReviewedAt)} onclick={() => reviewInbox(inbox.filter((file) => !file.inboxReviewedAt).map((file) => file.url), true)}>Mark displayed items reviewed</button></section>
+			<section class="toolbar"><h2 bind:this={inboxHeading} tabindex="-1">New media inbox</h2><select aria-label="Inbox media scope" value={inboxScope} onchange={(event) => { inboxScope = event.currentTarget.value; changeInboxView(); }}><option value="unvaulted">Library</option><option value="vaulted">Vault</option></select><select aria-label="Inbox review status" value={inboxFilter} onchange={(event) => { inboxFilter = event.currentTarget.value; changeInboxView(); }}><option value="unreviewed">Unreviewed</option><option value="reviewed">Reviewed</option><option value="all">All arrivals</option></select><button disabled={loading || busy} onclick={() => loadInbox()}>Refresh</button><button disabled={loading || busy || !eligibleUrls.length} onclick={() => reviewInbox(eligibleUrls, true, true)}>Mark {inboxItemCount(eligibleUrls.length, inboxScope)} reviewed</button></section>
 			<p>Newest arrivals first. Opening media does not mark it reviewed.</p><p role="status">{inboxTotal ? `${inboxTotal} ${inboxFilter === 'unreviewed' ? 'unreviewed ' : ''}arrival${inboxTotal === 1 ? '' : 's'}` : loading ? '' : `No ${inboxFilter === 'unreviewed' ? 'unreviewed ' : ''}arrivals in this scope.`}</p>
-			<section class="media-grid" aria-label="New media">{#each inbox as file (file.url)}<article class="media-card"><button class="media-thumb" onclick={() => openMedia(file)} aria-label={`Open ${file.url.split('/').pop()}`}>{#if file.type === 'video'}<video src={file.url} preload="metadata" muted playsinline></video>{:else}<img src={file.url.replace(/^\/media-files\//, '/api/media/thumb/')} alt="" loading="lazy" />{/if}</button><p>{file.provenance?.arrivalBasis === 'discovered' ? 'Discovered' : 'Arrived'} {new Date(/** @type {number} */ (file.provenance?.arrivedAt) * 1000).toLocaleDateString()}</p><button disabled={busy} onclick={() => reviewInbox([file.url], !file.inboxReviewedAt)}>{file.inboxReviewedAt ? 'Mark unreviewed' : 'Mark reviewed'}</button></article>{/each}</section>
+			<section class="media-grid" aria-label="New media">{#each inbox as file (file.url)}<article class="media-card"><button class="media-thumb" onclick={() => openMedia(file)} aria-label={`Open ${file.url.split('/').pop()}`}>{#if file.type === 'video'}<video src={file.url} preload="metadata" muted playsinline></video>{:else}<img src={file.url.replace(/^\/media-files\//, '/api/media/thumb/')} alt="" loading="lazy" />{/if}</button><p>{file.provenance?.arrivalBasis === 'discovered' ? 'Discovered' : 'Arrived'} {new Date(/** @type {number} */ (file.provenance?.arrivedAt) * 1000).toLocaleDateString()}</p><button disabled={loading || busy} onclick={() => reviewInbox([file.url], !file.inboxReviewedAt)}>{file.inboxReviewedAt ? 'Mark unreviewed' : 'Mark reviewed'}</button></article>{/each}</section>
 			{#if inbox.length < inboxTotal}<button class="load-more" disabled={loading || busy} onclick={() => loadInbox(false)}>Load more arrivals</button>{/if}
 		{/if}
 		{#if loading}<p role="status">Loading…</p>{/if}
