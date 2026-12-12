@@ -7,7 +7,7 @@ async function runMigrationGapScenarios(browser, signIn, baseUrl, webUrl) {
     await signIn(context);
     const page = await context.newPage();
     const faces = [
-      { id: 'face-1', cropUrl: '/face-1.jpg' },
+      { id: 'face-1', cropUrl: '/face-1.jpg', pinned: true, isCover: false },
       { id: 'face-2', cropUrl: '/face-2.jpg' },
     ];
     let personLoads = 0;
@@ -28,7 +28,7 @@ async function runMigrationGapScenarios(browser, signIn, baseUrl, webUrl) {
       }),
     );
     await page.goto(`${baseUrl}/person/p1`);
-    await page.getByRole('button', { name: 'Review 2 detected faces' }).click();
+    await page.getByRole('button', { name: 'Review faces (2)' }).click();
     await page.keyboard.press('j');
     assert.equal(
       await page
@@ -50,6 +50,18 @@ async function runMigrationGapScenarios(browser, signIn, baseUrl, webUrl) {
     await page.locator('.face-review-card').nth(1).focus();
     await page.keyboard.press('Escape');
     assert.equal(await page.getByText('1 face(s) selected').count(), 0);
+    await page.route('**/api/media/faces/face-1', (route) => {
+      assert.equal(route.request().method(), 'PATCH');
+      const update = route.request().postDataJSON();
+      if (update.setCover) faces[0].isCover = true;
+      if (update.unpin) faces[0].pinned = false;
+      return route.fulfill({ json: { ok: true } });
+    });
+    const firstFace = page.locator('.face-review-card').first();
+    await firstFace.getByRole('button', { name: '☆ Set as cover' }).click();
+    await firstFace.getByRole('button', { name: '★ Cover' }).waitFor();
+    await firstFace.getByRole('button', { name: 'Unpin' }).click();
+    await firstFace.getByRole('button', { name: 'Unpin' }).waitFor({ state: 'detached' });
     const before = personLoads;
     const refreshed = page.waitForResponse((response) =>
       response.url().includes('/api/media/persons/p1?'),

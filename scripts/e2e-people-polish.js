@@ -174,7 +174,7 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
     await page.getByText('1 file(s) could not be favorited.').waitFor();
 
     // An unrecognised "Move to" name is cleared rather than left behind.
-    await page.getByRole('button', { name: 'Review 1 detected face' }).click();
+    await page.getByRole('button', { name: 'Review faces (1)' }).click();
     const move = page.getByRole('combobox', { name: 'Move this face to another person' });
     await move.fill('Nobody');
     await move.press('Enter');

@@ -105,7 +105,18 @@ async function runPersonGalleryPageScenarios(browser, signIn, baseUrl) {
       [0, PAGE, PAGE * 2],
     );
     // Faces come from the first page only and survive the later appends.
-    await page.getByRole('button', { name: 'Review 1 detected face' }).waitFor();
+    const reviewFaces = page.getByRole('button', { name: 'Review faces (1)' });
+    assert.equal(await reviewFaces.count(), 1);
+    assert.equal(await reviewFaces.getAttribute('aria-expanded'), 'false');
+    await reviewFaces.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.matches('.face-review-card'));
+    assert.equal(
+      await page.locator('#person-media-grid ~ #person-face-review .face-review-card').count(),
+      1,
+      'the correction tools follow the gallery',
+    );
+    await reviewFaces.press('Enter');
+    assert.equal(await reviewFaces.getAttribute('aria-expanded'), 'false');
 
     // Select all now covers every page.
     await page.getByRole('button', { name: 'Select', exact: true }).click();

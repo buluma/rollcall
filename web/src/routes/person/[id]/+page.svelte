@@ -704,12 +704,16 @@
 
 	/** @param {string} id */
 	function toggleFaceSelection(id) { pendingRejectIds = pendingRejectIds.includes(id) ? pendingRejectIds.filter((item) => item !== id) : [...pendingRejectIds, id]; }
+	function toggleFaceReview() {
+		facesExpanded = !facesExpanded;
+		if (facesExpanded) void focusFace(0);
+	}
 	/** @param {number} index */
 	async function focusFace(index) { focusedFaceIndex = index; await tick(); const card = /** @type {HTMLElement | undefined} */ (document.querySelectorAll('.face-review-card')[index]); card?.focus(); card?.scrollIntoView({ block: 'nearest' }); }
 	/** @param {KeyboardEvent} event */
 	function faceShortcuts(event) {
 		const target = event.target;
-		if (!facesExpanded || !person?.faces?.length || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) || document.querySelector('dialog[open], .lightbox:not([hidden])')) return;
+		if (!(target instanceof Element && target.closest('#person-face-review')) || !facesExpanded || !person?.faces?.length || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) || document.querySelector('dialog[open], .lightbox:not([hidden])')) return;
 		const faces = person.faces; const index = Math.min(focusedFaceIndex, faces.length - 1);
 		if (['j', 'k', 'ArrowRight', 'ArrowLeft'].includes(event.key)) { event.preventDefault(); void focusFace((index + (event.key === 'j' || event.key === 'ArrowRight' ? 1 : -1) + faces.length) % faces.length); }
 		else if (event.key === 'x') { event.preventDefault(); toggleFaceSelection(faces[index].id); }
@@ -928,6 +932,9 @@
 						{person.count} detected face{person.count === 1 ? '' : 's'} · face similarity {typeof person.confidence === 'number' && person.count > 1 ? `${Math.round(person.confidence * 100)}%` : '—'} · {person.total} media file{person.total === 1 ? '' : 's'}{tagFilter ? ` matching ${tagFilter}` : ''}
 					</span>
 					<div class="person-header-actions">
+						{#if person.faces?.length}
+							<button type="button" class="autoname-btn" aria-expanded={facesExpanded} aria-controls="person-face-review" onclick={toggleFaceReview}>Review faces ({person.faces.length})</button>
+						{/if}
 						<details class="person-actions-menu">
 							<summary>More actions</summary>
 							<div class="control-panel-content">
@@ -1007,36 +1014,6 @@
 				</div>
 			{/if}
 
-			<div class="person-face-summary">
-				{#if person.faces?.length}
-					<button class="tag-list-toggle" type="button" aria-expanded={facesExpanded} onclick={() => (facesExpanded = !facesExpanded)}>{facesExpanded ? 'Hide faces' : `Review ${person.faces.length} detected face${person.faces.length === 1 ? '' : 's'}`}</button>
-					<span class="person-confidence-help">Face similarity measures how closely the detected faces match this group; it is not an identity verification.</span>
-				{/if}
-			</div>
-			{#if facesExpanded}
-				<div class="face-review-grid">
-					{#each person.faces as face, index (face.id)}
-						<article class="face-review-card" class:is-cover={Boolean(face.isCover)} class:keyboard-focused={focusedFaceIndex === index} tabindex="-1" onfocusin={() => (focusedFaceIndex = index)}>
-							<img src={face.cropUrl} alt="Detected face" loading="lazy" />
-							<button type="button" class="face-reject-btn" aria-label="Remove this face detection" title="Not this person — remove this face detection" onclick={() => rejectFace(face)}>×</button>
-							<label class="face-reject-select"><input type="checkbox" checked={pendingRejectIds.includes(face.id)} onchange={() => toggleFaceSelection(face.id)} /> Reject</label>
-							{#if otherPeople.length}
-								<PersonPicker class="face-move-input" people={otherPeople} label="Move this face to another person" placeholder="Move to…" bind:value={moveDrafts[face.id]} onpick={(target) => void moveFace(face, target.id)} />
-							{/if}
-							{#if face.pinned}<button type="button" class="face-unpin-btn" onclick={() => updateFace(face, { unpin: true }, 'Face will be reclustered on the next scan.')}>Unpin</button>{/if}
-							<button type="button" class="face-cover-btn" title={face.isCover ? 'Revert to the automatic cover' : 'Set as the cover photo'} onclick={() => updateFace(face, { setCover: true }, face.isCover ? 'Automatic cover restored.' : 'Cover photo updated.')}>{face.isCover ? '★ Cover' : '☆ Set as cover'}</button>
-						</article>
-					{/each}
-				</div>
-				{#if pendingRejectIds.length}
-					<div class="bulk-bar face-review-actions">
-						<span>{pendingRejectIds.length} face(s) selected</span>
-						<button class="danger" type="button" disabled={rejectInFlight} onclick={rejectFaces}>Reject selected</button>
-						<button type="button" onclick={() => (pendingRejectIds = [])}>Cancel</button>
-					</div>
-				{/if}
-			{/if}
-
 			{#if tagFilter}
 				<div class="tag-filter-bar"><span>Filtering by {tagFilter}</span><button type="button" onclick={() => setTagFilter(null)}>Clear</button></div>
 			{/if}
@@ -1110,6 +1087,32 @@
 					{/each}
 				</section>
 			{/if}
+			<section id="person-face-review" aria-label="Face review" hidden={!facesExpanded || !person.faces?.length}>
+				{#if facesExpanded && person.faces?.length}
+					<p class="person-confidence-help">Face similarity measures how closely the detected faces match this group; it is not an identity verification.</p>
+					<div class="face-review-grid">
+						{#each person.faces as face, index (face.id)}
+							<article class="face-review-card" class:is-cover={Boolean(face.isCover)} class:keyboard-focused={focusedFaceIndex === index} tabindex="-1" onfocusin={() => (focusedFaceIndex = index)}>
+								<img src={face.cropUrl} alt="Detected face" loading="lazy" />
+								<button type="button" class="face-reject-btn" aria-label="Remove this face detection" title="Not this person — remove this face detection" onclick={() => rejectFace(face)}>×</button>
+								<label class="face-reject-select"><input type="checkbox" checked={pendingRejectIds.includes(face.id)} onchange={() => toggleFaceSelection(face.id)} /> Reject</label>
+								{#if otherPeople.length}
+									<PersonPicker class="face-move-input" people={otherPeople} label="Move this face to another person" placeholder="Move to…" bind:value={moveDrafts[face.id]} onpick={(target) => void moveFace(face, target.id)} />
+								{/if}
+								{#if face.pinned}<button type="button" class="face-unpin-btn" onclick={() => updateFace(face, { unpin: true }, 'Face will be reclustered on the next scan.')}>Unpin</button>{/if}
+								<button type="button" class="face-cover-btn" title={face.isCover ? 'Revert to the automatic cover' : 'Set as the cover photo'} onclick={() => updateFace(face, { setCover: true }, face.isCover ? 'Automatic cover restored.' : 'Cover photo updated.')}>{face.isCover ? '★ Cover' : '☆ Set as cover'}</button>
+							</article>
+						{/each}
+					</div>
+					{#if pendingRejectIds.length}
+						<div class="bulk-bar face-review-actions">
+							<span>{pendingRejectIds.length} face(s) selected</span>
+							<button class="danger" type="button" disabled={rejectInFlight} onclick={rejectFaces}>Reject selected</button>
+							<button type="button" onclick={() => (pendingRejectIds = [])}>Cancel</button>
+						</div>
+					{/if}
+				{/if}
+			</section>
 		{:else if pageError}
 			<p class="empty-state error-state" role="alert">{pageError}</p>
 		{/if}
