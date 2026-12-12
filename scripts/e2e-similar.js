@@ -42,7 +42,9 @@ async function runSimilarScenarios(browser, signIn, baseUrl) {
     const grid = page.locator('#similar-media-grid');
     await grid.waitFor();
     assert.equal(await grid.locator('.media-card').count(), 2);
-    await page.getByText('2 similar items, most similar first.').waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'Original item' }).count(), 1);
+    await page.getByRole('heading', { name: '2 similar items' }).waitFor();
+    await page.getByText('Most similar first.', { exact: true }).waitFor();
     assert.equal(
       await page.locator('.similar-source .media-card').count(),
       1,
@@ -63,6 +65,16 @@ async function runSimilarScenarios(browser, signIn, baseUrl) {
     await viewer.waitFor({ state: 'hidden' });
     await page.getByText('This item has not been indexed for visual search yet.').waitFor();
     assert.equal(await grid.count(), 0);
+
+    // A direct link has no originating viewer to go back to.
+    const direct = await context.newPage();
+    await direct.route('**/api/media/similar?**', (route) => route.fulfill(responses[dress.url]));
+    await direct.goto(`${baseUrl}/similar?url=${encodeURIComponent(dress.url)}`);
+    await direct.getByRole('button', { name: 'Open original item', exact: true }).press('Enter');
+    const originalViewer = direct.getByRole('dialog', { name: 'Media viewer' });
+    await originalViewer.waitFor();
+    assert.equal(await originalViewer.locator('video').getAttribute('src'), dress.url);
+    await direct.close();
 
     await page.goto(`${baseUrl}/similar?url=${encodeURIComponent(plain.url)}`);
     await page.getByText('Visual search is unavailable right now. Try again later.').waitFor();

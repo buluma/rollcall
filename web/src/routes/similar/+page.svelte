@@ -54,6 +54,10 @@
 		void load(sourceUrl);
 	});
 
+	function openOriginal() {
+		if (result) openViewer([result.source], 0);
+	}
+
 	/** @param {MediaFile} file */
 	function openMatch(file) {
 		if (!result) return;
@@ -76,8 +80,9 @@
 <main>
 	<section class="review-header"><div><h1>More like this</h1><p>Media that looks similar to this item. Videos are compared by their thumbnail frame.</p></div></section>
 	{#if result}
-		<section class="similar-source" aria-label="Source item">
-			<MediaCard file={result.source} onOpen={() => result && openViewer([result.source], 0)} />
+		<section class="similar-source" aria-labelledby="original-heading">
+			<h2 id="original-heading">Original item</h2>
+			<MediaCard file={result.source} onOpen={openOriginal} />
 		</section>
 	{/if}
 	<div id="similar-status" role="status" aria-live="polite">
@@ -90,11 +95,14 @@
 		{:else if result && !result.files.length}
 			<p class="empty-state">No similar media found.</p>
 		{:else if result}
-			<p>{result.total} similar {result.total === 1 ? 'item' : 'items'}, most similar first.</p>
+			<h2 id="matches-heading">{result.total} similar {result.total === 1 ? 'item' : 'items'}</h2>
+			<p>Most similar first.</p>
 		{/if}
 	</div>
-	{#if result?.files.length}
-		<section id="similar-media-grid" class="media-grid" aria-label="Similar media">
+	{#if result?.state === 'not_indexed'}
+		<div class="empty-state-actions"><button type="button" onclick={openOriginal}>Open original item</button></div>
+	{:else if result?.files.length}
+		<section id="similar-media-grid" class="media-grid" aria-labelledby="matches-heading">
 			{#each result.files as file (file.url)}
 				<MediaCard {file} onOpen={openMatch} />
 			{/each}
