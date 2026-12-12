@@ -64,6 +64,15 @@
 		if (err instanceof ApiError && err.status === 401) { authRequired = true; return; }
 		error = errorMessage(err);
 	}
+	/** @param {string} url */
+	function filename(url) {
+		const name = url.split('/').pop() || url;
+		try {
+			return decodeURIComponent(name);
+		} catch {
+			return name;
+		}
+	}
 	/** @param {number} bytes */
 	function formatBytes(bytes) {
 		if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -247,7 +256,38 @@
 		{#if error}<p role="alert">{error}</p>{/if}{#if message}<p role="status">{message}</p>{/if}
 		{#if selected.size}<div class="bulk-bar"><span>{selected.size} selected{selectedBytes ? ` · ${formatBytes(selectedBytes)}` : ''}</span><button class="danger" disabled={busy || scanning} onclick={deleteSelected}>Delete selected</button></div>{/if}
 		{#if !groups.length && !scanning}<p class="empty-state">{scanned ? 'No duplicates found.' : 'Run a scan to check for duplicate media.'}</p>{/if}
-		{#each groups as group (group.id)}<section class="dup-group"><h2>{group.files.every((file) => file.matchType === 'exact') ? 'Exact duplicates' : 'Possible duplicates'} ({group.files.length})</h2><div class="media-grid dup-group-grid">{#each group.files as file (file.url)}<article class="media-card" class:selected={selected.has(file.url)}><label class="duplicate-thumb"><input type="checkbox" checked={selected.has(file.url)} disabled={busy || scanning} aria-label={`Select ${file.url} for deletion`} onchange={(event) => selectFile(file.url, event.currentTarget.checked)} />{#if file.type === 'video'}<video src={file.url} preload="metadata" muted playsinline use:hoverPlay></video>{:else}<img src={file.url} alt="" loading="lazy" />{/if}</label>{#if typeof file.similarity === 'number'}<p class="dup-similarity">{file.matchType === 'exact' ? 'Exact file match' : `${file.similarity}% visual similarity`}</p>{/if}<div class="media-row"><button class="secondary" type="button" disabled={busy || scanning} onclick={() => keepFile(file, group)}>Keep this one</button><button class="danger" type="button" disabled={busy || scanning} onclick={() => deleteOne(file.url)}>Delete</button></div></article>{/each}</div></section>{/each}
+		{#each groups as group (group.id)}
+			{@const markedCount = group.files.filter((file) => selected.has(file.url)).length}
+			<section class="dup-group">
+				<h2>{group.files.every((file) => file.matchType === 'exact') ? 'Exact duplicates' : 'Possible duplicates'} ({group.files.length})</h2>
+				<p>Keeping {group.files.length - markedCount} · Marked for deletion {markedCount}</p>
+				<div class="media-grid dup-group-grid">
+					{#each group.files as file (file.url)}
+						{@const marked = selected.has(file.url)}
+						<article class="media-card" class:selected={marked}>
+							<label class="duplicate-thumb">
+								<input type="checkbox" checked={marked} disabled={busy || scanning} aria-label={`Select ${file.url} for deletion`} onchange={(event) => selectFile(file.url, event.currentTarget.checked)} />
+								{#if file.type === 'video'}
+									<video src={file.url} preload="metadata" muted playsinline use:hoverPlay></video>
+								{:else}
+									<img src={file.url} alt="" loading="lazy" />
+								{/if}
+							</label>
+							<p class="duplicate-name">{filename(file.url)}</p>
+							{#if typeof file.size === 'number'}<p>{formatBytes(file.size)}</p>{/if}
+							<strong>{marked ? 'Marked for deletion' : 'Keeping'}</strong>
+							{#if typeof file.similarity === 'number'}
+								<p class="dup-similarity">{file.matchType === 'exact' ? 'Exact file match' : `${file.similarity}% visual similarity`}</p>
+							{/if}
+							<div class="media-row">
+								<button class="secondary" type="button" disabled={busy || scanning} onclick={() => keepFile(file, group)}>Keep this one</button>
+								<button class="danger" type="button" disabled={busy || scanning} onclick={() => deleteOne(file.url)}>Delete</button>
+							</div>
+						</article>
+					{/each}
+				</div>
+			</section>
+		{/each}
 		<section class="reverse-search" aria-labelledby="reverse-search-heading"><h2 id="reverse-search-heading">Reverse image search</h2><p>Search your library and authorized images. Locked Vault items are excluded. Face matches are possible matches, not confirmed identities. The first search may take longer.</p>
 			<form class="reverse-form" bind:this={queryForm} onsubmit={submitSearch}><label>Image <input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/gif" required /></label><label><input name="includeFaces" type="checkbox" value="true" bind:checked={includeFaces} /> Compare faces</label><button disabled={searchBusy}>Search images</button></form><p role="status">{searchStatus}</p>
 			{#each matches as match, index (index)}{@const context = matchContext(match.context)}<article class="reverse-result">{#if typeof match.mediaUrl === 'string' && match.mediaUrl.startsWith('/media-files/') && (match.mediaType === 'image' || match.mediaType === 'video')}<button class="reverse-result-preview" type="button" aria-label={`Open matched ${match.mediaType}`} onclick={() => openMatch(match)}><img src={match.mediaUrl.replace(/^\/media-files\//, '/api/media/thumb/')} alt="" loading="lazy" />{#if match.mediaType === 'video'}<span class="reverse-video-badge">▶ Video</span>{/if}</button>{/if}<div class="reverse-result-details">{#if validSource(match.sourceUrl)}<a href={validSource(match.sourceUrl)} target="_blank" rel="noopener noreferrer">{match.sourceUrl}</a>{:else}Invalid source link{/if}<p>{[context.caption, context.date].filter(Boolean).join(' · ')}</p>{#if context.hashtags.length}<p class="reverse-result-tags">{#each context.hashtags as tag (tag)}<span class="tag-chip" title={tag}>{tag}</span>{/each}</p>{/if}<ul>{#each match.evidence || [] as evidence}<li>{evidence.kind === 'exact' ? 'Exact file match' : evidence.kind === 'face' ? 'Possible face match' : 'Visual similarity'}: {Math.round(evidence.score * 100)}% similarity{evidence.region ? `; matched region x ${evidence.region.x}, y ${evidence.region.y}, ${evidence.region.w} × ${evidence.region.h}` : ''}</li>{/each}</ul></div></article>{/each}
@@ -257,6 +297,7 @@
 </main>
 <style>
 	.auth-panel form { display:grid; gap:10px; }
+	.duplicate-name { overflow-wrap:anywhere; }
 	.duplicate-thumb { position:relative; display:block; cursor:pointer; }
 	.duplicate-thumb input { position:absolute; z-index:1; top:8px; left:8px; width:20px; height:20px; }
 	.duplicate-thumb img, .duplicate-thumb video { display:block; width:100%; aspect-ratio:1; object-fit:cover; }
