@@ -252,8 +252,12 @@ async function runCoreScenarios({ browser, baseUrl }) {
     await page.locator('.sidebar-auth-action').getByText('Sign out').waitFor();
   }
   await assertSidebar();
-  await page.goto(`${baseUrl}/person.html?id=p1`, { waitUntil: 'networkidle' });
-  await page.waitForURL(/\/person\/p1$/);
+  await page.goto(`${baseUrl}/person.html?id=p1&from=bookmark#sticky-sentinel`, {
+    waitUntil: 'networkidle',
+  });
+  await page.waitForURL((url) => url.pathname === '/person/smoke-person');
+  assert.equal(new URL(page.url()).search, '?from=bookmark');
+  assert.equal(new URL(page.url()).hash, '#sticky-sentinel');
   await assertSidebar();
   assert.deepStrictEqual(
     await page.locator('.sidebar-nav .sidebar-label').allTextContents(),
@@ -310,6 +314,24 @@ async function runCoreScenarios({ browser, baseUrl }) {
     'grid',
     'A fresh browser session should start in Grid',
   );
+  await freshPage.goto(`${baseUrl}/person/smoke-person`);
+  await freshPage.getByRole('heading', { name: 'Smoke Person' }).waitFor();
+  try {
+    await freshPage.getByRole('button', { name: 'Rename this person' }).click();
+    await freshPage
+      .getByRole('textbox', { name: 'Rename this person' })
+      .fill('Renamed Smoke Person');
+    await freshPage.getByRole('button', { name: 'Save', exact: true }).click();
+    await freshPage.getByRole('heading', { name: 'Renamed Smoke Person' }).waitFor();
+    assert.equal(new URL(freshPage.url()).pathname, '/person/smoke-person');
+    await freshPage.reload();
+    await freshPage.getByRole('heading', { name: 'Renamed Smoke Person' }).waitFor();
+  } finally {
+    await freshPage.getByRole('button', { name: 'Rename this person' }).click();
+    await freshPage.getByRole('textbox', { name: 'Rename this person' }).fill('Smoke Person');
+    await freshPage.getByRole('button', { name: 'Save', exact: true }).click();
+    await freshPage.getByRole('heading', { name: 'Smoke Person', exact: true }).waitFor();
+  }
   await freshContext.close();
 }
 

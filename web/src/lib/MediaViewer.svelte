@@ -62,7 +62,7 @@
 	// The page owns favorites; bumped after a toggle so the star re-reads it.
 	let favoriteTick = $state(0);
 	// Persons for the item the info panel last loaded, keyed by itemKey.
-	/** @type {{key: string, persons: {id: string, name?: string}[]} | null} */
+	/** @type {{key: string, persons: {id: string, slug?: string | null, name?: string}[]} | null} */
 	let faces = $state(null);
 
 	$effect(() => {
@@ -392,7 +392,7 @@
 					<div class="lightbox-meta-heading">Faces in this file</div>
 					<div class="lightbox-meta-face-chips">
 						<!-- Client-side navigation keeps the page, so close first. -->
-						{#each faces.persons as person (person.id)}<a class="tag-chip" href={`/person/${encodeURIComponent(person.id)}`} onclick={closeViewer}>{person.name || 'Unnamed'}</a>{/each}
+						{#each faces.persons as person (person.id)}<a class="tag-chip" href={`/person/${encodeURIComponent(person.slug || person.id)}`} onclick={closeViewer}>{person.name || 'Unnamed'}</a>{/each}
 					</div>
 				{/if}
 			</div>

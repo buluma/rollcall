@@ -727,6 +727,9 @@ describe('standalone server', () => {
     const { createApp } = require('../server');
     const app = createApp();
 
+    const fromSlug = await request(app).get('/api/media/persons/alice?by=path');
+    expect(fromSlug.status).toBe(200);
+    expect(fromSlug.body).toMatchObject({ id: 'p1', slug: 'alice' });
     const res = await request(app).get('/api/media/persons/p1');
     expect(res.status).toBe(200);
     expect(res.body.name).toBe('Alice');
@@ -1068,6 +1071,9 @@ describe('standalone server', () => {
     expect(
       (await agent.get('/api/media/persons/p1')).body.files.map(({ url }) => url).sort(),
     ).toEqual([authored, linked]);
+    const bySlug = await agent.get('/api/media/persons/alice?by=path');
+    expect(bySlug.body).toMatchObject({ id: 'p1', slug: 'alice', vaulted: true });
+    expect((await agent.get('/api/media/persons/alice')).status).toBe(404);
     expect((await locked.get('/api/media/persons-names')).body.persons).toEqual([]);
     expect((await locked.get('/api/media/favorites')).body.favorites).toEqual([]);
     for (const url of [
@@ -1075,6 +1081,7 @@ describe('standalone server', () => {
       cover,
       gridThumb,
       '/api/media/persons/p1',
+      '/api/media/persons/alice?by=path',
       '/api/media/vault/persons',
     ]) {
       expect((await locked.get(url)).status).toBe(403);

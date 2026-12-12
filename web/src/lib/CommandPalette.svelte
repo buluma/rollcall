@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { requestJson } from '#lib/rollcall-api.js';
-	/** @typedef {{id: string, name?: string}} PersonName */
+	/** @typedef {{id: string, slug?: string | null, name?: string}} PersonName */
 	/** @typedef {{tag: string, count: number}} TagCount */
 	/** @typedef {{label: string, href: string, group: string, detail?: string}} PaletteItem */
 	/** @type {HTMLDialogElement} */
@@ -26,7 +26,7 @@
 		const q = query.trim().toLowerCase();
 		return [
 			...commands.filter(([label]) => `go to ${label}`.toLowerCase().includes(q)).map(([label, href]) => ({ label: `Go to ${label}`, href, group: 'Go to' })),
-			...(q ? people.filter((p) => p.name?.toLowerCase().includes(q)).slice(0, 8).map((p) => ({ label: /** @type {string} */ (p.name), href: `/person/${encodeURIComponent(p.id)}`, group: 'People', detail: 'Person' })) : []),
+			...(q ? people.filter((p) => p.name?.toLowerCase().includes(q)).slice(0, 8).map((p) => ({ label: /** @type {string} */ (p.name), href: `/person/${encodeURIComponent(p.slug || p.id)}`, group: 'People', detail: 'Person' })) : []),
 			...(q ? tags.filter((t) => t.tag?.toLowerCase().includes(q)).slice(0, 8).map((t) => ({ label: t.tag, href: `/library?tag=${encodeURIComponent(t.tag)}`, group: 'Tags', detail: `${t.count} file${t.count === 1 ? '' : 's'}` })) : [])
 		];
 	});
