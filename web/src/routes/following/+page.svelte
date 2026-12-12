@@ -9,6 +9,8 @@
 	/** @typedef {{running?: boolean, username?: string, done?: number, total?: number, downloaded?: number, skipped?: number, failed?: number}} ProfileProgress */
 	let username = $state(''), activeUsername = '', users = $state(/** @type {FollowedUser[]} */ ([])), count = PAGE_SIZE;
 	let loading = $state(false), loaded = $state(false), hasMore = $state(false), status = $state('');
+	let membership = $state('all');
+	const visibleUsers = $derived(membership === 'all' ? users : users.filter((user) => Boolean(user.inLibrary) === (membership === 'library')));
 	let downloads = $state(/** @type {Record<string, DownloadState>} */ ({}));
 	let alive = true;
 	/** @type {Set<ReturnType<typeof setTimeout>>} */
@@ -35,7 +37,7 @@
 			try { if (activeUsername) localStorage.setItem(STORAGE_KEY, activeUsername); } catch { /* Optional preference. */ }
 			users = data.users || []; hasMore = Boolean(data.hasMore); loaded = true;
 			const total = typeof data.total === 'number' ? ` of ${data.total}` : '';
-			status = `@${activeUsername}: showing ${users.length}${total} followed account${users.length === 1 ? '' : 's'}, ${users.filter((user) => user.inLibrary).length} already in library.`;
+			status = `@${activeUsername}: loaded ${users.length}${total} followed account${users.length === 1 ? '' : 's'}, ${users.filter((user) => user.inLibrary).length} already in library.`;
 		} catch (err) { if (alive) status = `Load failed: ${/** @type {Error} */ (err).message}`; }
 		finally { if (alive) loading = false; }
 	}
@@ -86,8 +88,18 @@
 		<button id="following-load-btn" disabled={loading}>Load following</button>
 		<span id="following-status" class="dup-scan-status" role="status">{status}</span>
 	</form>
+	{#if loaded && users.length}
+		<div class="tab-toolbar">
+			<label for="following-membership">Filter loaded accounts</label>
+			<select id="following-membership" bind:value={membership}>
+				<option value="all">All</option>
+				<option value="new">New</option>
+				<option value="library">In library</option>
+			</select>
+		</div>
+	{/if}
 	<div id="following-list" class="following-list">
-		{#each users as user (user.uniqueId)}
+		{#each visibleUsers as user (user.uniqueId)}
 			<article class="following-card" class:in-library={Boolean(user.inLibrary)}>
 				<span class="following-badge">{user.inLibrary ? 'In library' : 'New'}</span>
 				{#if user.avatar}<img class="following-avatar" src={user.avatar} alt={user.nickname || user.uniqueId || ''} loading="lazy" />{:else}<div class="following-avatar" aria-hidden="true"></div>{/if}
@@ -98,6 +110,7 @@
 			</article>
 		{/each}
 	</div>
+	{#if users.length && !visibleUsers.length}<p class="empty-state" role="status">No loaded accounts match this filter.</p>{/if}
 	{#if hasMore}<button id="following-more-btn" type="button" disabled={loading} onclick={() => loadFollowing(false)}>Load more</button>{/if}
 	{#if loaded && !users.length}<p class="empty-state">No followed accounts found.</p>{/if}
 </main>

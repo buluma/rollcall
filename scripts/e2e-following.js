@@ -18,7 +18,7 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
       return route.fulfill({
         json: {
           username: url.searchParams.get('username') || 'owner',
-          total: 2,
+          total: 3,
           hasMore: requests.length === 1,
           users: [
             {
@@ -29,6 +29,9 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
               personName: 'Alice Person',
             },
             { uniqueId: 'bob', nickname: 'Bob', inLibrary: false },
+            ...(url.searchParams.get('count') === '60'
+              ? [{ uniqueId: 'carol', inLibrary: false }]
+              : []),
           ],
         },
       });
@@ -38,25 +41,38 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
     );
     await page.goto(`${baseUrl}/?tab=following`);
     await page.waitForURL(/\/following$/);
-    await page
-      .getByText('@owner: showing 2 of 2 followed accounts, 1 already in library.')
-      .waitFor();
+    await page.getByRole('link', { name: 'Alice Person' }).waitFor();
+    const filter = page.getByRole('combobox', { name: 'Filter loaded accounts' });
+    assert.equal(await filter.count(), 1);
+    assert.equal(await filter.inputValue(), 'all');
     assert.equal(
       await page.getByRole('link', { name: 'Alice Person' }).getAttribute('href'),
       '/person/person-1',
     );
+    await filter.selectOption({ label: 'In library' });
+    assert.equal(await page.getByRole('button', { name: 'Download profile' }).count(), 0);
+    await filter.selectOption({ label: 'New' });
+    assert.equal(await page.getByRole('link', { name: 'Alice Person' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Download profile' }).count(), 1);
     await page.getByRole('button', { name: 'Load more' }).click();
     await page.waitForFunction(() => !document.querySelector('#following-more-btn'));
     assert.deepStrictEqual(
       requests.map((item) => item.count),
       ['30', '60'],
     );
-    await page.getByRole('button', { name: 'Download profile' }).click();
+    assert.equal(await filter.inputValue(), 'new');
+    assert.equal(await page.getByRole('button', { name: 'Download profile' }).count(), 2);
+    assert.equal(await page.getByRole('link', { name: 'Alice Person' }).count(), 0);
+    await page
+      .locator('.following-card')
+      .filter({ hasText: '@carol' })
+      .getByRole('button', { name: 'Download profile' })
+      .click();
     await page.getByText('Downloaded 0, skipped 1.').waitFor();
     await page.locator('#following-username').fill('another');
     await page.getByRole('button', { name: 'Load following' }).click();
     await page
-      .getByText('@another: showing 2 of 2 followed accounts, 1 already in library.')
+      .getByText('@another: loaded 2 of 3 followed accounts, 1 already in library.')
       .waitFor();
     assert.equal(
       await page.evaluate(() => localStorage.getItem('following-last-handle')),
