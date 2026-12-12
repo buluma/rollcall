@@ -727,6 +727,9 @@ describe('standalone server', () => {
     const { createApp } = require('../server');
     const app = createApp();
 
+    const fromSlug = await request(app).get('/api/media/persons/alice?by=path');
+    expect(fromSlug.status).toBe(200);
+    expect(fromSlug.body).toMatchObject({ id: 'p1', slug: 'alice' });
     const res = await request(app).get('/api/media/persons/p1');
     expect(res.status).toBe(200);
     expect(res.body.name).toBe('Alice');
@@ -1062,12 +1065,15 @@ describe('standalone server', () => {
       total: 2,
     });
     expect((await agent.get('/api/media/vault/persons')).body.persons).toEqual([
-      { id: 'p1', name: 'Alice' },
+      { id: 'p1', name: 'Alice', slug: 'alice' },
     ]);
     expect((await agent.get('/api/media/persons')).body.persons).toEqual([]);
     expect(
       (await agent.get('/api/media/persons/p1')).body.files.map(({ url }) => url).sort(),
     ).toEqual([authored, linked]);
+    const bySlug = await agent.get('/api/media/persons/alice?by=path');
+    expect(bySlug.body).toMatchObject({ id: 'p1', slug: 'alice', vaulted: true });
+    expect((await agent.get('/api/media/persons/alice')).status).toBe(404);
     expect((await locked.get('/api/media/persons-names')).body.persons).toEqual([]);
     expect((await locked.get('/api/media/favorites')).body.favorites).toEqual([]);
     for (const url of [
@@ -1080,6 +1086,13 @@ describe('standalone server', () => {
       expect((await locked.get(url)).status).toBe(403);
       expect((await agent.get(url)).status).toBe(200);
     }
+    // Slugs are guessable names, so a locked slug lookup must look exactly
+    // like an unknown one rather than confirm that a vaulted person exists.
+    const lockedSlug = await locked.get('/api/media/persons/alice?by=path');
+    const unknownSlug = await locked.get('/api/media/persons/nobody?by=path');
+    expect(lockedSlug.status).toBe(404);
+    expect(lockedSlug.body).toEqual(unknownSlug.body);
+    expect((await agent.get('/api/media/persons/alice?by=path')).status).toBe(200);
     expect(
       (await locked.get('/api/media/media-list?vault=unvaulted')).body.files.map(({ url }) => url),
     ).toEqual([unrelated]);

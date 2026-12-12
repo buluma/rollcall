@@ -197,7 +197,7 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
     await page.waitForURL((url) => url.pathname === '/' && !url.search);
     await ready(page);
     await page.locator('.person-card-image-link').first().click();
-    await page.waitForURL(/\/person\//);
+    await page.waitForURL((url) => url.pathname === '/person/smoke-person');
     await ready(page);
     await page.locator('.sidebar-item[href="/review"]').click();
     await page.waitForURL(/\/review/);
@@ -217,6 +217,7 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
       assert.equal(await tab.getAttribute('aria-pressed'), 'true');
     }
     await page.getByRole('button', { name: 'Unknown people', exact: true }).click();
+    await page.waitForURL((url) => url.searchParams.get('queue') === 'unknown');
     const row = page.locator('.review-input-row').first();
     await row.waitFor();
     const alignment = await row.evaluate((element) => {
@@ -227,13 +228,13 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
     });
     assert(alignment.top < 2 && alignment.bottom < 2, 'Review inputs and buttons should align');
     await page.goBack();
-    await page.waitForURL(/\/person\//);
+    await page.waitForURL((url) => url.pathname === '/person/smoke-person');
     await ready(page);
     await page.goBack();
     await page.waitForURL((url) => url.pathname === '/');
     await page.locator('.sidebar-item[href="/"][aria-current="page"]').waitFor();
     await page.goForward();
-    await page.waitForURL(/\/person\//);
+    await page.waitForURL((url) => url.pathname === '/person/smoke-person');
     await ready(page);
     await page.goForward();
     await page.waitForURL(/\/review/);

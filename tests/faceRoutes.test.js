@@ -2349,3 +2349,20 @@ describe('Vault-locked grid thumbnails', () => {
     }
   });
 });
+
+// Host apps wired before resolvePersonPath existed still get slugs from
+// getPersons(), so the UI links to /person/<slug> and must not 404.
+describe('GET /persons/:id?by=path without a resolvePersonPath option', () => {
+  test('resolves a slug through getPersons()', async () => {
+    const person = { id: 'p1', name: 'Alice', slug: 'alice', mediaUrls: [], faces: [] };
+    const app = buildApp(jest.fn(), {
+      getPersons: () => [person],
+      getPersonWithFaces: (id) => (id === 'p1' ? person : null),
+    });
+    const res = await request(app).get('/api/media/persons/alice?by=path');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ id: 'p1', slug: 'alice' });
+    expect((await request(app).get('/api/media/persons/p1?by=path')).body.id).toBe('p1');
+    expect((await request(app).get('/api/media/persons/bob?by=path')).status).toBe(404);
+  });
+});

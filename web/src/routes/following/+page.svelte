@@ -4,7 +4,7 @@
 
 	const PAGE_SIZE = 30;
 	const STORAGE_KEY = 'following-last-handle';
-	/** @typedef {{uniqueId: string, nickname?: string, avatar?: string, inLibrary?: boolean, personId?: string, personName?: string}} FollowedUser */
+	/** @typedef {{uniqueId: string, nickname?: string, avatar?: string, inLibrary?: boolean, personId?: string, personSlug?: string, personName?: string}} FollowedUser */
 	/** @typedef {{busy?: boolean, text?: string, kind?: string}} DownloadState */
 	/** @typedef {{running?: boolean, username?: string, done?: number, total?: number, downloaded?: number, skipped?: number, failed?: number}} ProfileProgress */
 	let username = $state(''), activeUsername = '', users = $state(/** @type {FollowedUser[]} */ ([])), count = PAGE_SIZE;
@@ -105,7 +105,7 @@
 				{#if user.avatar}<img class="following-avatar" src={user.avatar} alt={user.nickname || user.uniqueId || ''} loading="lazy" />{:else}<div class="following-avatar" aria-hidden="true"></div>{/if}
 				<div class="following-nickname">{user.nickname || user.uniqueId || 'Unknown'}</div>
 				<a class="following-handle" href={`https://www.tiktok.com/@${encodeURIComponent(user.uniqueId)}`} target="_blank" rel="noopener noreferrer">@{user.uniqueId}</a>
-				{#if user.personId}<a class="following-person-link" href={`/person/${encodeURIComponent(user.personId)}`}>{user.personName || 'View person'}</a>
+				{#if user.personId}<a class="following-person-link" href={`/person/${encodeURIComponent(user.personSlug || user.personId)}`}>{user.personName || 'View person'}</a>
 				{:else if !user.inLibrary}<button class="following-download-btn" type="button" disabled={downloads[user.uniqueId]?.busy} onclick={() => downloadProfile(user.uniqueId)}>Download profile</button><span class="following-download-status" class:success={downloads[user.uniqueId]?.kind === 'success'} class:error={downloads[user.uniqueId]?.kind === 'error'} role="status">{downloads[user.uniqueId]?.text || ''}</span>{/if}
 			</article>
 		{/each}

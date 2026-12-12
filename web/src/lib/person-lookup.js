@@ -12,16 +12,16 @@ let byNamePromise = null;
  * @param {string | null | undefined} handle
  * @returns {Promise<string | null>}
  */
-export function personIdForHandle(handle) {
+export function personPathSegmentForHandle(handle) {
   if (!handle) return Promise.resolve(null);
   if (!byNamePromise) {
-    /** @type {Promise<{persons?: {id: string, name?: string}[]} | null>} */
+    /** @type {Promise<{persons?: {id: string, slug?: string, name?: string}[]} | null>} */
     const names = requestJson('/api/media/persons-names');
     byNamePromise = names
       .then((data) => {
         const byName = new Map();
         for (const person of data?.persons || []) {
-          if (person.name) byName.set(person.name.toLowerCase(), person.id);
+          if (person.name) byName.set(person.name.toLowerCase(), person.slug || person.id);
         }
         return byName;
       })

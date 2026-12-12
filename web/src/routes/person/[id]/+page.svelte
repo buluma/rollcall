@@ -26,6 +26,7 @@
 	 * @typedef {object} PersonDetail
 	 * @property {string} id
 	 * @property {string} [name]
+	 * @property {string} [slug]
 	 * @property {string} [identityHandle]
 	 * @property {number} count
 	 * @property {number} [confidence]
@@ -36,7 +37,7 @@
 	 * @property {PersonFace[]} [faces]
 	 * @property {PersonFile[]} files
 	 */
-	/** @typedef {{id: string, name?: string, faceUrl?: string | null, count?: number}} PersonName */
+	/** @typedef {{id: string, slug?: string | null, name?: string, faceUrl?: string | null, count?: number}} PersonName */
 	/** @typedef {{key: string, files: PersonFile[]}} PostGroup */
 	/**
 	 * @typedef {object} TikTokProfile
@@ -154,11 +155,11 @@
 			storedOrder = [];
 		}
 		const byId = new Map(personNames.map((item) => [item.id, item]));
-		return Array.isArray(storedOrder) && storedOrder.includes(data.personId)
+		return Array.isArray(storedOrder) && storedOrder.includes(person?.id ?? data.personId)
 			? /** @type {PersonName[]} */ (storedOrder.map((/** @type {string} */ id) => byId.get(id)).filter(Boolean))
 			: personNames;
 	});
-	let personIndex = $derived(orderedPeople.findIndex((item) => item.id === data.personId));
+	let personIndex = $derived(orderedPeople.findIndex((item) => item.id === person?.id));
 	let previousPerson = $derived(personIndex > 0 ? orderedPeople[personIndex - 1] : null);
 	let nextPerson = $derived(
 		personIndex >= 0 && personIndex < orderedPeople.length - 1 ? orderedPeople[personIndex + 1] : null
@@ -174,13 +175,21 @@
 		}
 		return top;
 	});
-	let otherPeople = $derived(personNames.filter((item) => item.id !== data.personId));
+	let otherPeople = $derived(personNames.filter((item) => item.id !== person?.id));
+
+	/**
+	 * The first page loaded by ID before replacing the URL with the slug. The
+	 * slug route reuses it, keyed by the real ID, instead of fetching again.
+	 * @type {{segment: string, id: string, tag: string | null, sort: string, page: PersonDetail} | null}
+	 */
+	let canonicalHandoff = null;
 
 	$effect(() => {
 		const id = data.personId;
 		if (!authReady || (!auth.authenticated && auth.configured) || !id || id === activeRouteId) return;
 		activeRouteId = id;
-		restoreBrowseState(id);
+		if (canonicalHandoff?.segment !== id) canonicalHandoff = null;
+		restoreBrowseState(canonicalHandoff?.id ?? id);
 		person = null;
 		profile = null;
 		pageError = '';
@@ -253,7 +262,8 @@
 		} catch {
 			state = {};
 		}
-		tagFilter = state.personId === id && typeof state.personTagFilter === 'string' ? state.personTagFilter : null;
+		const samePerson = state.personId === id || (Boolean(state.personSlug) && state.personSlug === id);
+		tagFilter = samePerson && typeof state.personTagFilter === 'string' ? state.personTagFilter : null;
 		mediaSort = ['date-desc', 'date-asc', 'name'].includes(state.personMediaSort)
 			? state.personMediaSort
 			: 'date-desc';
@@ -277,7 +287,8 @@
 				BROWSE_CONTEXT_KEY,
 				JSON.stringify({
 					...previous,
-					personId: data.personId,
+					personId: person?.id,
+					personSlug: person?.slug,
 					personTagFilter: tagFilter,
 					personMediaSort: mediaSort,
 					personTypeFilter: typeFilter,
@@ -292,7 +303,7 @@
 	}
 
 	/** @param {string} [id] */
-	async function loadPerson(id = data.personId) {
+	async function loadPerson(id = person?.id ?? data.personId) {
 		const requestId = ++loadRequestId;
 		// A newly opened person renders its first page at once and appends the
 		// rest. A refresh of the person already shown (after a delete, move or
@@ -309,7 +320,7 @@
 		personVaultLocked = false;
 		profile = null;
 		try {
-			const query = new URLSearchParams({ sort: mediaSort, limit: String(PAGE_SIZE), offset: '0' });
+			const query = new URLSearchParams({ by: 'path', sort: mediaSort, limit: String(PAGE_SIZE), offset: '0' });
 			if (tagFilter) query.set('tag', tagFilter);
 			const fetchPage = (/** @type {number} */ offset) => {
 				query.set('offset', String(offset));
@@ -318,9 +329,39 @@
 				});
 			};
 			// Render the first page as soon as it arrives; later pages append below.
+			const handoff = canonicalHandoff;
+			canonicalHandoff = null;
 			/** @type {PersonDetail} */
-			const firstPage = await fetchPage(0);
+			let firstPage =
+				handoff && handoff.segment === id && handoff.tag === tagFilter && handoff.sort === mediaSort
+					? handoff.page
+					: await fetchPage(0);
 			if (requestId !== loadRequestId) return;
+			if (!person && id !== firstPage.id) {
+				// Restore the same saved tag when opening the profile by slug.
+				const requestedTag = tagFilter;
+				restoreBrowseState(firstPage.id);
+				if (tagFilter !== requestedTag) {
+					if (tagFilter) query.set('tag', tagFilter);
+					else query.delete('tag');
+					firstPage = await fetchPage(0);
+					if (requestId !== loadRequestId) return;
+				}
+			}
+			if (firstPage.slug) {
+				const url = new URL(window.location.href);
+				const canonical = `/person/${encodeURIComponent(firstPage.slug)}`;
+				// Only rewrite the entry this load was for. A load that finishes
+				// after back/forward navigation left the page would otherwise
+				// replace that other entry (e.g. Review) with this profile.
+				if (url.pathname === `/person/${encodeURIComponent(id)}` && url.pathname !== canonical) {
+					// Replace the history entry with a navigation to the canonical route.
+					url.pathname = canonical;
+					canonicalHandoff = { segment: firstPage.slug, id: firstPage.id, tag: tagFilter, sort: mediaSort, page: firstPage };
+					await goto(url, { replace: true, reset: false });
+					return;
+				}
+			}
 			/** @type {PersonFile[]} */
 			const files = [...(firstPage.files || [])];
 			let offset = files.length;
@@ -498,14 +539,15 @@
 	/** @returns {Promise<PersonName[]>} */
 	async function loadMergeSuggestions() {
 		/** @type {{suggestions?: PersonName[]}} */
-		const result = await requestJson(`/api/media/persons/${encodeURIComponent(data.personId)}/merge-suggestions`);
+		const result = await requestJson(`/api/media/persons/${encodeURIComponent(person?.id ?? data.personId)}/merge-suggestions`);
 		return result.suggestions || [];
 	}
 
 	/** @param {{targetId: string}} outcome */
 	async function mergeCompleted({ targetId }) {
 		notify('People merged. Media files were not deleted.');
-		await goto(`/person/${encodeURIComponent(targetId)}`);
+		const target = personNames.find((item) => item.id === targetId);
+		await goto(`/person/${encodeURIComponent(target?.slug || targetId)}`);
 	}
 
 	async function downloadProfile() {
@@ -612,7 +654,7 @@
 				body: JSON.stringify({ vaulted })
 			});
 			notifyMediaChanged(MEDIA_CHANGE_SOURCE);
-			if (id === data.personId) {
+			if (id === person?.id) {
 				await loadPerson(id);
 				notify(vaulted ? `Added ${name || id} and ${result.total} media file(s) to the Vault.` : `${name || id} returned to People.`);
 			}
@@ -904,12 +946,12 @@
 				<a href={person?.vaulted || personVaultLocked ? '/vault' : '/?restore=1'} class="back-link">&larr; {person?.vaulted || personVaultLocked ? 'Vault' : 'All people'}</a>
 				<span class="person-nav-btns">
 					{#if previousPerson}
-						<a href={`/person/${encodeURIComponent(previousPerson.id)}`} aria-label="Previous person" title="Previous person">&#8249;</a>
+						<a href={`/person/${encodeURIComponent(previousPerson.slug || previousPerson.id)}`} aria-label="Previous person" title="Previous person">&#8249;</a>
 					{:else if orderedPeople.length > 1}
 						<button type="button" disabled aria-label="No previous person">&#8249;</button>
 					{/if}
 					{#if nextPerson}
-						<a href={`/person/${encodeURIComponent(nextPerson.id)}`} aria-label="Next person" title="Next person">&#8250;</a>
+						<a href={`/person/${encodeURIComponent(nextPerson.slug || nextPerson.id)}`} aria-label="Next person" title="Next person">&#8250;</a>
 					{:else if orderedPeople.length > 1}
 						<button type="button" disabled aria-label="No next person">&#8250;</button>
 					{/if}

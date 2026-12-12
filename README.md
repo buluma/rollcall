@@ -88,6 +88,7 @@ app.use(
     getFaceCoverage: faceIndexer.getFaceCoverage,
     getDuplicatePersonSuggestions: faceIndexer.getDuplicatePersonSuggestions,
     getPersonWithFaces: faceIndexer.getPersonWithFaces,
+    resolvePersonPath: faceIndexer.resolvePersonPath, // resolves /person/<slug> links
     rejectFace: faceIndexer.rejectFace,
     reassignFace: faceIndexer.reassignFace,
     unpinFace: faceIndexer.unpinFace,
