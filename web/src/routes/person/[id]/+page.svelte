@@ -337,10 +337,10 @@
 				const url = new URL(window.location.href);
 				const canonical = `/person/${encodeURIComponent(firstPage.slug)}`;
 				if (url.pathname !== canonical) {
-					// Keep the loaded route and its gallery state while replacing the bookmark.
+					// Replace the history entry with a navigation to the canonical route.
 					url.pathname = canonical;
-					await goto(url, { shallow: true, replace: true });
-					if (requestId !== loadRequestId) return;
+					await goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+					return;
 				}
 			}
 			/** @type {PersonFile[]} */
