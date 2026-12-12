@@ -453,38 +453,40 @@
 			<p>Your saved photos and videos, together in one place.</p>
 		</header>
 
-		<div class="tab-toolbar favorites-toolbar">
-			<label class="sr-only" for="fav-sort">Sort favorites</label>
-			<select id="fav-sort" aria-label="Sort favorites by" value={filters.sort} onchange={(event) => changeFilter('sort', event.currentTarget.value)}>
-				<option value="date-desc">Sort: newest first</option>
-				<option value="date-asc">Sort: oldest first</option>
-				<option value="person">Sort: person A-Z</option>
-			</select>
-			<label class="sr-only" for="fav-person-filter">Filter favorites by person</label>
-			<select id="fav-person-filter" aria-label="Filter favorites by person" value={filters.person || ''} onchange={(event) => changeFilter('person', event.currentTarget.value)}>
-				<option value="">All people</option>
-				{#each personOptions as person (person)}<option value={person}>{person}</option>{/each}
-			</select>
-			<!-- Only worth offering when favorites come from more than one place. -->
-			{#if sourceOptions.length > 1 || filters.source}
-			<label class="sr-only" for="fav-source-filter">Filter favorites by source</label>
-			<select id="fav-source-filter" aria-label="Filter favorites by source" value={filters.source || ''} onchange={(event) => changeFilter('source', event.currentTarget.value)}>
-				<option value="">All sources</option>
-				{#each sourceOptions as source (source)}<option value={source}>{source}</option>{/each}
-			</select>
-			{/if}
-			<label class="sr-only" for="fav-date-filter">Filter favorites by date</label>
-			<select id="fav-date-filter" aria-label="Filter favorites by date" value={filters.date} onchange={(event) => changeFilter('date', event.currentTarget.value)}>
-				{#each DATE_OPTIONS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
-			</select>
-		</div>
-
-		<div id="fav-type-filter" class="tag-list-bar favorites-type-filter" aria-label="Filter favorites by media type">
-			<span class="filter-group-label" aria-hidden="true">Type</span>
-			{#each TYPE_OPTIONS as option (option.value)}
-				<button class="tag-chip" class:active={filters.type === (option.value || null)} type="button" aria-pressed={filters.type === (option.value || null)} onclick={() => changeFilter('type', option.value)}>{option.label}</button>
-			{/each}
-		</div>
+		<details class="control-panel favorites-filters">
+			<summary>Filters and sorting</summary>
+			<div class="control-panel-content favorites-toolbar">
+				<label class="sr-only" for="fav-sort">Sort favorites</label>
+				<select id="fav-sort" aria-label="Sort favorites by" value={filters.sort} onchange={(event) => changeFilter('sort', event.currentTarget.value)}>
+					<option value="date-desc">Sort: newest first</option>
+					<option value="date-asc">Sort: oldest first</option>
+					<option value="person">Sort: person A-Z</option>
+				</select>
+				<label class="sr-only" for="fav-person-filter">Filter favorites by person</label>
+				<select id="fav-person-filter" aria-label="Filter favorites by person" value={filters.person || ''} onchange={(event) => changeFilter('person', event.currentTarget.value)}>
+					<option value="">All people</option>
+					{#each personOptions as person (person)}<option value={person}>{person}</option>{/each}
+				</select>
+				<!-- Only worth offering when favorites come from more than one place. -->
+				{#if sourceOptions.length > 1 || filters.source}
+				<label class="sr-only" for="fav-source-filter">Filter favorites by source</label>
+				<select id="fav-source-filter" aria-label="Filter favorites by source" value={filters.source || ''} onchange={(event) => changeFilter('source', event.currentTarget.value)}>
+					<option value="">All sources</option>
+					{#each sourceOptions as source (source)}<option value={source}>{source}</option>{/each}
+				</select>
+				{/if}
+				<label class="sr-only" for="fav-date-filter">Filter favorites by date</label>
+				<select id="fav-date-filter" aria-label="Filter favorites by date" value={filters.date} onchange={(event) => changeFilter('date', event.currentTarget.value)}>
+					{#each DATE_OPTIONS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
+				</select>
+				<div id="fav-type-filter" class="tag-list-bar favorites-type-filter" aria-label="Filter favorites by media type">
+					<span class="filter-group-label" aria-hidden="true">Type</span>
+					{#each TYPE_OPTIONS as option (option.value)}
+						<button class="tag-chip" class:active={filters.type === (option.value || null)} type="button" aria-pressed={filters.type === (option.value || null)} onclick={() => changeFilter('type', option.value)}>{option.label}</button>
+					{/each}
+				</div>
+			</div>
+		</details>
 
 		<ActiveFilters id="favorites-active-filters" clearId="favorites-clear-filters" pills={activeFilters} onRemove={removeFilter} onClear={clearFilters} />
 		<div class="favorites-summary-row">
@@ -500,6 +502,9 @@
 			</section>
 		{:else if !favoriteFiles.length}
 			<p id="fav-empty-state" class="empty-state" role="status">{pageError ? 'Favorites could not be loaded.' : 'No favorites yet — click the star on any media card.'}</p>
+			{#if !pageError}
+				<div class="empty-state-actions"><a href="/library">Browse Library</a></div>
+			{/if}
 		{:else if !visibleFiles.length}
 			<p id="fav-empty-state" class="empty-state" role="status">No favorites match the selected filters.</p>
 		{:else}
@@ -519,13 +524,12 @@
 </main>
 
 <style>
-	.favorites-toolbar {
-		justify-content: flex-start;
+	.favorites-filters {
 		margin-bottom: 12px;
 	}
 
-	.favorites-type-filter {
-		margin-bottom: 14px;
+	.favorites-filters summary {
+		width: fit-content;
 	}
 
 	.favorites-summary-row {
