@@ -1458,7 +1458,7 @@
 				<span id="media-bulk-count">{selectedUrls.length} selected</span>
 				<button id="media-bulk-favorite" type="button" onclick={bulkFavorite}>★ Favorite</button>
 				{#if selectedHasLibraryFiles}<button id="media-bulk-vault" type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(true)}>Add to Vault</button>{/if}
-				{#if selectedFiles.some((file) => file.vaultId)}<button type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(false)}>Remove from Vault</button>{/if}
+				{#if selectedFiles.some((file) => file.vaultId)}<button type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(false)}>Move to Library</button>{/if}
 				<button id="media-bulk-delete" type="button" class="danger" onclick={bulkDelete}>Delete</button>
 			</div>
 		{/if}
@@ -1471,7 +1471,7 @@
 					{#each vaultPeople as person (person.id)}
 						<li class="vault-trash-item">
 							<a href={`/person/${encodeURIComponent(person.id)}`}>{person.name || person.id}</a>
-							<button type="button" disabled={vaultMoving} onclick={() => releasePerson(person)}>Remove from Vault</button>
+							<button type="button" disabled={vaultMoving} onclick={() => releasePerson(person)}>Move person to People</button>
 						</li>
 					{/each}
 				</ul>
