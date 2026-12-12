@@ -91,6 +91,15 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
           json: { entry: { id: 'e1', ...request.postDataJSON() } },
         });
       }
+      if (method === 'PATCH' && pathname.endsWith('/entries/e1')) {
+        const entry = detail.entries.find((item) => item.id === 'e1');
+        Object.assign(entry, request.postDataJSON());
+        return route.fulfill({ json: { entry } });
+      }
+      if (method === 'DELETE' && pathname.endsWith('/entries/e2')) {
+        detail.entries = detail.entries.filter((item) => item.id !== 'e2');
+        return route.fulfill({ json: { ok: true } });
+      }
       if (method === 'PUT' && pathname.endsWith('/order')) {
         const ids = request.postDataJSON().entryIds;
         detail.entries = ids.map((id) => detail.entries.find((entry) => entry.id === id));
@@ -192,7 +201,20 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     await page.getByText('Source no longer in the library').waitFor();
 
     // Reorder sends the full new order.
-    await page.getByRole('button', { name: 'Move moment 1 down' }).click();
+    assert.equal(await page.getByLabel('Start (s)').count(), 0);
+    await page.getByText('Setup', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Play album' }).click();
+    await viewer.waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Edit album' }).press('Enter');
+    const setup = page.locator('.moment-entry').first();
+    await setup.getByLabel('End (s)').fill('18');
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await page.getByRole('button', { name: 'Done editing' }).click();
+    assert.equal(await setup.getByLabel('End (s)').inputValue(), '18');
+    await setup.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('button', { name: 'Play moment 1, 0:12 to 0:18' }).waitFor();
+    await page.getByRole('button', { name: 'Move moment 1 down' }).press('Enter');
     await page.waitForFunction(() =>
       [...document.querySelectorAll('.moment-entry')][0]?.classList.contains('is-missing'),
     );
@@ -201,6 +223,12 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
       pathname: '/api/media/moment-albums/album-1/order',
       body: { entryIds: ['e2', 'e1', 'e3'] },
     });
+
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator('.moment-entry').first().getByRole('button', { name: 'Remove' }).click();
+    await page.getByText('Source no longer in the library').waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Done editing' }).press('Enter');
+    assert.equal(await page.getByRole('button', { name: 'Remove', exact: true }).count(), 0);
 
     // One moment on its own opens at its start and stops at its end.
     const reachEnd = (seconds) =>
@@ -211,10 +239,10 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     await page.evaluate(() => {
       window.__seeks = [];
     });
-    await page.getByRole('button', { name: /^Play moment 2, 0:12 to 0:17$/ }).click();
+    await page.getByRole('button', { name: /^Play moment 1, 0:12 to 0:18$/ }).click();
     await viewer.waitFor();
     await page.waitForFunction(() => window.__seeks.includes(12));
-    await reachEnd(17.1);
+    await reachEnd(18.1);
     assert.equal(await viewer.locator('.lightbox-counter').textContent(), '1 / 2');
     await page.keyboard.press('Escape');
 
@@ -225,7 +253,7 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     await page.getByRole('button', { name: 'Play album' }).click();
     await viewer.waitFor();
     await page.waitForFunction(() => window.__seeks.includes(12));
-    await reachEnd(17.1);
+    await reachEnd(18.1);
     await viewer.locator('.lightbox-counter').getByText('2 / 2').waitFor();
     await page.waitForFunction(() => window.__seeks.includes(30));
   } finally {

@@ -29,6 +29,7 @@
 	let notice = $state('');
 	let loading = $state(true);
 	let busy = $state(false);
+	let editing = $state(false);
 	let renaming = $state(false);
 	let newName = $state('');
 	let drafts = $state(/** @type {Record<string, Draft>} */ ({}));
@@ -53,6 +54,16 @@
 		return /** @type {Error} */ (err).message;
 	}
 
+	function toggleEditing() {
+		if (editing) {
+			const unsaved = entries.some(changed) || (renaming && newName.trim() !== album?.name);
+			if (unsaved && !window.confirm('Discard unsaved album edits?')) return;
+			drafts = Object.fromEntries(entries.map((entry) => [entry.id, draftFor(entry)]));
+			renaming = false;
+		}
+		editing = !editing;
+	}
+
 	/** @param {string} id */
 	async function load(id) {
 		const current = ++revision;
@@ -73,6 +84,8 @@
 	}
 
 	$effect(() => {
+		editing = false;
+		renaming = false;
 		void load(albumId);
 	});
 
@@ -177,8 +190,11 @@
 			</div>
 			<div class="maintenance-header-actions">
 				{#if playable.length}<button type="button" class="primary-action" onclick={() => play(playable[0], true)}>Play album</button>{/if}
-				{#if !renaming}<button type="button" onclick={() => { newName = album?.name || ''; renaming = true; }}>Rename</button>{/if}
-				<button type="button" class="danger" disabled={busy} onclick={removeAlbum}>Delete album</button>
+				<button type="button" disabled={busy || loading} onclick={toggleEditing}>{editing ? 'Done editing' : 'Edit album'}</button>
+				{#if editing}
+					{#if !renaming}<button type="button" onclick={() => { newName = album?.name || ''; renaming = true; }}>Rename</button>{/if}
+					<button type="button" class="danger" disabled={busy} onclick={removeAlbum}>Delete album</button>
+				{/if}
 			</div>
 		</section>
 		{#if notice}<p class="moment-album-notice" role="status">{notice}</p>{/if}
@@ -196,7 +212,7 @@
 								<span>▶ {formatClock(entry.start)} – {formatClock(entry.end)}</span>
 							</button>
 						{/if}
-						{#if drafts[entry.id]}
+						{#if editing && drafts[entry.id]}
 							<div class="moment-entry-fields">
 								<label>Title
 									<input type="text" maxlength="200" placeholder="Untitled moment" bind:value={drafts[entry.id].title} />
@@ -208,13 +224,18 @@
 									<input type="number" min="0" step="0.1" bind:value={drafts[entry.id].end} />
 								</label>
 							</div>
+							<div class="moment-entry-actions">
+								<button type="button" class="primary-action" disabled={busy || !changed(entry)} onclick={() => saveEntry(entry)}>Save</button>
+								<button type="button" aria-label={`Move moment ${index + 1} up`} disabled={busy || index === 0} onclick={() => move(index, index - 1)}>↑</button>
+								<button type="button" aria-label={`Move moment ${index + 1} down`} disabled={busy || index === entries.length - 1} onclick={() => move(index, index + 1)}>↓</button>
+								<button type="button" class="danger" disabled={busy} onclick={() => remove(entry)}>Remove</button>
+							</div>
+						{:else}
+							<div class="moment-entry-info">
+								<strong>{entry.title || 'Untitled moment'}</strong>
+								{#if entry.missing}<p>{formatClock(entry.start)} – {formatClock(entry.end)}</p>{/if}
+							</div>
 						{/if}
-						<div class="moment-entry-actions">
-							<button type="button" class="primary-action" disabled={busy || !changed(entry)} onclick={() => saveEntry(entry)}>Save</button>
-							<button type="button" aria-label={`Move moment ${index + 1} up`} disabled={busy || index === 0} onclick={() => move(index, index - 1)}>↑</button>
-							<button type="button" aria-label={`Move moment ${index + 1} down`} disabled={busy || index === entries.length - 1} onclick={() => move(index, index + 1)}>↓</button>
-							<button type="button" class="danger" disabled={busy} onclick={() => remove(entry)}>Remove</button>
-						</div>
 					</li>
 				{/each}
 			</ol>
