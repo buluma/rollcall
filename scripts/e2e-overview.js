@@ -40,18 +40,31 @@ async function runOverviewScenarios(browser, signIn, baseUrl) {
       'true',
     );
     await page.getByRole('button', { name: 'Shuffle' }).click();
-    await page.getByRole('button', { name: 'Unmute' }).click();
+    const mute = page.locator('#overview-mute-btn');
+    await mute.hover();
+    assert.equal(await mute.getByRole('tooltip', { includeHidden: true }).isVisible(), true);
+    await mute.press('Enter');
+    await mute.getByText('Mute', { exact: true }).waitFor();
     assert.equal(
       await page.getByRole('button', { name: 'Mute' }).getAttribute('aria-pressed'),
       'false',
     );
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     assert.equal(await page.locator('#overview-counter').textContent(), '2 / 3');
-    await page.getByRole('button', { name: 'Pause slideshow' }).click();
+    const play = page.locator('#overview-play-btn');
+    await play.press('Space');
+    await play.getByText('Play', { exact: true }).waitFor();
+    await play.getByText('Play slideshow', { exact: true }).waitFor();
     assert.equal(
       await page.getByRole('button', { name: 'Play slideshow' }).getAttribute('aria-pressed'),
       'false',
     );
+    const fullscreen = page.locator('#overview-fullscreen-btn');
+    await fullscreen.press('Enter');
+    await page.getByRole('button', { name: 'Exit fullscreen' }).waitFor();
+    assert.equal(await page.evaluate(() => document.fullscreenElement?.id), 'overview-player');
+    await fullscreen.press('Space');
+    await page.getByRole('button', { name: 'Enter fullscreen' }).waitFor();
     await page.getByLabel('Slideshow interval per image').selectOption('8000');
     assert.equal(
       await page.evaluate(() => window.localStorage.getItem('overview-interval-ms')),
