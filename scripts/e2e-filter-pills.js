@@ -1,5 +1,4 @@
 'use strict';
-/* global document */
 const assert = require('assert');
 
 // Active-filter pills (RC-82): People, Library and Favorites show what is
@@ -112,11 +111,34 @@ async function runFilterPillScenarios(browser, signIn, baseUrl) {
     );
 
     // Favorites: a type filter becomes a pill, and "Clear all" clears it.
+    let media = [{ url: '/media-files/example.mp4', type: 'video' }];
+    await page.route('**/api/media/favorites/media', (route) => route.fulfill({ json: { media } }));
     await page.goto(`${baseUrl}/favorites`);
-    await page.locator('#fav-type-filter').getByRole('button', { name: 'Photos' }).click();
+    const filters = page.locator('summary', { hasText: 'Filters' });
+    const photos = page.locator('#fav-type-filter').getByRole('button', { name: 'Photos' });
+    assert.equal(await photos.isHidden(), true);
+    await filters.press('Enter');
+    await photos.click();
+    await filters.press('Enter');
+    await page.getByText('No favorites match the selected filters.').waitFor();
+    const browse = page.getByRole('link', { name: 'Browse Library', exact: true });
+    assert.equal(await browse.count(), 0);
     await page.getByRole('button', { name: 'Remove filter: Type: Photos' }).waitFor();
-    await page.locator('#favorites-clear-filters').click();
-    await page.waitForFunction(() => !document.querySelector('#favorites-active-filters'));
+    await page.locator('#favorites-clear-filters').press('Enter');
+    await page.locator('#fav-media-grid').waitFor();
+    assert.equal(await photos.isHidden(), true);
+
+    media = [];
+    await page.reload();
+    await browse.waitFor();
+    await browse.press('Enter');
+    await page.waitForURL((url) => url.pathname === '/library');
+    await page.route('**/api/media/favorites/media', (route) =>
+      route.fulfill({ status: 500, json: { error: 'Unavailable' } }),
+    );
+    await page.goto(`${baseUrl}/favorites`);
+    await page.getByText('Favorites could not be loaded.').waitFor();
+    assert.equal(await browse.count(), 0);
   } finally {
     await context.close();
   }
