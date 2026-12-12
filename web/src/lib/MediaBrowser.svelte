@@ -45,7 +45,7 @@
 	 */
 	/** @typedef {{tag: string, count?: number}} MediaTag */
 	/** @typedef {{id: string, name?: string, filters?: Record<string, unknown>}} SavedCollection */
-	/** @typedef {{id: string, name?: string, fileCount?: number}} VaultPerson */
+	/** @typedef {{id: string, name?: string, slug?: string, fileCount?: number}} VaultPerson */
 	/** @typedef {{id: string, originalName?: string, storageName?: string, size: number, deletedAt?: number}} TrashItem */
 	/** @typedef {{type: 'header', key: string, label: string, month: string}} HeaderRow */
 	/** @typedef {{type: 'cards', key: string, files: LibraryFile[]}} CardsRow */
@@ -1470,7 +1470,7 @@
 				<ul class="vault-trash-list">
 					{#each vaultPeople as person (person.id)}
 						<li class="vault-trash-item">
-							<a href={`/person/${encodeURIComponent(person.id)}`}>{person.name || person.id}</a>
+							<a href={`/person/${encodeURIComponent(person.slug || person.id)}`}>{person.name || person.id}</a>
 							<button type="button" disabled={vaultMoving} onclick={() => releasePerson(person)}>Move person to People</button>
 						</li>
 					{/each}

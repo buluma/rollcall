@@ -177,11 +177,19 @@
 	});
 	let otherPeople = $derived(personNames.filter((item) => item.id !== person?.id));
 
+	/**
+	 * The first page loaded by ID before replacing the URL with the slug. The
+	 * slug route reuses it, keyed by the real ID, instead of fetching again.
+	 * @type {{segment: string, id: string, tag: string | null, sort: string, page: PersonDetail} | null}
+	 */
+	let canonicalHandoff = null;
+
 	$effect(() => {
 		const id = data.personId;
 		if (!authReady || (!auth.authenticated && auth.configured) || !id || id === activeRouteId) return;
 		activeRouteId = id;
-		restoreBrowseState(id);
+		if (canonicalHandoff?.segment !== id) canonicalHandoff = null;
+		restoreBrowseState(canonicalHandoff?.id ?? id);
 		person = null;
 		profile = null;
 		pageError = '';
@@ -254,7 +262,8 @@
 		} catch {
 			state = {};
 		}
-		tagFilter = state.personId === id && typeof state.personTagFilter === 'string' ? state.personTagFilter : null;
+		const samePerson = state.personId === id || (Boolean(state.personSlug) && state.personSlug === id);
+		tagFilter = samePerson && typeof state.personTagFilter === 'string' ? state.personTagFilter : null;
 		mediaSort = ['date-desc', 'date-asc', 'name'].includes(state.personMediaSort)
 			? state.personMediaSort
 			: 'date-desc';
@@ -279,6 +288,7 @@
 				JSON.stringify({
 					...previous,
 					personId: person?.id,
+					personSlug: person?.slug,
 					personTagFilter: tagFilter,
 					personMediaSort: mediaSort,
 					personTypeFilter: typeFilter,
@@ -319,8 +329,13 @@
 				});
 			};
 			// Render the first page as soon as it arrives; later pages append below.
+			const handoff = canonicalHandoff;
+			canonicalHandoff = null;
 			/** @type {PersonDetail} */
-			let firstPage = await fetchPage(0);
+			let firstPage =
+				handoff && handoff.segment === id && handoff.tag === tagFilter && handoff.sort === mediaSort
+					? handoff.page
+					: await fetchPage(0);
 			if (requestId !== loadRequestId) return;
 			if (!person && id !== firstPage.id) {
 				// Restore the same saved tag when opening the profile by slug.
@@ -339,6 +354,7 @@
 				if (url.pathname !== canonical) {
 					// Replace the history entry with a navigation to the canonical route.
 					url.pathname = canonical;
+					canonicalHandoff = { segment: firstPage.slug, id: firstPage.id, tag: tagFilter, sort: mediaSort, page: firstPage };
 					await goto(url, { replace: true, reset: false });
 					return;
 				}
@@ -527,7 +543,8 @@
 	/** @param {{targetId: string}} outcome */
 	async function mergeCompleted({ targetId }) {
 		notify('People merged. Media files were not deleted.');
-		await goto(`/person/${encodeURIComponent(targetId)}`);
+		const target = personNames.find((item) => item.id === targetId);
+		await goto(`/person/${encodeURIComponent(target?.slug || targetId)}`);
 	}
 
 	async function downloadProfile() {

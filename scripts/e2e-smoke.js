@@ -252,10 +252,22 @@ async function runCoreScenarios({ browser, baseUrl }) {
     await page.locator('.sidebar-auth-action').getByText('Sign out').waitFor();
   }
   await assertSidebar();
+  // Opening by ID replaces the URL with the slug; the slug route must reuse
+  // the page already loaded instead of fetching the profile again.
+  const profileRequests = [];
+  const countProfileRequest = (request) => {
+    const { pathname, searchParams } = new URL(request.url());
+    if (/^\/api\/media\/persons\/[^/]+$/.test(pathname) && searchParams.get('offset') === '0')
+      profileRequests.push(pathname);
+  };
+  page.on('request', countProfileRequest);
   await page.goto(`${baseUrl}/person.html?id=p1&from=bookmark#sticky-sentinel`, {
     waitUntil: 'networkidle',
   });
   await page.waitForURL((url) => url.pathname === '/person/smoke-person');
+  await page.getByRole('heading', { name: 'Smoke Person' }).waitFor();
+  page.off('request', countProfileRequest);
+  assert.deepStrictEqual(profileRequests, ['/api/media/persons/p1']);
   assert.equal(new URL(page.url()).search, '?from=bookmark');
   assert.equal(new URL(page.url()).hash, '#sticky-sentinel');
   await assertSidebar();
@@ -316,21 +328,27 @@ async function runCoreScenarios({ browser, baseUrl }) {
   );
   await freshPage.goto(`${baseUrl}/person/smoke-person`);
   await freshPage.getByRole('heading', { name: 'Smoke Person' }).waitFor();
+  // Restore the name only once a rename was saved, so a failure before that
+  // reports the original error instead of a cleanup step's timeout.
+  let renamed = false;
   try {
     await freshPage.getByRole('button', { name: 'Rename this person' }).click();
     await freshPage
       .getByRole('textbox', { name: 'Rename this person' })
       .fill('Renamed Smoke Person');
     await freshPage.getByRole('button', { name: 'Save', exact: true }).click();
+    renamed = true;
     await freshPage.getByRole('heading', { name: 'Renamed Smoke Person' }).waitFor();
     assert.equal(new URL(freshPage.url()).pathname, '/person/smoke-person');
     await freshPage.reload();
     await freshPage.getByRole('heading', { name: 'Renamed Smoke Person' }).waitFor();
   } finally {
-    await freshPage.getByRole('button', { name: 'Rename this person' }).click();
-    await freshPage.getByRole('textbox', { name: 'Rename this person' }).fill('Smoke Person');
-    await freshPage.getByRole('button', { name: 'Save', exact: true }).click();
-    await freshPage.getByRole('heading', { name: 'Smoke Person', exact: true }).waitFor();
+    if (renamed) {
+      await freshPage.getByRole('button', { name: 'Rename this person' }).click();
+      await freshPage.getByRole('textbox', { name: 'Rename this person' }).fill('Smoke Person');
+      await freshPage.getByRole('button', { name: 'Save', exact: true }).click();
+      await freshPage.getByRole('heading', { name: 'Smoke Person', exact: true }).waitFor();
+    }
   }
   await freshContext.close();
 }

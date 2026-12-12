@@ -75,3 +75,70 @@ test('opening a backfilled database does not take the write lock', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+function personsDb() {
+  const db = new Database(':memory:');
+  db.exec(
+    'CREATE TABLE rollcall_index_persons (entry_key TEXT PRIMARY KEY, ordinal INTEGER NOT NULL, value TEXT NOT NULL)',
+  );
+  return db;
+}
+
+// An index reset rebuilds every person under a new generated ID. The same
+// TikTok identity must get its old slug back instead of drifting to -2, -3.
+test('a rebuilt person with the same identity handle reclaims its slug', () => {
+  const db = personsDb();
+  try {
+    const store = createFaceIndexStore(db);
+    store.write({ persons: [{ id: 'old', name: 'Alice', identityHandle: 'alice' }] });
+    expect(store.resolvePersonPath('alice').id).toBe('old');
+
+    store.clear();
+    store.write({
+      persons: [
+        { id: 'stranger', name: 'Alice' },
+        { id: 'new', name: 'Alice Renamed', identityHandle: 'alice' },
+      ],
+    });
+    expect(store.resolvePersonPath('alice')).toEqual({ id: 'new', slug: 'alice' });
+    expect(store.resolvePersonPath('stranger').slug).toBe('alice-2');
+  } finally {
+    db.close();
+  }
+});
+
+test('a reserved slug stays with a live person of the same identity', () => {
+  const db = personsDb();
+  try {
+    const store = createFaceIndexStore(db);
+    store.write({ persons: [{ id: 'a', name: 'Alice', identityHandle: 'alice' }] });
+    store.patch({
+      persons: [
+        { id: 'a', name: 'Alice', identityHandle: 'alice' },
+        { id: 'b', name: 'Alice', identityHandle: 'alice' },
+      ],
+    });
+    expect(store.resolvePersonPath('alice').id).toBe('a');
+    expect(store.resolvePersonPath('b').slug).toBe('alice-2');
+  } finally {
+    db.close();
+  }
+});
+
+test('a long name is cut before trimming separators', () => {
+  const db = personsDb();
+  try {
+    const store = createFaceIndexStore(db);
+    const name = `${'a'.repeat(99)} foo`;
+    store.write({
+      persons: [
+        { id: 'p1', name },
+        { id: 'p2', name },
+      ],
+    });
+    expect(store.resolvePersonPath('p1').slug).toBe('a'.repeat(99));
+    expect(store.resolvePersonPath('p2').slug).toBe(`${'a'.repeat(99)}-2`);
+  } finally {
+    db.close();
+  }
+});

@@ -1065,7 +1065,7 @@ describe('standalone server', () => {
       total: 2,
     });
     expect((await agent.get('/api/media/vault/persons')).body.persons).toEqual([
-      { id: 'p1', name: 'Alice' },
+      { id: 'p1', name: 'Alice', slug: 'alice' },
     ]);
     expect((await agent.get('/api/media/persons')).body.persons).toEqual([]);
     expect(
