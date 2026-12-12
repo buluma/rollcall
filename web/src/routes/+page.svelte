@@ -590,9 +590,6 @@
 		return person.name || person.id;
 	}
 
-	function dateFilterActive() {
-		return filters.search.trim() || filters.hideSingles || filters.favoritesOnly || filters.date;
-	}
 </script>
 
 <svelte:window onrollcall-media-changed={mediaChanged} onpagehide={saveBrowseState} />
@@ -684,12 +681,13 @@
 				<p class="empty-state" role="status">Loading people…</p>
 			{:else if people.length === 0}
 				<p class="empty-state" role="status">
-					{dateFilterActive() ? 'No people match the current filters.' : 'No people yet. Add media to your Library to get started.'}
+					{activeFilters.length ? 'No people match the current filters.' : 'No people yet. Add media to your Library to get started.'}
 				</p>
 				<div class="empty-state-actions">
-					<button type="button" class="primary-action" onclick={() => goto('/library')}>Open Library</button>
-					{#if filters.search.trim() || filters.hideSingles || filters.favoritesOnly || filters.date}
-						<button type="button" onclick={clearFilters}>Clear filters</button>
+					{#if activeFilters.length}
+						<button type="button" class="primary-action" onclick={clearFilters}>Clear filters</button>
+					{:else}
+						<button type="button" class="primary-action" onclick={() => window.dispatchEvent(new Event('rollcall-add-media'))}>Add media</button>
 					{/if}
 				</div>
 			{:else}
