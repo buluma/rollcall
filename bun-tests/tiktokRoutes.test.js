@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, mock } from 'bun:test';
 import { createRequire } from 'node:module';
 import { setImmediate } from 'node:timers';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import express from 'express';
 
 const require = createRequire(import.meta.url);
@@ -291,6 +294,29 @@ describe('tiktokRoutes', () => {
   });
 
   describe('GET /tiktok/following', () => {
+    it('pages the configured export and cross-references it without a metered lookup', async () => {
+      const config = require('../lib/config');
+      const previous = config.TIKTOK_FOLLOWING_EXPORT;
+      const dir = mkdtempSync(join(tmpdir(), 'rollcall-following-route-'));
+      config.TIKTOK_FOLLOWING_EXPORT = join(dir, 'following.json');
+      try {
+        writeFileSync(config.TIKTOK_FOLLOWING_EXPORT, JSON.stringify(['Creator', 'Other']));
+        mediaMeta.getAllMediaMeta.mockReturnValue({ 'clip.mp4': { authorHandle: '@creator' } });
+        const res = await request(buildApp()).get('/tiktok/following?count=1');
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({
+          ok: true,
+          users: [{ uniqueId: 'Creator', inLibrary: true }],
+          total: 2,
+          hasMore: true,
+        });
+        expect(tiktokScraper.fetchFollowingViaTikwmApi).not.toHaveBeenCalled();
+      } finally {
+        config.TIKTOK_FOLLOWING_EXPORT = previous;
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
     beforeEach(() => {
       mediaMeta.getAllMediaMeta.mockReturnValue({});
     });

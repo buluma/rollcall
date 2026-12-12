@@ -23,8 +23,10 @@ WORKDIR /app
 # gap surfaces as spookily-quiet feature failure — no video faces ever
 # detected, no video dedup hashes, no video grid thumbnails — rather than
 # a loud one.
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3-venv \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3 -m venv /opt/tiktok-extractors \
+    && /opt/tiktok-extractors/bin/pip install --no-cache-dir yt-dlp==2026.12.6 gallery-dl==1.32.22
 
 # Dependencies first so `bun install` only reruns when package.json or bun.lock
 # changes, not on every source edit.
@@ -55,6 +57,8 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8012 \
     ROLLCALL_DATA_DIR=/data \
+    TIKTOK_YTDLP_PATH=/opt/tiktok-extractors/bin/yt-dlp \
+    TIKTOK_GALLERY_DL_PATH=/opt/tiktok-extractors/bin/gallery-dl \
     ROLLCALL_MEDIA_DIR=/data/media
 
 # HOST=0.0.0.0 is a non-loopback bind — server.js refuses to start without

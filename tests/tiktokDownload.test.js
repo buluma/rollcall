@@ -9,6 +9,7 @@ jest.mock('../lib/tiktokClient', () => ({
   resolveShareUrl: jest.fn(async (url) => url),
   extractHandle: jest.fn(() => null),
 }));
+jest.mock('../lib/tiktokDirect', () => ({ resolvePost: jest.fn() }));
 jest.mock('../lib/resilientDownloader', () => ({ downloadToFile: jest.fn() }));
 jest.mock('../lib/vaultStore', () => ({
   captureAuthoredMedia: jest.fn(),
@@ -25,6 +26,7 @@ jest.mock('../lib/mediaMeta', () => ({
 }));
 
 const tiktokClient = require('../lib/tiktokClient');
+const tiktokDirect = require('../lib/tiktokDirect');
 const { downloadToFile } = require('../lib/resilientDownloader');
 const mediaMeta = require('../lib/mediaMeta');
 const vaultStore = require('../lib/vaultStore');
@@ -75,6 +77,73 @@ describe('tiktokDownload.downloadMedia', () => {
       [{ url: 'https://cdn.example/clean.mp4' }],
       expect.stringContaining(mediaDir),
     );
+  });
+
+  it('uses direct video bytes and only fills missing metadata from TikWM', async () => {
+    const url = 'https://www.tiktok.com/@u/video/1';
+    let workDir;
+    tiktokDirect.resolvePost.mockImplementation(async (_url, _quality, options) => {
+      workDir = options.workDir;
+      const localFile = path.join(workDir, 'video.mp4');
+      fs.writeFileSync(localFile, Buffer.alloc(2048));
+      return { ok: true, authorHandle: '@u', likes: 0, localFile };
+    });
+    tiktokClient.resolveVideo.mockResolvedValue({
+      ok: true,
+      likes: 99,
+      playCount: 25,
+      music: { id: '42' },
+    });
+    downloadToFile.mockResolvedValue({ size: 1024 });
+
+    const result = await downloadMedia(url, mediaDir);
+    expect(result.ok).toBe(true);
+    // yt-dlp's file is moved into the library, not refetched from TikTok's CDN.
+    expect(downloadToFile).not.toHaveBeenCalled();
+    const saved = decodeURIComponent(result.files[0].url.replace('/media-files/', ''));
+    expect(fs.statSync(path.join(mediaDir, saved)).size).toBe(2048);
+    expect(path.dirname(workDir)).toBe(mediaDir);
+    expect(path.basename(workDir)).toMatch(/^\.rollcall-download-/);
+    expect(fs.existsSync(workDir)).toBe(false);
+    expect(tiktokClient.resolveVideo).toHaveBeenCalledTimes(1);
+    expect(tiktokClient.resolveVideo).toHaveBeenCalledWith(url, undefined, { metadataOnly: true });
+    expect(mediaMeta.setMediaMeta.mock.calls[0][1]).toMatchObject({
+      stats: { likes: 0, plays: 25 },
+      music: { id: '42' },
+    });
+  });
+
+  it('falls back to TikWM if direct extraction succeeds but the CDN download fails', async () => {
+    const url = 'https://www.tiktok.com/@u/video/1';
+    const fallback = [{ url: 'https://cdn.example/fallback.mp4' }];
+    tiktokDirect.resolvePost.mockResolvedValue({
+      ok: true,
+      videoCandidates: [{ url: 'https://cdn.example/direct.mp4' }],
+    });
+    tiktokClient.resolveVideo.mockResolvedValue({ ok: true, videoCandidates: fallback });
+    downloadToFile
+      .mockRejectedValueOnce(new Error('HTTP 403'))
+      .mockResolvedValueOnce({ size: 1024 });
+
+    expect((await downloadMedia(url, mediaDir)).ok).toBe(true);
+    expect(tiktokClient.resolveVideo).toHaveBeenCalledWith(url, undefined, { preferTikwm: true });
+    expect(downloadToFile).toHaveBeenCalledTimes(2);
+    expect(downloadToFile.mock.calls[1][0]).toEqual(fallback);
+    expect(mediaMeta.recordImport).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the direct failure alongside the TikWM failure when both fail', async () => {
+    tiktokDirect.resolvePost.mockResolvedValue({ ok: false, error: 'yt_dlp_extraction_failed' });
+    tiktokClient.resolveVideo.mockResolvedValue({ ok: false, error: 'fetch_failed:timeout' });
+
+    const result = await downloadMedia('https://www.tiktok.com/@u/video/1', mediaDir);
+
+    expect(result).toEqual({
+      ok: false,
+      error: 'yt_dlp_extraction_failed',
+      fallbackError: 'fetch_failed:timeout',
+    });
+    expect(fs.readdirSync(mediaDir)).toEqual([]);
   });
 
   it('downloads each image of a photo post', async () => {
