@@ -168,3 +168,84 @@ test('metric grouping agrees with exhaustive anchor matching', () => {
     );
   }
 });
+
+test('removed folders are excluded from repair unless the confirmed preview included them', () => {
+  for (const dir of ['shows', 'old']) fs.mkdirSync(path.join(root, dir), { recursive: true });
+  fs.writeFileSync(path.join(root, 'shows', 'live.jpg'), 'live');
+  const kept = ['/media-files/keep.jpg', '/media-files/shows/live.jpg'];
+  const removed = ['/media-files/old/a.jpg', '/media-files/old/b.jpg', '/media-files/gone/c.jpg'];
+  indexer._private.saveIndex({
+    model: 'test',
+    version: 1,
+    persons: [],
+    faces: [],
+    indexedUrls: [...kept, '/media-files/shows/stale.jpg', ...removed],
+    indexed: [],
+    favoritePersons: [],
+  });
+  const files = kept.map((url) => ({ url }));
+  const repair = (options) =>
+    indexer.reconcileLibrary(files, true, { confirmLargeRepair: true, ...options });
+  const preview = indexer.reconcileLibrary(files);
+  expect(preview).toMatchObject({
+    blockedReason: null,
+    missing: ['/media-files/shows/stale.jpg'],
+    includeRemovedFolders: false,
+  });
+  expect(preview.removedFolders.toSorted((a, b) => a.folder.localeCompare(b.folder))).toEqual([
+    { folder: '/media-files/gone', count: 1 },
+    { folder: '/media-files/old', count: 2 },
+  ]);
+  // Including them needs a preview that included them.
+  expect(() =>
+    repair({ previewDigest: preview.previewDigest, includeRemovedFolders: true }),
+  ).toThrow('Inspect again');
+  repair({ previewDigest: preview.previewDigest });
+  expect(indexer._private.loadIndex().indexedUrls).toEqual([...kept, ...removed]);
+
+  const included = indexer.reconcileLibrary(files, false, { includeRemovedFolders: true });
+  expect(included.missing.toSorted()).toEqual(removed.toSorted());
+  expect(() => repair({ previewDigest: included.previewDigest })).toThrow('Inspect again');
+  // An offline (empty) media root still blocks, whatever was confirmed.
+  expect(() =>
+    indexer.reconcileLibrary([], true, {
+      previewDigest: included.previewDigest,
+      includeRemovedFolders: true,
+    }),
+  ).toThrow('Library is empty');
+  repair({ previewDigest: included.previewDigest, includeRemovedFolders: true });
+  expect(indexer._private.loadIndex().indexedUrls).toEqual(kept);
+});
+
+test('an unreadable indexed folder still blocks every repair', () => {
+  const locked = path.join(root, 'locked');
+  fs.mkdirSync(locked, { recursive: true });
+  fs.writeFileSync(path.join(locked, 'x.jpg'), 'x');
+  indexer._private.saveIndex({
+    model: 'test',
+    version: 1,
+    persons: [],
+    faces: [],
+    indexedUrls: ['/media-files/keep.jpg', '/media-files/locked/x.jpg', '/media-files/lost.jpg'],
+    indexed: [],
+    favoritePersons: [],
+  });
+  const files = [{ url: '/media-files/keep.jpg' }];
+  fs.chmodSync(locked, 0o000);
+  try {
+    for (const includeRemovedFolders of [false, true]) {
+      const preview = indexer.reconcileLibrary(files, false, { includeRemovedFolders });
+      expect(preview.blockedReason).toContain('storage');
+      expect(() =>
+        indexer.reconcileLibrary(files, true, {
+          previewDigest: preview.previewDigest,
+          confirmLargeRepair: true,
+          includeRemovedFolders,
+        }),
+      ).toThrow('storage');
+    }
+  } finally {
+    fs.chmodSync(locked, 0o755);
+  }
+  expect(indexer._private.loadIndex().indexedUrls).toContain('/media-files/lost.jpg');
+});

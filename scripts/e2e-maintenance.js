@@ -46,6 +46,46 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
       route.fulfill({ json: { error: 'sidecar down' } }),
     );
     let pageLocked = false;
+    const integrity = {
+      schedule: { days: 0, verify: false, next: null },
+      running: false,
+      report: {
+        completedAt: Date.now(),
+        trigger: 'manual',
+        total: 3,
+        missing: ['private.jpg'],
+        offline: [],
+        unreadable: [],
+        changed: ['edited.jpg'],
+        empty: [],
+        mismatch: [],
+        unverified: 1,
+        counts: {
+          missing: 101,
+          offline: 0,
+          unreadable: 0,
+          changed: 1,
+          empty: 0,
+          mismatch: 0,
+          unverified: 1,
+        },
+      },
+    };
+    const integrityPosts = [];
+    await page.route('**/api/media/integrity**', (route) => {
+      const url = route.request().url();
+      if (url.endsWith('/scan'))
+        Object.assign(integrity, { running: true, phase: 'checking', done: 1, total: 3 });
+      if (url.endsWith('/accept')) {
+        integrityPosts.push(route.request().postDataJSON());
+        integrity.report = {
+          ...integrity.report,
+          changed: [],
+          counts: { ...integrity.report.counts, changed: 0 },
+        };
+      }
+      return route.fulfill({ json: integrity });
+    });
     await page.route('**/api/media/ocr-status', (route) =>
       route.fulfill(
         pageLocked
@@ -160,8 +200,26 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     const lockVault = () =>
       page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
     const results = page.locator('#reconcile-report');
+    const checks = page.getByRole('region', { name: 'Media integrity' });
+    await checks.getByText('Missing originals (101)').click();
+    await checks.getByText('private.jpg').waitFor();
+    await checks.getByText('Showing the first 1 of 101 entries.').waitFor();
+    await checks.getByText('Unverified (1)').waitFor();
+    await checks.getByText('Metadata changed (1)').waitFor();
+    await checks.getByRole('button', { name: 'Accept current versions' }).click();
+    await checks.getByText('Metadata changed (1)').waitFor({ state: 'detached' });
+    assert.deepStrictEqual(integrityPosts, [{ completedAt: integrity.report.completedAt }]);
+    assert.equal(await checks.getByRole('button', { name: 'Accept current versions' }).count(), 0);
+    await checks.getByRole('button', { name: 'Preview reconciliation' }).click();
+    await actions.first().waitFor();
+    assert.equal(posts.length, 2);
+    await checks.getByRole('button', { name: 'Check now' }).click();
+    await checks.getByText('Checked 1 of 3 files').waitFor();
     pageLocked = true;
     await lockVault();
+    await checks.getByText('Unlock Vault to see integrity checks.').waitFor();
+    assert.equal(await checks.getByText('private.jpg').count(), 0);
+    assert.equal(await checks.getByText('Checked 1 of 3 files').count(), 0);
     assert.equal(await page.locator('.similar-shot-group').count(), 0);
     await page.getByText('Unlock Vault to see OCR status').waitFor();
     await page.getByText('Face indexing', { exact: true }).waitFor();
@@ -209,6 +267,39 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     );
     await inspect.click();
     await repair.waitFor();
+
+    // Folders with no media stay out of the repair until a confirmed preview includes them.
+    const removed = { folder: '/media-files/old', count: 2 };
+    report = { ...mixed, largeRepair: false, removedFolders: [removed] };
+    await inspect.click();
+    const folders = page.getByRole('group', { name: 'Folders with no media' });
+    await folders.getByText('Folders with no media: 1').click();
+    await folders.getByText('/media-files/old: 2 index references').waitFor();
+    await folders.getByText(/Repair skips references in these folders/).waitFor();
+    const reconciliationUrls = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/api/media/reconciliation'))
+        reconciliationUrls.push(request.url());
+    });
+    report = {
+      ...report,
+      missing: [...mixed.missing, '/media-files/old/a.jpg', '/media-files/old/b.jpg'],
+      includeRemovedFolders: true,
+      previewDigest: 'with-removed',
+    };
+    await folders.getByRole('button', { name: 'Include removed folders' }).click();
+    await missing.getByText('Missing files: 3').waitFor();
+    await folders.getByText(/Missing files include references in these folders/).waitFor();
+    assert.match(reconciliationUrls.at(-1), /\?includeRemovedFolders=true$/);
+    assert.equal(await folders.getByRole('button', { name: 'Include removed folders' }).count(), 0);
+    const repairCount = posts.length;
+    await repair.click();
+    await page.locator('#reconcile-inspect:enabled').waitFor();
+    assert.deepStrictEqual(posts[repairCount].body, {
+      previewDigest: 'with-removed',
+      confirmLargeRepair: false,
+      includeRemovedFolders: true,
+    });
 
     // A lock that lands while the first status load is still in flight must not leave the Jobs list empty.
     const lockedPage = await context.newPage();

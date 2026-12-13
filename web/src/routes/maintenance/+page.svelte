@@ -1,5 +1,6 @@
 <script>
 	import { onMount } from 'svelte';
+	import IntegrityChecks from './IntegrityChecks.svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { requestJson } from '#lib/rollcall-api.js';
 
@@ -21,6 +22,8 @@
 	 * @property {string | null} [blockedReason]
 	 * @property {boolean} [largeRepair]
 	 * @property {string} [previewDigest]
+	 * @property {{folder: string, count: number}[]} [removedFolders]
+	 * @property {boolean} [includeRemovedFolders]
 	 */
 	/** @typedef {{files: (import('#lib/media-viewer.svelte.js').ViewerFile & {distance?: number})[]}} SimilarGroup */
 	/** @typedef {{state: string, phase?: string, done?: number, total?: number, reused?: number, failed?: number, completedAt?: string | number, error?: string, offset: number, groups: SimilarGroup[], groupCount: number}} SimilarState */
@@ -79,27 +82,32 @@
 		catch (err) { if (alive && revision === historyRevision) { history = []; historyMessage = /unlock vault/i.test(/** @type {Error} */ (err).message) ? errorText(err) : `History unavailable: ${/** @type {Error} */ (err).message}`; } }
 	}
 	function refreshAll() { void loadJobs(); void loadHistory(); void loadSimilar(); }
-	async function inspect(repair = false) {
+	/** @param {boolean} [repair] @param {boolean} [includeRemovedFolders] Preview references in folders with no media; the repair uses the confirmed preview's choice. */
+	async function inspect(repair = false, includeRemovedFolders = false) {
 		if (inspecting) return;
 		if (repair && (!report || !report.missing.length || report.blockedReason || !window.confirm('Remove index references to files currently missing from disk? People with no remaining faces may be removed. Media files and metadata will be preserved.'))) return;
 		let confirmLargeRepair = false;
 		// The early return above guarantees a report when repairing.
 		if (repair && /** @type {ReconcileReport} */ (report).largeRepair) { confirmLargeRepair = window.confirm('This removes references to at least 25% of tracked media. Verify the mount and affected people before proceeding. A database backup will be saved.'); if (!confirmLargeRepair) return; }
 		const revision = reconcileRevision;
-		const digest = report?.previewDigest; inspecting = true; reconcileMessage = ''; report = null;
+		const digest = report?.previewDigest, included = report?.includeRemovedFolders === true; inspecting = true; reconcileMessage = ''; report = null;
 		try {
 			if (repair) {
-				await post('/api/media/reconciliation/repair', { previewDigest: digest, confirmLargeRepair });
+				await post('/api/media/reconciliation/repair', { previewDigest: digest, confirmLargeRepair, ...(included ? { includeRemovedFolders: true } : {}) });
 				if (!alive || revision !== reconcileRevision) return;
 			}
 			/** @type {ReconcileReport} */
-			const data = await requestJson('/api/media/reconciliation');
+			const data = await requestJson(`/api/media/reconciliation${includeRemovedFolders ? '?includeRemovedFolders=true' : ''}`);
 			if (alive && revision === reconcileRevision) report = data;
 		} catch (err) {
 			if (alive && revision === reconcileRevision) reconcileMessage = /** @type {Error} */ (err).message;
 		} finally {
 			if (alive) inspecting = false;
 		}
+	}
+	function includeRemovedFolders() {
+		const count = (report?.removedFolders || []).reduce((total, folder) => total + folder.count, 0);
+		if (window.confirm(`Include ${count} index references in folders that contain no media? Only continue if these folders were removed on purpose, not storage that is unmounted. Media files are not changed.`)) void inspect(false, true);
 	}
 	async function indexUnindexed() {
 		if (indexing || inspecting || !report?.unindexed?.length) return;
@@ -169,6 +177,7 @@
 		</div>
 	</header>
 	<div class="maintenance-sections">
+		<IntegrityChecks preview={() => inspect()} disabled={inspecting || indexing} />
 		<section class="maintenance-tools">
 			<h2>Library reconciliation</h2>
 			<p>Compare files on disk with indexed records. Inspection makes no changes.</p>
@@ -194,6 +203,21 @@
 							{/if}
 						</div>
 					{/if}
+					{#if report.removedFolders?.length}
+						<div class="finding" role="group" aria-label="Folders with no media">
+							<div>
+								<details>
+									<summary>Folders with no media: {report.removedFolders.length}</summary>
+									{#each report.removedFolders.slice(0, 100) as removed}<p>{removed.folder}: {removed.count} index references</p>{/each}
+									{#if report.removedFolders.length > 100}Showing the first 100 entries.{/if}
+								</details>
+								<p>{report.includeRemovedFolders ? 'Missing files include references in these folders.' : 'Repair skips references in these folders. Include them only if the folders were removed on purpose.'}</p>
+							</div>
+							{#if !report.includeRemovedFolders && !report.blockedReason}
+								<button id="reconcile-include-removed" disabled={inspecting || indexing} onclick={includeRemovedFolders}>Include removed folders</button>
+							{/if}
+						</div>
+					{/if}
 					{#if report.blockedReason}<p class="maintenance-error">{report.blockedReason}</p>{/if}
 					{#if report.unindexed.length}
 						<div class="finding" role="group" aria-label="Unindexed files">
@@ -203,7 +227,7 @@
 					{/if}
 					{#if report.staleMetadata.length}
 						<div class="finding">{@render fileList('Metadata without a file (retained)', report.staleMetadata)}</div>
-					{:else if !report.missing.length && !report.unindexed.length && !report.blockedReason}
+					{:else if !report.missing.length && !report.unindexed.length && !report.removedFolders?.length && !report.blockedReason}
 						<p>No discrepancies found.</p>
 					{/if}
 				{/if}

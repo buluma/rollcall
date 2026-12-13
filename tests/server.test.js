@@ -138,6 +138,27 @@ describe('standalone server', () => {
     ).toBe(200);
   });
 
+  it('requires CSRF to accept changed integrity findings', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    const { hashPassword } = require('../lib/auth');
+    process.env.ROLLCALL_AUTH_PASSWORD_HASH = hashPassword('correct horse');
+    process.env.ROLLCALL_SESSION_SECRET = 'test-session-secret-that-is-long-enough';
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const agent = request.agent(createApp());
+    const login = await agent.post('/api/auth/login').send({ password: 'correct horse' });
+    const csrfCookie = login.headers['set-cookie'].find((cookie) =>
+      cookie.startsWith('rollcall_csrf='),
+    );
+    const csrf = decodeURIComponent(csrfCookie.split(';', 1)[0].split('=')[1]);
+    const accept = () => agent.post('/api/media/integrity/accept');
+    expect((await accept().send({ completedAt: 1 })).status).toBe(403);
+    const stale = await accept().set('X-Rollcall-CSRF', csrf).send({ completedAt: 1 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toMatch(/Refresh/);
+  });
+
   it('reports how a caller is authenticated, including token auth', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;
@@ -1663,6 +1684,81 @@ describe('standalone server', () => {
     // check and its buildIndex() call makes that call a no-op. Burning a
     // retry attempt on it would let three such collisions discard the
     // batch entirely — exactly what queueing was meant to prevent.
+    describe('scheduled integrity checks', () => {
+      let integrity;
+      beforeEach(() => {
+        process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+        process.env.ROLLCALL_DATA_DIR = dataDir;
+        process.env.ROLLCALL_OCR_SEARCH = 'false';
+        integrity = { tick: jest.fn(), status: jest.fn() };
+        jest.doMock('../lib/mediaIntegrity', () => ({ createIntegrity: () => integrity }));
+      });
+      afterEach(() => {
+        delete process.env.ROLLCALL_OCR_SEARCH;
+        delete process.env.ROLLCALL_CLIP_SEARCH;
+      });
+      const lastBusy = () => integrity.tick.mock.calls.at(-1)[1];
+      // Lets a finished round or batch unwind before the next tick.
+      const settle = async () => {
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      };
+
+      it('ticks every minute and skips while face indexing or the index queue is busy', async () => {
+        process.env.ROLLCALL_CLIP_SEARCH = 'false';
+        const request = require('./helpers/nativeFetchRequest');
+        const tiktokDownload = require('../lib/tiktokDownload');
+        const faceIndexer = require('../lib/faceIndexer');
+        const { createApp, startBackgroundIndexing } = require('../server');
+        startBackgroundIndexing();
+        expect(integrity.tick).not.toHaveBeenCalled();
+        await advanceTimersByTimeAsync(60_000);
+        expect(integrity.tick).toHaveBeenCalledTimes(1);
+        expect(integrity.tick).toHaveBeenLastCalledWith(expect.any(Number), false);
+
+        faceIndexer.getStatus.mockReturnValue({ running: true });
+        await advanceTimersByTimeAsync(60_000);
+        expect(lastBusy()).toBe(true);
+
+        // The queue drains while buildIndex is still working on a download.
+        faceIndexer.getStatus.mockReturnValue({ running: false });
+        let finish;
+        faceIndexer.buildIndex.mockImplementation(
+          () => new Promise((resolve) => (finish = resolve)),
+        );
+        tiktokDownload.downloadMedia.mockResolvedValue({
+          ok: true,
+          files: [{ url: '/media-files/tiktok-1.mp4', type: 'video' }],
+        });
+        await request(createApp())
+          .post('/tiktok/download')
+          .send({ url: 'https://vt.tiktok.com/x' });
+        await advanceTimersByTimeAsync(60_000);
+        expect(lastBusy()).toBe(true);
+        finish({ ok: true, indexed: 1, skipped: [], retryable: false });
+        await settle();
+        await advanceTimersByTimeAsync(60_000);
+        expect(lastBusy()).toBe(false);
+      });
+
+      it('skips while a CLIP or OCR backfill round is running', async () => {
+        let finish;
+        jest.doMock('../lib/clipIndex', () => ({
+          createClipIndex: () => ({}),
+          runBackfillRound: jest.fn(() => new Promise((resolve) => (finish = resolve))),
+        }));
+        const { startBackgroundIndexing } = require('../server');
+        startBackgroundIndexing();
+        // The first backfill round starts on the same minute as the first tick.
+        await advanceTimersByTimeAsync(60_000);
+        await advanceTimersByTimeAsync(60_000);
+        expect(lastBusy()).toBe(true);
+        finish({});
+        await settle();
+        await advanceTimersByTimeAsync(60_000);
+        expect(lastBusy()).toBe(false);
+      });
+    });
+
     it('re-queues a batch that raced a scan instead of burning a retry on it', async () => {
       process.env.ROLLCALL_MEDIA_DIR = mediaDir;
       process.env.ROLLCALL_DATA_DIR = dataDir;
