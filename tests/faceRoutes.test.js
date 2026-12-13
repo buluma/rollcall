@@ -2374,6 +2374,7 @@ describe('Integrity checks', () => {
       start: jest.fn(),
       cancel: jest.fn(),
       schedule: jest.fn(),
+      accept: jest.fn(),
     };
     const app = buildApp(jest.fn(), {
       integrity,
@@ -2381,7 +2382,7 @@ describe('Integrity checks', () => {
       vaultSessionSecret: 'test',
     });
     expect((await request(app).get('/api/media/integrity')).status).toBe(403);
-    for (const action of ['scan', 'cancel', 'schedule'])
+    for (const action of ['scan', 'cancel', 'schedule', 'accept'])
       expect(
         (
           await request(app)
@@ -2401,26 +2402,76 @@ describe('Integrity checks', () => {
     expect((await request(app).post('/api/media/reconciliation/repair').send({})).status).toBe(409);
     expect(reconcileLibrary).not.toHaveBeenCalled();
   });
-});
-
-test('integrity controls validate schedules and refuse overlapping scans', async () => {
-  const integrity = {
-    status: () => ({ running: true }),
-    start: jest.fn(() => false),
-    schedule: jest.fn(),
-    cancel: jest.fn(),
-  };
-  const app = buildApp(jest.fn(), { integrity });
-  const post = (action, body) =>
-    request(app)
-      .post('/api/media/integrity/' + action)
-      .send(body);
-  expect((await post('schedule', { days: -1 })).status).toBe(400);
-  expect((await post('scan', { verify: 'yes' })).status).toBe(400);
-  expect((await post('schedule', { days: 7, verify: true })).status).toBe(200);
-  expect(integrity.schedule).toHaveBeenCalledWith(7, true);
-  expect((await post('scan', { verify: true })).status).toBe(409);
-  expect(integrity.start).toHaveBeenCalledWith(true);
-  expect((await post('cancel', {})).status).toBe(200);
-  expect(integrity.cancel).toHaveBeenCalledTimes(1);
+  test('integrity controls validate schedules and refuse overlapping scans', async () => {
+    const integrity = {
+      status: () => ({ running: true }),
+      start: jest.fn(() => false),
+      schedule: jest.fn(),
+      cancel: jest.fn(),
+    };
+    const app = buildApp(jest.fn(), { integrity });
+    const post = (action, body) =>
+      request(app)
+        .post('/api/media/integrity/' + action)
+        .send(body);
+    expect((await post('schedule', { days: -1 })).status).toBe(400);
+    expect((await post('scan', { verify: 'yes' })).status).toBe(400);
+    expect((await post('schedule', { days: 7, verify: true })).status).toBe(200);
+    expect(integrity.schedule).toHaveBeenCalledWith(7, true);
+    expect((await post('scan', { verify: true })).status).toBe(409);
+    expect(integrity.start).toHaveBeenCalledWith(true);
+    expect((await post('cancel', {})).status).toBe(200);
+    expect(integrity.cancel).toHaveBeenCalledTimes(1);
+  });
+  test('accepting changed files validates the request and reports stale reports', async () => {
+    const integrity = {
+      status: () => ({ running: false }),
+      start: jest.fn(),
+      schedule: jest.fn(),
+      cancel: jest.fn(),
+      accept: jest.fn(async () => 1),
+    };
+    const app = buildApp(jest.fn(), { integrity });
+    const accept = (body) => request(app).post('/api/media/integrity/accept').send(body);
+    for (const body of [{}, { completedAt: '5' }, { completedAt: 5, paths: 'a.jpg' }])
+      expect((await accept(body)).status).toBe(400);
+    expect((await accept({ completedAt: 5, paths: [1] })).status).toBe(400);
+    expect(integrity.accept).not.toHaveBeenCalled();
+    expect((await accept({ completedAt: 5, paths: ['a.jpg'] })).status).toBe(200);
+    expect(integrity.accept).toHaveBeenLastCalledWith(5, ['a.jpg']);
+    expect((await accept({ completedAt: 5 })).status).toBe(200);
+    expect(integrity.accept).toHaveBeenLastCalledWith(5, undefined);
+    integrity.accept.mockRejectedValueOnce(
+      Object.assign(new Error('Report changed. Refresh checks before accepting.'), { status: 409 }),
+    );
+    const stale = await accept({ completedAt: 4 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toMatch(/Refresh/);
+  });
+  test('reconciliation previews include removed folders only when asked, and an offline root blocks', async () => {
+    const reconcileLibrary = jest.fn(() => ({ missing: [] }));
+    const app = buildApp(jest.fn(), { mediaDataDir: os.tmpdir(), reconcileLibrary });
+    expect((await request(app).get('/api/media/reconciliation')).status).toBe(200);
+    expect(reconcileLibrary).toHaveBeenLastCalledWith(expect.any(Array), false, {
+      includeRemovedFolders: false,
+    });
+    await request(app).get('/api/media/reconciliation?includeRemovedFolders=true');
+    expect(reconcileLibrary).toHaveBeenLastCalledWith(expect.any(Array), false, {
+      includeRemovedFolders: true,
+    });
+    reconcileLibrary.mockClear();
+    const offline = buildApp(jest.fn(), {
+      mediaDataDir: path.join(os.tmpdir(), 'rollcall-unmounted-' + process.pid),
+      reconcileLibrary,
+    });
+    for (const send of [
+      () => request(offline).get('/api/media/reconciliation?includeRemovedFolders=true'),
+      () =>
+        request(offline)
+          .post('/api/media/reconciliation/repair')
+          .send({ includeRemovedFolders: true, previewDigest: 'x' }),
+    ])
+      expect((await send()).status).toBe(409);
+    expect(reconcileLibrary).not.toHaveBeenCalled();
+  });
 });

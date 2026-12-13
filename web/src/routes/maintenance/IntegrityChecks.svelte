@@ -4,9 +4,10 @@
 
 	/** @type {{preview: () => void, disabled: boolean}} */
 	let { preview, disabled } = $props();
-	const labels = { offline: 'Offline or empty folders', unreadable: 'Unreadable', missing: 'Missing originals', empty: 'Zero bytes', mismatch: 'SHA-256 mismatch', changed: 'Metadata changed', unverified: 'Unverified' };
+	const labels = { offline: 'Offline or empty folders', unreadable: 'Unreadable', missing: 'Missing originals', empty: 'Zero bytes', mismatch: 'SHA-256 mismatch', changed: 'Metadata changed' };
 	const keys = /** @type {(keyof typeof labels)[]} */ (Object.keys(labels));
-	/** @typedef {Record<keyof typeof labels, string[]> & {completedAt: number, total: number, verified: number, trigger: string, verify: boolean}} Report */
+	/** The status lists hold at most the first 100 entries; counts hold the totals. */
+	/** @typedef {Record<keyof typeof labels, string[]> & {counts: Record<keyof typeof labels | 'unverified', number>, unverified: number, completedAt: number, total: number, verified: number, trigger: string, verify: boolean}} Report */
 	/** @typedef {{running: boolean, phase: string, state: string, done: number, total: number, schedule: {days: number, verify: boolean, next: number | null}, report?: Report}} Status */
 	let status = $state(/** @type {Status | null} */ (null));
 	let report = $derived(status?.report);
@@ -25,7 +26,8 @@
 		message = 'Unlock Vault to see integrity checks.';
 	}
 
-	async function update(action = '') {
+	/** @param {string} [action] @param {Record<string, unknown>} [body] */
+	async function update(action = '', body = { days, verify }) {
 		const current = ++revision;
 		clearTimeout(timer);
 		busy = Boolean(action);
@@ -33,7 +35,7 @@
 		try {
 			/** @type {Status} */
 			const data = await requestJson('/api/media/integrity' + action, action ? {
-				method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ days, verify })
+				method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
 			} : {});
 			if (current !== revision) return;
 			if (!status) {
@@ -50,6 +52,11 @@
 		} finally {
 			if (current === revision) busy = false;
 		}
+	}
+
+	function accept() {
+		if (!report || !window.confirm(`Accept the current size and modification time of ${report.counts.changed} changed files? Later checks compare against them. Files are not modified.`)) return;
+		void update('/accept', { completedAt: report.completedAt });
 	}
 
 	onMount(() => {
@@ -99,17 +106,22 @@
 		<p>Last {report.trigger} check · {new Date(report.completedAt).toLocaleString()} · {report.total} files · {report.verify ? report.verified + ' SHA-256 verified' : 'metadata only'}</p>
 		{#each keys as key}
 			{@const files = report[key]}
-			{#if files.length}
+			{@const count = report.counts[key]}
+			{#if count}
 				<details>
-					<summary>{labels[key]} ({files.length})</summary>
-					{#each files.slice(0, 100) as file}<p>{file}</p>{/each}
-					{#if files.length > 100}Showing the first 100 entries.{/if}
+					<summary>{labels[key]} ({count})</summary>
+					{#each files as file}<p>{file}</p>{/each}
+					{#if count > files.length}Showing the first {files.length} of {count} entries.{/if}
 				</details>
 			{/if}
 		{/each}
-		{#if report.offline.length || report.unreadable.length}
+		{#if report.unverified}<p>Unverified ({report.unverified})</p>{/if}
+		{#if report.counts.changed}
+			<button disabled={busy || status?.running} onclick={accept}>Accept current versions</button>
+		{/if}
+		{#if report.counts.offline || report.counts.unreadable}
 			<p>Verify storage and permissions before reconciliation.</p>
-		{:else if report.missing.length}
+		{:else if report.counts.missing}
 			<button {disabled} onclick={preview}>Preview reconciliation</button>
 		{/if}
 	{/if}
