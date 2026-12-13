@@ -174,3 +174,21 @@ test('a rejected SQLite write cannot start unconfirmed work', async () => {
   });
   expect(called).toBe(false);
 });
+
+test('caps Retry-After at one hour, including a block saved before the cap', async () => {
+  const f = fixture();
+  f.queue.command({ action: 'backfill', username: 'alice' });
+  await f.queue.tick(async () => ({ error: 'HTTP 429', retryAfter: '99999999' }));
+  expect(f.queue.view().blockedUntil).toBe(100000 + 3600000);
+  f.queue.backoff({ error: 'rate_limited', retryAfter: 'Fri, 31 Dec 2100 23:59:59 GMT' });
+  expect(f.queue.view().blockedUntil).toBe(100000 + 3600000);
+  f.advance(3600000);
+  expect(f.queue.blocked).toBe(false);
+
+  const saved = createProfileScheduler({
+    store: { get: () => ({ jobs: [], monitors: [], limits: {}, blockedUntil: 4102444799000 }) },
+    now: () => 100000,
+    maxLimit: 300,
+  });
+  expect(saved.view().blockedUntil).toBe(100000 + 3600000);
+});
