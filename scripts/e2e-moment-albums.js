@@ -1,5 +1,5 @@
 'use strict';
-/* global window, document, HTMLMediaElement */
+/* global window, document, HTMLMediaElement, HTMLVideoElement, CanvasRenderingContext2D */
 const assert = require('assert');
 
 // Moment Albums UI (RC-76, part 2): saving a moment from the viewer, the
@@ -13,6 +13,10 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     const page = await context.newPage();
     await page.addInitScript(() => {
       window.__seeks = [];
+      window.__previews = [];
+      Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', { get: () => 320 });
+      Object.defineProperty(HTMLVideoElement.prototype, 'videoHeight', { get: () => 180 });
+      CanvasRenderingContext2D.prototype.drawImage = () => {};
       const proto = HTMLMediaElement.prototype;
       let now = 12;
       proto.play = () => Promise.resolve();
@@ -23,6 +27,11 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
         configurable: true,
         get: () => now,
         set(value) {
+          if (!this.isConnected) {
+            window.__previews.push(value);
+            if (!window.__holdPreview) this.dispatchEvent(new Event('seeked'));
+            return;
+          }
           now = value;
           window.__seeks.push(value);
         },
@@ -125,6 +134,24 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
       }),
     );
 
+    await page.route('**/api/media/media-faces?**', (route) =>
+      route.fulfill({
+        json: {
+          persons: [
+            { id: 'a', name: 'Alice' },
+            { id: 'b', name: 'Bob' },
+          ],
+          detections: route.request().url().includes('clip.mp4')
+            ? [
+                { personId: 'a', frameSec: 4 },
+                { personId: 'b', frameSec: 7 },
+                { personId: 'a', frameSec: 12 },
+              ]
+            : [],
+        },
+      }),
+    );
+
     // Save a moment from the viewer into a new album.
     await page.goto(`${baseUrl}/maintenance`);
     await page
@@ -134,7 +161,29 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     await page.locator('.similar-shot-group button').first().click();
     const viewer = page.getByRole('dialog', { name: 'Media viewer' });
     await viewer.waitFor();
-    await viewer.getByRole('button', { name: 'Save a moment' }).click();
+    const seek = viewer.getByRole('slider', { name: 'Seek video' });
+    await seek.hover();
+    const preview = viewer.locator('.timeline-preview img');
+    await preview.waitFor({ timeout: 3000 });
+    assert.equal(await page.evaluate(() => window.__seeks.length), 0);
+    await seek.press('ArrowRight');
+    await viewer.getByText('0:12.1', { exact: true }).first().waitFor();
+    assert.equal(await page.evaluate(() => window.__seeks.at(-1)), 12.1);
+    await preview.waitFor();
+    await seek.press('ArrowLeft');
+    await preview.waitFor();
+    const count = await page.evaluate(() => window.__previews.length);
+    await seek.press('ArrowRight');
+    await preview.waitFor();
+    assert.equal(await page.evaluate(() => window.__previews.length), count);
+    await viewer.getByRole('button', { name: 'Alice at 0:04' }).click();
+    await viewer.getByRole('button', { name: 'Next detection' }).click();
+    assert.equal(await page.evaluate(() => window.__seeks.at(-1)), 12);
+    assert.equal(
+      await viewer.getByRole('button', { name: 'Bob at 0:07' }).getAttribute('aria-pressed'),
+      'false',
+    );
+    await viewer.getByRole('button', { name: 'Capture at 0:12' }).click();
     const panel = viewer.getByRole('form', { name: 'Save a moment' });
     await panel.waitFor();
     // The panel's fields share the People search/filter control look.
@@ -176,7 +225,24 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
         body: { mediaUrl: '/media-files/clip.mp4', start: 12, end: 17, title: 'np punchline' },
       },
     ]);
-    await page.keyboard.press('Escape');
+    await viewer.getByRole('button', { name: 'Next', exact: true }).click();
+    await seek.waitFor();
+    assert.equal(await viewer.locator('.timeline-samples').count(), 0);
+    await seek.hover();
+    await preview.waitFor();
+    await page.evaluate(() => {
+      window.__holdPreview = true;
+      window.__previews = [];
+      window.dispatchEvent(new Event('rollcall-media-changed'));
+    });
+    await preview.waitFor({ state: 'detached' });
+    await page.mouse.move(0, 0);
+    await seek.hover();
+    await page.waitForFunction(() => window.__previews.length > 0);
+    assert.equal(await preview.count(), 0);
+    await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
+    await viewer.waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('.timeline-preview').count(), 0);
 
     // The Albums page lists it and links to the album.
     albums = [
