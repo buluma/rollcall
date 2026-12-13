@@ -1,4 +1,7 @@
-'use strict';
+import { test, expect } from 'bun:test';
+import { createRequire } from 'node:module';
+import { setTimeout } from 'node:timers';
+const require = createRequire(import.meta.url);
 
 const store = require('../lib/sqliteStore');
 const { createDownloadHistory } = require('../lib/downloadHistory');
@@ -31,7 +34,7 @@ test('reports file growth during a transfer and clears the meter on completion',
   const progress = {};
   const meter = measureTransfer(progress);
   try {
-    meter.watch(__filename);
+    meter.watch(import.meta.path);
     await new Promise((resolve) => setTimeout(resolve, 650));
     expect(progress.bytesPerSecond).toBeGreaterThan(0);
   } finally {
