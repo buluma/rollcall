@@ -2127,6 +2127,21 @@ describe('deleteMediaFile', () => {
     ]);
   });
 
+  test('getPersonWithFaces keeps a frameSec of 0 and omits a missing one', () => {
+    seedIndex();
+    const indexPath = path.join(dataDir, 'rollcall-index.json');
+    const index = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+    index.faces[0].frameSec = 0;
+    index.faces[1].frameSec = null;
+    fs.writeFileSync(indexPath, JSON.stringify(index));
+    const faceIndexer = require('../lib/faceIndexer');
+
+    const [atStart, untimed] = faceIndexer.getPersonWithFaces('personA').faces;
+    expect(atStart).toMatchObject({ id: 'face1', frameSec: 0 });
+    expect(untimed.id).toBe('face2');
+    expect(untimed).not.toHaveProperty('frameSec');
+  });
+
   test('getPersonWithFaces returns null for an unknown person id', () => {
     seedIndex();
     const faceIndexer = require('../lib/faceIndexer');
