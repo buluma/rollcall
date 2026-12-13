@@ -2366,3 +2366,61 @@ describe('GET /persons/:id?by=path without a resolvePersonPath option', () => {
     expect((await request(app).get('/api/media/persons/bob?by=path')).status).toBe(404);
   });
 });
+
+describe('Integrity checks', () => {
+  test('Vault lock gates the current scan, retained report and all controls', async () => {
+    const integrity = {
+      status: jest.fn(() => ({ running: true, report: { missing: ['secret'] } })),
+      start: jest.fn(),
+      cancel: jest.fn(),
+      schedule: jest.fn(),
+    };
+    const app = buildApp(jest.fn(), {
+      integrity,
+      vaultConfigured: true,
+      vaultSessionSecret: 'test',
+    });
+    expect((await request(app).get('/api/media/integrity')).status).toBe(403);
+    for (const action of ['scan', 'cancel', 'schedule'])
+      expect(
+        (
+          await request(app)
+            .post('/api/media/integrity/' + action)
+            .send({})
+        ).status,
+      ).toBe(403);
+    for (const method of Object.values(integrity)) expect(method).not.toHaveBeenCalled();
+  });
+  test('partial scans cannot authorize reconciliation', async () => {
+    const reconcileLibrary = jest.fn();
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: os.tmpdir(),
+      scanMediaDir: () => false,
+      reconcileLibrary,
+    });
+    expect((await request(app).post('/api/media/reconciliation/repair').send({})).status).toBe(409);
+    expect(reconcileLibrary).not.toHaveBeenCalled();
+  });
+});
+
+test('integrity controls validate schedules and refuse overlapping scans', async () => {
+  const integrity = {
+    status: () => ({ running: true }),
+    start: jest.fn(() => false),
+    schedule: jest.fn(),
+    cancel: jest.fn(),
+  };
+  const app = buildApp(jest.fn(), { integrity });
+  const post = (action, body) =>
+    request(app)
+      .post('/api/media/integrity/' + action)
+      .send(body);
+  expect((await post('schedule', { days: -1 })).status).toBe(400);
+  expect((await post('scan', { verify: 'yes' })).status).toBe(400);
+  expect((await post('schedule', { days: 7, verify: true })).status).toBe(200);
+  expect(integrity.schedule).toHaveBeenCalledWith(7, true);
+  expect((await post('scan', { verify: true })).status).toBe(409);
+  expect(integrity.start).toHaveBeenCalledWith(true);
+  expect((await post('cancel', {})).status).toBe(200);
+  expect(integrity.cancel).toHaveBeenCalledTimes(1);
+});

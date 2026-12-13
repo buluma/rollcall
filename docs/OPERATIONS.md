@@ -98,3 +98,13 @@ Merges update only the two people and their faces. Their before/after snapshots 
 Similar shots compares fingerprints in a worker thread using a metric tree. Only changed fingerprints are checkpointed; the latest completed results persist across restarts. Results load in pages of 20 groups. Cancel stops between media files or terminates the comparison worker; extracting an in-flight video frame finishes before cancellation is observed.
 
 Face clustering retries at most three times after concurrent edits. Further changes stop the scan without overwriting those edits and leave new detections eligible for the next run. The indexing status reports retry counts.
+
+## Media integrity checks
+
+In Maintenance, choose **Check now** or save an off (default), daily or weekly schedule. Saving sets the first due time one or seven days ahead and captures the SHA-256 checkbox. The standalone server checks once per minute, runs one overdue check after restart and defers a due check while another runs. Cancel stops at the next directory, file or hash chunk. SQLite stores the schedule, observed sizes and modification times, and the last completed report. Failed or cancelled checks retain that report.
+
+Checks read originals without importing or editing them. A size or timestamp difference from the previous observation, or a difference from a recorded Vault size, indicates change. Optional verification streams files with a SHA-256 digest recorded on Vault upload or adoption. Only a stable read with a different digest confirms a mismatch. Other files remain unverified unless flagged separately. A check cannot establish whether an original was already damaged at ingestion. Restore damaged originals from a known good backup.
+
+The current library has one media root and no archive registry. Checks look for missing index, metadata and active Vault paths. An absent or empty expected folder with no sibling media is treated as potentially offline, including a folder whose last file was deleted. A different mounted volume containing other media cannot be distinguished reliably. Verify mounts manually. Partial scans and unavailable indexed folders block reconciliation. **Preview reconciliation** inspects again and requires the usual confirmation before removing eligible index references. No repair runs on a schedule.
+
+When a Vault password is configured, unlock it to use the controls and view reports. Locking clears displayed findings and progress. The server can continue checking in the background. Use **Refresh checks** after unlocking.

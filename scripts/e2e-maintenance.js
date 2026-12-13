@@ -46,6 +46,28 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
       route.fulfill({ json: { error: 'sidecar down' } }),
     );
     let pageLocked = false;
+    const integrity = {
+      schedule: { days: 0, verify: false, next: null },
+      running: false,
+      report: {
+        completedAt: Date.now(),
+        trigger: 'manual',
+        total: 3,
+        missing: ['private.jpg'],
+        offline: [],
+        unreadable: [],
+        changed: [],
+        empty: [],
+        mismatch: [],
+        unverified: [],
+      },
+    };
+    await page.route('**/api/media/integrity**', (route) => {
+      const url = route.request().url();
+      if (url.endsWith('/scan'))
+        Object.assign(integrity, { running: true, phase: 'checking', done: 1, total: 3 });
+      return route.fulfill({ json: integrity });
+    });
     await page.route('**/api/media/ocr-status', (route) =>
       route.fulfill(
         pageLocked
@@ -160,8 +182,19 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     const lockVault = () =>
       page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
     const results = page.locator('#reconcile-report');
+    const checks = page.getByRole('region', { name: 'Media integrity' });
+    await checks.getByText('Missing originals (1)').click();
+    await checks.getByText('private.jpg').waitFor();
+    await checks.getByRole('button', { name: 'Preview reconciliation' }).click();
+    await actions.first().waitFor();
+    assert.equal(posts.length, 2);
+    await checks.getByRole('button', { name: 'Check now' }).click();
+    await checks.getByText('Checked 1 of 3 files').waitFor();
     pageLocked = true;
     await lockVault();
+    await checks.getByText('Unlock Vault to see integrity checks.').waitFor();
+    assert.equal(await checks.getByText('private.jpg').count(), 0);
+    assert.equal(await checks.getByText('Checked 1 of 3 files').count(), 0);
     assert.equal(await page.locator('.similar-shot-group').count(), 0);
     await page.getByText('Unlock Vault to see OCR status').waitFor();
     await page.getByText('Face indexing', { exact: true }).waitFor();
