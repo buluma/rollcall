@@ -332,15 +332,7 @@
 	.review-header { flex-wrap:wrap; align-items:center; }
 	.review-header-text { flex:1 1 300px; }
 	.review-header-controls { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-	.review-input-row :global(input) { min-height:40px; padding:8px; border:1px solid var(--border); border-radius:6px; background:var(--bg); color:var(--text); }
-	/* Same look as the person page's gallery selects; background-color, not the
-	   shorthand, so the global chevron background-image survives. */
-	.review-header-controls select, .toolbar select { min-height:38px; max-width:100%; padding-top:8px; padding-bottom:8px; border:1px solid var(--border); border-radius:8px; background-color:var(--card-bg); color:var(--text); font-size:12px; cursor:pointer; }
-	.review-header-controls select:hover, .toolbar select:hover { border-color:var(--muted); }
-	.review-header-controls select option, .toolbar select option { background:var(--card-bg); color:var(--text); }
-	/* PersonPicker renders the field, so it's reached with :global(). */
-	.review-bulk-actions :global(input[role='combobox']) { min-height:38px; padding:8px 12px; border:1px solid var(--border); border-radius:8px; background-color:var(--card-bg); color:var(--text); font-size:12px; }
-	.review-bulk-actions :global(input[role='combobox']:hover) { border-color:var(--muted); }
+	.review-header-controls select, .toolbar select { max-width:100%; }
 	.person-card { display:flex; flex-direction:column; gap:8px; padding:12px; }
 	.review-select { display:flex; align-items:center; gap:8px; }
 	.review-photo { position:relative; }

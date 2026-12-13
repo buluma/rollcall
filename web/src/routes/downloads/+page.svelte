@@ -161,7 +161,8 @@
 	.filters, .transfer { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 18px 0; }
 	.transfer { align-items: center; }
 	label { display: grid; gap: 6px; max-width: 100%; }
-	button:not(.link-btn), select { min-width: 0; padding: 9px 12px; font: inherit; color: var(--text); background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--media-radius); }
+	button:not(.link-btn) { min-width: 0; padding: 9px 12px; font: inherit; color: var(--text); background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--media-radius); }
+	select { min-width: 0; }
 	button, summary { cursor: pointer; }
 	button:disabled { opacity: .55; cursor: default; }
 	.history { overflow: auto; background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--card-radius); }
