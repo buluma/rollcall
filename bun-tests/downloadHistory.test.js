@@ -91,3 +91,18 @@ test('stopping one concurrent transfer preserves the other transfer speed', asyn
   }
   expect(progress.bytesPerSecond).toBe(0);
 });
+
+test('records the TikTok handle for every profile URL form a retry may re-list', () => {
+  const history = createDownloadHistory();
+  const inputs = [
+    'https://m.tiktok.com/@alice',
+    'tiktok.com/@alice',
+    'www.tiktok.com/@alice/video/123',
+    'https://www.tiktok.com/@alice?lang=en',
+    '@alice',
+    ' alice ',
+  ];
+  const run = history.begin('profile', inputs, 10);
+  expect(run.requested).toBe('alice');
+  expect(run.profiles.map((profile) => profile.username)).toEqual(inputs.map(() => 'alice'));
+});
