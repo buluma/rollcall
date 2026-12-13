@@ -854,6 +854,15 @@ describe('tiktokRoutes', () => {
       expect(res.body).toEqual({ running: false });
     });
 
+    // Saying "idle" while a locked Vault hides a running download made
+    // Maintenance report Idle during the daily favorites run.
+    it('asks for the Vault instead of reporting idle while it is locked', async () => {
+      const app = buildApp({ downloadDir: '/tmp/media', canViewDownloads: () => false });
+      const res = await request(app).get('/tiktok/download-profile/status');
+      expect(res.status).toBe(403);
+      expect(res.body.error).toMatch(/unlock vault/i);
+    });
+
     it('reports live counts while a download is in flight, then goes back to idle', async () => {
       tiktokScraper.getProfileWithPosts.mockResolvedValue({
         ok: true,
