@@ -35,6 +35,7 @@ const profile = { ok: true, uniqueId: 'next', secUid: 'abc', nickname: 'Ada' };
 const missing = { ok: false, error: 'user_not_found' };
 let recovery;
 let locked;
+let routeOptions;
 function client() {
   return request(routes());
 }
@@ -47,6 +48,7 @@ function routes() {
       getPersons: indexer.getPersons,
       unfavoritePerson: indexer.toggleFavoritePerson,
       profileRecovery: recovery,
+      ...routeOptions,
       missingAccountStore: {
         get: (id) => store.get('miss', id) || 0,
         set: (id, n) => store.set('miss', n, id),
@@ -67,6 +69,8 @@ const confirm = (token) => action('relink', { token, confirm: true });
 const row = () => store.get('tiktok-profile-recovery', 'p');
 beforeEach(() => {
   locked = true;
+  routeOptions = {};
+  store.remove('profile-scheduler');
   recovery = createProfileRecovery(store, vault, indexer, () => locked);
   store.set('face-index', {
     version: 2,
@@ -331,4 +335,60 @@ it('warns without blocking when the replacement is a different account', async (
   expect(stranger.differentAccount).toBe(true);
   expect((await confirm(stranger.token)).status).toBe(200);
   expect(row().secUid).toBe('abc');
+});
+// The profile scheduler shares the SQLite store; tick() is never called here.
+const withScheduler = (state) => {
+  store.set('profile-scheduler', {
+    jobs: [],
+    monitors: [],
+    limits: { concurrency: 1, kib: 0 },
+    blockedUntil: 0,
+    ...state,
+  });
+  routeOptions = { schedulerStore: store, schedule: () => {} };
+};
+it('refuses TikTok lookups while the scheduler is rate limited, but still dismisses', async () => {
+  await run();
+  withScheduler({ blockedUntil: Date.now() + 600000 });
+  for (const response of [await preview(), await action('recheck')]) {
+    expect(response.status).toBe(429);
+    expect(response.body.error).toMatch(/rate limit/i);
+  }
+  expect(getProfile).not.toHaveBeenCalled();
+  expect((await action('dismiss')).status).toBe(200);
+});
+it('saves the account ID from a successful favorites sync for the different-account warning', async () => {
+  getProfileWithPosts.mockResolvedValueOnce({
+    ok: true,
+    profile: { uniqueId: 'old', secUid: 'sec-old' },
+    videos: [],
+  });
+  await run();
+  expect(row().secUid).toBe('sec-old');
+  await run();
+  await run();
+  expect((await preview()).body.differentAccount).toBe(true);
+});
+it('moves the old handle monitor to the relinked handle and cancels its queued check', async () => {
+  await run();
+  await run();
+  withScheduler({
+    monitors: [{ username: 'old', minutes: 120, nextRun: Date.now() + 3600000 }],
+    jobs: [
+      {
+        id: 'job-old',
+        username: 'old',
+        trigger: 'monitor',
+        status: 'queued',
+        limit: 20,
+        attempts: 0,
+        retryAt: 0,
+      },
+    ],
+  });
+  const { token } = (await preview()).body;
+  expect((await confirm(token)).status).toBe(200);
+  const state = store.get('profile-scheduler');
+  expect(state.monitors).toEqual([expect.objectContaining({ username: 'next', minutes: 120 })]);
+  expect(state.jobs).toEqual([]);
 });

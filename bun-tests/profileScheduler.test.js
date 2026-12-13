@@ -243,3 +243,19 @@ test('waits out the startup delay before ticking and stops cleanly', () => {
   stop();
   expect(cleared).toEqual([started[0], started[1]]);
 });
+
+test('a relink moves a monitor to the new handle, or drops it when one already exists', () => {
+  const f = fixture();
+  f.queue.command({ action: 'monitor', username: 'old', minutes: 120 });
+  f.queue.command({ action: 'monitor', username: 'taken', minutes: 60 });
+  expect(f.queue.relinkMonitor('@Old', '@Next')).toBe(true);
+  expect(f.queue.view().monitors.map((m) => [m.username, m.minutes])).toEqual([
+    ['next', 120],
+    ['taken', 60],
+  ]);
+  expect(f.queue.relinkMonitor('@next', '@taken')).toBe(true);
+  expect(f.queue.view().monitors.map((m) => m.username)).toEqual(['taken']);
+  expect(f.queue.relinkMonitor('@nobody', '@else')).toBe(false);
+  f.restart();
+  expect(f.queue.view().monitors.map((m) => m.username)).toEqual(['taken']);
+});
