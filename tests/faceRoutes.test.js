@@ -1049,6 +1049,89 @@ describe('GET /api/media/media-list ?type= filter', () => {
 });
 
 describe('GET /api/media/media-faces', () => {
+  test('timeline only includes timed detections for this file and visible people', async () => {
+    const url = '/media-files/clip.mp4';
+    const app = buildApp(jest.fn(), {
+      getPersons: () => ['a', 'b'].map((id) => ({ id, mediaUrls: [url] })),
+      getPersonWithFaces: (id) => ({
+        faces: [
+          {
+            mediaUrl: url,
+            frameSec: id === 'a' ? 4.5 : 0,
+            cropUrl: '/api/media/face/' + id + '.jpg',
+            qualityScore: 1,
+          },
+          { mediaUrl: url, frameSec: null },
+          { mediaUrl: url, frameSec: -1 },
+          { mediaUrl: '/media-files/other.mp4', frameSec: 1 },
+        ],
+      }),
+    });
+    const res = await request(app).get(
+      '/api/media/media-faces?timeline=1&url=' + encodeURIComponent(url),
+    );
+    expect(res.body.detections).toEqual([
+      { personId: 'b', frameSec: 0, cropUrl: '/api/media/face/b.jpg' },
+      { personId: 'a', frameSec: 4.5, cropUrl: '/api/media/face/a.jpg' },
+    ]);
+  });
+
+  test('locked timeline does not read protected detections', async () => {
+    const vaultStore = require('../lib/vaultStore');
+    const isVaulted = jest
+      .spyOn(vaultStore, 'isVaulted')
+      .mockImplementation((rel) => rel === 'secret.mp4');
+    const getPersons = jest.fn(() => []);
+    try {
+      const app = buildApp(
+        jest.fn(),
+        { vaultConfigured: true, vaultSessionSecret: 'test-secret', getPersons },
+        require('../lib/faceRoutes').createFaceRoutes,
+      );
+      const res = await request(app).get(
+        '/api/media/media-faces?timeline=1&url=%2Fmedia-files%2Fsecret.mp4',
+      );
+      expect(res.status).toBe(403);
+      expect(getPersons).not.toHaveBeenCalled();
+    } finally {
+      isVaulted.mockRestore();
+    }
+  });
+
+  test('locked timeline hides Vault people on a file outside the Vault', async () => {
+    const vaultStore = require('../lib/vaultStore');
+    const url = '/media-files/clip.mp4';
+    const isVaulted = jest.spyOn(vaultStore, 'isVaulted').mockReturnValue(false);
+    const listPeople = jest
+      .spyOn(vaultStore, 'listPeople')
+      .mockReturnValue([{ id: 'secret', name: 'Secret' }]);
+    try {
+      const app = buildApp(
+        jest.fn(),
+        {
+          vaultConfigured: true,
+          vaultSessionSecret: 'test-secret',
+          getPersons: () => ['open', 'secret'].map((id) => ({ id, mediaUrls: [url] })),
+          getPersonWithFaces: (id) => ({
+            faces: [{ mediaUrl: url, frameSec: 2, cropUrl: '/api/media/face/' + id + '.jpg' }],
+          }),
+        },
+        require('../lib/faceRoutes').createFaceRoutes,
+      );
+      const res = await request(app).get(
+        '/api/media/media-faces?timeline=1&url=' + encodeURIComponent(url),
+      );
+      expect(res.status).toBe(200);
+      expect(res.body.persons.map(({ id }) => id)).toEqual(['open']);
+      expect(res.body.detections).toEqual([
+        { personId: 'open', frameSec: 2, cropUrl: '/api/media/face/open.jpg' },
+      ]);
+    } finally {
+      isVaulted.mockRestore();
+      listPeople.mockRestore();
+    }
+  });
+
   function buildFacesApp() {
     return buildApp(jest.fn(), {
       getPersons: () => [
