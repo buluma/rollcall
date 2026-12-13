@@ -24,6 +24,7 @@ jest.mock('../lib/mediaMeta', () => ({
   getRefreshCandidates: jest.fn(() => []),
   getAllMediaMeta: jest.fn(() => ({})),
   getExcludedVideoIds: jest.fn(() => []),
+  isVideoIdExcluded: jest.fn(() => false),
 }));
 
 const tiktokClient = require('../lib/tiktokClient');
@@ -900,6 +901,15 @@ describe('tiktokRoutes', () => {
       expect(res.body).toEqual({ running: false });
     });
 
+    // Saying "idle" while a locked Vault hides a running download made
+    // Maintenance report Idle during the daily favorites run.
+    it('asks for the Vault instead of reporting idle while it is locked', async () => {
+      const app = buildApp({ downloadDir: '/tmp/media', canViewDownloads: () => false });
+      const res = await request(app).get('/tiktok/download-profile/status');
+      expect(res.status).toBe(403);
+      expect(res.body.error).toMatch(/unlock vault/i);
+    });
+
     it('reports live counts while a download is in flight, then goes back to idle', async () => {
       tiktokScraper.getProfileWithPosts.mockResolvedValue({
         ok: true,
@@ -1025,6 +1035,71 @@ describe('tiktokRoutes', () => {
         error: 'storage_error: disk full',
       });
     }, 10000);
+
+    it('keeps per-item attempts across routers, guards retries and rechecks exclusions', async () => {
+      const historyStore = require('../lib/sqliteStore');
+      let unlocked = true;
+      const options = { downloadDir: '/tmp/media', historyStore, canViewDownloads: () => unlocked };
+      const app = buildApp(options);
+      tiktokScraper.getProfileWithPosts.mockResolvedValue({
+        ok: true,
+        videos: [{ id: '11' }, { id: '22' }, { id: '33' }],
+      });
+      tiktokDownload.downloadMedia.mockResolvedValue({
+        ok: false,
+        error: 'download_failed: https://secret',
+      });
+      const { body } = await request(app)
+        .post('/tiktok/download-profile')
+        .send({ username: 'alice', quality: 'hd' });
+      const restarted = buildApp(options);
+      const url = '/tiktok/downloads?profile=alice&outcome=failed&run=' + body.importJobId;
+      const { body: data } = await request(restarted).get(url);
+      expect(data.rows).toHaveLength(3);
+      expect(JSON.stringify(data)).not.toContain('secret');
+      expect(data.profiles[0].consecutiveFailures).toBe(1);
+      const retry = (id) =>
+        request(restarted).post('/tiktok/downloads/retry').send({ run: body.importJobId, id });
+      unlocked = false;
+      expect((await request(restarted).get(url)).status).toBe(403);
+      expect((await request(restarted).get('/tiktok/download-history')).status).toBe(403);
+      expect((await retry()).status).toBe(403);
+      unlocked = true;
+      mediaMeta.getAllMediaMeta.mockReturnValue({
+        saved: { sourceUrl: 'https://www.tiktok.com/@alice/video/11' },
+      });
+      mediaMeta.getExcludedVideoIds.mockReturnValue(['22']);
+      expect((await retry(data.rows[0].id)).status).toBe(200);
+      expect((await retry(data.rows[0].id)).status).toBe(404);
+      let finish;
+      const started = new Promise((resolve) =>
+        tiktokDownload.downloadMedia.mockImplementationOnce(
+          (_url, _dir, options) =>
+            new Promise((done) => {
+              finish = done;
+              resolve(options);
+            }),
+        ),
+      );
+      const pending = retry().then((r) => r.status);
+      expect(await started).toMatchObject({ quality: 'hd', importJobId: body.importJobId });
+      expect((await retry()).status).toBe(409);
+      finish({ ok: true, files: [] });
+      expect(await pending).toBe(200);
+      expect(tiktokDownload.downloadMedia).toHaveBeenCalledTimes(4);
+      const result = (await request(restarted).get('/tiktok/downloads')).body;
+      expect(result.rows.map((r) => r.reason || r.outcome)).toEqual([
+        'duplicate',
+        'excluded',
+        'downloaded',
+      ]);
+      expect(result.rows[2].previous[0].outcome).toBe('failed');
+      expect(result.profiles[0]).toMatchObject({
+        lastSuccessAt: expect.any(String),
+        consecutiveFailures: 0,
+      });
+      expect((await request(restarted).get(url)).body.rows).toHaveLength(0);
+    }, 12000);
 
     it('caps history at 20 entries, dropping the oldest', async () => {
       tiktokScraper.getProfileWithPosts.mockResolvedValue({
@@ -1360,5 +1435,297 @@ describe('tiktokRoutes', () => {
       const thirdRes = await request(app).post('/tiktok/refresh-meta').send({});
       expect(thirdRes.status).toBe(200);
     }, 10000);
+  });
+});
+
+describe('profile scheduler integration', () => {
+  beforeEach(() => jest.resetAllMocks());
+
+  it('bounds workers and holds new triggers after a throttled transfer', async () => {
+    let tick, release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const app = buildApp({
+      downloadDir: '/media',
+      schedulerStore: { get: () => null, set: () => {} },
+      schedule: (fn) => {
+        tick = fn;
+      },
+    });
+    const post = (body) => request(app).post('/tiktok/download-monitor').send(body);
+    await post({ action: 'limits', concurrency: 2, kib: 0 });
+    await post({ action: 'backfill', username: 'alice' });
+    tiktokScraper.getProfileWithPosts.mockResolvedValue({
+      ok: true,
+      videos: [{ id: '1' }, { id: '2' }, { id: '3' }],
+    });
+    mediaMeta.getAllMediaMeta.mockReturnValue({});
+    mediaMeta.getExcludedVideoIds.mockReturnValue([]);
+    tiktokDownload.downloadMedia.mockImplementation(async () => {
+      await gate;
+      return { ok: false, error: 'rate_limited', retryAfter: '120' };
+    });
+    const work = tick();
+    await tick();
+    expect(tiktokDownload.downloadMedia).toHaveBeenCalledTimes(2);
+    release();
+    await work;
+    expect(tiktokDownload.downloadMedia).toHaveBeenCalledTimes(2);
+    expect(
+      (await request(app).post('/tiktok/download-profile').send({ username: 'bob' })).status,
+    ).toBe(429);
+    const status = (await request(app).get('/tiktok/download-monitor')).body;
+    expect(status.blockedUntil).toBeGreaterThan(Date.now() + 110000);
+    expect(status.jobs[0]).toMatchObject({ status: 'queued', downloaded: 0, total: 3 });
+    expect(status.jobs[0].pending).toBeUndefined();
+    const workspace = (await request(app).get('/tiktok/downloads')).body;
+    expect(workspace.rows).toHaveLength(3);
+    expect(workspace.rows.filter((row) => row.outcome === 'interrupted')).toHaveLength(1);
+    expect(
+      (await request(app).post('/tiktok/downloads/retry').send({ run: status.jobs[0].id })).status,
+    ).toBe(429);
+  });
+  it('resumes a paused SQLite batch in place without repeating completed items', async () => {
+    const store = require('../lib/sqliteStore');
+    let tick;
+    const options = {
+      downloadDir: '/media',
+      schedulerStore: store,
+      historyStore: store,
+      schedule: (fn) => {
+        tick = fn;
+      },
+    };
+    let app = buildApp(options);
+    const post = (body) => request(app).post('/tiktok/download-monitor').send(body);
+    const {
+      body: {
+        jobs: [job],
+      },
+    } = await post({ action: 'backfill', username: 'resumetest' });
+    const { id } = job;
+    tiktokScraper.getProfileWithPosts.mockResolvedValue({
+      ok: true,
+      videos: [{ id: '71' }, { id: '72' }],
+    });
+    mediaMeta.getAllMediaMeta.mockReturnValue({});
+    mediaMeta.getExcludedVideoIds.mockReturnValue([]);
+    tiktokDownload.downloadMedia
+      .mockImplementationOnce(async () => {
+        await post({ action: 'pause', id });
+        return { ok: true, files: [] };
+      })
+      .mockResolvedValue({ ok: true, files: [] });
+    await tick();
+    app = buildApp(options);
+    await tick();
+    expect(tiktokDownload.downloadMedia).toHaveBeenCalledTimes(1);
+    expect((await request(app).post('/tiktok/downloads/retry').send({ run: id })).status).toBe(409);
+    await post({ action: 'resume', id });
+    await tick();
+    expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledTimes(1);
+    expect(tiktokDownload.downloadMedia.mock.calls.map((call) => call[0])).toEqual([
+      'https://www.tiktok.com/@resumetest/video/71',
+      'https://www.tiktok.com/@resumetest/video/72',
+    ]);
+    const { body } = await request(app).get('/tiktok/downloads?run=' + id);
+    expect(body.rows).toHaveLength(2);
+    expect(body.rows.every((row) => row.outcome === 'downloaded')).toBe(true);
+    expect(body.rows.find((row) => row.videoId === '72').previous[0].outcome).toBe('interrupted');
+  });
+
+  it('guards scheduler, shared progress and history while Vault is locked', async () => {
+    const app = buildApp({ downloadDir: '/media', vaultLocked: () => true });
+    for (const endpoint of ['download-monitor', 'download-history', 'download-profile/status']) {
+      expect((await request(app).get('/tiktok/' + endpoint)).status).toBe(403);
+    }
+    expect(
+      (
+        await request(app)
+          .post('/tiktok/download-monitor')
+          .send({ action: 'backfill', username: 'alice' })
+      ).status,
+    ).toBe(403);
+  });
+  it('shares the profile lock, exclusions, indexing and history with monitor jobs', async () => {
+    let tick, release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const onDownloaded = jest.fn();
+    const app = buildApp({
+      downloadDir: '/media',
+      getPersons: () => [],
+      onDownloaded,
+      schedulerStore: { get: () => null, set: () => {} },
+      schedule: (fn) => {
+        tick = fn;
+      },
+    });
+    const post = (body) => request(app).post('/tiktok/download-monitor').send(body);
+    await post({ action: 'limits', concurrency: 2, kib: 128 });
+    await post({ action: 'backfill', username: 'alice' });
+    tiktokScraper.getProfileWithPosts.mockResolvedValue({
+      ok: true,
+      videos: [{ id: '1' }, { id: '2' }, { id: '2' }, { id: '3' }],
+    });
+    mediaMeta.getAllMediaMeta.mockReturnValue({
+      a: { sourceUrl: 'https://www.tiktok.com/@a/video/1' },
+    });
+    mediaMeta.getExcludedVideoIds.mockReturnValue(['3']);
+    tiktokDownload.downloadMedia.mockImplementation(async () => {
+      await gate;
+      return { ok: true, files: ['saved'] };
+    });
+    const work = tick();
+    // A second tick can't start another job while this one holds the lock.
+    await tick();
+    expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledTimes(1);
+    release();
+    await work;
+    expect(onDownloaded).toHaveBeenCalledWith(['saved']);
+    expect(tiktokDownload.downloadMedia).toHaveBeenCalledTimes(1);
+    expect(tiktokDownload.downloadMedia.mock.calls[0][2].bytesPerSecond).toBe(65536);
+    expect((await request(app).get('/tiktok/download-history')).body.runs[0]).toMatchObject({
+      trigger: 'backfill',
+      downloaded: 1,
+      skipped: 2,
+    });
+  });
+
+  it('makes a scheduled backfill yield the lock to manual and cron downloads between posts', async () => {
+    let tick, release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const app = buildApp({
+      downloadDir: '/media',
+      getPersons: () => [{ id: 'p1', name: 'Bob', favorite: true, sourceHandles: ['bob'] }],
+      schedulerStore: { get: () => null, set: () => {} },
+      schedule: (fn) => {
+        tick = fn;
+      },
+    });
+    const post = (body) => request(app).post('/tiktok/download-monitor').send(body);
+    await post({ action: 'backfill', username: 'alice' });
+    tiktokScraper.getProfileWithPosts.mockImplementation(async (username) => ({
+      ok: true,
+      videos: username === 'alice' ? [{ id: '1' }, { id: '2' }] : [{ id: '9' }],
+    }));
+    mediaMeta.getAllMediaMeta.mockReturnValue({});
+    mediaMeta.getExcludedVideoIds.mockReturnValue([]);
+    tiktokDownload.downloadMedia.mockImplementation(async (url) => {
+      if (url.endsWith('/1')) await gate;
+      return { ok: true, files: [] };
+    });
+    const work = tick();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(tiktokDownload.downloadMedia).toHaveBeenCalledTimes(1);
+    const favorites = request(app)
+      .post('/tiktok/download-favorites')
+      .send({})
+      // then() sends the request now, while the scheduled post is in flight.
+      .then((res) => res);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    release();
+    const res = await favorites;
+    await work;
+    expect(res.status).toBe(200);
+    expect(res.body.downloaded).toBe(1);
+    expect(tiktokDownload.downloadMedia.mock.calls.map((call) => call[0])).toEqual([
+      'https://www.tiktok.com/@alice/video/1',
+      'https://www.tiktok.com/@bob/video/9',
+    ]);
+    const [job] = (await request(app).get('/tiktok/download-monitor')).body.jobs;
+    expect(job).toMatchObject({ status: 'queued', attempts: 0, downloaded: 1, total: 2 });
+    expect(job.error).toBeUndefined();
+    await tick();
+    expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledTimes(2);
+    expect(tiktokDownload.downloadMedia.mock.calls.at(-1)[0]).toBe(
+      'https://www.tiktok.com/@alice/video/2',
+    );
+    expect((await request(app).get('/tiktok/download-monitor')).body.jobs).toEqual([]);
+  });
+
+  it('reports a rate limit hit by the posts a scheduled job finishes while yielding', async () => {
+    let tick, release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const app = buildApp({
+      downloadDir: '/media',
+      schedulerStore: { get: () => null, set: () => {} },
+      schedule: (fn) => {
+        tick = fn;
+      },
+    });
+    await request(app)
+      .post('/tiktok/download-monitor')
+      .send({ action: 'backfill', username: 'alice' });
+    tiktokScraper.getProfileWithPosts.mockResolvedValue({
+      ok: true,
+      videos: [{ id: '1' }, { id: '2' }],
+    });
+    mediaMeta.getAllMediaMeta.mockReturnValue({});
+    mediaMeta.getExcludedVideoIds.mockReturnValue([]);
+    tiktokDownload.downloadMedia.mockImplementation(async () => {
+      await gate;
+      return { ok: false, error: 'rate_limited', retryAfter: '120' };
+    });
+    const work = tick();
+    await new Promise((resolve) => setImmediate(resolve));
+    const manual = request(app)
+      .post('/tiktok/download-profile')
+      .send({ username: 'bob' })
+      // then() sends the request now, while the scheduled post is in flight.
+      .then((res) => res);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    release();
+    const res = await manual;
+    await work;
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual({ ok: false, error: 'rate_limited' });
+    expect(tiktokDownload.downloadMedia).toHaveBeenCalledTimes(1);
+    expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledTimes(1);
+    expect((await request(app).get('/tiktok/downloads')).body.running).toBe(false);
+  });
+
+  it('stops listing the remaining favorites once a provider rate limits the run', async () => {
+    const app = buildApp({
+      downloadDir: '/media',
+      getPersons: () => [
+        { id: 'p1', name: 'Alice', favorite: true, sourceHandles: ['alice'] },
+        { id: 'p2', name: 'Bob', favorite: true, sourceHandles: ['bob'] },
+      ],
+      schedulerStore: { get: () => null, set: () => {} },
+      schedule: () => {},
+    });
+    tiktokScraper.getProfileWithPosts.mockResolvedValue({ ok: true, videos: [{ id: '1' }] });
+    mediaMeta.getAllMediaMeta.mockReturnValue({});
+    mediaMeta.getExcludedVideoIds.mockReturnValue([]);
+    tiktokDownload.downloadMedia.mockResolvedValue({
+      ok: false,
+      error: 'rate_limited',
+      retryAfter: '120',
+    });
+    const started = Date.now();
+    const res = await request(app).post('/tiktok/download-favorites').send({});
+    expect(res.status).toBe(200);
+    expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledTimes(1);
+    expect(res.body.results.map((r) => r.error)).toEqual([undefined, 'rate_limited']);
+    // No 1.5 s pause before a profile that won't be listed.
+    expect(Date.now() - started).toBeLessThan(1500);
+  });
+
+  it('stops its scheduler when the router is closed', () => {
+    const stop = jest.fn();
+    const router = createTiktokRoutes({
+      downloadDir: '/media',
+      schedulerStore: { get: () => null, set: () => {} },
+      schedule: () => stop,
+    });
+    router.close();
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 });

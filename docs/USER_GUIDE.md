@@ -12,6 +12,12 @@ Quality review has a separate reviewed gate for unnamed person clusters. Marking
 
 Deleting a person leaves the source media in place, so a later rescan can recreate its cluster. Use **Mark reviewed** when the intent is to clear the review queue without changing face data.
 
+## Profile recovery
+
+Open **Review queues → Profile recovery** to inspect favorites syncs that reported a missing account, including accounts automatically unfavorited after two qualifying misses. Rate limits and transport errors are recorded on the row but do not add it to the queue. A run with three or more missing accounts ignores those misses. A missing identity or transport error does not prove that an account was deleted. The queue excludes Vault people and Vault-only profiles and counts only retained Library files. Sync history starts with the first favorites job after installation.
+
+**Recheck** looks up the current profile without downloading posts or adding a miss. If monitoring is off, use **Restore monitoring** after a successful check. For a renamed account, enter the replacement handle, preview the public details and confirm only if you recognize the person. Confirmation checks the account again and rejects handles owned by someone else. The old handle remains an alias and existing file attribution stays intact. Relinking leaves monitoring on or off as it was, and moves a scheduled profile monitor from the old handle to the new one. The preview warns when the replacement is a different TikTok account from the one recorded by the last successful favorites sync, Recheck or relink. While TikTok is rate limiting downloads, Recheck, preview and relink wait until the limit clears; Dismiss and Restore still work. **Dismiss** removes a row from the queue and keeps its evidence; it returns only after a later missing-account failure.
+
 ## Incremental duplicate scans
 
 Duplicate scans reuse SHA-256 hashes when a file's size, modification time, and change time match the saved signature. Only new or changed content is read, and new hashes are compared against the entire current library. Exact matching does not decode images or extract video frames.
@@ -19,6 +25,14 @@ Duplicate scans reuse SHA-256 hashes when a file's size, modification time, and 
 Hashes are checkpointed after 25 attempted files or two seconds of hashing, whichever comes first, and at completion. Restarting an interrupted scan reuses checkpointed hashes. A single file must finish hashing before a checkpoint; up to the current batch can require reprocessing after an interruption. Deleted files are removed from the cache. Files that change during hashing are reported as failed and retried on a later scan.
 
 Progress distinguishes cached, newly hashed, and failed files. Results show recoverable bytes assuming one copy is kept per exact duplicate group, and the selection bar shows the bytes selected for deletion. Legacy caches are upgraded once to add size and change-time signatures; older completed reports are invalidated and replaced by a new scan. Scans remain user-triggered.
+
+## Downloads
+
+Open **Manage → Downloads** to see profile and favorites batches, live transfer speed, the last successful sync and consecutive failed syncs per profile. Filter by profile, run or current outcome. Expand an attempt to see timestamps and previous failures. **Recent runs** in Add media still shows the most recent 20 completed runs.
+
+After a restart, unfinished work is marked **interrupted**. Use **Retry** for one failed or interrupted item, or select a run and choose **Retry all failures in run**. The batch action includes every affected profile even if another filter is active. A failed listing is fetched again. Known posts are retried directly with the original quality and batch ID, skipping saved and deliberately deleted posts. Only one profile, favorites or retry request can run at a time.
+
+The standalone server stores history in Rollcall’s SQLite database. When a Vault password is configured, unlock the Vault to view history and retry downloads because one batch can include private profiles.
 
 ## Import provenance
 

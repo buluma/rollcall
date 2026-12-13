@@ -3,6 +3,7 @@
 	import { closeViewer, viewer } from '#lib/media-viewer.svelte.js';
 	import { requestJson } from '#lib/rollcall-api.js';
 	import MediaMeta from '#lib/MediaMeta.svelte';
+	import VideoTimeline from '#lib/VideoTimeline.svelte';
 	import MomentCapture from '#lib/MomentCapture.svelte';
 	import { videoRange } from '#lib/video-range.js';
 
@@ -44,7 +45,8 @@
 	}
 
 	const SPEEDS = [0.5, 1, 1.5, 2];
-	const itemKey = $derived(file ? `${viewer.session}:${viewer.index}:${file.url}` : '');
+	let mediaRevision = $state(0);
+	const itemKey = $derived(file ? `${viewer.session}:${viewer.index}:${file.url}:${file.sha256 || file.uploadedAt || file.createdAt || ''}` : '');
 	const isImage = $derived(Boolean(file) && !isVideo);
 	// Per-item view state, reset whenever the shown item changes: a new
 	// file's own dimensions make the previous zoom meaningless.
@@ -159,8 +161,7 @@
 		if (video) video.playbackRate = speed;
 	}
 
-	// Faces are fetched only once the info panel is open, so browsing with it
-	// closed never asks the server for them.
+	// The info panel loads its own person links on demand.
 	$effect(() => {
 		if (!metaOpen || !file) return;
 		const key = itemKey;
@@ -309,9 +310,22 @@
 			// nothing to exit, so leave fullscreen if it arrives after closing.
 			if (fullscreen && !viewer.open) document.exitFullscreen().catch(() => {});
 		};
+		function locked() {
+			closeViewer();
+			faces = null;
+			viewer.files = [];
+			viewer.options = {};
+		}
+		function mediaChanged() {
+			if (isVideo) mediaRevision++;
+		}
+		window.addEventListener('rollcall-vault-locked', locked);
+		window.addEventListener('rollcall-media-changed', mediaChanged);
 		document.addEventListener('keydown', onKeydown, { capture: true });
 		document.addEventListener('fullscreenchange', fullscreenChanged);
 		return () => {
+			window.removeEventListener('rollcall-vault-locked', locked);
+			window.removeEventListener('rollcall-media-changed', mediaChanged);
 			document.removeEventListener('keydown', onKeydown, { capture: true });
 			document.removeEventListener('fullscreenchange', fullscreenChanged);
 			closeViewer();
@@ -334,12 +348,15 @@
 	onclick={(event) => { if (event.target === root || event.target === stage) closeViewer(); }}
 >
 	{#if count > 1}<button type="button" class="lightbox-nav lightbox-prev" aria-label="Previous" disabled={viewer.index <= 0} onclick={() => navigate(-1)}>‹</button>{/if}
-	<div class="lightbox-stage" class:is-actual-size={actualSize} class:is-zoomed={zoom !== 1} bind:this={stage}>
+	<div class="lightbox-stage" class:timeline-stage={isVideo} class:is-actual-size={actualSize} class:is-zoomed={zoom !== 1} bind:this={stage}>
 		{#if file}
-			{#key `${viewer.session}:${viewer.index}:${file.url}`}
+			{#key itemKey}
 				{#if isVideo}
 					<!-- svelte-ignore a11y_media_has_caption -->
 					<video class="lightbox-media" src={file.url} poster={file.coverUrl || undefined} controls playsinline use:playback={file} onended={() => navigate(1)}></video>
+					{#key mediaRevision}
+						<VideoTimeline url={file.url} getVideo={() => stage.querySelector('video')} capture={() => { metaOpen = false; momentOpen = true; }} />
+					{/key}
 				{:else}
 					<img class="lightbox-media" src={file.url} alt={file.url} style:width={zoom === 1 ? null : `${zoom * 100}%`} />
 				{/if}
@@ -399,3 +416,8 @@
 		{/if}
 	</div>
 </div>
+
+<style>
+	.timeline-stage { flex-direction: column; gap: 8px; }
+	.timeline-stage video { min-height: 0; }
+</style>

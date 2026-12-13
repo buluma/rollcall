@@ -1,6 +1,7 @@
 <script>
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import ProfileRecovery from '#lib/ProfileRecovery.svelte';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import PersonPicker from '#lib/PersonPicker.svelte';
 	import { exactPerson, personLabel } from '#lib/person-picker.js';
@@ -132,6 +133,7 @@
 		finally { if (id === requestId) loading = false; }
 	}
 	async function refresh() {
+		if (queue === 'recovery') { requestId++; loading = false; return; }
 		if (queue === 'inbox') return loadInbox();
 		await Promise.all([refreshNames(), queue === 'matches' ? loadMatches() : loadUnknown()]);
 	}
@@ -267,7 +269,7 @@
 			if (savedFilter && ['unreviewed', 'reviewed', 'all'].includes(savedFilter)) inboxFilter = savedFilter;
 		} catch { /* Storage is optional. */ }
 		const requested = new URLSearchParams(window.location.search).get('queue');
-		if (requested && ['unknown', 'matches', 'inbox'].includes(requested)) queue = requested;
+		if (requested && ['unknown', 'matches', 'inbox', 'recovery'].includes(requested)) queue = requested;
 		const locked = () => { if (inboxScope === 'vaulted') { requestId++; inbox = []; inboxTotal = 0; loading = false; error = 'Vault locked. Unlock it from Vault, then return to Inbox.'; } };
 		const mediaChanged = (/** @type {Event} */ event) => { if (!isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void refresh(); };
 		window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', mediaChanged); void initialize();
@@ -287,10 +289,12 @@
 	{:else}
 		<header class="workspace-heading"><h1>Review</h1><p>Review new media, unknown people, and possible matches.</p></header>
 		<nav class="review-tabs" aria-label="Review queues">
-			{#each [{id:'inbox',label:'New media'}, {id:'unknown',label:'Unknown people'}, {id:'matches',label:'Possible matches'}] as item (item.id)}<button type="button" aria-pressed={queue === item.id} onclick={() => selectQueue(item.id)}>{item.label}</button>{/each}
+			{#each [{id:'inbox',label:'New media'}, {id:'unknown',label:'Unknown people'}, {id:'matches',label:'Possible matches'}, {id:'recovery',label:'Profile recovery'}] as item (item.id)}<button type="button" aria-pressed={queue === item.id} onclick={() => selectQueue(item.id)}>{item.label}</button>{/each}
 		</nav>
 		{#if error}<p role="alert">{error}</p>{/if}{#if message}<p role="status">{message}</p>{/if}
-		{#if queue === 'unknown'}
+		{#if queue === 'recovery'}
+			<ProfileRecovery />
+		{:else if queue === 'unknown'}
 			<section class="review-header"><div class="review-header-text"><h2>Unknown people</h2><p>Name people, mark them reviewed, or merge them into someone you know.</p></div><div class="review-header-controls"><select aria-label="Unknown person review status" value={statusFilter} onchange={(event) => { statusFilter = event.currentTarget.value; void loadUnknown(); }}><option value="unreviewed">Unreviewed people</option><option value="reviewed">Reviewed people</option><option value="all">All unknown people</option></select><button type="button" class="secondary" disabled={busy} onclick={refresh}>Refresh</button></div></section>
 			<div class="review-bulk-actions"><label><input type="checkbox" checked={people.length > 0 && selected.length === people.length} disabled={busy || !people.length} onchange={(event) => (selected = event.currentTarget.checked ? people.map((person) => person.id) : [])} /> Select displayed</label><span>{selected.length} selected</span><PersonPicker people={names} placeholder="Merge into person" label="Bulk merge target" bind:value={targetLabel} onpick={(target) => (pickedTargets[''] = target.id)} /><button disabled={busy || !selected.length} onclick={() => previewMerge(selected, targetFor('', targetLabel))}>Merge selected</button><button class="danger" disabled={busy || !selected.length} onclick={() => deletePeople(selected)}>Delete selected</button></div>
 			{#if !loading && !people.length}
