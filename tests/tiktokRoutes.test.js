@@ -854,6 +854,15 @@ describe('tiktokRoutes', () => {
       expect(res.body).toEqual({ running: false });
     });
 
+    // Saying "idle" while a locked Vault hides a running download made
+    // Maintenance report Idle during the daily favorites run.
+    it('asks for the Vault instead of reporting idle while it is locked', async () => {
+      const app = buildApp({ downloadDir: '/tmp/media', canViewDownloads: () => false });
+      const res = await request(app).get('/tiktok/download-profile/status');
+      expect(res.status).toBe(403);
+      expect(res.body.error).toMatch(/unlock vault/i);
+    });
+
     it('reports live counts while a download is in flight, then goes back to idle', async () => {
       tiktokScraper.getProfileWithPosts.mockResolvedValue({
         ok: true,
@@ -979,6 +988,71 @@ describe('tiktokRoutes', () => {
         error: 'storage_error: disk full',
       });
     }, 10000);
+
+    it('keeps per-item attempts across routers, guards retries and rechecks exclusions', async () => {
+      const historyStore = require('../lib/sqliteStore');
+      let unlocked = true;
+      const options = { downloadDir: '/tmp/media', historyStore, canViewDownloads: () => unlocked };
+      const app = buildApp(options);
+      tiktokScraper.getProfileWithPosts.mockResolvedValue({
+        ok: true,
+        videos: [{ id: '11' }, { id: '22' }, { id: '33' }],
+      });
+      tiktokDownload.downloadMedia.mockResolvedValue({
+        ok: false,
+        error: 'download_failed: https://secret',
+      });
+      const { body } = await request(app)
+        .post('/tiktok/download-profile')
+        .send({ username: 'alice', quality: 'hd' });
+      const restarted = buildApp(options);
+      const url = '/tiktok/downloads?profile=alice&outcome=failed&run=' + body.importJobId;
+      const { body: data } = await request(restarted).get(url);
+      expect(data.rows).toHaveLength(3);
+      expect(JSON.stringify(data)).not.toContain('secret');
+      expect(data.profiles[0].consecutiveFailures).toBe(1);
+      const retry = (id) =>
+        request(restarted).post('/tiktok/downloads/retry').send({ run: body.importJobId, id });
+      unlocked = false;
+      expect((await request(restarted).get(url)).status).toBe(403);
+      expect((await request(restarted).get('/tiktok/download-history')).status).toBe(403);
+      expect((await retry()).status).toBe(403);
+      unlocked = true;
+      mediaMeta.getAllMediaMeta.mockReturnValue({
+        saved: { sourceUrl: 'https://www.tiktok.com/@alice/video/11' },
+      });
+      mediaMeta.getExcludedVideoIds.mockReturnValue(['22']);
+      expect((await retry(data.rows[0].id)).status).toBe(200);
+      expect((await retry(data.rows[0].id)).status).toBe(404);
+      let finish;
+      const started = new Promise((resolve) =>
+        tiktokDownload.downloadMedia.mockImplementationOnce(
+          (_url, _dir, options) =>
+            new Promise((done) => {
+              finish = done;
+              resolve(options);
+            }),
+        ),
+      );
+      const pending = retry().then((r) => r.status);
+      expect(await started).toMatchObject({ quality: 'hd', importJobId: body.importJobId });
+      expect((await retry()).status).toBe(409);
+      finish({ ok: true, files: [] });
+      expect(await pending).toBe(200);
+      expect(tiktokDownload.downloadMedia).toHaveBeenCalledTimes(4);
+      const result = (await request(restarted).get('/tiktok/downloads')).body;
+      expect(result.rows.map((r) => r.reason || r.outcome)).toEqual([
+        'duplicate',
+        'excluded',
+        'downloaded',
+      ]);
+      expect(result.rows[2].previous[0].outcome).toBe('failed');
+      expect(result.profiles[0]).toMatchObject({
+        lastSuccessAt: expect.any(String),
+        consecutiveFailures: 0,
+      });
+      expect((await request(restarted).get(url)).body.rows).toHaveLength(0);
+    }, 12000);
 
     it('caps history at 20 entries, dropping the oldest', async () => {
       tiktokScraper.getProfileWithPosts.mockResolvedValue({
