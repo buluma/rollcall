@@ -22,6 +22,7 @@ const { runFaceRejectScenarios } = require('./e2e-face-reject');
 const { runPeoplePolishScenarios } = require('./e2e-people-polish');
 const { runOverviewScenarios } = require('./e2e-overview');
 const { runMediaMetaScenarios } = require('./e2e-media-meta');
+const { runDownloadScenarios } = require('./e2e-downloads');
 const { runFollowingScenarios } = require('./e2e-following');
 const { runMaintenanceScenarios } = require('./e2e-maintenance');
 const { runMediaViewerScenarios } = require('./e2e-media-viewer');
@@ -519,6 +520,7 @@ const SCENARIOS = [
   area('overview', runOverviewScenarios),
   area('media-meta', runMediaMetaScenarios),
   area('following', runFollowingScenarios),
+  area('downloads', runDownloadScenarios),
   area('maintenance', runMaintenanceScenarios),
   area('media-viewer', runMediaViewerScenarios),
   area('media-viewer-actions', runMediaViewerActionScenarios),

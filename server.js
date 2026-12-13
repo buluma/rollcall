@@ -90,6 +90,9 @@ function deferIndexBatch(batch) {
 function tiktokRouteOptions() {
   return {
     downloadDir: ROLLCALL_MEDIA_DIR,
+    schedulerStore: sqliteStore,
+    vaultLocked: (req) => VAULT_CONFIGURED && !httpAuth.vaultAuthenticate(requestHeaders(req)),
+    historyStore: sqliteStore,
     onDownloaded: ROLLCALL_MEDIA_DIR ? queueForIndexing : undefined,
     getPersons: faceIndexer.getPersons,
     profileRecovery: createProfileRecovery(

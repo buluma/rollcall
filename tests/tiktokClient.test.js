@@ -98,6 +98,38 @@ describe('tiktokClient.resolveVideo', () => {
     expect(global.fetch).toHaveBeenCalledTimes(3);
   });
 
+  // Single-post downloads (the Clipboard Vault app, /resolve) keep trying the
+  // other providers; only scheduled profile jobs stop and back off.
+  it('tries the next provider after an HTTP 429 unless asked to stop on rate limits', async () => {
+    const answers = () => {
+      global.fetch.mockReset();
+      global.fetch
+        .mockResolvedValueOnce(jsonResponse({}, 429))
+        .mockResolvedValue(jsonResponse({ data: { play: 'https://cdn.example/a.mp4', id: 'a' } }));
+    };
+    const url = 'https://www.tiktok.com/@user/video/123';
+    answers();
+    expect((await resolveVideo(url, undefined, { preferTikwm: true })).ok).toBe(true);
+    answers();
+    expect(
+      await resolveVideo(url, undefined, { preferTikwm: true, stopOnRateLimit: true }),
+    ).toMatchObject({ ok: false, error: 'rate_limited' });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves past the tikwm free-tier limit unless asked to stop on rate limits', async () => {
+    const limited = jsonResponse({ code: -1, msg: 'Free Api Limit: 1 request/second.' });
+    global.fetch.mockImplementation(async () => limited.clone());
+    const url = 'https://www.tiktok.com/@user/video/123';
+    expect(await resolveVideo(url, undefined, { metadataOnly: true })).toEqual({
+      ok: false,
+      error: 'all_strategies_failed',
+    });
+    expect(
+      await resolveVideo(url, undefined, { metadataOnly: true, stopOnRateLimit: true }),
+    ).toEqual({ ok: false, error: 'rate_limited' });
+  }, 15000);
+
   it('prefers the watermark-free "play" URL over "wmplay" from TikWM', async () => {
     global.fetch.mockResolvedValue(
       jsonResponse({

@@ -625,6 +625,17 @@ describe('tiktokProfileScraper.getProfileWithPosts with yt-dlp', () => {
     expect(result.videos.map((video) => video.id)).toEqual(['9']);
   });
 
+  it('falls back to the metered listing on a yt-dlp rate limit unless the listing is strict', async () => {
+    process.env.TIKWM_API_KEY = 'test-key';
+    directMocks.listPosts.mockResolvedValue({ ok: false, error: 'rate_limited' });
+    const { getProfileWithPosts } = require('../lib/tiktokProfileScraper');
+
+    expect((await getProfileWithPosts('creator')).videos.map((video) => video.id)).toEqual(['9']);
+    const strict = await getProfileWithPosts('creator', { strict: true });
+    expect(strict.errors.posts).toBe('rate_limited');
+    expect(http.get.mock.calls.filter(([url]) => String(url).includes('tikwmapi'))).toHaveLength(1);
+  });
+
   it('caps the metered fallback at 300 posts even for a deeper yt-dlp limit', async () => {
     process.env.TIKWM_API_KEY = 'test-key';
     directMocks.listPosts.mockResolvedValue({ ok: false, error: 'yt_dlp_extraction_failed' });
