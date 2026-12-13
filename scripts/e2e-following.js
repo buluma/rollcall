@@ -79,6 +79,21 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
       'another',
     );
     assert.equal(requests[2].count, '30');
+    await page.getByRole('link', { name: 'Profile backfills and monitoring' }).click();
+    await page.waitForURL(/\/downloads\/monitor$/);
+    await page.getByLabel('Concurrent posts').fill('2');
+    await page.getByLabel('Total KiB/s').fill('256');
+    await page.getByRole('button', { name: 'Save limits' }).click();
+    await page.getByText('Saved.', { exact: true }).waitFor();
+    await page.reload();
+    await page.getByLabel('Concurrent posts').waitFor();
+    assert.equal(await page.getByLabel('Concurrent posts').inputValue(), '2');
+    assert.equal(await page.getByLabel('Total KiB/s').inputValue(), '256');
+    // Keep subsequent scenarios on the fixture's default limits.
+    await page.getByLabel('Concurrent posts').fill('1');
+    await page.getByLabel('Total KiB/s').fill('0');
+    await page.getByRole('button', { name: 'Save limits' }).click();
+    await page.getByText('Saved.', { exact: true }).waitFor();
   } finally {
     await context.close();
   }

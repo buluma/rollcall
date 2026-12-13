@@ -146,6 +146,56 @@ describe('tiktokDownload.downloadMedia', () => {
     expect(fs.readdirSync(mediaDir)).toEqual([]);
   });
 
+  it('stages fallback video bytes until Vault registration and publishes once', async () => {
+    tiktokClient.resolveVideo.mockResolvedValue({
+      ok: true,
+      videoUrl: 'https://cdn.example/video',
+      authorHandle: '@alice',
+    });
+    downloadToFile.mockImplementation(async (_, dest, options) => {
+      expect(options.bytesPerSecond).toBe(65536);
+      fs.writeFileSync(dest, 'video');
+      return { size: 5 };
+    });
+    vaultStore.captureAuthoredMedia.mockImplementationOnce((file) => {
+      expect(fs.existsSync(path.join(mediaDir, file.storageName))).toBe(false);
+      return 'private';
+    });
+    const result = await downloadMedia('https://www.tiktok.com/@alice/video/123', mediaDir, {
+      scheduled: true,
+      bytesPerSecond: 65536,
+      importJobId: 'job',
+    });
+    expect(result.ok).toBe(true);
+    expect(fs.readdirSync(mediaDir)).toHaveLength(1);
+    expect(mediaMeta.recordImport).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ importJobId: 'job' }),
+    );
+  });
+
+  it('keeps scheduled albums unpublished when a later image is throttled', async () => {
+    tiktokClient.resolveVideo.mockResolvedValue({
+      ok: true,
+      isPhotoPost: true,
+      images: ['https://cdn.example/a', 'https://cdn.example/b'],
+    });
+    downloadToFile
+      .mockImplementationOnce(async (_, dest) => {
+        fs.writeFileSync(dest, 'first');
+        return { size: 5 };
+      })
+      .mockRejectedValueOnce(
+        Object.assign(Error('HTTP 429'), { response: { status: 429 }, retryAfter: '90' }),
+      );
+    const result = await downloadMedia('https://www.tiktok.com/@u/photo/1', mediaDir, {
+      scheduled: true,
+    });
+    expect(result).toMatchObject({ ok: false, error: 'rate_limited', retryAfter: '90' });
+    expect(mediaMeta.recordImport).not.toHaveBeenCalled();
+    expect(fs.readdirSync(mediaDir)).toEqual([]);
+  });
+
   it('downloads each image of a photo post', async () => {
     tiktokClient.resolveVideo.mockResolvedValue({
       ok: true,
