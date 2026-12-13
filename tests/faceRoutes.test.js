@@ -1049,6 +1049,89 @@ describe('GET /api/media/media-list ?type= filter', () => {
 });
 
 describe('GET /api/media/media-faces', () => {
+  test('timeline only includes timed detections for this file and visible people', async () => {
+    const url = '/media-files/clip.mp4';
+    const app = buildApp(jest.fn(), {
+      getPersons: () => ['a', 'b'].map((id) => ({ id, mediaUrls: [url] })),
+      getPersonWithFaces: (id) => ({
+        faces: [
+          {
+            mediaUrl: url,
+            frameSec: id === 'a' ? 4.5 : 0,
+            cropUrl: '/api/media/face/' + id + '.jpg',
+            qualityScore: 1,
+          },
+          { mediaUrl: url, frameSec: null },
+          { mediaUrl: url, frameSec: -1 },
+          { mediaUrl: '/media-files/other.mp4', frameSec: 1 },
+        ],
+      }),
+    });
+    const res = await request(app).get(
+      '/api/media/media-faces?timeline=1&url=' + encodeURIComponent(url),
+    );
+    expect(res.body.detections).toEqual([
+      { personId: 'b', frameSec: 0, cropUrl: '/api/media/face/b.jpg' },
+      { personId: 'a', frameSec: 4.5, cropUrl: '/api/media/face/a.jpg' },
+    ]);
+  });
+
+  test('locked timeline does not read protected detections', async () => {
+    const vaultStore = require('../lib/vaultStore');
+    const isVaulted = jest
+      .spyOn(vaultStore, 'isVaulted')
+      .mockImplementation((rel) => rel === 'secret.mp4');
+    const getPersons = jest.fn(() => []);
+    try {
+      const app = buildApp(
+        jest.fn(),
+        { vaultConfigured: true, vaultSessionSecret: 'test-secret', getPersons },
+        require('../lib/faceRoutes').createFaceRoutes,
+      );
+      const res = await request(app).get(
+        '/api/media/media-faces?timeline=1&url=%2Fmedia-files%2Fsecret.mp4',
+      );
+      expect(res.status).toBe(403);
+      expect(getPersons).not.toHaveBeenCalled();
+    } finally {
+      isVaulted.mockRestore();
+    }
+  });
+
+  test('locked timeline hides Vault people on a file outside the Vault', async () => {
+    const vaultStore = require('../lib/vaultStore');
+    const url = '/media-files/clip.mp4';
+    const isVaulted = jest.spyOn(vaultStore, 'isVaulted').mockReturnValue(false);
+    const listPeople = jest
+      .spyOn(vaultStore, 'listPeople')
+      .mockReturnValue([{ id: 'secret', name: 'Secret' }]);
+    try {
+      const app = buildApp(
+        jest.fn(),
+        {
+          vaultConfigured: true,
+          vaultSessionSecret: 'test-secret',
+          getPersons: () => ['open', 'secret'].map((id) => ({ id, mediaUrls: [url] })),
+          getPersonWithFaces: (id) => ({
+            faces: [{ mediaUrl: url, frameSec: 2, cropUrl: '/api/media/face/' + id + '.jpg' }],
+          }),
+        },
+        require('../lib/faceRoutes').createFaceRoutes,
+      );
+      const res = await request(app).get(
+        '/api/media/media-faces?timeline=1&url=' + encodeURIComponent(url),
+      );
+      expect(res.status).toBe(200);
+      expect(res.body.persons.map(({ id }) => id)).toEqual(['open']);
+      expect(res.body.detections).toEqual([
+        { personId: 'open', frameSec: 2, cropUrl: '/api/media/face/open.jpg' },
+      ]);
+    } finally {
+      isVaulted.mockRestore();
+      listPeople.mockRestore();
+    }
+  });
+
   function buildFacesApp() {
     return buildApp(jest.fn(), {
       getPersons: () => [
@@ -2364,5 +2447,114 @@ describe('GET /persons/:id?by=path without a resolvePersonPath option', () => {
     expect(res.body).toMatchObject({ id: 'p1', slug: 'alice' });
     expect((await request(app).get('/api/media/persons/p1?by=path')).body.id).toBe('p1');
     expect((await request(app).get('/api/media/persons/bob?by=path')).status).toBe(404);
+  });
+});
+
+describe('Integrity checks', () => {
+  test('Vault lock gates the current scan, retained report and all controls', async () => {
+    const integrity = {
+      status: jest.fn(() => ({ running: true, report: { missing: ['secret'] } })),
+      start: jest.fn(),
+      cancel: jest.fn(),
+      schedule: jest.fn(),
+      accept: jest.fn(),
+    };
+    const app = buildApp(jest.fn(), {
+      integrity,
+      vaultConfigured: true,
+      vaultSessionSecret: 'test',
+    });
+    expect((await request(app).get('/api/media/integrity')).status).toBe(403);
+    for (const action of ['scan', 'cancel', 'schedule', 'accept'])
+      expect(
+        (
+          await request(app)
+            .post('/api/media/integrity/' + action)
+            .send({})
+        ).status,
+      ).toBe(403);
+    for (const method of Object.values(integrity)) expect(method).not.toHaveBeenCalled();
+  });
+  test('partial scans cannot authorize reconciliation', async () => {
+    const reconcileLibrary = jest.fn();
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: os.tmpdir(),
+      scanMediaDir: () => false,
+      reconcileLibrary,
+    });
+    expect((await request(app).post('/api/media/reconciliation/repair').send({})).status).toBe(409);
+    expect(reconcileLibrary).not.toHaveBeenCalled();
+  });
+  test('integrity controls validate schedules and refuse overlapping scans', async () => {
+    const integrity = {
+      status: () => ({ running: true }),
+      start: jest.fn(() => false),
+      schedule: jest.fn(),
+      cancel: jest.fn(),
+    };
+    const app = buildApp(jest.fn(), { integrity });
+    const post = (action, body) =>
+      request(app)
+        .post('/api/media/integrity/' + action)
+        .send(body);
+    expect((await post('schedule', { days: -1 })).status).toBe(400);
+    expect((await post('scan', { verify: 'yes' })).status).toBe(400);
+    expect((await post('schedule', { days: 7, verify: true })).status).toBe(200);
+    expect(integrity.schedule).toHaveBeenCalledWith(7, true);
+    expect((await post('scan', { verify: true })).status).toBe(409);
+    expect(integrity.start).toHaveBeenCalledWith(true);
+    expect((await post('cancel', {})).status).toBe(200);
+    expect(integrity.cancel).toHaveBeenCalledTimes(1);
+  });
+  test('accepting changed files validates the request and reports stale reports', async () => {
+    const integrity = {
+      status: () => ({ running: false }),
+      start: jest.fn(),
+      schedule: jest.fn(),
+      cancel: jest.fn(),
+      accept: jest.fn(async () => 1),
+    };
+    const app = buildApp(jest.fn(), { integrity });
+    const accept = (body) => request(app).post('/api/media/integrity/accept').send(body);
+    for (const body of [{}, { completedAt: '5' }, { completedAt: 5, paths: 'a.jpg' }])
+      expect((await accept(body)).status).toBe(400);
+    expect((await accept({ completedAt: 5, paths: [1] })).status).toBe(400);
+    expect(integrity.accept).not.toHaveBeenCalled();
+    expect((await accept({ completedAt: 5, paths: ['a.jpg'] })).status).toBe(200);
+    expect(integrity.accept).toHaveBeenLastCalledWith(5, ['a.jpg']);
+    expect((await accept({ completedAt: 5 })).status).toBe(200);
+    expect(integrity.accept).toHaveBeenLastCalledWith(5, undefined);
+    integrity.accept.mockRejectedValueOnce(
+      Object.assign(new Error('Report changed. Refresh checks before accepting.'), { status: 409 }),
+    );
+    const stale = await accept({ completedAt: 4 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toMatch(/Refresh/);
+  });
+  test('reconciliation previews include removed folders only when asked, and an offline root blocks', async () => {
+    const reconcileLibrary = jest.fn(() => ({ missing: [] }));
+    const app = buildApp(jest.fn(), { mediaDataDir: os.tmpdir(), reconcileLibrary });
+    expect((await request(app).get('/api/media/reconciliation')).status).toBe(200);
+    expect(reconcileLibrary).toHaveBeenLastCalledWith(expect.any(Array), false, {
+      includeRemovedFolders: false,
+    });
+    await request(app).get('/api/media/reconciliation?includeRemovedFolders=true');
+    expect(reconcileLibrary).toHaveBeenLastCalledWith(expect.any(Array), false, {
+      includeRemovedFolders: true,
+    });
+    reconcileLibrary.mockClear();
+    const offline = buildApp(jest.fn(), {
+      mediaDataDir: path.join(os.tmpdir(), 'rollcall-unmounted-' + process.pid),
+      reconcileLibrary,
+    });
+    for (const send of [
+      () => request(offline).get('/api/media/reconciliation?includeRemovedFolders=true'),
+      () =>
+        request(offline)
+          .post('/api/media/reconciliation/repair')
+          .send({ includeRemovedFolders: true, previewDigest: 'x' }),
+    ])
+      expect((await send()).status).toBe(409);
+    expect(reconcileLibrary).not.toHaveBeenCalled();
   });
 });
