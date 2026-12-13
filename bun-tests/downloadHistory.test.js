@@ -71,3 +71,23 @@ test('the workspace filters older runs beyond the compact history and pages atte
   expect(history.workspace({ ...filters, offset: 50 }).rows.map((r) => r.videoId)).toEqual(['50']);
   expect(history.workspace({ ...filters, profile: 'bob' }).rows).toHaveLength(0);
 });
+
+test('stopping one concurrent transfer preserves the other transfer speed', async () => {
+  const { measureTransfer } = require('../lib/downloadSpeed');
+  const progress = {};
+  const first = measureTransfer(progress);
+  const second = measureTransfer(progress);
+  try {
+    first.watch(import.meta.path);
+    second.watch(import.meta.path);
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    const total = progress.bytesPerSecond;
+    first.stop();
+    expect(progress.bytesPerSecond).toBeGreaterThan(0);
+    expect(progress.bytesPerSecond).toBeLessThan(total);
+  } finally {
+    first.stop();
+    second.stop();
+  }
+  expect(progress.bytesPerSecond).toBe(0);
+});
