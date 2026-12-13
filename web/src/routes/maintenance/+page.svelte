@@ -71,7 +71,7 @@
 		const definitions = [['Face indexing', '/api/media/index-status', describeIndex], [ocrTitle, '/api/media/ocr-status', describeOcr], ['Duplicate scan', '/api/media/duplicates/status', describeDuplicates], ['Profile and favorites download', '/tiktok/download-profile/status', describeDownload], ['Latest scheduled/manual download', '/tiktok/download-history', describeHistory]];
 		const results = await Promise.allSettled(definitions.map(([, url]) => /** @type {Promise<JobData>} */ (requestJson(url))));
 		if (!alive || revision !== jobsRevision) return;
-		jobs = results.map((result, i) => ({ title: definitions[i][0], ...(result.status === 'fulfilled' ? definitions[i][2](result.value) : definitions[i][0] === ocrTitle && /unlock vault/i.test(/** @type {Error} */ (result.reason).message) ? { detail: ocrLockedDetail } : { detail: `Status unavailable: ${/** @type {Error} */ (result.reason).message}`, error: true }) })); refreshing = false;
+		jobs = results.map((result, i) => ({ title: definitions[i][0], ...(result.status === 'fulfilled' ? definitions[i][2](result.value) : /unlock vault/i.test(/** @type {Error} */ (result.reason).message) ? { detail: definitions[i][0] === ocrTitle ? ocrLockedDetail : 'Unlock Vault to see download history' } : { detail: `Status unavailable: ${/** @type {Error} */ (result.reason).message}`, error: true }) })); refreshing = false;
 	}
 	async function loadHistory() {
 		const revision = ++historyRevision;
@@ -140,7 +140,7 @@
 			// Invalidate Vault-inclusive responses without allowing overlapping repairs.
 			reconcileRevision++; report = null; reconcileMessage = '';
 			similarRevision++; historyRevision++; clearTimeout(timer); groups = []; similar = null; history = [];
-			jobs = jobs.map((job) => job.title === ocrTitle ? { title: ocrTitle, detail: ocrLockedDetail } : job);
+			jobs = jobs.map((job) => job.title === ocrTitle ? { title: ocrTitle, detail: ocrLockedDetail } : job.title.includes('download') ? { title: job.title, detail: 'Locked' } : job);
 			similarMessage = lockedMessage; historyMessage = lockedMessage; void loadJobs();
 		};
 		window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', refreshAll); refreshAll();

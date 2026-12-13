@@ -1,0 +1,70 @@
+'use strict';
+
+const store = require('../lib/sqliteStore');
+const { createDownloadHistory } = require('../lib/downloadHistory');
+
+test('restart interrupts only unfinished work and preserves earlier attempts and queued profiles', () => {
+  const history = createDownloadHistory(store);
+  const run = history.begin('favorites', ['alice', 'bob'], 10, 'hd');
+  const profile = run.profiles[0];
+  history.startProfile(run, profile);
+  history.queue(run, profile, [{ id: '11' }, { id: '22' }, { id: '33' }, { id: '44' }]);
+  history.update(run, profile.items[0], 'downloaded');
+  history.update(run, profile.items[1], 'failed', 'storage_error: /private/path?token=secret');
+  history.update(run, profile.items[2], 'running');
+  const restarted = createDownloadHistory(store);
+  const recovered = restarted.find(run.importJobId);
+  expect(recovered.profiles[0].items.map((item) => item.outcome)).toEqual([
+    'downloaded',
+    'failed',
+    'interrupted',
+    'interrupted',
+  ]);
+  expect(recovered.profiles[1].outcome).toBe('interrupted');
+  expect(JSON.stringify(recovered)).not.toContain('secret');
+  expect(recovered.finishedAt).toBeTruthy();
+  expect(restarted.retries(recovered).map((row) => row.items.length)).toEqual([3, 0]);
+});
+
+test('reports file growth during a transfer and clears the meter on completion', async () => {
+  const { measureTransfer } = require('../lib/downloadSpeed');
+  const progress = {};
+  const meter = measureTransfer(progress);
+  try {
+    meter.watch(__filename);
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    expect(progress.bytesPerSecond).toBeGreaterThan(0);
+  } finally {
+    meter.stop();
+  }
+  expect(progress.bytesPerSecond).toBe(0);
+});
+
+test('the workspace filters older runs beyond the compact history and pages attempts', () => {
+  const history = createDownloadHistory();
+  const original = history.begin('manual', ['alice'], 51);
+  const profile = original.profiles[0];
+  history.startProfile(original, profile);
+  history.queue(
+    original,
+    profile,
+    Array.from({ length: 51 }, (_, id) => ({ id })),
+  );
+  for (const item of profile.items) history.update(original, item, 'skipped', null, 'duplicate');
+  history.complete(original, profile);
+  history.finish(original);
+  for (let i = 0; i < 20; i++) {
+    const run = history.begin('manual', ['bob'], 1);
+    history.startProfile(run, run.profiles[0]);
+    history.complete(run, run.profiles[0], 'fetch_failed');
+    history.finish(run);
+  }
+  expect(history.recent().some((r) => r.importJobId === original.importJobId)).toBe(false);
+  const filters = { profile: 'ALICE', run: original.importJobId, outcome: 'skipped' };
+  const page = history.workspace(filters);
+  expect(page.more).toBe(true);
+  expect(page.rows).toHaveLength(50);
+  expect(page.profiles.find((p) => p.username === 'bob').consecutiveFailures).toBe(20);
+  expect(history.workspace({ ...filters, offset: 50 }).rows.map((r) => r.videoId)).toEqual(['50']);
+  expect(history.workspace({ ...filters, profile: 'bob' }).rows).toHaveLength(0);
+});

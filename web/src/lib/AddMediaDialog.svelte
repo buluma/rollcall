@@ -62,10 +62,10 @@
 		catch (err) { active = false; profileStatus = `Profile download failed: ${errorText(err)}`; } finally { clearInterval(progressTimer); progress = null; profileBusy = false; }
 	}
 	let historyRevision = 0;
-	function clearHistory() { historyRevision++; historyOpen = false; history = []; historyStatus = ''; }
+	function locked() { historyRevision++; historyOpen = false; history = []; historyStatus = ''; progress = null; }
 	async function toggleHistory() { const revision = ++historyRevision; historyOpen = !historyOpen; if (!historyOpen) return; historyStatus = 'Loading…'; try { /** @type {{runs?: DownloadRun[]}} */ const data = await requestJson('/tiktok/download-history'); if (revision !== historyRevision) return; history = data.runs || []; historyStatus = history.length ? '' : 'No runs yet.'; } catch (err) { if (revision !== historyRevision) return; historyStatus = `Couldn't load run history: ${errorText(err)}`; history = []; } }
 	async function scan() { if (scanBusy) return; scanBusy = true; try { /** @type {{total: number}} */ const result = await requestJson('/api/media/index-faces', { method: 'POST' }); scanStatus = `Indexing started: ${result.total} files queued…`; watchIndex(); } catch (err) { scanStatus = `Could not start indexing: ${errorText(err)}`; scanBusy = false; } }
-	onMount(() => { window.addEventListener('rollcall-vault-locked', clearHistory); window.addEventListener('rollcall-add-media', open); return () => { alive = false; clearInterval(progressTimer); clearTimeout(indexTimer); window.removeEventListener('rollcall-vault-locked', clearHistory); window.removeEventListener('rollcall-add-media', open); }; });
+	onMount(() => { window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-add-media', open); return () => { alive = false; clearInterval(progressTimer); clearTimeout(indexTimer); window.removeEventListener('rollcall-vault-locked', locked); window.removeEventListener('rollcall-add-media', open); }; });
 </script>
 <dialog bind:this={dialog} aria-labelledby="add-media-title" onclick={(event) => { if (event.target === dialog) close(); }}>
 	<div class="app-dialog-header"><div><h2 id="add-media-title">Add media</h2><p>Upload photos and videos, or choose another import source.</p></div><button class="dialog-close" type="button" aria-label="Close add media dialog" onclick={close}>×</button></div>

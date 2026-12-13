@@ -30,6 +30,7 @@
 			label: 'Manage',
 			items: [
 				{ label: 'Following', tab: 'following', icon: 'following' },
+				{ label: 'Downloads', tab: 'downloads', icon: 'downloads' },
 				{ label: 'Maintenance', tab: 'maintenance', icon: 'maintenance' }
 			]
 		}
@@ -85,6 +86,7 @@
 		if (item.tab === 'duplicates') return '/duplicates';
 		if (item.tab === 'overview') return '/overview';
 		if (item.tab === 'following') return '/following';
+		if (item.tab === 'downloads') return '/downloads';
 		if (item.tab === 'maintenance') return '/maintenance';
 		if (item.tab === 'albums') return '/albums';
 		if (item.tab === 'favorites') return '/favorites';
@@ -101,6 +103,7 @@
 		if (item.tab === 'duplicates') return pathname === '/duplicates';
 		if (item.tab === 'overview') return pathname === '/overview';
 		if (item.tab === 'following') return pathname === '/following';
+		if (item.tab === 'downloads') return pathname === '/downloads' || pathname.startsWith('/downloads/');
 		if (item.tab === 'maintenance') return pathname === '/maintenance';
 		if (item.tab === 'albums') return pathname === '/albums';
 		return item.tab === 'favorites' && pathname === '/favorites';
@@ -108,7 +111,7 @@
 
 	/** @param {{tab: string}} item */
 	function itemRequiresReload(item) {
-		return !['people', 'photos', 'vault', 'albums', 'favorites', 'review', 'duplicates', 'overview', 'following', 'maintenance'].includes(item.tab);
+		return !['people', 'photos', 'vault', 'albums', 'favorites', 'review', 'duplicates', 'overview', 'following', 'downloads', 'maintenance'].includes(item.tab);
 	}
 
 	$effect(() => {
@@ -269,6 +272,8 @@
 									<path d="M9 11l2 2 4-4" /><circle cx="12" cy="12" r="9" />
 								{:else if item.icon === 'duplicates'}
 									<rect x="7" y="7" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" />
+								{:else if item.icon === 'downloads'}
+									<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
 								{:else if item.icon === 'following'}
 									<circle cx="9" cy="8" r="3.2" /><path d="M3 19c0-3.2 2.7-5 6-5s6 1.8 6 5" /><circle cx="17.5" cy="9" r="2.6" /><path d="M15 19c.2-2.6 1.8-4 3.8-4.4" />
 								{:else}

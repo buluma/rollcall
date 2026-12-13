@@ -20,7 +20,7 @@
 	let revision = 0;
 	/** @type {Promise<[PromiseSettledResult<{persons?: PersonName[]}>, PromiseSettledResult<{tags?: TagCount[]}>]> | null} */
 	let cache = null;
-	const commands = [ ['People', '/'], ['Review', '/review'], ['Library', '/library'], ['Vault', '/vault'], ['Albums', '/albums'], ['Favorites', '/favorites'], ['Duplicates', '/duplicates'], ['Following', '/following'], ['Slideshow', '/overview'], ['Maintenance', '/maintenance'] ];
+	const commands = [ ['People', '/'], ['Review', '/review'], ['Library', '/library'], ['Vault', '/vault'], ['Albums', '/albums'], ['Favorites', '/favorites'], ['Duplicates', '/duplicates'], ['Following', '/following'], ['Slideshow', '/overview'], ['Downloads', '/downloads'], ['Maintenance', '/maintenance'] ];
 	/** @type {PaletteItem[]} */
 	let matches = $derived.by(() => {
 		const q = query.trim().toLowerCase();

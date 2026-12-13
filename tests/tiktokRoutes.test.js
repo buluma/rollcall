@@ -981,6 +981,71 @@ describe('tiktokRoutes', () => {
       });
     }, 10000);
 
+    it('keeps per-item attempts across routers, guards retries and rechecks exclusions', async () => {
+      const historyStore = require('../lib/sqliteStore');
+      let unlocked = true;
+      const options = { downloadDir: '/tmp/media', historyStore, canViewDownloads: () => unlocked };
+      const app = buildApp(options);
+      tiktokScraper.getProfileWithPosts.mockResolvedValue({
+        ok: true,
+        videos: [{ id: '11' }, { id: '22' }, { id: '33' }],
+      });
+      tiktokDownload.downloadMedia.mockResolvedValue({
+        ok: false,
+        error: 'download_failed: https://secret',
+      });
+      const { body } = await request(app)
+        .post('/tiktok/download-profile')
+        .send({ username: 'alice', quality: 'hd' });
+      const restarted = buildApp(options);
+      const url = '/tiktok/downloads?profile=alice&outcome=failed&run=' + body.importJobId;
+      const { body: data } = await request(restarted).get(url);
+      expect(data.rows).toHaveLength(3);
+      expect(JSON.stringify(data)).not.toContain('secret');
+      expect(data.profiles[0].consecutiveFailures).toBe(1);
+      const retry = (id) =>
+        request(restarted).post('/tiktok/downloads/retry').send({ run: body.importJobId, id });
+      unlocked = false;
+      expect((await request(restarted).get(url)).status).toBe(403);
+      expect((await request(restarted).get('/tiktok/download-history')).status).toBe(403);
+      expect((await retry()).status).toBe(403);
+      unlocked = true;
+      mediaMeta.getAllMediaMeta.mockReturnValue({
+        saved: { sourceUrl: 'https://www.tiktok.com/@alice/video/11' },
+      });
+      mediaMeta.getExcludedVideoIds.mockReturnValue(['22']);
+      expect((await retry(data.rows[0].id)).status).toBe(200);
+      expect((await retry(data.rows[0].id)).status).toBe(404);
+      let finish;
+      const started = new Promise((resolve) =>
+        tiktokDownload.downloadMedia.mockImplementationOnce(
+          (_url, _dir, options) =>
+            new Promise((done) => {
+              finish = done;
+              resolve(options);
+            }),
+        ),
+      );
+      const pending = retry().then((r) => r.status);
+      expect(await started).toMatchObject({ quality: 'hd', importJobId: body.importJobId });
+      expect((await retry()).status).toBe(409);
+      finish({ ok: true, files: [] });
+      expect(await pending).toBe(200);
+      expect(tiktokDownload.downloadMedia).toHaveBeenCalledTimes(4);
+      const result = (await request(restarted).get('/tiktok/downloads')).body;
+      expect(result.rows.map((r) => r.reason || r.outcome)).toEqual([
+        'duplicate',
+        'excluded',
+        'downloaded',
+      ]);
+      expect(result.rows[2].previous[0].outcome).toBe('failed');
+      expect(result.profiles[0]).toMatchObject({
+        lastSuccessAt: expect.any(String),
+        consecutiveFailures: 0,
+      });
+      expect((await request(restarted).get(url)).body.rows).toHaveLength(0);
+    }, 12000);
+
     it('caps history at 20 entries, dropping the oldest', async () => {
       tiktokScraper.getProfileWithPosts.mockResolvedValue({
         ok: true,
@@ -1359,7 +1424,62 @@ describe('profile scheduler integration', () => {
     expect(status.blockedUntil).toBeGreaterThan(Date.now() + 110000);
     expect(status.jobs[0]).toMatchObject({ status: 'queued', downloaded: 0, total: 3 });
     expect(status.jobs[0].pending).toBeUndefined();
+    const workspace = (await request(app).get('/tiktok/downloads')).body;
+    expect(workspace.rows).toHaveLength(3);
+    expect(workspace.rows.filter((row) => row.outcome === 'interrupted')).toHaveLength(1);
+    expect(
+      (await request(app).post('/tiktok/downloads/retry').send({ run: status.jobs[0].id })).status,
+    ).toBe(429);
   });
+  it('resumes a paused SQLite batch in place without repeating completed items', async () => {
+    const store = require('../lib/sqliteStore');
+    let tick;
+    const options = {
+      downloadDir: '/media',
+      schedulerStore: store,
+      historyStore: store,
+      schedule: (fn) => {
+        tick = fn;
+      },
+    };
+    let app = buildApp(options);
+    const post = (body) => request(app).post('/tiktok/download-monitor').send(body);
+    const {
+      body: {
+        jobs: [job],
+      },
+    } = await post({ action: 'backfill', username: 'resumetest' });
+    const { id } = job;
+    tiktokScraper.getProfileWithPosts.mockResolvedValue({
+      ok: true,
+      videos: [{ id: '71' }, { id: '72' }],
+    });
+    mediaMeta.getAllMediaMeta.mockReturnValue({});
+    mediaMeta.getExcludedVideoIds.mockReturnValue([]);
+    tiktokDownload.downloadMedia
+      .mockImplementationOnce(async () => {
+        await post({ action: 'pause', id });
+        return { ok: true, files: [] };
+      })
+      .mockResolvedValue({ ok: true, files: [] });
+    await tick();
+    app = buildApp(options);
+    await tick();
+    expect(tiktokDownload.downloadMedia).toHaveBeenCalledTimes(1);
+    expect((await request(app).post('/tiktok/downloads/retry').send({ run: id })).status).toBe(409);
+    await post({ action: 'resume', id });
+    await tick();
+    expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledTimes(1);
+    expect(tiktokDownload.downloadMedia.mock.calls.map((call) => call[0])).toEqual([
+      'https://www.tiktok.com/@resumetest/video/71',
+      'https://www.tiktok.com/@resumetest/video/72',
+    ]);
+    const { body } = await request(app).get('/tiktok/downloads?run=' + id);
+    expect(body.rows).toHaveLength(2);
+    expect(body.rows.every((row) => row.outcome === 'downloaded')).toBe(true);
+    expect(body.rows.find((row) => row.videoId === '72').previous[0].outcome).toBe('interrupted');
+  });
+
   it('guards scheduler, shared progress and history while Vault is locked', async () => {
     const app = buildApp({ downloadDir: '/media', vaultLocked: () => true });
     for (const endpoint of ['download-monitor', 'download-history', 'download-profile/status']) {
@@ -1408,6 +1528,9 @@ describe('profile scheduler integration', () => {
       (await request(app).post('/tiktok/download-profile').send({ username: 'alice' })).status,
     ).toBe(409);
     expect((await request(app).post('/tiktok/download-favorites').send({})).status).toBe(409);
+    expect((await request(app).post('/tiktok/downloads/retry').send({ run: 'busy' })).status).toBe(
+      409,
+    );
     release();
     await work;
     expect(onDownloaded).toHaveBeenCalledWith(['saved']);
