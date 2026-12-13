@@ -81,11 +81,6 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
     await page
       .getByText('@another: loaded 2 of 3 followed accounts, 1 already in library.')
       .waitFor();
-    assert.equal(
-      await page.evaluate(() => localStorage.getItem('following-last-handle')),
-      'another',
-    );
-    assert.equal(requests[2].count, '30');
     assert.deepStrictEqual(
       requests.map((r) => r.mode),
       ['saved', 'refresh', 'saved'],
@@ -102,6 +97,11 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
     await page.getByText('No loaded accounts match this filter.').waitFor();
     assert.equal(requests[4].mode, 'saved');
     assert.equal(await page.getByRole('link', { name: 'Alice Person' }).count(), 0);
+    assert.equal(
+      await page.evaluate(() => localStorage.getItem('following-last-handle')),
+      'another',
+    );
+    assert.equal(requests[2].count, '30');
   } finally {
     await context.close();
   }
