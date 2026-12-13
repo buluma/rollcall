@@ -20,6 +20,14 @@ Hashes are checkpointed after 25 attempted files or two seconds of hashing, whic
 
 Progress distinguishes cached, newly hashed, and failed files. Results show recoverable bytes assuming one copy is kept per exact duplicate group, and the selection bar shows the bytes selected for deletion. Legacy caches are upgraded once to add size and change-time signatures; older completed reports are invalidated and replaced by a new scan. Scans remain user-triggered.
 
+## Downloads
+
+Open **Manage → Downloads** to see profile and favorites batches, live transfer speed, the last successful sync and consecutive failed syncs per profile. Filter by profile, run or current outcome. Expand an attempt to see timestamps and previous failures. **Recent runs** in Add media still shows the most recent 20 completed runs.
+
+After a restart, unfinished work is marked **interrupted**. Use **Retry** for one failed or interrupted item, or select a run and choose **Retry all failures in run**. The batch action includes every affected profile even if another filter is active. A failed listing is fetched again. Known posts are retried directly with the original quality and batch ID, skipping saved and deliberately deleted posts. Only one profile, favorites or retry request can run at a time.
+
+The standalone server stores history in Rollcall’s SQLite database. When a Vault password is configured, unlock the Vault to view history and retry downloads because one batch can include private profiles.
+
 ## Import provenance
 
 New uploads and downloads record arrival time separately from the original media creation date, plus import method and a shared batch ID. Downloads retain the source URL/account; uploads retain the original filename. Profile and favorites runs include the batch ID in their history. Metadata refreshes and repeat import hooks preserve the original import event.
