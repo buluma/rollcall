@@ -71,3 +71,18 @@ test('the workspace filters older runs beyond the compact history and pages atte
   expect(history.workspace({ ...filters, offset: 50 }).rows.map((r) => r.videoId)).toEqual(['50']);
   expect(history.workspace({ ...filters, profile: 'bob' }).rows).toHaveLength(0);
 });
+
+test('records the TikTok handle for every profile URL form a retry may re-list', () => {
+  const history = createDownloadHistory();
+  const inputs = [
+    'https://m.tiktok.com/@alice',
+    'tiktok.com/@alice',
+    'www.tiktok.com/@alice/video/123',
+    'https://www.tiktok.com/@alice?lang=en',
+    '@alice',
+    ' alice ',
+  ];
+  const run = history.begin('profile', inputs, 10);
+  expect(run.requested).toBe('alice');
+  expect(run.profiles.map((profile) => profile.username)).toEqual(inputs.map(() => 'alice'));
+});
