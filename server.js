@@ -130,8 +130,17 @@ const ocrIndex = ROLLCALL_MEDIA_DIR ? createOcrIndex({ resolvePath: mediaPath })
 const ocrEnabled = Boolean(ocrIndex) && process.env.ROLLCALL_OCR_SEARCH !== 'false';
 const ocrStatus = createOcrStatus({ enabled: ocrEnabled });
 
+const integrity = ROLLCALL_MEDIA_DIR
+  ? require('./lib/mediaIntegrity').createIntegrity(
+      ROLLCALL_MEDIA_DIR,
+      faceIndexer.integrityInventory,
+    )
+  : null;
+
 const BACKFILL_FIRST_RUN_MS = 60_000;
 const BACKFILL_INTERVAL_MS = 10 * 60_000;
+// CLIP and OCR rounds in progress; scheduled integrity checks wait for them.
+let activeBackfillRounds = 0;
 
 // Keeps an index in step with the media dir: new downloads are processed
 // within one interval, deleted files are dropped. A round that is still
@@ -143,6 +152,7 @@ function scheduleBackfill(index, roundOptions, tracker) {
     if (running) return;
     running = true;
     tracker?.roundStarted();
+    activeBackfillRounds++;
     try {
       const files = [];
       const scanComplete = scanMediaDir(ROLLCALL_MEDIA_DIR, ROLLCALL_MEDIA_DIR, files);
@@ -153,6 +163,7 @@ function scheduleBackfill(index, roundOptions, tracker) {
       tracker?.roundFailed();
     } finally {
       running = false;
+      activeBackfillRounds--;
     }
   };
   setTimeout(tick, BACKFILL_FIRST_RUN_MS).unref?.();
@@ -162,6 +173,16 @@ function scheduleBackfill(index, roundOptions, tracker) {
 // The CLIP and OCR loops run independently; each is switched off by its
 // env var.
 function startBackgroundIndexing() {
+  if (integrity)
+    setInterval(() => {
+      try {
+        // A due check waits while other background work reads the library.
+        const busy = faceIndexer.getStatus().running || draining || activeBackfillRounds > 0;
+        integrity.tick(Date.now(), busy);
+      } catch (error) {
+        logger.warn('Integrity schedule failed: ' + error.message);
+      }
+    }, 60000).unref();
   if (clipIndex && process.env.ROLLCALL_CLIP_SEARCH !== 'false') scheduleBackfill(clipIndex, {});
   if (ocrEnabled) scheduleBackfill(ocrIndex, OCR_ROUND_OPTIONS, ocrStatus);
 }
@@ -180,6 +201,7 @@ function faceRouteOptions() {
     getFaceCoverage: faceIndexer.getFaceCoverage,
     getAlbumFaces: faceIndexer.getAlbumFaces,
     reconcileLibrary: faceIndexer.reconcileLibrary,
+    integrity,
     getOperationHistory: faceIndexer.getOperationHistory,
     getDuplicatePersonSuggestions: faceIndexer.getDuplicatePersonSuggestions,
     getMergeSuggestions: faceIndexer.getMergeSuggestions,
