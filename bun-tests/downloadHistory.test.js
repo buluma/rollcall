@@ -106,3 +106,33 @@ test('records the TikTok handle for every profile URL form a retry may re-list',
   expect(run.requested).toBe('alice');
   expect(run.profiles.map((profile) => profile.username)).toEqual(inputs.map(() => 'alice'));
 });
+
+test('keeps 90 days of finished runs and deletes older runs with their items', () => {
+  const old = new Date(Date.now() - 91 * 86400000).toISOString();
+  const memory = createDownloadHistory();
+  const stale = memory.begin('profile', ['old'], 5);
+  memory.finish(stale);
+  stale.finishedAt = old;
+  const kept = memory.begin('profile', ['recent'], 5);
+  memory.finish(kept);
+  memory.begin('profile', ['next'], 5);
+  expect(memory.find(stale.importJobId)).toBeUndefined();
+  expect(memory.find(kept.importJobId)).toBeTruthy();
+
+  const history = createDownloadHistory(store);
+  const run = history.begin('profile', ['retention'], 5);
+  history.queue(run, run.profiles[0], [{ id: '91' }]);
+  history.finish(run);
+  const fresh = history.begin('profile', ['retention'], 5);
+  history.finish(fresh);
+  store.set(
+    'download-runs',
+    { ...store.get('download-runs', run.importJobId), finishedAt: old },
+    run.importJobId,
+  );
+  const restarted = createDownloadHistory(store);
+  expect(restarted.find(run.importJobId)).toBeNull();
+  expect(store.listAll('download-items-' + run.importJobId)).toEqual([]);
+  // Pruning shrinks the run count, so a count-based sequence would repeat one.
+  expect(restarted.begin('profile', ['retention'], 5).sequence).toBeGreaterThan(fresh.sequence);
+});
