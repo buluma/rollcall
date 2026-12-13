@@ -1635,4 +1635,42 @@ describe('profile scheduler integration', () => {
     expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledTimes(1);
     expect((await request(app).get('/tiktok/downloads')).body.running).toBe(false);
   });
+
+  it('stops listing the remaining favorites once a provider rate limits the run', async () => {
+    const app = buildApp({
+      downloadDir: '/media',
+      getPersons: () => [
+        { id: 'p1', name: 'Alice', favorite: true, sourceHandles: ['alice'] },
+        { id: 'p2', name: 'Bob', favorite: true, sourceHandles: ['bob'] },
+      ],
+      schedulerStore: { get: () => null, set: () => {} },
+      schedule: () => {},
+    });
+    tiktokScraper.getProfileWithPosts.mockResolvedValue({ ok: true, videos: [{ id: '1' }] });
+    mediaMeta.getAllMediaMeta.mockReturnValue({});
+    mediaMeta.getExcludedVideoIds.mockReturnValue([]);
+    tiktokDownload.downloadMedia.mockResolvedValue({
+      ok: false,
+      error: 'rate_limited',
+      retryAfter: '120',
+    });
+    const started = Date.now();
+    const res = await request(app).post('/tiktok/download-favorites').send({});
+    expect(res.status).toBe(200);
+    expect(tiktokScraper.getProfileWithPosts).toHaveBeenCalledTimes(1);
+    expect(res.body.results.map((r) => r.error)).toEqual([undefined, 'rate_limited']);
+    // No 1.5 s pause before a profile that won't be listed.
+    expect(Date.now() - started).toBeLessThan(1500);
+  });
+
+  it('stops its scheduler when the router is closed', () => {
+    const stop = jest.fn();
+    const router = createTiktokRoutes({
+      downloadDir: '/media',
+      schedulerStore: { get: () => null, set: () => {} },
+      schedule: () => stop,
+    });
+    router.close();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
 });

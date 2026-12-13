@@ -1,5 +1,9 @@
 import { test, expect } from 'bun:test';
-import { createProfileScheduler, selectPosts } from '../lib/profileScheduler.js';
+import {
+  createProfileScheduler,
+  scheduleAfterStartup,
+  selectPosts,
+} from '../lib/profileScheduler.js';
 
 function fixture() {
   let snapshot,
@@ -191,4 +195,51 @@ test('caps Retry-After at one hour, including a block saved before the cap', asy
     maxLimit: 300,
   });
   expect(saved.view().blockedUntil).toBe(100000 + 3600000);
+});
+
+test('monitors check at most hourly, and saved shorter intervals are raised', () => {
+  const f = fixture();
+  expect(() => f.queue.command({ action: 'monitor', username: 'a', minutes: 59 })).toThrow(
+    'Choose 60 to 43200 minutes',
+  );
+  const saved = createProfileScheduler({
+    store: {
+      get: () => ({
+        jobs: [],
+        monitors: [{ username: 'a', minutes: 5, nextRun: 0 }],
+        limits: {},
+        blockedUntil: 0,
+      }),
+    },
+    now: () => 100000,
+    maxLimit: 300,
+  });
+  expect(saved.view().monitors[0].minutes).toBe(60);
+});
+
+test('waits out the startup delay before ticking and stops cleanly', () => {
+  const started = [];
+  const cleared = [];
+  const timers = {
+    setTimeout: (fn, ms) => {
+      const handle = { kind: 'startup', fn, ms, unref() {} };
+      started.push(handle);
+      return handle;
+    },
+    setInterval: (fn, ms) => {
+      const handle = { kind: 'poll', fn, ms, unref() {} };
+      started.push(handle);
+      return handle;
+    },
+    clearTimeout: (handle) => cleared.push(handle),
+    clearInterval: (handle) => cleared.push(handle),
+  };
+  const tick = () => {};
+  const stop = scheduleAfterStartup(tick, { timers });
+  // A crash-looping process never reaches the providers: nothing polls yet.
+  expect(started.map(({ kind, ms }) => [kind, ms])).toEqual([['startup', 300000]]);
+  started[0].fn();
+  expect(started[1]).toMatchObject({ kind: 'poll', ms: 2000, fn: tick });
+  stop();
+  expect(cleared).toEqual([started[0], started[1]]);
 });

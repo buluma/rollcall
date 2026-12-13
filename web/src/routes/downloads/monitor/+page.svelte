@@ -79,7 +79,7 @@
 				<p>Check the newest 20 posts now and at the selected interval. Enter an existing handle to change its frequency.</p>
 				<form onsubmit={(event) => { event.preventDefault(); void refresh({action:'monitor', username:handle, minutes}); }}>
 					<label>Profile to monitor<input required bind:value={handle} placeholder="@handle" /></label>
-					<label>Every (minutes)<input type="number" min="5" max="43200" required bind:value={minutes} /></label>
+					<label>Every (minutes)<input type="number" min="60" max="43200" required bind:value={minutes} /></label>
 					<button disabled={busy}>Save schedule</button>
 				</form>
 				{#each queue.monitors as monitor (monitor.username)}
