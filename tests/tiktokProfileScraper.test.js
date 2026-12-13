@@ -348,6 +348,20 @@ describe('tiktokProfileScraper.fetchAllPostsViaTikwmApi', () => {
     expect(result).toEqual({ ok: false, error: 'api_error:10401:Invalid API key in request' });
   });
 
+  it('rejects partial scheduled listings and preserves Retry-After', async () => {
+    const { fetchAllPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
+    http.get
+      .mockResolvedValueOnce(page(['1', '2'], { hasMore: true, cursor: 2 }))
+      .mockRejectedValueOnce(
+        Object.assign(Error('HTTP 429'), {
+          response: { status: 429, headers: { 'retry-after': '180' } },
+        }),
+      );
+    expect(
+      await fetchAllPostsViaTikwmApi('someuser', { count: 50, pageSize: 2, strict: true }),
+    ).toMatchObject({ ok: false, retryAfter: '180' });
+  });
+
   it('returns whatever was already collected if a later page fails', async () => {
     const { fetchAllPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
     http.get

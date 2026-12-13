@@ -42,6 +42,7 @@ async function runDownloadScenarios(browser, signIn, baseUrl) {
     await page.goto(baseUrl);
     await page.locator('#sidebar a[href="/downloads"]').click();
     await page.getByRole('heading', { name: 'Downloads' }).waitFor();
+    await page.locator('main a[href="/downloads/monitor"]').waitFor();
     await page.getByText('1 consecutive failure').waitFor();
     await page.getByLabel('Outcome').selectOption('skipped');
     await page.getByText('No matching downloads.').waitFor();

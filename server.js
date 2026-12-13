@@ -89,8 +89,9 @@ function deferIndexBatch(batch) {
 function tiktokRouteOptions() {
   return {
     downloadDir: ROLLCALL_MEDIA_DIR,
+    schedulerStore: sqliteStore,
+    vaultLocked: (req) => VAULT_CONFIGURED && !httpAuth.vaultAuthenticate(requestHeaders(req)),
     historyStore: sqliteStore,
-    canViewDownloads: (req) => !VAULT_CONFIGURED || Boolean(httpAuth.vaultAuthenticate(req)),
     onDownloaded: ROLLCALL_MEDIA_DIR ? queueForIndexing : undefined,
     getPersons: faceIndexer.getPersons,
     // isFavoritePerson guards the toggle so a person unfavorited by hand

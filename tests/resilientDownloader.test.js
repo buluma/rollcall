@@ -120,6 +120,23 @@ describe('downloadToFile', () => {
     return new Response(stream, { status, headers });
   }
 
+  it('stops on 429 instead of trying another candidate', async () => {
+    global.fetch.mockResolvedValue(
+      new Response(null, { status: 429, headers: { 'retry-after': '120' } }),
+    );
+    await expect(
+      downloadToFile(['https://cdn.example.com/a', 'https://cdn.example.com/b'], outputPath),
+    ).rejects.toMatchObject({ retryAfter: '120' });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('paces streamed media bytes', async () => {
+    global.fetch.mockResolvedValue(mockStreamResponse(200));
+    const start = Date.now();
+    await downloadToFile(['https://cdn.example.com/a'], outputPath, { bytesPerSecond: 20480 });
+    expect(Date.now() - start).toBeGreaterThanOrEqual(90);
+  });
+
   it('never reaches fetch for a candidate pointing at a private address', async () => {
     await expect(
       downloadToFile([{ url: 'http://127.0.0.1:8011/secret' }], outputPath),

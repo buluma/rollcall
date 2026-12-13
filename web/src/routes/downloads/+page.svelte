@@ -80,6 +80,7 @@
 	<header class="workspace-heading">
 		<div>
 			<h1>Downloads</h1>
+			<a href="/downloads/monitor">Profile backfills and monitoring</a>
 			<p>Profile and favorites sync history</p>
 		</div>
 		<button onclick={() => void load()}>Refresh</button>
