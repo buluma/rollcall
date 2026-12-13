@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { createRequire } from 'node:module';
+import { setTimeout } from 'node:timers';
 import express from 'express';
 
 const require = createRequire(import.meta.url);
@@ -29,10 +30,15 @@ const person = {
   sourceHandles: ['@old'],
   mediaUrls: ['/media-files/a.jpg', '/media-files/b.jpg'],
 };
-const profile = { ok: true, uniqueId: 'Next', secUid: 'abc', nickname: 'Ada' };
+// The scraper returns TikTok's own lowercase handle except in its meta-tag fallback.
+const profile = { ok: true, uniqueId: 'next', secUid: 'abc', nickname: 'Ada' };
 const missing = { ok: false, error: 'user_not_found' };
 let recovery;
+let locked;
 function client() {
+  return request(routes());
+}
+function routes() {
   const app = express();
   app.use(
     express.json(),
@@ -48,7 +54,7 @@ function client() {
       },
     }),
   );
-  return request(app);
+  return app;
 }
 const run = () => client().post('/download-favorites').send({});
 const list = async () => (await client().get('/profile-recovery')).body.profiles;
@@ -58,8 +64,10 @@ const action = (action, body = {}) =>
     .send({ personId: 'p', action, ...body });
 const preview = () => action('preview', { handle: '@next' });
 const confirm = (token) => action('relink', { token, confirm: true });
+const row = () => store.get('tiktok-profile-recovery', 'p');
 beforeEach(() => {
-  recovery = createProfileRecovery(store, vault, indexer);
+  locked = true;
+  recovery = createProfileRecovery(store, vault, indexer, () => locked);
   store.set('face-index', {
     version: 2,
     model: 'buffalo_l',
@@ -129,11 +137,11 @@ it('requires a fresh confirmed preview, keeps original attribution and monitors 
   expect((await confirm(token)).status).toBe(409);
   expect(store.readFaceIndexEntity('persons', 'p')).toMatchObject({
     ...person,
-    identityHandle: '@Next',
+    identityHandle: '@next',
     mergedHandleAliases: ['@old'],
   });
   const rebuilt = {
-    faces: ['@old', '@Next'].map((sourceHandle, i) => ({
+    faces: ['@old', '@next'].map((sourceHandle, i) => ({
       id: String(i),
       mediaUrl: person.mediaUrls[i],
       sourceHandle,
@@ -144,14 +152,14 @@ it('requires a fresh confirmed preview, keeps original attribution and monitors 
   expect(rebuilt.persons).toHaveLength(1);
   expect(rebuilt.persons[0]).toMatchObject({
     id: 'p',
-    identityHandle: '@Next',
+    identityHandle: '@next',
     mediaUrls: expect.arrayContaining(person.mediaUrls),
   });
-  expect(rebuilt.faces.map((face) => face.sourceHandle)).toEqual(['@old', '@Next']);
+  expect(rebuilt.faces.map((face) => face.sourceHandle)).toEqual(['@old', '@next']);
   expect(indexer.isFavoritePerson('p')).toBe(false);
   await action('restore');
   await run();
-  expect(getProfileWithPosts).toHaveBeenLastCalledWith('@Next', { count: 20 });
+  expect(getProfileWithPosts).toHaveBeenLastCalledWith('@next', { count: 20 });
   expect((await list())[0].misses).toBe(1);
 });
 it('rejects changed upstream identity and a competing alias created during confirmation', async () => {
@@ -212,4 +220,115 @@ it('invalidates previews when the source identity changes and rejects explicit V
   vault.setPersonMembership('p', 'Ada', [], true, ['@old']);
   expect(await list()).toEqual([]);
   expect((await preview()).status).toBe(404);
+});
+it('dismisses a row with its evidence until a later qualifying failure', async () => {
+  await run();
+  expect(await list()).toHaveLength(1);
+  const dismissed = await action('dismiss');
+  expect(dismissed.status).toBe(200);
+  expect(await list()).toEqual([]);
+  expect(row()).toMatchObject({ needsReview: false, error: 'user_not_found', misses: 1 });
+  expect(row().failedAt).toBeString();
+  expect((await action('dismiss')).status).toBe(404);
+  getProfileWithPosts.mockResolvedValueOnce({ ok: false, error: 'browser_fetch_failed' });
+  await run();
+  expect(await list()).toEqual([]);
+  await run();
+  expect(await list()).toMatchObject([{ personId: 'p', favorite: false, misses: 2 }]);
+});
+it('queues only missing accounts and auto-unfavorites, but records every failure', async () => {
+  for (const error of ['rate_limited', 'browser_fetch_failed:detail', 'tikwm_key_missing']) {
+    getProfileWithPosts.mockResolvedValueOnce({ ok: false, error });
+    await run();
+    expect(await list()).toEqual([]);
+    expect(row()).toMatchObject({ needsReview: false, error: error.split(':')[0] });
+    expect(row().failedAt).toBe(row().lastCheck);
+  }
+  getProfileWithPosts.mockResolvedValue({ ok: false, error: 'secUid_not_found' });
+  await run();
+  expect(await list()).toMatchObject([{ reason: 'missing_identity', favorite: true }]);
+  await action('dismiss');
+  await run();
+  expect(indexer.isFavoritePerson('p')).toBe(false);
+  expect(await list()).toMatchObject([{ error: 'secUid_not_found', favorite: false }]);
+});
+it('lets recovery act during other downloads but not during a favorites run', async () => {
+  await run();
+  const shared = routes();
+  let release;
+  const held = () => {
+    getProfileWithPosts.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve(missing))),
+    );
+  };
+  const recheck = () =>
+    request(shared).post('/profile-recovery').send({ personId: 'p', action: 'recheck' });
+  const waitForLock = async () => {
+    const calls = getProfileWithPosts.mock.calls.length;
+    while (getProfileWithPosts.mock.calls.length === calls)
+      await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  held();
+  let download = request(shared).post('/download-profile').send({ username: '@x' }).then();
+  await waitForLock();
+  expect((await recheck()).status).toBe(200);
+  release();
+  await download;
+  held();
+  download = request(shared).post('/download-favorites').send({}).then();
+  await waitForLock();
+  expect((await recheck()).status).toBe(409);
+  release();
+  await download;
+});
+it('answers a locked session as a failed verification when the handle is a Vault person', async () => {
+  await run();
+  const { token } = (await preview()).body;
+  store.patchFaceIndex({
+    persons: [person, { id: 'q', name: 'Q', identityHandle: '@next', mediaUrls: [] }],
+  });
+  vault.setPersonMembership('q', 'Q', [], true, ['@next']);
+  getProfile.mockClear();
+  const hidden = await preview();
+  expect(getProfile).toHaveBeenCalledTimes(1);
+  getProfile.mockResolvedValueOnce(missing);
+  const unverified = await action('preview', { handle: '@free' });
+  expect([hidden.status, hidden.body]).toEqual([unverified.status, unverified.body]);
+  expect(hidden.body).toEqual({ error: 'Could not verify the replacement profile' });
+  expect((await confirm(token)).status).toBe(409);
+  expect(store.readFaceIndexEntity('persons', 'p').identityHandle).toBe('@old');
+  locked = false;
+  const visible = await preview();
+  expect([visible.status, visible.body]).toEqual([
+    409,
+    { error: 'Handle already belongs to another person' },
+  ]);
+});
+it('relinks a typed mixed-case handle to the lowercase canonical handle', async () => {
+  await run();
+  // The meta-tag fallback echoes the typed handle instead of TikTok's own.
+  getProfile.mockResolvedValue({ ...profile, uniqueId: 'Next' });
+  const { body } = await action('preview', { handle: '@Next' });
+  expect(body.handle).toBe('@next');
+  expect((await confirm(body.token)).status).toBe(200);
+  expect(store.readFaceIndexEntity('persons', 'p')).toMatchObject({
+    identityHandle: '@next',
+    mergedHandleAliases: ['@old'],
+  });
+  await action('restore');
+  await run();
+  expect(getProfileWithPosts).toHaveBeenLastCalledWith('@next', { count: 20 });
+});
+it('warns without blocking when the replacement is a different account', async () => {
+  await run();
+  await run();
+  getProfile.mockResolvedValueOnce({ ...profile, uniqueId: 'old', secUid: 'known' });
+  await action('recheck');
+  expect(row().secUid).toBe('known');
+  getProfile.mockResolvedValueOnce({ ...profile, secUid: 'known' });
+  expect((await preview()).body.differentAccount).toBe(false);
+  const stranger = (await preview()).body;
+  expect(stranger.differentAccount).toBe(true);
+  expect((await confirm(stranger.token)).status).toBe(200);
+  expect(row().secUid).toBe('abc');
 });

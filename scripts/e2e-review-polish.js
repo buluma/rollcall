@@ -48,26 +48,37 @@ async function runReviewPolishScenarios(browser, signIn, baseUrl) {
       name: 'Ada',
       handle: '@old',
       mediaCount: 2,
-      reason: 'unknown',
+      reason: 'missing_identity',
       error: 'secUid_not_found',
       lastCheck: '2026-12-01T12:00:00Z',
     };
+    const rows = [row];
     await page.route('**/tiktok/profile-recovery', (route) => {
       if (route.request().method() === 'GET')
-        return route.fulfill({ json: { profiles: row.favorite ? [] : [row] } });
+        return route.fulfill({
+          json: { profiles: rows.filter((r) => !r.favorite && !r.dismissed && !r.gone) },
+        });
       const body = route.request().postDataJSON();
       actions.push(body);
+      const target = rows.find((r) => r.personId === body.personId);
+      if (target.gone)
+        return route.fulfill({ status: 404, json: { error: 'Profile unavailable for review' } });
       if (body.action === 'preview')
-        return route.fulfill({ json: { token: 'proof', handle: '@next', nickname: 'Ada' } });
+        return route.fulfill({
+          json: { token: 'proof', handle: '@next', nickname: 'Ada', differentAccount: true },
+        });
       if (body.action === 'relink') Object.assign(row, { handle: '@next', available: true });
       if (body.action === 'restore') row.favorite = true;
+      if (body.action === 'dismiss') target.dismissed = true;
       return route.fulfill({ json: { ok: true } });
     });
     await page.getByRole('button', { name: 'Profile recovery' }).click();
+    await page.getByText('TikTok page had no account identity').waitFor();
     await page.getByLabel('Replacement handle').fill('@next');
     await page.getByRole('button', { name: 'Preview replacement' }).click();
     const relink = page.getByRole('button', { name: 'Confirm relink' });
     await relink.waitFor();
+    await page.getByText('This is a different TikTok account', { exact: false }).waitFor();
     assert.deepEqual(
       actions.map((a) => a.action),
       ['preview'],
@@ -78,6 +89,22 @@ async function runReviewPolishScenarios(browser, signIn, baseUrl) {
     assert.equal(actions[1].confirm, true);
     assert.equal(actions[1].token, 'proof');
     assert.equal(actions[2].action, 'restore');
+
+    // An action on a row that left the queue refreshes the list instead of clearing it.
+    rows.push({ ...row, personId: 'q', name: 'Bea', handle: '@bea', favorite: false });
+    row.favorite = false;
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    const ada = page.locator('article').filter({ hasText: 'Ada' });
+    const bea = page.locator('article').filter({ hasText: 'Bea' });
+    await ada.waitFor();
+    row.gone = true;
+    await ada.getByRole('button', { name: 'Recheck' }).click();
+    await page.getByRole('alert').getByText('Profile unavailable for review').waitFor();
+    await bea.waitFor();
+    assert.equal(await ada.count(), 0);
+    await bea.getByRole('button', { name: 'Dismiss' }).click();
+    await page.getByText('No profiles need recovery.').waitFor();
+    assert.deepEqual(actions.at(-1), { personId: 'q', action: 'dismiss' });
 
     // Review: an empty filter offers the full queue, which shows its count.
     const unknown = { id: 'u1', name: 'Person 7', count: 2 };

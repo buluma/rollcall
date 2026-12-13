@@ -92,7 +92,12 @@ function tiktokRouteOptions() {
     downloadDir: ROLLCALL_MEDIA_DIR,
     onDownloaded: ROLLCALL_MEDIA_DIR ? queueForIndexing : undefined,
     getPersons: faceIndexer.getPersons,
-    profileRecovery: createProfileRecovery(sqliteStore, vaultStore, faceIndexer),
+    profileRecovery: createProfileRecovery(
+      sqliteStore,
+      vaultStore,
+      faceIndexer,
+      (req) => VAULT_CONFIGURED && !httpAuth.vaultAuthenticate(requestHeaders(req)),
+    ),
     // isFavoritePerson guards the toggle so a person unfavorited by hand
     // mid-run isn't flipped back on.
     unfavoritePerson: (id) => {
