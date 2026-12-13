@@ -1,5 +1,5 @@
 'use strict';
-/* global document, localStorage */
+/* global document, localStorage, window */
 
 const assert = require('assert');
 
@@ -9,9 +9,11 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
     await signIn(context);
     const page = await context.newPage();
     const requests = [];
+    let locked = false;
     await page.route('**/tiktok/following?*', (route) => {
       const url = new URL(route.request().url());
       requests.push({
+        mode: url.searchParams.get('mode'),
         count: url.searchParams.get('count'),
         username: url.searchParams.get('username'),
       });
@@ -19,14 +21,19 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
         json: {
           username: url.searchParams.get('username') || 'owner',
           total: 3,
+          cached: true,
+          source: 'TikWM',
+          observedAt: 1700000000000,
+          refreshFailed: requests.length === 4,
+          events: [{ type: 'rename', from: 'oldbob', handle: 'bob', at: 1700000000000 }],
           hasMore: requests.length === 1,
           users: [
             {
               uniqueId: 'alice',
               nickname: 'Alice',
-              inLibrary: true,
-              personId: 'person-1',
-              personName: 'Alice Person',
+              inLibrary: !locked,
+              personId: locked ? null : 'person-1',
+              personName: locked ? null : 'Alice Person',
             },
             { uniqueId: 'bob', nickname: 'Bob', inLibrary: false },
             ...(url.searchParams.get('count') === '60'
@@ -79,6 +86,22 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
       'another',
     );
     assert.equal(requests[2].count, '30');
+    assert.deepStrictEqual(
+      requests.map((r) => r.mode),
+      ['saved', 'refresh', 'saved'],
+    );
+    await page.getByText('Following history', { exact: true }).click();
+    await page.getByText('@oldbob → @bob').waitFor();
+    await page.getByRole('button', { name: 'Refresh following' }).click();
+    await page.getByText(/Refresh failed/).waitFor();
+    assert.equal(requests[3].mode, 'refresh');
+    await filter.selectOption('library');
+    await page.getByRole('link', { name: 'Alice Person' }).waitFor();
+    locked = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
+    await page.getByText('No loaded accounts match this filter.').waitFor();
+    assert.equal(requests[4].mode, 'saved');
+    assert.equal(await page.getByRole('link', { name: 'Alice Person' }).count(), 0);
   } finally {
     await context.close();
   }

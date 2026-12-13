@@ -459,6 +459,7 @@ describe('tiktokProfileScraper.fetchFollowingViaTikwmApi', () => {
 
     expect(result).toEqual({
       ok: true,
+      ownerUid: '107955',
       users: [
         {
           uid: '107955',

@@ -96,6 +96,7 @@ function tiktokRouteOptions() {
     unfavoritePerson: (id) => {
       if (faceIndexer.isFavoritePerson(id)) faceIndexer.toggleFavoritePerson(id);
     },
+    followingStore: sqliteStore,
     // Durable so the "twice in a row" rule spans the daily cron runs and
     // the redeploys between them.
     missingAccountStore: {

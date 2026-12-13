@@ -273,6 +273,52 @@ describe('tiktokRoutes', () => {
       mediaMeta.getAllMediaMeta.mockReturnValue({});
     });
 
+    it('serves saved accounts after restart and failed refresh without persisting Library or Vault links', async () => {
+      const followingStore = require('../lib/sqliteStore');
+      const vault = require('../lib/vaultStore');
+      const original = vault.listPeople;
+      const options = {
+        followingStore,
+        getPersons: () => [{ id: 'p', name: 'Private', sourceHandles: ['@alice'] }],
+      };
+      const path = '/tiktok/following?username=cachetest&mode=';
+      tiktokScraper.fetchFollowingViaTikwmApi
+        .mockResolvedValueOnce({
+          ok: true,
+          ownerUid: '123',
+          users: [{ uniqueId: 'Alice', uid: '99' }],
+          total: 1,
+          hasMore: false,
+        })
+        .mockResolvedValue({ ok: false, error: 'private' });
+      const first = await request(buildApp(options)).get(path + 'saved');
+      expect(first.body.users[0].personName).toBe('Private');
+      expect(JSON.stringify(followingStore.get('tiktok-following', 'cachetest'))).not.toContain(
+        'Private',
+      );
+      try {
+        vault.listPeople = () => [{ id: 'p' }];
+        const restarted = buildApp(options);
+        const cached = await request(restarted).get(path + 'saved');
+        expect(cached.body).toMatchObject({ cached: true, source: 'TikWM', complete: true });
+        expect(cached.body.users[0]).toMatchObject({
+          inLibrary: false,
+          personId: null,
+          personName: null,
+        });
+        expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledTimes(1);
+        const offline = await request(restarted).get(path + 'refresh');
+        expect(offline.body).toMatchObject({
+          cached: true,
+          refreshFailed: true,
+          observedAt: first.body.observedAt,
+        });
+        expect(offline.body.users).toEqual(cached.body.users);
+      } finally {
+        vault.listPeople = original;
+      }
+    });
+
     it('falls back to config.TIKWM_FOLLOWING_USERNAME (not a 500) when ?username= is repeated', async () => {
       tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
         ok: true,
