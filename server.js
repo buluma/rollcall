@@ -10,6 +10,7 @@
 // createFaceRoutes() themselves via index.js instead of running this server.
 
 const fs = require('fs');
+const { createProfileRecovery } = require('./lib/profileRecovery');
 const { createTiktokRoutes } = require('./lib/tiktokRoutes');
 const { createFaceRoutes } = require('./lib/faceRoutes');
 const faceIndexer = require('./lib/faceIndexer');
@@ -91,6 +92,7 @@ function tiktokRouteOptions() {
     downloadDir: ROLLCALL_MEDIA_DIR,
     onDownloaded: ROLLCALL_MEDIA_DIR ? queueForIndexing : undefined,
     getPersons: faceIndexer.getPersons,
+    profileRecovery: createProfileRecovery(sqliteStore, vaultStore, faceIndexer),
     // isFavoritePerson guards the toggle so a person unfavorited by hand
     // mid-run isn't flipped back on.
     unfavoritePerson: (id) => {

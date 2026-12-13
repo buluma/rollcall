@@ -12,6 +12,12 @@ Quality review has a separate reviewed gate for unnamed person clusters. Marking
 
 Deleting a person leaves the source media in place, so a later rescan can recreate its cluster. Use **Mark reviewed** when the intent is to clear the review queue without changing face data.
 
+## Profile recovery
+
+Open **Review queues → Profile recovery** to inspect failed favorites syncs, including accounts automatically unfavorited after two qualifying misses. A run with three or more missing accounts ignores those misses. A missing identity or transport error does not prove that an account was deleted. The queue excludes Vault people and Vault-only profiles and counts only retained Library files. Sync history starts with the first favorites job after installation.
+
+**Recheck** looks up the current profile without downloading posts or adding a miss. If monitoring is off, use **Restore monitoring** after a successful check. For a renamed account, enter the replacement handle, preview the public details and confirm only if you recognize the person. Confirmation checks the account again and rejects handles owned by someone else. The old handle remains an alias and existing file attribution stays intact. Relinking leaves monitoring on or off as it was.
+
 ## Incremental duplicate scans
 
 Duplicate scans reuse SHA-256 hashes when a file's size, modification time, and change time match the saved signature. Only new or changed content is read, and new hashes are compared against the entire current library. Exact matching does not decode images or extract video frames.

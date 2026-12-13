@@ -42,6 +42,43 @@ async function runReviewPolishScenarios(browser, signIn, baseUrl) {
     );
     assert.equal(await page.locator('.sidebar-jobs').count(), 0);
 
+    const actions = [];
+    const row = {
+      personId: 'p',
+      name: 'Ada',
+      handle: '@old',
+      mediaCount: 2,
+      reason: 'unknown',
+      error: 'secUid_not_found',
+      lastCheck: '2026-12-01T12:00:00Z',
+    };
+    await page.route('**/tiktok/profile-recovery', (route) => {
+      if (route.request().method() === 'GET')
+        return route.fulfill({ json: { profiles: row.favorite ? [] : [row] } });
+      const body = route.request().postDataJSON();
+      actions.push(body);
+      if (body.action === 'preview')
+        return route.fulfill({ json: { token: 'proof', handle: '@next', nickname: 'Ada' } });
+      if (body.action === 'relink') Object.assign(row, { handle: '@next', available: true });
+      if (body.action === 'restore') row.favorite = true;
+      return route.fulfill({ json: { ok: true } });
+    });
+    await page.getByRole('button', { name: 'Profile recovery' }).click();
+    await page.getByLabel('Replacement handle').fill('@next');
+    await page.getByRole('button', { name: 'Preview replacement' }).click();
+    const relink = page.getByRole('button', { name: 'Confirm relink' });
+    await relink.waitFor();
+    assert.deepEqual(
+      actions.map((a) => a.action),
+      ['preview'],
+    );
+    await relink.click();
+    await page.getByRole('button', { name: 'Restore monitoring' }).click();
+    await page.getByText('No profiles need recovery.').waitFor();
+    assert.equal(actions[1].confirm, true);
+    assert.equal(actions[1].token, 'proof');
+    assert.equal(actions[2].action, 'restore');
+
     // Review: an empty filter offers the full queue, which shows its count.
     const unknown = { id: 'u1', name: 'Person 7', count: 2 };
     await page.route('**/api/media/persons?*', (route) => {
