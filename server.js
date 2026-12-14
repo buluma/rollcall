@@ -88,19 +88,16 @@ function deferIndexBatch(batch) {
 }
 
 function tiktokRouteOptions() {
+  // One copy, so the download routes and profile recovery can't drift apart on Vault policy.
+  const vaultLocked = (req) => VAULT_CONFIGURED && !httpAuth.vaultAuthenticate(requestHeaders(req));
   return {
     downloadDir: ROLLCALL_MEDIA_DIR,
     schedulerStore: sqliteStore,
-    vaultLocked: (req) => VAULT_CONFIGURED && !httpAuth.vaultAuthenticate(requestHeaders(req)),
+    vaultLocked,
     historyStore: sqliteStore,
     onDownloaded: ROLLCALL_MEDIA_DIR ? queueForIndexing : undefined,
     getPersons: faceIndexer.getPersons,
-    profileRecovery: createProfileRecovery(
-      sqliteStore,
-      vaultStore,
-      faceIndexer,
-      (req) => VAULT_CONFIGURED && !httpAuth.vaultAuthenticate(requestHeaders(req)),
-    ),
+    profileRecovery: createProfileRecovery(sqliteStore, vaultStore, faceIndexer, vaultLocked),
     // isFavoritePerson guards the toggle so a person unfavorited by hand
     // mid-run isn't flipped back on.
     unfavoritePerson: (id) => {
