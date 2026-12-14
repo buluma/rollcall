@@ -460,7 +460,8 @@ async function runReviewScenarios({ browser, baseUrl }) {
   const reviewContext = await browser.newContext();
   await signIn(reviewContext, baseUrl);
   const reviewPage = await reviewContext.newPage();
-  await reviewPage.goto(`${baseUrl}/?tab=review`, { waitUntil: 'networkidle' });
+  // The legacy unknown tab link still opens that queue; plain Review opens New media.
+  await reviewPage.goto(`${baseUrl}/?tab=unknown`, { waitUntil: 'networkidle' });
   await reviewPage.getByRole('button', { name: 'Mark reviewed', exact: true }).waitFor();
   // Earlier scenarios change how many items await review, so assert the change
   // this scenario makes rather than an absolute count.
