@@ -38,9 +38,7 @@
 	});
 </script>
 
-<svelte:head><title>Profile downloads · Rollcall</title></svelte:head>
-<main>
-	<header class="workspace-heading"><h1>Profile downloads</h1><p>Backfill older posts or check a profile on a schedule.</p></header>
+<section>
 	<p role="status">{message}</p>
 	{#if queue}
 		{#if queue.blockedUntil > Date.now()}<p>Rate limited until {new Date(queue.blockedUntil).toLocaleString()}.</p>{/if}
@@ -106,7 +104,7 @@
 			</section>
 		</div>
 	{/if}
-</main>
+</section>
 
 <style>
 	form, .row { display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin-block:16px; }
