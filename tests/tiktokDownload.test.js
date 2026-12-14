@@ -612,3 +612,32 @@ describe('tiktokDownload.refreshMeta', () => {
     });
   });
 });
+
+describe('tiktokDownload.removeOrphanWorkDirs', () => {
+  const { removeOrphanWorkDirs } = require('../lib/tiktokDownload');
+  let mediaDir;
+  beforeEach(() => {
+    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-orphans-'));
+  });
+  afterEach(() => fs.rmSync(mediaDir, { recursive: true, force: true }));
+
+  it('removes work dirs a restart left behind, empty or holding a partial file, and nothing else', () => {
+    fs.mkdirSync(path.join(mediaDir, '.rollcall-download-empty'));
+    fs.mkdirSync(path.join(mediaDir, '.rollcall-download-partial'));
+    fs.writeFileSync(path.join(mediaDir, '.rollcall-download-partial', 'video.mp4'), 'partial');
+    fs.writeFileSync(path.join(mediaDir, '.rollcall-download-file'), 'not a dir');
+    fs.writeFileSync(path.join(mediaDir, 'tiktok-1.mp4'), 'media');
+    fs.mkdirSync(path.join(mediaDir, 'album'));
+
+    expect(removeOrphanWorkDirs(mediaDir)).toBe(2);
+    expect(fs.readdirSync(mediaDir).sort()).toEqual([
+      '.rollcall-download-file',
+      'album',
+      'tiktok-1.mp4',
+    ]);
+  });
+
+  it('treats a missing media dir as nothing to clean', () => {
+    expect(removeOrphanWorkDirs(path.join(mediaDir, 'missing'))).toBe(0);
+  });
+});
