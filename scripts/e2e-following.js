@@ -103,7 +103,7 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
     );
     assert.equal(requests[2].count, '30');
     await page.getByRole('link', { name: 'Profile backfills and monitoring' }).click();
-    await page.waitForURL(/\/downloads\/monitor$/);
+    await page.waitForURL(/\/downloads\?tab=profiles$/);
     await page.getByLabel('Concurrent posts').fill('2');
     await page.getByLabel('Total KiB/s').fill('256');
     await page.getByRole('button', { name: 'Save limits' }).click();

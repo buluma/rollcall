@@ -39,10 +39,21 @@ async function runDownloadScenarios(browser, signIn, baseUrl) {
       retries.push(route.request().postDataJSON());
       return route.fulfill({ json: { ok: true } });
     });
+    await page.route('**/tiktok/download-monitor', (route) =>
+      route.fulfill({
+        json: {
+          monitors: [],
+          jobs: [],
+          maxLimit: 1000,
+          blockedUntil: 0,
+          limits: { kib: 0, concurrency: 1 },
+        },
+      }),
+    );
     await page.goto(baseUrl);
     await page.locator('#sidebar a[href="/downloads"]').click();
     await page.getByRole('heading', { name: 'Downloads' }).waitFor();
-    await page.locator('main a[href="/downloads/monitor"]').waitFor();
+    await page.getByRole('button', { name: 'History', pressed: true }).waitFor();
     await page.getByText('1 consecutive failure').waitFor();
     await page.getByLabel('Outcome').selectOption('skipped');
     await page.getByText('No matching downloads.').waitFor();
@@ -55,6 +66,22 @@ async function runDownloadScenarios(browser, signIn, baseUrl) {
     await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
     await page.getByText('Unlock Vault to see downloads.').waitFor();
     assert.equal(await page.locator('main').getByText('@alice').count(), 0);
+
+    const backfills = page.getByRole('heading', { name: 'Backfill a profile' });
+    await page.getByRole('button', { name: 'Backfills & monitoring' }).click();
+    await backfills.waitFor();
+    assert.equal(new URL(page.url()).search, '?tab=profiles');
+    await page.getByRole('button', { name: 'History' }).click();
+    await page.getByRole('button', { name: 'Refresh' }).waitFor();
+    assert.equal(await backfills.count(), 0);
+    assert.equal(new URL(page.url()).search, '');
+    // The old standalone page now redirects to its tab so bookmarks keep working.
+    await page.goto(new URL('/downloads/monitor', baseUrl).href);
+    await backfills.waitFor();
+    assert.equal(
+      new URL(page.url()).pathname + new URL(page.url()).search,
+      '/downloads?tab=profiles',
+    );
   } finally {
     await context.close();
   }
