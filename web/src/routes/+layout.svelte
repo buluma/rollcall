@@ -143,7 +143,7 @@
 	.auth-card p { margin:0; color:var(--muted); line-height:1.6; }
 	.auth-card form { display:grid; gap:10px; margin-top:28px; }
 	.auth-card label { font-size:12px; font-weight:600; }
-	.auth-card input { width:100%; min-height:44px; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font:inherit; }
+	.auth-card input { width:100%; min-height:44px; }
 	.auth-card button { width:100%; min-height:44px; margin-top:10px; font-size:13px; font-weight:600; }
 	.auth-card .auth-error { color:var(--danger); font-size:12px; }
 </style>

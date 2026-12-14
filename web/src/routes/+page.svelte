@@ -815,11 +815,6 @@
 
 	.auth-panel input {
 		width: 100%;
-		padding: 10px 12px;
-		border: 1px solid var(--border);
-		border-radius: 6px;
-		background: var(--bg);
-		color: var(--text);
 	}
 
 	.auth-error,

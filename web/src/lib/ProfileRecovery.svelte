@@ -104,5 +104,5 @@
 	h3 { margin:0; }
 	p { color:var(--muted); line-height:1.6; }
 	.actions, .review-header { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-	input { max-width:100%; padding:9px; border:1px solid var(--border); border-radius:6px; background:var(--bg); color:var(--text); }
+	input { max-width:100%; }
 </style>

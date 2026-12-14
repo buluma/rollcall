@@ -111,7 +111,6 @@
 <style>
 	form, .row { display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin-block:16px; }
 	label { display:grid; gap:6px; }
-	input { padding:9px; border:1px solid var(--border); border-radius:6px; color:var(--text); background:var(--bg); }
 	.row { border-top:1px solid var(--border); padding-top:14px; align-items:center; }
 	.row div { flex:1 1 240px; overflow-wrap:anywhere; }
 </style>
