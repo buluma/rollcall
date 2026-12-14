@@ -97,6 +97,8 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
     await queues.click();
     await page.waitForURL((url) => url.pathname === '/review');
     await page.locator('.sidebar-item[href="/review"][aria-current="page"]').waitFor();
+    // Review opens on New media; the other queues are one click away.
+    await page.getByRole('button', { name: 'New media', pressed: true }).waitFor();
   } finally {
     await desktop.close();
   }
