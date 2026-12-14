@@ -39,8 +39,13 @@ async function runDownloadScenarios(browser, signIn, baseUrl) {
       retries.push(route.request().postDataJSON());
       return route.fulfill({ json: { ok: true } });
     });
-    await page.route('**/tiktok/download-monitor', (route) =>
-      route.fulfill({
+    const commands = [];
+    await page.route('**/tiktok/download-monitor', (route) => {
+      const command = route.request().method() === 'POST' ? route.request().postDataJSON() : null;
+      if (command) commands.push(command);
+      if (command?.username === 'refused')
+        return route.fulfill({ status: 429, json: { error: 'Rate limited' } });
+      return route.fulfill({
         json: {
           monitors: [],
           jobs: [],
@@ -48,8 +53,8 @@ async function runDownloadScenarios(browser, signIn, baseUrl) {
           blockedUntil: 0,
           limits: { kib: 0, concurrency: 1 },
         },
-      }),
-    );
+      });
+    });
     await page.goto(baseUrl);
     await page.locator('#sidebar a[href="/downloads"]').click();
     await page.getByRole('heading', { name: 'Downloads' }).waitFor();
@@ -81,6 +86,37 @@ async function runDownloadScenarios(browser, signIn, baseUrl) {
     assert.equal(
       new URL(page.url()).pathname + new URL(page.url()).search,
       '/downloads?tab=profiles',
+    );
+
+    // A queued backfill or monitor clears its form so the next one starts blank;
+    // a refused one keeps what was typed so it can be retried.
+    const backfillForm = page.locator('form', {
+      has: page.getByRole('button', { name: 'Queue backfill' }),
+    });
+    const backfillName = backfillForm.getByLabel('TikTok username');
+    const from = backfillForm.getByLabel('From');
+    await backfillName.fill('refused');
+    await page.getByRole('button', { name: 'Queue backfill' }).click();
+    await page.getByText('Rate limited').waitFor();
+    assert.equal(await backfillName.inputValue(), 'refused');
+    await backfillName.fill('@whatever.kimmyy');
+    await from.fill('2026-12-01');
+    await page.getByRole('button', { name: 'Queue backfill' }).click();
+    await page.getByText('Saved.').waitFor();
+    assert.equal(await backfillName.inputValue(), '');
+    assert.equal(await from.inputValue(), '');
+    const monitorName = page.getByLabel('Profile to monitor');
+    await monitorName.fill('@muthoni.eve');
+    await page.getByRole('button', { name: 'Save schedule' }).click();
+    await page.waitForFunction(() => !window.document.querySelector('main button:disabled'));
+    assert.equal(await monitorName.inputValue(), '');
+    assert.deepEqual(
+      commands.map((command) => [command.action, command.username]),
+      [
+        ['backfill', 'refused'],
+        ['backfill', '@whatever.kimmyy'],
+        ['monitor', '@muthoni.eve'],
+      ],
     );
   } finally {
     await context.close();

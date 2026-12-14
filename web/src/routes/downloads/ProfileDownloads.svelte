@@ -10,23 +10,25 @@
 	let handle = $state(''), minutes = $state(360), concurrency = $state(1), kib = $state(0);
 	let busy = $state(false), message = $state(''), revision = 0;
 
-	/** @param {Record<string,unknown>} [command] */
+	/** @param {Record<string,unknown>} [command] @returns {Promise<boolean>} whether the server accepted it */
 	async function refresh(command) {
-		if (busy) return;
+		if (busy) return false;
 		const current = ++revision;
 		if (command) busy = true;
 		try {
 			/** @type {Queue} */
 			const result = await requestJson('/tiktok/download-monitor', command ? { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(command) } : {});
-			if (current !== revision) return;
+			if (current !== revision) return false;
 			if (!queue || command?.action === 'limits') ({ concurrency, kib } = result.limits);
 			queue = result;
 			if (command) message = 'Saved.';
 			else if (message !== 'Saved.') message = '';
+			return true;
 		} catch (error) {
-			if (current !== revision) return;
+			if (current !== revision) return false;
 			message = /** @type {Error} */ (error).message;
 			if (!command || /vault/i.test(message)) queue = null;
+			return false;
 		} finally { if (current === revision) busy = false; }
 	}
 	onMount(() => {
@@ -46,7 +48,8 @@
 			<section class="maintenance-tools">
 				<h2>Backfill a profile</h2>
 				<p>Dates include both days in UTC. The range filters the newest posts listed, up to {queue.maxLimit} with the configured provider. TikWM lists at most 300.</p>
-				<form onsubmit={(event) => { event.preventDefault(); void refresh({action:'backfill', username, from, to, limit}); }}>
+				<!-- A queued profile clears the form so the next backfill can't reuse its handle; a refused one keeps it for a retry. -->
+				<form onsubmit={async (event) => { event.preventDefault(); if (await refresh({action:'backfill', username, from, to, limit})) username = from = to = ''; }}>
 					<label>TikTok username<input required bind:value={username} placeholder="@handle" /></label>
 					<label>From<input type="date" bind:value={from} /></label>
 					<label>Through<input type="date" bind:value={to} /></label>
@@ -75,7 +78,7 @@
 			<section class="maintenance-tools">
 				<h2>Monitor profiles</h2>
 				<p>Check the newest 20 posts now and at the selected interval. Enter an existing handle to change its frequency.</p>
-				<form onsubmit={(event) => { event.preventDefault(); void refresh({action:'monitor', username:handle, minutes}); }}>
+				<form onsubmit={async (event) => { event.preventDefault(); if (await refresh({action:'monitor', username:handle, minutes})) handle = ''; }}>
 					<label>Profile to monitor<input required bind:value={handle} placeholder="@handle" /></label>
 					<label>Every (minutes)<input type="number" min="60" max="43200" required bind:value={minutes} /></label>
 					<button disabled={busy}>Save schedule</button>
