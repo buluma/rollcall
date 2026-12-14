@@ -12,6 +12,7 @@
 const fs = require('fs');
 const { createProfileRecovery } = require('./lib/profileRecovery');
 const { createTiktokRoutes } = require('./lib/tiktokRoutes');
+const tiktokDownload = require('./lib/tiktokDownload');
 const { createFaceRoutes } = require('./lib/faceRoutes');
 const faceIndexer = require('./lib/faceIndexer');
 const { createServerRoutes, serverMounts, authorizeRequest } = require('./lib/serverRoutes');
@@ -178,6 +179,14 @@ function scheduleBackfill(index, roundOptions, tracker) {
 // The CLIP and OCR loops run independently; each is switched off by its
 // env var.
 function startBackgroundIndexing() {
+  if (ROLLCALL_MEDIA_DIR) {
+    try {
+      const removed = tiktokDownload.removeOrphanWorkDirs(ROLLCALL_MEDIA_DIR);
+      if (removed) logger.info(`Removed ${removed} unfinished download work dir(s)`);
+    } catch (error) {
+      logger.warn('Could not remove unfinished download work dirs: ' + error.message);
+    }
+  }
   if (integrity)
     setInterval(() => {
       try {

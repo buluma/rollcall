@@ -29,7 +29,10 @@ jest.mock('../lib/tiktokClient', () => ({ resolveVideo: jest.fn() }));
 jest.mock('../lib/tiktokProfileScraper', () => ({
   getProfileWithPosts: jest.fn(),
 }));
-jest.mock('../lib/tiktokDownload', () => ({ downloadMedia: jest.fn() }));
+jest.mock('../lib/tiktokDownload', () => ({
+  downloadMedia: jest.fn(),
+  removeOrphanWorkDirs: jest.fn(() => 0),
+}));
 
 describe('standalone server', () => {
   let mediaDir;
@@ -1738,6 +1741,14 @@ describe('standalone server', () => {
         await settle();
         await advanceTimersByTimeAsync(60_000);
         expect(lastBusy()).toBe(false);
+      });
+
+      it('clears download work dirs a restart left in the media dir', () => {
+        process.env.ROLLCALL_CLIP_SEARCH = 'false';
+        const tiktokDownload = require('../lib/tiktokDownload');
+        const { startBackgroundIndexing } = require('../server');
+        startBackgroundIndexing();
+        expect(tiktokDownload.removeOrphanWorkDirs).toHaveBeenCalledWith(mediaDir);
       });
 
       it('skips while a CLIP or OCR backfill round is running', async () => {
