@@ -274,6 +274,90 @@ describe('tiktokRoutes', () => {
       mediaMeta.getAllMediaMeta.mockReturnValue({});
     });
 
+    // Following lists use the same paid tikwmapi key as scheduled downloads.
+    it('serves the saved list instead of calling tikwmapi while downloads are rate limited', async () => {
+      const followingStore = require('../lib/sqliteStore');
+      const blocked = {
+        schedulerStore: {
+          get: () => ({
+            jobs: [],
+            monitors: [],
+            limits: { concurrency: 1, kib: 0 },
+            blockedUntil: Date.now() + 600000,
+          }),
+          set: () => {},
+        },
+        schedule: () => {},
+        downloadDir: '/media',
+        followingStore,
+      };
+      tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
+        ok: true,
+        ownerUid: '5',
+        users: [{ uniqueId: 'Alice', uid: '99' }],
+        total: 1,
+        hasMore: false,
+      });
+      const path = '/tiktok/following?username=ratelimited&mode=';
+      const none = await request(buildApp(blocked)).get(path + 'saved');
+      expect(none.status).toBe(429);
+      expect(none.body.error).toBe('rate_limited');
+      expect(tiktokScraper.fetchFollowingViaTikwmApi).not.toHaveBeenCalled();
+      await request(buildApp({ followingStore })).get(path + 'saved');
+      expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledTimes(1);
+      const refresh = await request(buildApp(blocked)).get(path + 'refresh');
+      expect(refresh.status).toBe(200);
+      expect(refresh.body).toMatchObject({ cached: true, refreshFailed: true, rateLimited: true });
+      expect(refresh.body.users.map((u) => u.uniqueId)).toEqual(['Alice']);
+      expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledTimes(1);
+    });
+
+    it('serves saved accounts after restart and failed refresh without persisting Library or Vault links', async () => {
+      const followingStore = require('../lib/sqliteStore');
+      const vault = require('../lib/vaultStore');
+      const original = vault.listPeople;
+      const options = {
+        followingStore,
+        getPersons: () => [{ id: 'p', name: 'Private', sourceHandles: ['@alice'] }],
+      };
+      const path = '/tiktok/following?username=cachetest&mode=';
+      tiktokScraper.fetchFollowingViaTikwmApi
+        .mockResolvedValueOnce({
+          ok: true,
+          ownerUid: '123',
+          users: [{ uniqueId: 'Alice', uid: '99' }],
+          total: 1,
+          hasMore: false,
+        })
+        .mockResolvedValue({ ok: false, error: 'private' });
+      const first = await request(buildApp(options)).get(path + 'saved');
+      expect(first.body.users[0].personName).toBe('Private');
+      expect(JSON.stringify(followingStore.get('tiktok-following', 'cachetest'))).not.toContain(
+        'Private',
+      );
+      try {
+        vault.listPeople = () => [{ id: 'p' }];
+        const restarted = buildApp(options);
+        const cached = await request(restarted).get(path + 'saved');
+        expect(cached.body).toMatchObject({ cached: true, source: 'TikWM', complete: true });
+        expect(cached.body.users[0]).toMatchObject({
+          inLibrary: false,
+          personId: null,
+          personName: null,
+        });
+        expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledTimes(1);
+        const offline = await request(restarted).get(path + 'refresh');
+        expect(offline.body).toMatchObject({
+          cached: true,
+          refreshFailed: true,
+          observedAt: first.body.observedAt,
+        });
+        expect(offline.body.users).toEqual(cached.body.users);
+      } finally {
+        vault.listPeople = original;
+      }
+    });
+
     it('falls back to config.TIKWM_FOLLOWING_USERNAME (not a 500) when ?username= is repeated', async () => {
       tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
         ok: true,
