@@ -19,7 +19,8 @@
 	const PAGE_SIZE = 60;
 	let auth = $state({ loading: true, configured: false, authenticated: false });
 	let authRequired = $state(false), password = $state(''), token = $state(''), authError = $state('');
-	let queue = $state('unknown'), statusFilter = $state('unreviewed');
+	// Review opens on New media; ?queue= picks another.
+	let queue = $state('inbox'), statusFilter = $state('unreviewed');
 	let inboxScope = $state('unvaulted'), inboxFilter = $state('unreviewed');
 	/** @type {ReviewPerson[]} */
 	let people = $state([]);
