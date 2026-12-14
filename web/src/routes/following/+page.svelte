@@ -10,8 +10,10 @@
 	let username = $state(''), activeUsername = '', users = $state(/** @type {FollowedUser[]} */ ([])), count = PAGE_SIZE;
 	let loading = $state(false), loaded = $state(false), hasMore = $state(false), status = $state('');
 	/** @typedef {{type:'follow'|'unfollow'|'refollow'|'rename', handle:string, from?:string, at:number}} Change */
-	/** @typedef {{username:string, users?:FollowedUser[], hasMore?:boolean, total?:number, observedAt?:number, source?:string, count?:number, complete?:boolean, cached?:boolean, refreshFailed?:boolean, events?:Change[]}} Snapshot */
+	/** @typedef {{username:string, users?:FollowedUser[], hasMore?:boolean, total?:number, observedAt?:number, source?:string, count?:number, complete?:boolean, cached?:boolean, refreshFailed?:boolean, rateLimited?:boolean, events?:Change[]}} Snapshot */
 	let snapshot = $state(/** @type {Snapshot | null} */ (null));
+	// Saved avatars come from the last sync, and TikTok may expire their links.
+	let brokenAvatars = $state(/** @type {Set<string>} */ (new Set()));
 	const labels = {follow:'First observed', unfollow:'Unfollow observed', refollow:'Refollow observed', rename:'Handle changed'};
 	let revision = 0;
 	let membership = $state('all');
@@ -113,7 +115,7 @@
 	</form>
 	{#if snapshot?.observedAt}
 		<section aria-label="Following sync">
-			{#if snapshot.refreshFailed}<p role="alert">Refresh failed. Showing the saved list.</p>{/if}
+			{#if snapshot.rateLimited}<p role="alert">TikWM is rate limiting downloads. Showing the saved list; refresh again later.</p>{:else if snapshot.refreshFailed}<p role="alert">Refresh failed. Showing the saved list.</p>{/if}
 			<p>{snapshot.cached ? 'Saved' : 'Updated'} · {snapshot.source} · Last successful sync {new Date(snapshot.observedAt).toLocaleString()} · {snapshot.complete ? 'Complete listing' : 'Partial listing'}</p>
 			{#if !snapshot.complete || snapshot.source === 'Export'}<p>Accounts absent from this listing are retained until a complete live sync confirms removal.</p>{/if}
 			<details>
@@ -139,7 +141,7 @@
 		{#each visibleUsers as user (user.uniqueId)}
 			<article class="following-card" class:in-library={Boolean(user.inLibrary)}>
 				<span class="following-badge">{user.inLibrary ? 'In library' : 'New'}</span>
-				{#if user.avatar}<img class="following-avatar" src={user.avatar} alt={user.nickname || user.uniqueId || ''} loading="lazy" />{:else}<div class="following-avatar" aria-hidden="true"></div>{/if}
+				{#if user.avatar && !brokenAvatars.has(user.avatar)}<img class="following-avatar" src={user.avatar} alt={user.nickname || user.uniqueId || ''} loading="lazy" onerror={() => { if (user.avatar) brokenAvatars = new Set(brokenAvatars).add(user.avatar); }} />{:else}<div class="following-avatar" aria-hidden="true"></div>{/if}
 				<div class="following-nickname">{user.nickname || user.uniqueId || 'Unknown'}</div>
 				<a class="following-handle" href={`https://www.tiktok.com/@${encodeURIComponent(user.uniqueId)}`} target="_blank" rel="noopener noreferrer">@{user.uniqueId}</a>
 				{#if user.lastSeen && user.lastSeen !== snapshot?.observedAt}<small>Last seen {new Date(user.lastSeen).toLocaleDateString()}</small>{/if}

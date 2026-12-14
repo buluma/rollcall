@@ -445,6 +445,24 @@ describe('tiktokProfileScraper.fetchFollowingViaTikwmApi', () => {
     );
   });
 
+  // History uses the owner's own following count to tell a complete list from an
+  // empty or short provider answer before marking anyone unfollowed.
+  it("returns the owner's following count from /user/info", async () => {
+    process.env.TIKWM_API_KEY = 'test-key';
+    const { fetchFollowingViaTikwmApi } = require('../lib/tiktokProfileScraper');
+    http.get.mockResolvedValueOnce({
+      data: { code: 0, data: { user: { id: '107955' }, stats: { followingCount: 80 } } },
+    });
+    http.get.mockResolvedValueOnce({
+      data: { code: 0, data: { followings: [], hasMore: false, total: 0 } },
+    });
+    expect(await fetchFollowingViaTikwmApi('someuser')).toMatchObject({
+      ok: true,
+      users: [],
+      followingCount: 80,
+    });
+  });
+
   it('maps a successful response (data.followings) to a normalised user list', async () => {
     process.env.TIKWM_API_KEY = 'test-key';
     const { fetchFollowingViaTikwmApi } = require('../lib/tiktokProfileScraper');

@@ -274,6 +274,44 @@ describe('tiktokRoutes', () => {
       mediaMeta.getAllMediaMeta.mockReturnValue({});
     });
 
+    // Following lists use the same paid tikwmapi key as scheduled downloads.
+    it('serves the saved list instead of calling tikwmapi while downloads are rate limited', async () => {
+      const followingStore = require('../lib/sqliteStore');
+      const blocked = {
+        schedulerStore: {
+          get: () => ({
+            jobs: [],
+            monitors: [],
+            limits: { concurrency: 1, kib: 0 },
+            blockedUntil: Date.now() + 600000,
+          }),
+          set: () => {},
+        },
+        schedule: () => {},
+        downloadDir: '/media',
+        followingStore,
+      };
+      tiktokScraper.fetchFollowingViaTikwmApi.mockResolvedValue({
+        ok: true,
+        ownerUid: '5',
+        users: [{ uniqueId: 'Alice', uid: '99' }],
+        total: 1,
+        hasMore: false,
+      });
+      const path = '/tiktok/following?username=ratelimited&mode=';
+      const none = await request(buildApp(blocked)).get(path + 'saved');
+      expect(none.status).toBe(429);
+      expect(none.body.error).toBe('rate_limited');
+      expect(tiktokScraper.fetchFollowingViaTikwmApi).not.toHaveBeenCalled();
+      await request(buildApp({ followingStore })).get(path + 'saved');
+      expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledTimes(1);
+      const refresh = await request(buildApp(blocked)).get(path + 'refresh');
+      expect(refresh.status).toBe(200);
+      expect(refresh.body).toMatchObject({ cached: true, refreshFailed: true, rateLimited: true });
+      expect(refresh.body.users.map((u) => u.uniqueId)).toEqual(['Alice']);
+      expect(tiktokScraper.fetchFollowingViaTikwmApi).toHaveBeenCalledTimes(1);
+    });
+
     it('serves saved accounts after restart and failed refresh without persisting Library or Vault links', async () => {
       const followingStore = require('../lib/sqliteStore');
       const vault = require('../lib/vaultStore');

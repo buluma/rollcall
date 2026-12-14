@@ -91,3 +91,26 @@ test('conflicting identifiers never merge two profiles or trigger removal', () =
   expect(result.events).toEqual([]);
   expect(result.users.map((row) => row.uniqueId)).toEqual(['Alice', 'Bob']);
 });
+
+test('an empty or miscounted listing never unfollows anyone', () => {
+  sync('empty', 1, [alice, bob]);
+  const empty = sync('empty', 2, []);
+  expect(empty.complete).toBe(false);
+  expect(empty.events).toEqual([]);
+  expect(empty.users).toHaveLength(2);
+  // The owner's profile says 2 follows, but the listing returned 1.
+  const short = sync('empty', 3, [alice], { followingCount: 2 });
+  expect(short.complete).toBe(false);
+  expect(short.events).toEqual([]);
+  const agreed = sync('empty', 4, [alice], { followingCount: 1 });
+  expect(agreed.events.map((e) => e.type)).toEqual(['unfollow']);
+});
+
+test('a different owner account keeps the previous history under its account id', () => {
+  sync('recycled', 1, [alice]);
+  sync('recycled', 2, [bob], { ownerUid: '99' });
+  expect(history.read('recycled').users.map((u) => u.uniqueId)).toEqual(['Bob']);
+  const archived = store.get('tiktok-following', 'recycled:11');
+  expect(archived.ownerUid).toBe('11');
+  expect(archived.accounts.map((a) => a.uniqueId)).toEqual(['Alice']);
+});
