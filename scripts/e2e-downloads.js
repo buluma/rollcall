@@ -99,14 +99,20 @@ async function runDownloadScenarios(browser, signIn, baseUrl) {
     await page.getByRole('button', { name: 'Queue backfill' }).click();
     await page.getByText('Rate limited').waitFor();
     assert.equal(await backfillName.inputValue(), 'refused');
+    // Both handle fields show their own "@", so a typed or pasted one is dropped.
+    assert.equal(await backfillForm.getByText('@', { exact: true }).isVisible(), true);
+    assert.equal(await backfillName.getAttribute('placeholder'), 'handle');
     await backfillName.fill('@whatever.kimmyy');
+    assert.equal(await backfillName.inputValue(), 'whatever.kimmyy');
     await from.fill('2026-12-01');
     await page.getByRole('button', { name: 'Queue backfill' }).click();
     await page.getByText('Saved.').waitFor();
     assert.equal(await backfillName.inputValue(), '');
     assert.equal(await from.inputValue(), '');
     const monitorName = page.getByLabel('Profile to monitor');
-    await monitorName.fill('@muthoni.eve');
+    assert.equal(await monitorName.getAttribute('placeholder'), 'handle');
+    await monitorName.fill('muthoni.eve');
+    assert.equal(await monitorName.inputValue(), 'muthoni.eve');
     await page.getByRole('button', { name: 'Save schedule' }).click();
     await page.waitForFunction(() => !window.document.querySelector('main button:disabled'));
     assert.equal(await monitorName.inputValue(), '');
@@ -114,8 +120,8 @@ async function runDownloadScenarios(browser, signIn, baseUrl) {
       commands.map((command) => [command.action, command.username]),
       [
         ['backfill', 'refused'],
-        ['backfill', '@whatever.kimmyy'],
-        ['monitor', '@muthoni.eve'],
+        ['backfill', 'whatever.kimmyy'],
+        ['monitor', 'muthoni.eve'],
       ],
     );
   } finally {

@@ -31,6 +31,12 @@
 			return false;
 		} finally { if (current === revision) busy = false; }
 	}
+	/** Drops a typed or pasted leading "@": the field shows its own, and the server takes the name either way. @param {Event & {currentTarget:HTMLInputElement}} event */
+	function withoutAt(event) {
+		const input = event.currentTarget, bare = input.value.replace(/^\s*@+/, '');
+		if (bare !== input.value) input.value = bare;
+		return bare;
+	}
 	onMount(() => {
 		function clear() { revision++; queue = null; busy = false; username = handle = ''; message = 'Unlock Vault to manage downloads.'; }
 		window.addEventListener('rollcall-vault-locked', clear);
@@ -50,7 +56,7 @@
 				<p>Dates include both days in UTC. The range filters the newest posts listed, up to {queue.maxLimit} with the configured provider. TikWM lists at most 300.</p>
 				<!-- A queued profile clears the form so the next backfill can't reuse its handle; a refused one keeps it for a retry. -->
 				<form onsubmit={async (event) => { event.preventDefault(); if (await refresh({action:'backfill', username, from, to, limit})) username = from = to = ''; }}>
-					<label>TikTok username<input required bind:value={username} placeholder="@handle" /></label>
+					<label>TikTok username<span class="handle"><span class="at" aria-hidden="true">@</span><input required value={username} oninput={(event) => (username = withoutAt(event))} placeholder="handle" /></span></label>
 					<label>From<input type="date" bind:value={from} /></label>
 					<label>Through<input type="date" bind:value={to} /></label>
 					<label>Posts to check<input type="number" min="1" max={queue.maxLimit} required bind:value={limit} /></label>
@@ -79,7 +85,7 @@
 				<h2>Monitor profiles</h2>
 				<p>Check the newest 20 posts now and at the selected interval. Enter an existing handle to change its frequency.</p>
 				<form onsubmit={async (event) => { event.preventDefault(); if (await refresh({action:'monitor', username:handle, minutes})) handle = ''; }}>
-					<label>Profile to monitor<input required bind:value={handle} placeholder="@handle" /></label>
+					<label>Profile to monitor<span class="handle"><span class="at" aria-hidden="true">@</span><input required value={handle} oninput={(event) => (handle = withoutAt(event))} placeholder="handle" /></span></label>
 					<label>Every (minutes)<input type="number" min="60" max="43200" required bind:value={minutes} /></label>
 					<button disabled={busy}>Save schedule</button>
 				</form>
@@ -114,4 +120,7 @@
 	label { display:grid; gap:6px; }
 	.row { border-top:1px solid var(--border); padding-top:14px; align-items:center; }
 	.row div { flex:1 1 240px; overflow-wrap:anywhere; }
+	.handle { position:relative; display:block; }
+	.at { position:absolute; left:12px; top:50%; transform:translateY(-50%); color:var(--muted); font-size:12px; pointer-events:none; }
+	.handle input { padding-left:21px; }
 </style>
