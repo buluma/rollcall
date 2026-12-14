@@ -106,6 +106,46 @@ textarea {
   font-family: inherit;
 }
 
+/* One look for every text field and select, matching the People search field
+   and the gallery filter selects. :where() keeps this at zero specificity so
+   layout rules (width, flex) and deliberate variants (the command palette,
+   the always-dark viewer panel, compact in-card fields) still win.
+   background-color, not the shorthand, keeps the select chevron below. */
+:where(
+  input:not(
+    [type='checkbox'],
+    [type='radio'],
+    [type='range'],
+    [type='file'],
+    [type='color'],
+    [type='hidden'],
+    [type='button'],
+    [type='submit'],
+    [type='reset'],
+    [type='image']
+  ),
+  select,
+  textarea
+) {
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--card-bg);
+  color: var(--text);
+  font-size: 12px;
+}
+:where(input, select, textarea):where(:hover:not(:disabled)) {
+  border-color: var(--muted);
+}
+:where(select) {
+  cursor: pointer;
+}
+:where(select) option {
+  background: var(--card-bg);
+  color: var(--text);
+}
+
 header {
   padding: 16px 24px;
   border-bottom: 1px solid var(--border);
@@ -237,12 +277,6 @@ h1 {
 }
 
 #person-rename-row input[type='text'] {
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
-  font-size: 14px;
   min-width: 200px;
 }
 
@@ -395,11 +429,6 @@ main {
 #search {
   flex: 1;
   max-width: 320px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--card-bg);
-  color: var(--text);
 }
 
 .checkbox-label {
@@ -519,54 +548,11 @@ button:disabled {
 #review-merge-target,
 .smart-album-fields input {
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 12px;
 }
 #download-url,
 #download-profile-username,
 #review-merge-target {
   flex: 1;
-}
-
-#media-date-filter,
-#download-quality,
-#persons-sort,
-#fav-sort,
-#fav-source-filter,
-#fav-date-filter,
-#persons-date-filter,
-#fav-person-filter,
-#media-view,
-#media-sort,
-#media-density,
-#inbox-scope,
-#inbox-filter,
-#saved-collection,
-#overview-person-filter,
-#overview-type-filter,
-#review-person-filter,
-.smart-album-fields select,
-#person-media-view,
-#person-media-sort,
-#person-type-filter,
-#person-media-density {
-  /* Matches .person-gallery-controls select. Right padding and
-     background-color (not the shorthand) keep the global select chevron,
-     which these ID selectors would otherwise override. */
-  min-height: 38px;
-  padding: 8px 36px 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background-color: var(--card-bg);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 12px;
-  cursor: pointer;
 }
 
 .download-status {
@@ -1032,11 +1018,6 @@ button:disabled {
 .person-card input[type='text'] {
   flex: 1;
   min-width: 0;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
 }
 
 /* Structured footer: face count/confidence on the left, the "⋯" overflow
@@ -1544,14 +1525,12 @@ button.tag-chip:hover {
   opacity: 0.85;
 }
 
+/* Compact on purpose: sized to match .face-unpin-btn in the dense face grid. */
 .face-move-input {
   width: 100%;
+  min-height: 0;
   font-size: 9px;
   padding: 2px 4px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--card-bg);
-  color: var(--text);
 }
 
 .face-unpin-btn {
@@ -2880,12 +2859,6 @@ button.tag-chip:hover {
 .tab-toolbar .search-input {
   flex: 1;
   max-width: 360px;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--card-bg);
-  color: var(--text);
-  font-size: 12px;
 }
 .favorite-pill {
   padding: 6px 16px;
@@ -3431,14 +3404,6 @@ a.moment-album-card {
   gap: 6px;
   font-size: 11px;
   color: var(--muted);
-}
-
-.overview-interval-label select {
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
 }
 
 /* ── Toasts (common.js's showToast) — non-blocking replacement for alert() ── */
@@ -4161,25 +4126,7 @@ select,
 }
 .person-gallery-controls select,
 .control-panel-content select {
-  min-height: 38px;
   max-width: 100%;
-  padding-top: 8px;
-  padding-bottom: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background-color: var(--card-bg);
-  color: var(--text);
-  font-size: 12px;
-  cursor: pointer;
-}
-.person-gallery-controls select:hover,
-.control-panel-content select:hover {
-  border-color: var(--muted);
-}
-.person-gallery-controls select option,
-.control-panel-content select option {
-  background: var(--card-bg);
-  color: var(--text);
 }
 .person-group-control {
   display: inline-flex;
@@ -4415,14 +4362,6 @@ select,
 }
 #tab-albums button.album-card {
   color: var(--text);
-}
-#tab-albums .album-sort-label select {
-  font: inherit;
-  color: var(--text);
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 8px;
 }
 #tab-albums .smart-album-card:hover,
 #tab-albums .smart-album-card:focus-within {
