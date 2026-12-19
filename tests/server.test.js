@@ -625,6 +625,53 @@ describe('standalone server', () => {
     expect(sorted.body.persons.map((p) => p.id)).toEqual(['p2', 'p1']);
   });
 
+  it('/api/media/persons?sort=added orders by when media arrived, not the post date', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    for (const name of ['old-post.jpg', 'new-post.jpg', 'legacy-new.jpg', 'legacy-old.jpg']) {
+      fs.writeFileSync(path.join(mediaDir, name), name);
+    }
+    fs.writeFileSync(
+      path.join(dataDir, 'rollcall-index.json'),
+      JSON.stringify({
+        version: 2,
+        model: 'buffalo_l',
+        dim: 512,
+        indexed: [],
+        indexedUrls: [],
+        faces: [],
+        persons: [
+          { id: 'legacyOld', faceCount: 2, mediaUrls: ['/media-files/legacy-old.jpg'] },
+          { id: 'newPost', faceCount: 2, mediaUrls: ['/media-files/new-post.jpg'] },
+          { id: 'legacyNew', faceCount: 2, mediaUrls: ['/media-files/legacy-new.jpg'] },
+          { id: 'oldPost', faceCount: 2, mediaUrls: ['/media-files/old-post.jpg'] },
+        ],
+      }),
+    );
+    const mediaMeta = require('../lib/mediaMeta');
+    // A 2023 post downloaded today must rank above a 2026 post downloaded earlier.
+    mediaMeta.setMediaMeta('old-post.jpg', { createdAt: 1_700_000_000 });
+    mediaMeta.recordImport('old-post.jpg', { method: 'download', arrivedAt: 2_000 });
+    mediaMeta.setMediaMeta('new-post.jpg', { createdAt: 1_790_000_000 });
+    mediaMeta.recordImport('new-post.jpg', { method: 'download', arrivedAt: 1_000 });
+    // Files from before arrival tracking have no arrival time; they follow,
+    // in latest-media order.
+    mediaMeta.setMediaMeta('legacy-new.jpg', { createdAt: 1_600_000_000 });
+    mediaMeta.setMediaMeta('legacy-old.jpg', { createdAt: 1_500_000_000 });
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const app = createApp();
+
+    const sorted = await request(app).get('/api/media/persons?sort=added');
+    expect(sorted.status).toBe(200);
+    expect(sorted.body.persons.map((p) => p.id)).toEqual([
+      'oldPost',
+      'newPost',
+      'legacyNew',
+      'legacyOld',
+    ]);
+  });
+
   it('PATCH /api/media/persons/:id with {favorite:true} toggles person favorite (regardless of the value sent), 404s on an unknown id', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;

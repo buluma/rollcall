@@ -91,6 +91,9 @@ describe('url-filters', () => {
     expect(
       filtersToParams({ ...PEOPLE_DEFAULTS, sort: 'latest' }, PEOPLE_URL_FILTERS).toString(),
     ).toBe('sort=latest');
+    expect(filtersFromParams(new URLSearchParams('sort=added'), PEOPLE_URL_FILTERS).sort).toBe(
+      'added',
+    );
   });
 
   test('Favorites round-trips person and source names', () => {

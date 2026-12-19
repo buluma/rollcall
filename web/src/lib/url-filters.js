@@ -82,7 +82,7 @@ export const PEOPLE_URL_FILTERS = [
   flag('hideSingles', 'singles', true, 'show'),
   flag('favoritesOnly', 'favorites', false, '1'),
   // The API's own default order is the empty sort value.
-  choice('sort', 'count', { count: 'count', latest: 'latest', default: '' }),
+  choice('sort', 'count', { count: 'count', latest: 'latest', added: 'added', default: '' }),
   choice('date', '', DATES),
 ];
 
