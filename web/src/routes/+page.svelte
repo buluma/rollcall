@@ -37,7 +37,7 @@
 	// page, which reads personOrder for prev/next. Opening a person and coming
 	// back returns to the same grid; a new browser session starts at defaults.
 	const BROWSE_CONTEXT_KEY = 'rollcall-browse-context-v1';
-	const SORT_VALUES = ['', 'count', 'latest'];
+	const SORT_VALUES = ['', 'count', 'latest', 'added'];
 	const DATE_VALUES = ['', 'today', 'week', 'month', 'older'];
 
 	/** @typedef {{loading: boolean} & import('#lib/rollcall-api.js').AuthStatus} PageAuth */
@@ -663,6 +663,7 @@
 					<select aria-label="Sort people by" value={filters.sort} onchange={(event) => updateFilter('sort', event.currentTarget.value)}>
 						<option value="count">Sort: most faces</option>
 						<option value="latest">Sort: latest media</option>
+						<option value="added">Sort: recently added</option>
 						<option value="">Sort: default</option>
 					</select>
 					<select aria-label="Filter people by date" value={filters.date} onchange={(event) => updateFilter('date', event.currentTarget.value)}>
