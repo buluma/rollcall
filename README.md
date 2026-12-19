@@ -257,6 +257,13 @@ bun scripts/resplit-persons.js --apply    # writes the split
 
 A dry run leaves the SQLite face index untouched, but the reclustering it runs to produce the report still calls the same crop-selection logic a real scan does — cover-crop images under `.rollcall/` can get rewritten either way, independent of `--apply`. Refuses to run against a stale/version- mismatched index (would otherwise `--apply` an empty result over the real one) — run a normal scan first if it reports that.
 
+`scripts/backfill-arrival-times.js` — one-time backfill for files that were already in the library when arrival tracking started, which have no arrival time and so sort last under the People page's "recently added" sort. Sets each such file's arrival time to its file modification time, marked `arrivalBasis: 'estimated'` (the media viewer shows "estimated from file date"), and marks the file reviewed so it does not flood the New media inbox. Files that already have an arrival time are never changed, and files no longer on disk are skipped, so it is safe to rerun. Needs the same `ROLLCALL_DATA_DIR`/`ROLLCALL_MEDIA_DIR` as the server:
+
+```bash
+bun scripts/backfill-arrival-times.js            # dry run: reports what would change
+bun scripts/backfill-arrival-times.js --apply    # writes the estimates
+```
+
 ## Logging
 
 Set `LOG_FORMAT=json` to make every log line (both this process's own request/queue logs and `faceIndexer.js`'s internal ones) a single JSON object, easier to grep/ship from a log file or container stdout than the default human-readable text. `GET /health` reports whether the sidecar and `ROLLCALL_MEDIA_DIR` are actually reachable (503 if not), not just that the process is up.

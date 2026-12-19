@@ -2,7 +2,7 @@
  * @typedef {object} MediaProvenance
  * @property {'upload' | 'download' | 'filesystem'} method
  * @property {number | null} arrivedAt
- * @property {'imported' | 'discovered' | 'unknown'} arrivalBasis
+ * @property {'imported' | 'discovered' | 'estimated' | 'unknown'} arrivalBasis
  * @property {string | null} importJobId
  * @property {string | null} sourceUrl
  * @property {string | null} sourceAccount
