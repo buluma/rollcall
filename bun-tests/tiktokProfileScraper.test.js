@@ -12,6 +12,11 @@ chromium.launch = chromiumMock.launch;
 mock.module('../lib/fetchTransport', () => httpMocks);
 const directMocks = { listPosts: mock() };
 mock.module('../lib/tiktokDirect', () => directMocks);
+const loggerMocks = { info: mock(), warn: mock(), error: mock() };
+mock.module('../lib/logger', () => loggerMocks);
+// Log lines for paid tikwmapi calls, in call order.
+const tikwmLogLines = () =>
+  loggerMocks.info.mock.calls.map(([line]) => line).filter((line) => line.startsWith('tikwmapi '));
 // tiktokProfileScraper.js also requires jsdom and playwright (for
 // resolveUsername(), unused by the tests below) — jsdom's own dependency
 // chain (html-encoding-sniffer -> @exodus/bytes) is ESM-only and jest's
@@ -30,6 +35,7 @@ function clearScraperModules() {
 function resetMocks() {
   httpMocks.get.mockReset();
   httpMocks.post.mockReset();
+  loggerMocks.info.mockReset();
   chromiumMock.launch = mock();
   chromium.launch = chromiumMock.launch;
 }
@@ -236,6 +242,40 @@ describe('tiktokProfileScraper', () => {
     expect(result.ok).toBe(false);
     expect(result.error).toBe('fetch_failed:timeout of 15000ms exceeded');
   });
+
+  it('logs each paid call with its reason and outcome, never the key', async () => {
+    process.env.TIKWM_API_KEY = 'test-key';
+    const { fetchPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
+    http.get
+      .mockResolvedValueOnce({ data: { code: 0, data: { videos: [], hasMore: false } } })
+      .mockResolvedValueOnce({ data: { code: 10401, msg: 'Invalid API key in request' } })
+      .mockRejectedValueOnce(Object.assign(new Error('429'), { response: { status: 429 } }))
+      .mockRejectedValueOnce(new Error('timeout of 15000ms exceeded'));
+
+    await fetchPostsViaTikwmApi('someuser', { reason: 'ytdlp_failed:rate_limited' });
+    await fetchPostsViaTikwmApi('someuser', { cursor: 30 });
+    await fetchPostsViaTikwmApi('someuser');
+    await fetchPostsViaTikwmApi('someuser');
+
+    const lines = tikwmLogLines();
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toMatch(
+      /^tikwmapi \/user\/posts unique_id=someuser count=20 cursor=0 reason=ytdlp_failed:rate_limited -> ok \(\d+ms\)$/,
+    );
+    expect(lines[1]).toContain('cursor=30 reason=unspecified -> api_error:10401');
+    expect(lines[2]).toContain('-> http_429');
+    expect(lines[3]).toContain('-> fetch_failed');
+    expect(lines.join('\n')).not.toContain('test-key');
+  });
+
+  it('logs nothing when no paid call is made', async () => {
+    delete process.env.TIKWM_API_KEY;
+    const { fetchPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
+
+    await fetchPostsViaTikwmApi('someuser');
+
+    expect(tikwmLogLines()).toEqual([]);
+  });
 });
 
 describe('tiktokProfileScraper.fetchAllPostsViaTikwmApi', () => {
@@ -392,6 +432,20 @@ describe('tiktokProfileScraper.fetchAllPostsViaTikwmApi', () => {
     expect(result.ok).toBe(true);
     expect(result.videos.map((v) => v.id)).toEqual(['1', '2']);
   });
+
+  it('logs one line per billed page, each carrying the caller reason', async () => {
+    const { fetchAllPostsViaTikwmApi } = require('../lib/tiktokProfileScraper');
+    http.get
+      .mockResolvedValueOnce(page(['1', '2'], { hasMore: true, cursor: 2 }))
+      .mockResolvedValueOnce(page(['3'], { hasMore: false }));
+
+    await fetchAllPostsViaTikwmApi('someuser', { count: 50, pageSize: 2, reason: 'no_ytdlp' });
+
+    const lines = tikwmLogLines();
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('cursor=0 reason=no_ytdlp -> ok');
+    expect(lines[1]).toContain('cursor=2 reason=no_ytdlp -> ok');
+  });
 });
 
 describe('tiktokProfileScraper.fetchFollowingViaTikwmApi', () => {
@@ -462,6 +516,12 @@ describe('tiktokProfileScraper.fetchFollowingViaTikwmApi', () => {
         params: { user_id: '107955', count: 15, cursor: 0 },
         headers: { 'x-tikwmapi-key': 'test-key' },
       }),
+    );
+    const lines = tikwmLogLines();
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('/user/info unique_id=someuser reason=following -> ok');
+    expect(lines[1]).toContain(
+      '/user/following user_id=107955 count=15 cursor=0 reason=following -> ok',
     );
   });
 
@@ -624,6 +684,11 @@ describe('tiktokProfileScraper.getProfileWithPosts with yt-dlp', () => {
     expect(result.ok).toBe(true);
     expect(result.errors.posts).toBeNull();
     expect(result.videos.map((video) => video.id)).toEqual(['9']);
+    expect(tikwmLogLines()).toEqual([
+      expect.stringContaining(
+        'unique_id=Creator count=20 cursor=0 reason=ytdlp_failed:yt_dlp_extraction_failed -> ok',
+      ),
+    ]);
   });
 
   it('falls back to the metered listing on a yt-dlp rate limit unless the listing is strict', async () => {

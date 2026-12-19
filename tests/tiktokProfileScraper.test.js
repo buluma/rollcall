@@ -1,6 +1,8 @@
 'use strict';
 
 jest.mock('../lib/fetchTransport', () => ({ get: jest.fn(), post: jest.fn() }));
+// Paid tikwmapi calls are logged; keep that out of the test output.
+jest.mock('../lib/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
 // tiktokProfileScraper.js also requires jsdom and playwright (for
 // resolveUsername(), unused by the tests below) — jsdom's own dependency
 // chain (html-encoding-sniffer -> @exodus/bytes) is ESM-only and jest's
