@@ -185,7 +185,7 @@
 		const provenance = item.provenance || {};
 		return [
 			provenance.arrivedAt
-				? `Arrival: ${new Date(provenance.arrivedAt * 1000).toLocaleString()}${provenance.arrivalBasis === 'discovered' ? ' (first discovered)' : ''}`
+				? `Arrival: ${new Date(provenance.arrivedAt * 1000).toLocaleString()}${provenance.arrivalBasis === 'discovered' ? ' (first discovered)' : provenance.arrivalBasis === 'estimated' ? ' (estimated from file date)' : ''}`
 				: 'Arrival date unknown',
 			`Method: ${METHODS[/** @type {string} */ (provenance.method)] || 'Unknown'}`,
 			provenance.sourceAccount && `Source account: ${provenance.sourceAccount}`,

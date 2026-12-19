@@ -202,6 +202,35 @@ describe('mediaMeta', () => {
       'dead.mp4',
     ]);
   });
+
+  test('backfillEstimatedArrivals() fills only untimed legacy files and keeps them out of the inbox', () => {
+    const meta = require('../lib/mediaMeta');
+    meta.setMediaMeta('legacy.mp4', { createdAt: 100, sourceUrl: 'https://example.test/post' });
+    meta.recordDiscoveredMedia(['legacy.mp4']);
+    meta.recordImport('tracked.mp4', { method: 'download', arrivedAt: 900 });
+
+    const updated = meta.backfillEstimatedArrivals({
+      'legacy.mp4': 500,
+      'tracked.mp4': 1,
+      'unknown.mp4': 1,
+    });
+
+    expect(updated).toBe(1);
+    const legacy = meta.getMediaMeta('legacy.mp4');
+    expect(legacy.createdAt).toBe(100);
+    expect(legacy.provenance).toMatchObject({
+      method: 'download',
+      arrivedAt: 500,
+      arrivalBasis: 'estimated',
+    });
+    expect(legacy.inboxReviewedAt).toBeGreaterThan(0);
+    expect(meta.getMediaMeta('tracked.mp4').provenance.arrivedAt).toBe(900);
+    expect(meta.getMediaMeta('tracked.mp4').inboxReviewedAt).toBeUndefined();
+    expect(meta.getMediaMeta('unknown.mp4')).toBeNull();
+    // Running it again changes nothing.
+    expect(meta.backfillEstimatedArrivals({ 'legacy.mp4': 700 })).toBe(0);
+    expect(meta.getMediaMeta('legacy.mp4').provenance.arrivedAt).toBe(500);
+  });
 });
 
 // Split out from the main describe: this one mocks fs itself, so it can't
