@@ -213,6 +213,7 @@ function createTelegram(config) {
       );
     },
     isVaulted: (url) => vaultStore.isVaulted(vaultStore.relFromUrl(url)),
+    vaultHasPeople: () => vaultStore.listPeople().length > 0,
     log: ({ event, code, count }) =>
       logger.warn(`${event}${code ? `: ${code}` : ''}${count ? ` (${count} file(s))` : ''}`),
   });
@@ -307,11 +308,14 @@ function startBackgroundIndexing() {
         logger.warn('Integrity schedule failed: ' + error.message);
       }
     }, 60000).unref();
-  if (telegram) telegram.autoSend.start();
   if (telegram)
-    telegram.uploads.start().catch((error) => {
-      logger.warn('Telegram uploads could not start: ' + error.message);
-    });
+    telegram.uploads
+      .start()
+      // Released pending posts are queued only once the queue has cleared its spool.
+      .then(() => telegram.autoSend.start())
+      .catch((error) => {
+        logger.warn('Telegram uploads could not start: ' + error.message);
+      });
   if (clipIndex && process.env.ROLLCALL_CLIP_SEARCH !== 'false') scheduleBackfill(clipIndex, {});
   if (ocrEnabled) scheduleBackfill(ocrIndex, OCR_ROUND_OPTIONS, ocrStatus);
 }

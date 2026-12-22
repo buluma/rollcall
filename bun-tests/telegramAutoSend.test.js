@@ -7,7 +7,8 @@ const { createTelegramAutoSend, PENDING_TTL_MS } = require('../lib/telegramAutoS
 
 // Per-person auto-send (RC-115): handle matches only, never the Vault, new
 // files only, and nothing goes out before indexing has run Vault capture.
-function setup({ connected = true, enqueue } = {}) {
+// vaultHasPeople defaults to true, so posts wait for indexing unless a test says otherwise.
+function setup({ connected = true, enqueue, vaultHasPeople = true } = {}) {
   const data = new Map();
   const queued = [];
   const logs = [];
@@ -39,6 +40,7 @@ function setup({ connected = true, enqueue } = {}) {
     ],
     handlesFor: (file) => [file.sourceHandle].filter(Boolean),
     isVaulted: (url) => vaultedUrls.has(url),
+    vaultHasPeople: () => vaultHasPeople,
     log: (entry) => logs.push(entry),
     now: () => clock,
   });
@@ -76,6 +78,31 @@ describe('telegram auto-send', () => {
     expect(queued).toEqual([{ urls: urls('a1.jpg', 'a2.jpg'), options: { auto: true } }]);
     autoSend.onIndexed(urls('a1.jpg', 'a2.jpg'));
     expect(queued).toHaveLength(1);
+  });
+
+  test('with nobody in the Vault a post goes straight away', () => {
+    const { autoSend, queued, data } = setup({ vaultHasPeople: false });
+    autoSend.set('alice', true);
+    autoSend.onDownloaded(post('@alice', 'a1.jpg', 'a2.jpg'));
+    expect(queued).toEqual([{ urls: urls('a1.jpg', 'a2.jpg'), options: { auto: true } }]);
+    expect([...data.keys()].some((key) => key.startsWith('telegram-auto-pending'))).toBe(false);
+    autoSend.onIndexed(urls('a1.jpg', 'a2.jpg'));
+    expect(queued).toHaveLength(1);
+  });
+
+  test('at startup, posts still waiting go out when nobody is in the Vault', () => {
+    const waiting = setup();
+    waiting.autoSend.set('alice', true);
+    waiting.autoSend.onDownloaded(post('@alice', 'a1.jpg'));
+    waiting.autoSend.start();
+    // People in the Vault: they keep waiting for indexing.
+    expect(waiting.queued).toEqual([]);
+
+    const { autoSend, queued, data } = setup({ vaultHasPeople: false });
+    for (const [key, value] of waiting.data) data.set(key, value);
+    autoSend.start();
+    expect(queued).toEqual([{ urls: urls('a1.jpg'), options: { auto: true } }]);
+    expect([...data.keys()].some((key) => key.startsWith('telegram-auto-pending'))).toBe(false);
   });
 
   test('switching it off stops sending', () => {
