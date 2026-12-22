@@ -1,7 +1,7 @@
 <script>
 	import { onDestroy, onMount } from 'svelte';
 	import { requestJson } from '#lib/rollcall-api.js';
-	import { fetchTelegramStatus, jobSummary, telegramErrorText } from '#lib/telegram.js';
+	import { deliveryText, fetchTelegramStatus, jobSummary, resendLabel, telegramErrorText } from '#lib/telegram.js';
 
 	// Telegram sign-in for the server's own user session (RC-114). Hidden
 	// unless the operator set the Telegram app credentials.
@@ -88,6 +88,7 @@
 					<label for="telegram-phone">Phone number with country code</label>
 					<input id="telegram-phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="32" disabled={busy} placeholder="+1 555 010 0000" bind:value={phone} />
 				{:else if status.account === 'codeSent'}
+					<p id="telegram-delivery" role="status">{deliveryText(status.delivery)}</p>
 					<label for="telegram-code">Code from Telegram</label>
 					<input id="telegram-code" autocomplete="one-time-code" inputmode="numeric" required maxlength="12" disabled={busy} bind:value={code} />
 				{:else}
@@ -97,6 +98,9 @@
 				<button id="telegram-submit" type="submit" disabled={busy}>
 					{status.account === 'disconnected' ? 'Send code' : status.account === 'codeSent' ? 'Verify' : 'Sign in'}
 				</button>
+				{#if status.account === 'codeSent' && status.delivery?.next}
+					<button id="telegram-resend" type="button" disabled={busy} onclick={() => step('/sign-in/resend', {})}>{resendLabel(status.delivery.next)}</button>
+				{/if}
 				{#if status.account !== 'disconnected'}
 					<button type="button" disabled={busy} onclick={() => step('/sign-in/cancel', {}, () => { code = ''; password = ''; })}>Cancel</button>
 				{/if}

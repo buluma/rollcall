@@ -185,18 +185,36 @@ describe('mp4Info', () => {
   });
 });
 
-function signInClient(overrides = {}) {
+const APP_CODE = {
+  className: 'auth.SentCode',
+  phoneCodeHash: 'hash',
+  type: { className: 'auth.SentCodeTypeApp', length: 5 },
+  nextType: { className: 'auth.CodeTypeSms' },
+};
+
+// A GramJS client for sign-in. invoke() answers by request: `sent` for
+// auth.SendCode, `resent` for auth.ResendCode, `signIn(request)` for auth.SignIn.
+function signInClient({ sent = APP_CODE, resent, signIn = async () => ({}), ...overrides } = {}) {
   const calls = [];
   const client = {
     calls,
     session: { save: () => 'saved-session' },
     connect: async () => calls.push('connect'),
-    sendCode: async (_credentials, phone) => {
-      calls.push(['sendCode', phone]);
-      return { phoneCodeHash: 'hash' };
-    },
     invoke: async (request) => {
       calls.push(['invoke', request.className]);
+      if (request.className === 'auth.SendCode') {
+        calls.push(['sendCode', request.phoneNumber]);
+        if (sent instanceof Error) throw sent;
+        return sent;
+      }
+      if (request.className === 'auth.ResendCode') {
+        if (resent instanceof Error) throw resent;
+        return resent;
+      }
+      if (request.className === 'auth.SignIn') {
+        calls.push(['signIn', request.phoneCode ?? null, request.emailVerification?.code ?? null]);
+        return signIn(request);
+      }
       return {};
     },
     signInWithPassword: async () => calls.push('password'),
@@ -217,17 +235,19 @@ describe('createTelegramAccount', () => {
 
   test('signs in with phone, code and 2FA password, then stores the session', async () => {
     const client = signInClient({
-      invoke: async (request) => {
-        client.calls.push(['invoke', request.className]);
+      signIn: async () => {
         throw rpcError('SESSION_PASSWORD_NEEDED');
       },
     });
     const account = telegram.createTelegramAccount({ config, client: () => client, store });
     expect(account.status()).toBe('disconnected');
-    expect(await account.begin('+254 700 000 000')).toEqual({ status: 'codeSent' });
+    expect(await account.begin('+254 700 000 000')).toEqual({
+      status: 'codeSent',
+      delivery: { via: 'app', length: 5, emailPattern: null, next: 'sms' },
+    });
     expect(client.calls).toContainEqual(['sendCode', '+254700000000']);
     expect(await account.code('12 345')).toEqual({ status: 'passwordNeeded' });
-    expect(client.calls).toContainEqual(['invoke', 'auth.SignIn']);
+    expect(client.calls).toContainEqual(['signIn', '12345', null]);
     expect(await account.password('hunter2')).toEqual({ status: 'connected' });
     expect(store.read()).toBe('saved-session');
     await expect(account.begin('+254700000000')).rejects.toMatchObject({
@@ -238,7 +258,7 @@ describe('createTelegramAccount', () => {
   test('a wrong code can be retried and an expired one restarts the flow', async () => {
     let answer = rpcError('PHONE_CODE_INVALID');
     const client = signInClient({
-      invoke: async () => {
+      signIn: async () => {
         throw answer;
       },
     });
@@ -257,7 +277,7 @@ describe('createTelegramAccount', () => {
 
   test('a wrong 2FA password stops GramJS from asking again and can be retried', async () => {
     const client = signInClient({
-      invoke: async () => {
+      signIn: async () => {
         throw rpcError('SESSION_PASSWORD_NEEDED');
       },
       signInWithPassword: async (_credentials, params) => {
@@ -273,6 +293,77 @@ describe('createTelegramAccount', () => {
       code: 'TELEGRAM_PASSWORD_INVALID',
     });
     expect(account.status()).toBe('passwordNeeded');
+  });
+
+  test('a code sent by email is verified as an email code', async () => {
+    const client = signInClient({
+      sent: {
+        phoneCodeHash: 'hash',
+        type: { className: 'auth.SentCodeTypeEmailCode', emailPattern: 'o***@e***.com', length: 6 },
+      },
+    });
+    const account = telegram.createTelegramAccount({ config, client: () => client, store });
+    expect((await account.begin('+254700000000')).delivery).toEqual({
+      via: 'email',
+      length: 6,
+      emailPattern: 'o***@e***.com',
+      next: null,
+    });
+    expect(account.delivery().via).toBe('email');
+    expect(await account.code('123456')).toEqual({ status: 'connected' });
+    expect(client.calls).toContainEqual(['signIn', null, '123456']);
+  });
+
+  test('can ask Telegram to send the code another way', async () => {
+    const client = signInClient({
+      resent: {
+        phoneCodeHash: 'hash-2',
+        type: { className: 'auth.SentCodeTypeSms', length: 5 },
+      },
+    });
+    const account = telegram.createTelegramAccount({ config, client: () => client, store });
+    await account.begin('+254700000000');
+    expect(await account.resend()).toEqual({
+      status: 'codeSent',
+      delivery: { via: 'sms', length: 5, emailPattern: null, next: null },
+    });
+    await account.code('54321');
+    expect(store.read()).toBe('saved-session');
+  });
+
+  test('reports when no other way is left or a login email must be set up first', async () => {
+    const client = signInClient({ resent: rpcError('SEND_CODE_UNAVAILABLE') });
+    const account = telegram.createTelegramAccount({ config, client: () => client, store });
+    await account.begin('+254700000000');
+    await expect(account.resend()).rejects.toMatchObject({ code: 'TELEGRAM_NO_OTHER_METHOD' });
+    expect(account.status()).toBe('codeSent');
+    await account.cancel();
+
+    const emailFirst = signInClient({
+      sent: { phoneCodeHash: 'hash', type: { className: 'auth.SentCodeTypeSetUpEmailRequired' } },
+    });
+    const other = telegram.createTelegramAccount({ config, client: () => emailFirst, store });
+    await expect(other.begin('+254700000000')).rejects.toMatchObject({
+      status: 409,
+      code: 'TELEGRAM_EMAIL_SETUP_REQUIRED',
+    });
+    expect(other.status()).toBe('disconnected');
+    expect(other.delivery()).toBeNull();
+  });
+
+  test('retries the code request once when Telegram asks to restart', async () => {
+    let first = true;
+    const client = signInClient();
+    const invoke = client.invoke;
+    client.invoke = async (request) => {
+      if (request.className === 'auth.SendCode' && first) {
+        first = false;
+        throw rpcError('AUTH_RESTART');
+      }
+      return invoke(request);
+    };
+    const account = telegram.createTelegramAccount({ config, client: () => client, store });
+    expect((await account.begin('+254700000000')).status).toBe('codeSent');
   });
 
   test('disconnect logs the session out on Telegram and deletes it', async () => {

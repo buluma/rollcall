@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
   TELEGRAM_SEND_LIMIT,
   canSendToTelegram,
+  deliveryText,
   fetchTelegramStatus,
   jobSummary,
+  resendLabel,
   sendSummary,
   sendToTelegram,
   telegramErrorText,
@@ -68,6 +70,8 @@ describe('web telegram helpers', () => {
       'TELEGRAM_NO_SIGN_IN',
       'TELEGRAM_FLOOD_WAIT',
       'TELEGRAM_API_ID_INVALID',
+      'TELEGRAM_EMAIL_SETUP_REQUIRED',
+      'TELEGRAM_NO_OTHER_METHOD',
       'TELEGRAM_BUSY',
       'TELEGRAM_CONNECTED',
       'TELEGRAM_NOT_CONNECTED',
@@ -111,6 +115,20 @@ describe('web telegram helpers', () => {
       });
     expect(await fetchTelegramStatus()).toBeNull();
     expect(events).toEqual([]);
+  });
+
+  test('says where the login code went and how else it can come', () => {
+    expect(deliveryText({ via: 'app', length: 5 })).toContain('message from “Telegram”');
+    expect(deliveryText({ via: 'app', length: 5 })).toContain('5-digit');
+    expect(deliveryText({ via: 'email', length: 6, emailPattern: 'o***@e.com' })).toContain(
+      'o***@e.com',
+    );
+    for (const via of ['sms', 'call', 'fragment']) expect(deliveryText({ via })).toBeTruthy();
+    expect(deliveryText(null)).toContain('Check your Telegram apps');
+    expect(resendLabel('sms')).toBe('Send by SMS instead');
+    expect(resendLabel('call')).toBe('Call me instead');
+    expect(resendLabel('fragment')).toContain('Fragment');
+    expect(resendLabel(null)).toBe('');
   });
 
   test('summarises each job state', () => {
