@@ -240,20 +240,18 @@ h1 {
   color: var(--favorite);
 }
 
-/* The Telegram chat picker for Auto-send (RC-118), inside More actions:
-   the select takes the row and the reload button keeps its size. */
+/* The Telegram chat picker for Auto-send (RC-118), inside More actions. A
+   select is as wide as its longest option by default, and chat names can be
+   long, so it is held to the panel's width. */
 .auto-send-chat-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   width: 100%;
+  min-width: 0;
 }
-.auto-send-chat-row {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.auto-send-chat-row select {
-  flex: 1;
+.auto-send-chat-field select {
+  width: 100%;
   min-width: 0;
 }
 

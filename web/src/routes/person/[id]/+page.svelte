@@ -517,13 +517,13 @@
 		}
 	}
 
-	// The chat list is read when More actions opens, then again on ↻.
-	/** @param {boolean} [refresh] */
-	async function loadTelegramChats(refresh = false) {
-		if (chatsLoading || (telegramChats && !refresh)) return;
+	// The chat list is read each time More actions opens; the server reuses it
+	// for 5 minutes, so reopening is quick and new chats show up soon after.
+	async function loadTelegramChats() {
+		if (chatsLoading) return;
 		chatsLoading = true;
 		try {
-			const result = await fetchTelegramChats({ refresh });
+			const result = await fetchTelegramChats();
 			telegramChats = result.chats;
 			telegramDefault = result.defaultDestination;
 		} catch (error) {
@@ -1104,19 +1104,16 @@
 								{#if autoSend && autoSendConnected}
 									<div class="auto-send-chat-field">
 										<label for="person-auto-send-chat">Send auto-sent downloads to</label>
-										<span class="auto-send-chat-row">
-											<select id="person-auto-send-chat" title="Where this person's new downloads go" disabled={autoSendBusy} value={autoSendChat} onfocus={() => loadTelegramChats()} onchange={(event) => pickAutoSendChat(event.currentTarget.value)}>
-												<option value="">Default ({telegramDefault || 'Saved Messages'})</option>
-												{#if autoSendChat && !telegramChats?.some((chat) => chat.id === autoSendChat)}
-													<option value={autoSendChat}>{autoSendChatTitle || autoSendChat}</option>
-												{/if}
-												{#each telegramChats || [] as chat (chat.id)}
-													<option value={chat.id}>{chatLabel(chat)}</option>
-												{/each}
-												{#if chatsLoading}<option disabled>Loading chats…</option>{/if}
-											</select>
-											<button class="autoname-btn" type="button" aria-label="Reload the Telegram chat list" title="Read the chat list from Telegram again" disabled={chatsLoading} onclick={() => loadTelegramChats(true)}>↻</button>
-										</span>
+										<select id="person-auto-send-chat" title="Where this person's new downloads go" disabled={autoSendBusy} value={autoSendChat} onchange={(event) => pickAutoSendChat(event.currentTarget.value)}>
+											<option value="">Default ({telegramDefault || 'Saved Messages'})</option>
+											{#if autoSendChat && !telegramChats?.some((chat) => chat.id === autoSendChat)}
+												<option value={autoSendChat}>{autoSendChatTitle || autoSendChat}</option>
+											{/if}
+											{#each telegramChats || [] as chat (chat.id)}
+												<option value={chat.id}>{chatLabel(chat)}</option>
+											{/each}
+											{#if chatsLoading}<option disabled>Loading chats…</option>{/if}
+										</select>
 									</div>
 								{/if}
 							</div>
