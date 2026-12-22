@@ -240,10 +240,21 @@ h1 {
   color: var(--favorite);
 }
 
-/* The Telegram chat picker beside Auto-send (RC-118): long chat titles must
-   not push the header actions onto extra rows. */
-.auto-send-chat {
-  max-width: 16rem;
+/* The Telegram chat picker for Auto-send (RC-118), inside More actions:
+   the select takes the row and the reload button keeps its size. */
+.auto-send-chat-field {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+.auto-send-chat-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.auto-send-chat-row select {
+  flex: 1;
+  min-width: 0;
 }
 
 /* person.html's rename-in-place — pencil button toggles #person-title's
