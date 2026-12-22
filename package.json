@@ -31,6 +31,12 @@
     "sharp": "^0.35.4",
     "telegram": "2.26.22"
   },
+  "trustedDependencies": [
+    "@parcel/watcher",
+    "better-sqlite3",
+    "lefthook",
+    "unrs-resolver"
+  ],
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "globals": "^14.0.0",
