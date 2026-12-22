@@ -28,7 +28,8 @@
     "formidable": "^3.5.4",
     "jsdom": "^29.0.2",
     "playwright": "^1.63.0",
-    "sharp": "^0.35.4"
+    "sharp": "^0.35.4",
+    "telegram": "2.26.22"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

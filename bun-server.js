@@ -2,6 +2,7 @@
 
 const { createFaceRoutes } = require('./lib/faceRoutes');
 const { createTiktokRoutes } = require('./lib/tiktokRoutes');
+const { createTelegramRoutes } = require('./lib/telegramRoutes');
 const {
   createBunRouter,
   staticDirectory,
@@ -14,6 +15,7 @@ const {
   faceRouteOptions,
   getSidebarCounts,
   startBackgroundIndexing,
+  telegramRouteOptions,
   tiktokRouteOptions,
 } = require('./server');
 const { createServerRoutes, serverMounts, authorizeRequest } = require('./lib/serverRoutes');
@@ -41,13 +43,15 @@ function createHandler() {
     router:
       mount.kind === 'tiktok'
         ? createTiktokRoutes({ ...tiktokRouteOptions(), routerFactory: createBunRouter })
-        : mount.kind === 'media'
-          ? createFaceRoutes({
-              ...faceRouteOptions(),
-              routerFactory: createBunRouter,
-              staticFactory: staticDirectory,
-            })
-          : null,
+        : mount.kind === 'telegram'
+          ? createTelegramRoutes({ ...telegramRouteOptions(), routerFactory: createBunRouter })
+          : mount.kind === 'media'
+            ? createFaceRoutes({
+                ...faceRouteOptions(),
+                routerFactory: createBunRouter,
+                staticFactory: staticDirectory,
+              })
+            : null,
   }));
   return async (request, server) => {
     const start = performance.now();

@@ -1,0 +1,525 @@
+/* global Buffer, structuredClone */
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { setImmediate } from 'node:timers/promises';
+
+const require = createRequire(import.meta.url);
+const telegram = require('../lib/telegramUpload');
+
+const API_ID = '12345';
+const API_HASH = 'a'.repeat(32);
+const SECRET = 'session-secret';
+const config = { apiId: 12345, apiHash: API_HASH, destination: 'me' };
+
+function box(type, ...parts) {
+  const body = Buffer.concat(parts);
+  const header = Buffer.alloc(8);
+  header.writeUInt32BE(body.length + 8, 0);
+  header.write(type, 4, 'latin1');
+  return Buffer.concat([header, body]);
+}
+
+// A minimal MP4: ftyp, a moov with a 7 s, 720x1280 track, and mdat in the given order.
+function mp4({ faststart = true } = {}) {
+  const mvhd = Buffer.alloc(100);
+  mvhd.writeUInt32BE(1000, 12);
+  mvhd.writeUInt32BE(7000, 16);
+  const tkhd = Buffer.alloc(84);
+  tkhd.writeUInt32BE(720 * 65536, 76);
+  tkhd.writeUInt32BE(1280 * 65536, 80);
+  const moov = box('moov', box('mvhd', mvhd), box('trak', box('tkhd', tkhd)));
+  const ftyp = box('ftyp', Buffer.from('isom0000'));
+  const mdat = box('mdat', Buffer.alloc(64, 1));
+  return Buffer.concat(faststart ? [ftyp, moov, mdat] : [ftyp, mdat, moov]);
+}
+
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(32)]);
+const WEBP = Buffer.concat([Buffer.from('RIFF0000WEBP'), Buffer.alloc(32)]);
+
+function memoryStore() {
+  const data = new Map();
+  const key = (namespace, id) => `${namespace}\u0000${id}`;
+  return {
+    data,
+    get: (namespace, id = 'default') => structuredClone(data.get(key(namespace, id))),
+    set: (namespace, value, id = 'default') => data.set(key(namespace, id), structuredClone(value)),
+    remove: (namespace, id) => data.delete(key(namespace, id)),
+    listAll: (namespace) =>
+      [...data.entries()]
+        .filter(([k]) => k.startsWith(namespace + '\u0000'))
+        .map(([, v]) => structuredClone(v)),
+  };
+}
+
+function rpcError(errorMessage, extra = {}) {
+  return Object.assign(new Error(errorMessage), { errorMessage, ...extra });
+}
+
+describe('telegramConfig', () => {
+  test('is off when neither credential is set', () => {
+    expect(telegram.telegramConfig({})).toBeUndefined();
+  });
+
+  test('defaults to Saved Messages and requires the session secret', () => {
+    const env = {
+      ROLLCALL_TELEGRAM_API_ID: API_ID,
+      ROLLCALL_TELEGRAM_API_HASH: API_HASH.toUpperCase(),
+      ROLLCALL_SESSION_SECRET: SECRET,
+    };
+    expect(telegram.telegramConfig(env)).toEqual(config);
+    expect(() => telegram.telegramConfig({ ...env, ROLLCALL_SESSION_SECRET: '' })).toThrow(
+      /ROLLCALL_SESSION_SECRET/,
+    );
+  });
+
+  test('refuses half or malformed configuration', () => {
+    const base = { ROLLCALL_SESSION_SECRET: SECRET };
+    expect(() => telegram.telegramConfig({ ...base, ROLLCALL_TELEGRAM_API_ID: API_ID })).toThrow(
+      /set together/,
+    );
+    expect(() =>
+      telegram.telegramConfig({
+        ...base,
+        ROLLCALL_TELEGRAM_API_ID: 'abc',
+        ROLLCALL_TELEGRAM_API_HASH: API_HASH,
+      }),
+    ).toThrow(/api_id/);
+    expect(() =>
+      telegram.telegramConfig({
+        ...base,
+        ROLLCALL_TELEGRAM_API_ID: API_ID,
+        ROLLCALL_TELEGRAM_API_HASH: API_HASH,
+        ROLLCALL_TELEGRAM_DESTINATION: 'not a chat',
+      }),
+    ).toThrow(/DESTINATION/);
+  });
+});
+
+describe('session store', () => {
+  let dir;
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-tg-session-'));
+  });
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  test('seals the session in a 0600 file that only the same secret opens', () => {
+    const file = path.join(dir, '.telegram-session');
+    const store = telegram.createSessionStore({ file, secret: SECRET });
+    expect(store.exists()).toBe(false);
+    store.write('1BQANOTAREALSESSION');
+    expect(store.read()).toBe('1BQANOTAREALSESSION');
+    expect(fs.readFileSync(file, 'utf8')).not.toContain('NOTAREALSESSION');
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    expect(telegram.createSessionStore({ file, secret: 'rotated' }).exists()).toBe(false);
+    store.remove();
+    expect(fs.existsSync(file)).toBe(false);
+  });
+});
+
+describe('telegramPhone', () => {
+  test('normalises to + and digits and refuses anything else', () => {
+    expect(telegram.telegramPhone(' +254 (700) 000-000 ')).toBe('+254700000000');
+    expect(() => telegram.telegramPhone('call me')).toThrow('TELEGRAM_PHONE_INVALID');
+    expect(() => telegram.telegramPhone('123')).toThrow('TELEGRAM_PHONE_INVALID');
+  });
+});
+
+describe('telegramError', () => {
+  test('maps GramJS errors to stable codes', () => {
+    expect(telegram.telegramError(rpcError('FLOOD_WAIT_X', { seconds: 4.2 }))).toEqual({
+      code: 'TELEGRAM_FLOOD_WAIT',
+      retry: true,
+      wait: 5,
+    });
+    expect(telegram.telegramError(rpcError('AUTH_KEY_DUPLICATED')).auth).toBe(true);
+    expect(telegram.telegramError(rpcError('PEER_ID_INVALID')).code).toBe('TELEGRAM_DESTINATION');
+    expect(telegram.telegramError(rpcError('SOMETHING_ELSE', { code: 400 })).code).toBe(
+      'TELEGRAM_REJECTED',
+    );
+    expect(telegram.telegramError(new Error('socket hang up'))).toEqual({
+      code: 'TELEGRAM_UNREACHABLE',
+      retry: true,
+    });
+  });
+});
+
+describe('captionFor', () => {
+  test('carries the person, handle and source within 1024 characters', () => {
+    expect(
+      telegram.captionFor({
+        personName: 'Jane',
+        handle: 'jane.doe',
+        sourceUrl: 'https://www.tiktok.com/@jane.doe/video/1',
+      }),
+    ).toBe('Jane (@jane.doe)\nhttps://www.tiktok.com/@jane.doe/video/1');
+    expect(telegram.captionFor({ personName: 'jane.doe', handle: 'jane.doe' })).toBe('@jane.doe');
+    expect(telegram.captionFor({ fileName: 'upload.jpg' })).toBe('upload.jpg');
+    const long = telegram.captionFor({ personName: 'x'.repeat(2000), handle: 'h' });
+    expect(long.length).toBe(1024);
+    expect(long.endsWith('…')).toBe(true);
+  });
+});
+
+describe('mp4Info', () => {
+  let dir;
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-tg-mp4-'));
+  });
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  test('reads the player size and whether moov comes first', async () => {
+    const fast = path.join(dir, 'fast.mp4');
+    const slow = path.join(dir, 'slow.mp4');
+    fs.writeFileSync(fast, mp4());
+    fs.writeFileSync(slow, mp4({ faststart: false }));
+    expect(await telegram.mp4Info(fast)).toEqual({
+      streamable: true,
+      video: { duration: 7, w: 720, h: 1280 },
+    });
+    expect((await telegram.mp4Info(slow)).streamable).toBe(false);
+    fs.writeFileSync(path.join(dir, 'junk.mp4'), 'not a video');
+    expect(await telegram.mp4Info(path.join(dir, 'junk.mp4'))).toBeUndefined();
+  });
+});
+
+function signInClient(overrides = {}) {
+  const calls = [];
+  const client = {
+    calls,
+    session: { save: () => 'saved-session' },
+    connect: async () => calls.push('connect'),
+    sendCode: async (_credentials, phone) => {
+      calls.push(['sendCode', phone]);
+      return { phoneCodeHash: 'hash' };
+    },
+    invoke: async (request) => {
+      calls.push(['invoke', request.className]);
+      return {};
+    },
+    signInWithPassword: async () => calls.push('password'),
+    destroy: async () => calls.push('destroy'),
+    ...overrides,
+  };
+  return client;
+}
+
+describe('createTelegramAccount', () => {
+  let dir;
+  let store;
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-tg-account-'));
+    store = telegram.createSessionStore({ file: path.join(dir, 'session'), secret: SECRET });
+  });
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  test('signs in with phone, code and 2FA password, then stores the session', async () => {
+    const client = signInClient({
+      invoke: async (request) => {
+        client.calls.push(['invoke', request.className]);
+        throw rpcError('SESSION_PASSWORD_NEEDED');
+      },
+    });
+    const account = telegram.createTelegramAccount({ config, client: () => client, store });
+    expect(account.status()).toBe('disconnected');
+    expect(await account.begin('+254 700 000 000')).toEqual({ status: 'codeSent' });
+    expect(client.calls).toContainEqual(['sendCode', '+254700000000']);
+    expect(await account.code('12 345')).toEqual({ status: 'passwordNeeded' });
+    expect(client.calls).toContainEqual(['invoke', 'auth.SignIn']);
+    expect(await account.password('hunter2')).toEqual({ status: 'connected' });
+    expect(store.read()).toBe('saved-session');
+    await expect(account.begin('+254700000000')).rejects.toMatchObject({
+      code: 'TELEGRAM_CONNECTED',
+    });
+  });
+
+  test('a wrong code can be retried and an expired one restarts the flow', async () => {
+    let answer = rpcError('PHONE_CODE_INVALID');
+    const client = signInClient({
+      invoke: async () => {
+        throw answer;
+      },
+    });
+    const account = telegram.createTelegramAccount({ config, client: () => client, store });
+    await account.begin('+254700000000');
+    await expect(account.code('11111')).rejects.toMatchObject({
+      status: 400,
+      code: 'TELEGRAM_CODE_INVALID',
+    });
+    expect(account.status()).toBe('codeSent');
+    answer = rpcError('PHONE_CODE_EXPIRED');
+    await expect(account.code('22222')).rejects.toMatchObject({ code: 'TELEGRAM_CODE_EXPIRED' });
+    expect(account.status()).toBe('disconnected');
+    expect(store.exists()).toBe(false);
+  });
+
+  test('a wrong 2FA password stops GramJS from asking again and can be retried', async () => {
+    const client = signInClient({
+      invoke: async () => {
+        throw rpcError('SESSION_PASSWORD_NEEDED');
+      },
+      signInWithPassword: async (_credentials, params) => {
+        await params.password();
+        if (await params.onError(rpcError('PASSWORD_HASH_INVALID')))
+          throw new Error('AUTH_USER_CANCEL');
+      },
+    });
+    const account = telegram.createTelegramAccount({ config, client: () => client, store });
+    await account.begin('+254700000000');
+    await account.code('12345');
+    await expect(account.password('wrong')).rejects.toMatchObject({
+      code: 'TELEGRAM_PASSWORD_INVALID',
+    });
+    expect(account.status()).toBe('passwordNeeded');
+  });
+
+  test('disconnect logs the session out on Telegram and deletes it', async () => {
+    store.write('saved-session');
+    const sessions = [];
+    const client = signInClient();
+    let released = false;
+    const account = telegram.createTelegramAccount({
+      config,
+      client: (session) => {
+        sessions.push(session);
+        return client;
+      },
+      store,
+      beforeLogout: async () => {
+        released = true;
+      },
+    });
+    expect(await account.disconnect()).toEqual({ status: 'disconnected', loggedOut: true });
+    expect(sessions).toEqual(['saved-session']);
+    expect(client.calls).toContainEqual(['invoke', 'auth.LogOut']);
+    expect(released).toBe(true);
+    expect(store.exists()).toBe(false);
+  });
+
+  test('disconnect still deletes the local session when Telegram is unreachable', async () => {
+    store.write('saved-session');
+    const client = signInClient({
+      connect: async () => {
+        throw new Error('ECONNREFUSED');
+      },
+    });
+    const account = telegram.createTelegramAccount({ config, client: () => client, store });
+    expect(await account.disconnect()).toEqual({ status: 'disconnected', loggedOut: false });
+    expect(store.exists()).toBe(false);
+  });
+});
+
+describe('createTelegramUploads', () => {
+  let dir;
+  let mediaDir;
+  let spoolDir;
+  let sessionStore;
+  let store;
+  let sent;
+  let failNext;
+  let sleeps;
+  let remuxed;
+
+  function sendingClient() {
+    return {
+      connect: async () => {},
+      destroy: async () => {},
+      sendFile: async (destination, params) => {
+        if (failNext.length) throw failNext.shift();
+        sent.push({ destination, ...params });
+      },
+    };
+  }
+
+  function uploads(overrides = {}) {
+    const account = { store: sessionStore };
+    return telegram.createTelegramUploads({
+      config,
+      account,
+      client: sendingClient,
+      store,
+      locate: (url) => {
+        const rel = url.replace('/media-files/', '');
+        const file = path.join(mediaDir, rel);
+        if (!fs.existsSync(file)) return null;
+        return { path: file, kind: /\.(mp4|mov|webm|mkv)$/.test(rel) ? 'video' : 'image', rel };
+      },
+      captions: (urls) => urls.map((url) => `caption for ${url}`),
+      spoolDir,
+      remux: async (source, target) => {
+        remuxed.push(source);
+        fs.writeFileSync(target, mp4());
+        return true;
+      },
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      ...overrides,
+    });
+  }
+
+  const add = (name, bytes) => {
+    fs.writeFileSync(path.join(mediaDir, name), bytes);
+    return `/media-files/${name}`;
+  };
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-tg-uploads-'));
+    mediaDir = path.join(dir, 'media');
+    spoolDir = path.join(dir, '.telegram-spool');
+    fs.mkdirSync(mediaDir);
+    sessionStore = telegram.createSessionStore({ file: path.join(dir, 'session'), secret: SECRET });
+    sessionStore.write('saved-session');
+    store = memoryStore();
+    sent = [];
+    failNext = [];
+    sleeps = [];
+    remuxed = [];
+  });
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  test('sends photos and videos as albums of up to 10 with a caption per file', async () => {
+    const urls = [];
+    for (let i = 0; i < 11; i++) urls.push(add(`p${i}.jpg`, JPEG));
+    urls.push(add('clip.mp4', mp4()));
+    const queue = uploads();
+    await queue.start();
+    const job = queue.enqueue(urls, 'request-key-1');
+    expect(job).toMatchObject({ status: 'queued', total: 12 });
+    await setImmediate();
+    await queue.idle();
+    expect(sent.map((message) => message.file.length || 1)).toEqual([10, 2]);
+    expect(sent[0].destination).toBe('me');
+    expect(sent[0].caption[0]).toBe(`caption for ${urls[0]}`);
+    expect(sent[0].parseMode).toBe(false);
+    expect(sent[0].forceDocument).toBe(false);
+    const last = sent[1];
+    expect(last.supportsStreaming).toBe(true);
+    expect(last.file[1].name).toBe('clip.mp4');
+    expect(last.attributes[1][0]).toMatchObject({ w: 720, h: 1280, duration: 7 });
+    expect(remuxed).toEqual([]);
+    expect(queue.job(job.id)).toMatchObject({ status: 'done', sent: 12, skipped: 0 });
+  });
+
+  test('same request key returns the same job; sent files are not sent again', async () => {
+    const url = add('one.jpg', JPEG);
+    const queue = uploads();
+    await queue.start();
+    const first = queue.enqueue([url], 'request-key-2');
+    expect(queue.enqueue([url], 'request-key-2').id).toBe(first.id);
+    expect(queue.enqueue([url]).alreadySent).toBe(1);
+    await setImmediate();
+    await queue.idle();
+    const again = queue.enqueue([url]);
+    expect(again).toMatchObject({ status: 'done', total: 0, alreadySent: 1 });
+    expect(sent).toHaveLength(1);
+  });
+
+  test('a video that cannot stream is remuxed into the spool, which is emptied after', async () => {
+    const url = add('slow.mp4', mp4({ faststart: false }));
+    const queue = uploads();
+    await queue.start();
+    queue.enqueue([url]);
+    await setImmediate();
+    await queue.idle();
+    expect(remuxed).toEqual([path.join(mediaDir, 'slow.mp4')]);
+    expect(sent[0].file.name).toBe('slow.mp4');
+    expect(sent[0].supportsStreaming).toBe(true);
+    expect(fs.readdirSync(spoolDir)).toEqual([]);
+  });
+
+  test('other images go as documents, and missing or oversized files are skipped', async () => {
+    const webp = add('still.webp', WEBP);
+    const big = path.join(mediaDir, 'huge.jpg');
+    fs.writeFileSync(big, JPEG);
+    fs.truncateSync(big, telegram.TELEGRAM_FILE_LIMIT + 1);
+    const gone = add('gone.jpg', JPEG);
+    const queue = uploads();
+    await queue.start();
+    const job = queue.enqueue([webp, '/media-files/huge.jpg', gone]);
+    fs.rmSync(path.join(mediaDir, 'gone.jpg'));
+    await setImmediate();
+    await queue.idle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].forceDocument).toBe(true);
+    expect(queue.job(job.id)).toMatchObject({ status: 'done', sent: 1, skipped: 2 });
+  });
+
+  test('waits out FLOOD_WAIT and backs off 2/4/8 s before giving up', async () => {
+    const url = add('a.jpg', JPEG);
+    failNext = [rpcError('FLOOD_WAIT_X', { seconds: 3 })];
+    const queue = uploads();
+    await queue.start();
+    queue.enqueue([url]);
+    await setImmediate();
+    await queue.idle();
+    expect(sleeps).toEqual([4000]);
+    expect(sent).toHaveLength(1);
+
+    const other = add('b.jpg', JPEG);
+    sleeps = [];
+    failNext = [1, 2, 3, 4].map(() => new Error('socket hang up'));
+    const job = queue.enqueue([other]);
+    await setImmediate();
+    await queue.idle();
+    expect(sleeps).toEqual([2000, 4000, 8000]);
+    expect(queue.job(job.id)).toMatchObject({ status: 'failed', code: 'TELEGRAM_UNREACHABLE' });
+  });
+
+  test('a revoked session fails the job and signs out', async () => {
+    const url = add('a.jpg', JPEG);
+    failNext = [rpcError('AUTH_KEY_UNREGISTERED')];
+    const queue = uploads();
+    await queue.start();
+    const job = queue.enqueue([url]);
+    await setImmediate();
+    await queue.idle();
+    expect(queue.job(job.id)).toMatchObject({ status: 'failed', code: 'TELEGRAM_AUTH' });
+    expect(sessionStore.exists()).toBe(false);
+    expect(() => queue.enqueue([url])).toThrow('TELEGRAM_NOT_CONNECTED');
+  });
+
+  test('a restart resumes an interrupted job without re-sending what Telegram accepted', async () => {
+    const urls = [add('a.jpg', JPEG), add('b.jpg', JPEG)];
+    store.set(
+      'telegram-jobs',
+      {
+        id: 'job-1',
+        requestKey: null,
+        status: 'uploading',
+        code: null,
+        items: urls.map((url) => ({ url })),
+        sent: [urls[0]],
+        skipped: [],
+        alreadySent: 0,
+        attempts: 1,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
+      'job-1',
+    );
+    fs.mkdirSync(spoolDir);
+    fs.writeFileSync(path.join(spoolDir, 'leftover.mp4'), 'x');
+    const queue = uploads();
+    await queue.start();
+    await queue.idle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].caption).toBe(`caption for ${urls[1]}`);
+    expect(queue.job('job-1')).toMatchObject({ status: 'done', sent: 2 });
+    expect(fs.readdirSync(spoolDir)).toEqual([]);
+  });
+
+  test('refuses unknown files, bad input and sending while signed out', async () => {
+    const queue = uploads();
+    await queue.start();
+    expect(() => queue.enqueue([])).toThrow('TELEGRAM_URLS_INVALID');
+    expect(() => queue.enqueue(['/media-files/nope.jpg'])).toThrow('NOT_FOUND');
+    expect(() => queue.enqueue([add('a.jpg', JPEG)], 'bad key!')).toThrow(
+      'TELEGRAM_REQUEST_KEY_INVALID',
+    );
+    sessionStore.remove();
+    expect(() => queue.enqueue([add('b.jpg', JPEG)])).toThrow('TELEGRAM_NOT_CONNECTED');
+  });
+});

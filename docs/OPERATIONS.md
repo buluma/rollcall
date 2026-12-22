@@ -28,6 +28,16 @@ bun scripts/prune-vault-trash.js --older-than-days 30
 
 After confirming the report and taking a backup, add `--apply` to permanently remove eligible recovery copies and their metadata. Items whose recovery copy is missing are reported and retained.
 
+## Send to Telegram
+
+Setting `ROLLCALL_TELEGRAM_API_ID` and `ROLLCALL_TELEGRAM_API_HASH` (from my.telegram.org) turns on **Send to Telegram**; `ROLLCALL_TELEGRAM_DESTINATION` picks the chat and defaults to Saved Messages (`me`). It also needs `ROLLCALL_SESSION_SECRET`. A half-set or malformed value stops the server at startup. With neither set the feature is hidden and `/api/telegram/*` answers 404, except `GET /api/telegram/status`, which reports `configured: false`.
+
+The owner signs in once under **Maintenance → Telegram** with phone number, login code and, if the account has one, the two-step verification password. This is Rollcall's own session, separate from tgdl's and Hentai-Park's; reusing another program's session gets it revoked with `AUTH_KEY_DUPLICATED`. Codes and passwords are used once and never stored or logged. **Disconnect Telegram** logs the session out on Telegram and deletes it; when Telegram cannot be reached the local copy is still deleted, and the session should then be ended under Telegram's Settings → Devices.
+
+The session is sealed with AES-256-GCM under a key derived from `ROLLCALL_SESSION_SECRET` and kept in `.telegram-session` (mode 0600) in the data directory, not in `rollcall.sqlite`, so the storage-recovery and reconciliation backups never contain it. Leave `.telegram-session` and the `.telegram-spool/` temp directory out of filesystem backups too. Rotating `ROLLCALL_SESSION_SECRET` makes the stored session unreadable; sign in again afterwards and end the old session under Devices.
+
+Sends are queued in SQLite (`telegram-jobs`) and run one job at a time, so a restart resumes where it stopped without re-sending what Telegram accepted. Photos and videos go in albums of up to 10, each file with its own caption (person and handle, then the TikTok link or file name, at most 1024 characters). Videos go as streamable MP4; one whose index is not at the front is remuxed with `ffmpeg -c copy -movflags +faststart` into `.telegram-spool/` first, which is emptied after each album and on startup. JPEG and PNG up to 10 MiB go as photos, other images as documents. Files over 2000 MiB are skipped. Each send is retried 3 times with 2, 4 and 8 s backoff; `FLOOD_WAIT` waits the time Telegram asks for, up to an hour. A revoked session fails the job and signs out. Files already sent are remembered (`telegram-sent`) and skipped when sent again. Local copies are kept. While the Vault is configured and locked, nothing can be sent.
+
 ## Health and recovery
 
 `GET /health` returns `200` only when the server is usable. When `ROLLCALL_MEDIA_DIR` is configured, it also checks that directory and the ArcFace sidecar; an unavailable dependency yields `503` and identifies the failed check in `checks`.

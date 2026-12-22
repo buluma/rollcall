@@ -7,6 +7,7 @@
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, LIBRARY_PILLS, resetPill } from '#lib/filter-pills.js';
 	import { coverageLine, quickPickTags, viewSummary } from '#lib/library-summary.js';
+	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
 	import {
 		filterParamsPresent,
 		filtersFromParams,
@@ -978,6 +979,8 @@
 	function setSelectMode(value) {
 		selectMode = value;
 		if (!value) selectedUrls = [];
+		// Read when selecting starts, so a sign-in or Vault unlock since load counts.
+		else loadTelegramStatus();
 	}
 
 	/** @param {string} url */
@@ -1013,6 +1016,29 @@
 		const failed = results.filter((result) => !result).length;
 		setSelectMode(false);
 		if (failed) notify(`${failed} file(s) could not be favorited.`, true);
+	}
+
+	// Send to Telegram (RC-114): offered once the server has a signed-in session.
+	let telegramReady = $state(false);
+	let telegramSending = $state(false);
+	async function loadTelegramStatus() {
+		telegramReady = canSendToTelegram(await fetchTelegramStatus());
+	}
+
+	async function bulkSendToTelegram() {
+		const urls = [...selectedUrls];
+		if (!urls.length || telegramSending) return;
+		telegramSending = true;
+		try {
+			const result = await sendToTelegram(urls);
+			setSelectMode(false);
+			notify(sendSummary(result));
+		} catch (error) {
+			handleApiError(error);
+			notify(telegramErrorText(error), true);
+		} finally {
+			telegramSending = false;
+		}
 	}
 
 	/** @param {boolean} add */
@@ -1459,6 +1485,7 @@
 				<button id="media-bulk-favorite" type="button" onclick={bulkFavorite}>★ Favorite</button>
 				{#if selectedHasLibraryFiles}<button id="media-bulk-vault" type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(true)}>Add to Vault</button>{/if}
 				{#if selectedFiles.some((file) => file.vaultId)}<button type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(false)}>Move to Library</button>{/if}
+				{#if telegramReady}<button id="media-bulk-telegram" type="button" disabled={telegramSending} onclick={bulkSendToTelegram}>Send to Telegram</button>{/if}
 				<button id="media-bulk-delete" type="button" class="danger" onclick={bulkDelete}>Delete</button>
 			</div>
 		{/if}

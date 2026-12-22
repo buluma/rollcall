@@ -1,6 +1,7 @@
 <script>
 	import { onMount } from 'svelte';
 	import IntegrityChecks from './IntegrityChecks.svelte';
+	import TelegramAccount from './TelegramAccount.svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { requestJson } from '#lib/rollcall-api.js';
 
@@ -178,6 +179,7 @@
 	</header>
 	<div class="maintenance-sections">
 		<IntegrityChecks preview={() => inspect()} disabled={inspecting || indexing} />
+		<TelegramAccount />
 		<section class="maintenance-tools">
 			<h2>Library reconciliation</h2>
 			<p>Compare files on disk with indexed records. Inspection makes no changes.</p>

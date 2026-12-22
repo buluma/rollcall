@@ -139,15 +139,18 @@ The example includes the required callbacks and optional crop/thumbnail paths. `
 
 Standalone-server-only (`bun run start`, see below — ignored when a host app embeds the library):
 
-| Var                            | Default     | Purpose                                                                                                                        |
-| ------------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `HOST`                         | `127.0.0.1` | Bind address. A non-loopback value requires token or browser password auth                                                     |
-| `PORT`                         | `8012`      | Listen port                                                                                                                    |
-| `INDEXER_AUTH_TOKEN`           | unset       | Shared secret required on `/tiktok/*` and `/api/media/*` via `X-Indexer-Token`                                                 |
-| `ROLLCALL_AUTH_PASSWORD_HASH`  | unset       | scrypt hash for browser sign-in; generate with `bun scripts/create-auth-hash.js`                                               |
-| `ROLLCALL_VAULT_PASSWORD_HASH` | unset       | Second, independent scrypt hash that locks the Vault tab only; requires `ROLLCALL_SESSION_SECRET` too. Same generator as above |
-| `ROLLCALL_SESSION_SECRET`      | unset       | Secret used to sign browser sessions; use a long random value                                                                  |
-| `ROLLCALL_COOKIE_SECURE`       | `false`     | Set `true` when HTTPS terminates in front of Rollcall                                                                          |
+| Var                             | Default     | Purpose                                                                                                                                                           |
+| ------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HOST`                          | `127.0.0.1` | Bind address. A non-loopback value requires token or browser password auth                                                                                        |
+| `PORT`                          | `8012`      | Listen port                                                                                                                                                       |
+| `INDEXER_AUTH_TOKEN`            | unset       | Shared secret required on `/tiktok/*` and `/api/media/*` via `X-Indexer-Token`                                                                                    |
+| `ROLLCALL_AUTH_PASSWORD_HASH`   | unset       | scrypt hash for browser sign-in; generate with `bun scripts/create-auth-hash.js`                                                                                  |
+| `ROLLCALL_VAULT_PASSWORD_HASH`  | unset       | Second, independent scrypt hash that locks the Vault tab only; requires `ROLLCALL_SESSION_SECRET` too. Same generator as above                                    |
+| `ROLLCALL_SESSION_SECRET`       | unset       | Secret used to sign browser sessions; use a long random value                                                                                                     |
+| `ROLLCALL_COOKIE_SECURE`        | `false`     | Set `true` when HTTPS terminates in front of Rollcall                                                                                                             |
+| `ROLLCALL_TELEGRAM_API_ID`      | unset       | Telegram app `api_id` from my.telegram.org; with `ROLLCALL_TELEGRAM_API_HASH` and `ROLLCALL_SESSION_SECRET` it turns on Send to Telegram. Unset hides the feature |
+| `ROLLCALL_TELEGRAM_API_HASH`    | unset       | Telegram app `api_hash` (32 hex characters); set together with `ROLLCALL_TELEGRAM_API_ID`                                                                         |
+| `ROLLCALL_TELEGRAM_DESTINATION` | `me`        | Where files go: `me` (Saved Messages), an `@username` or a numeric chat id                                                                                        |
 
 ## Core modules
 

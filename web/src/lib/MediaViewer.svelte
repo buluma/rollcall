@@ -6,6 +6,7 @@
 	import VideoTimeline from '#lib/VideoTimeline.svelte';
 	import MomentCapture from '#lib/MomentCapture.svelte';
 	import { videoRange } from '#lib/video-range.js';
+	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
 
 	// Full-screen media viewer ported from public/lightbox.js. It keeps that
 	// file's markup and classes (.lightbox, .lightbox-stage, …) so app.css
@@ -121,6 +122,34 @@
 		}
 		if (removeAt < viewer.index) viewer.index -= 1;
 		else if (viewer.index >= viewer.files.length) viewer.index = viewer.files.length - 1;
+	}
+
+	// Send to Telegram (RC-114): offered once the server has a signed-in session.
+	let telegramReady = $state(false);
+	let telegramBusy = $state(false);
+	let telegramStatus = $state('');
+	$effect(() => {
+		void viewer.session;
+		telegramStatus = '';
+		fetchTelegramStatus().then((status) => (telegramReady = canSendToTelegram(status)));
+	});
+	$effect(() => {
+		void itemKey;
+		telegramStatus = '';
+	});
+
+	async function sendCurrentToTelegram() {
+		const current = file;
+		if (!current || telegramBusy) return;
+		telegramBusy = true;
+		try {
+			const result = await sendToTelegram([current.url]);
+			if (current === file) telegramStatus = sendSummary(result);
+		} catch (error) {
+			if (current === file) telegramStatus = telegramErrorText(error);
+		} finally {
+			telegramBusy = false;
+		}
 	}
 
 	function searchSimilar() {
@@ -381,6 +410,7 @@
 			{#if file.music?.id}<a class="lightbox-action-btn lightbox-same-sound" href={`/sound?url=${encodeURIComponent(file.url)}`} aria-label="Same sound" title={`Same sound: ${file.music.title || 'unknown title'}`} onclick={closeViewer}>♫</a>{/if}
 			{#if isVideo}<button type="button" class="lightbox-action-btn lightbox-moment-toggle" aria-pressed={momentOpen} aria-label={momentOpen ? 'Close moment panel' : 'Save a moment'} title="Save a moment" onclick={toggleMoment}>✂</button>{/if}
 			{#if reverseSearch && file.type === 'image'}<button type="button" class="lightbox-action-btn lightbox-reverse-search" aria-label="Find similar images" title="Find similar images" onclick={searchSimilar}>⌕</button>{/if}
+			{#if telegramReady}<button type="button" class="lightbox-action-btn lightbox-telegram" aria-label="Send to Telegram" title="Send to Telegram" disabled={telegramBusy} onclick={sendCurrentToTelegram}>✈</button>{/if}
 			{#if deleteOptions}<button type="button" class="lightbox-action-btn lightbox-delete is-danger" aria-label="Delete media" title="Delete media" disabled={deleteInFlight} onclick={deleteCurrent}>⌫</button>{/if}
 			{#if isImage}
 				<button type="button" class="lightbox-action-btn lightbox-zoom-out" aria-label="Zoom out" title="Zoom out" disabled={zoom <= 0.5} onclick={() => setZoom(zoom - 0.25)}>−</button>
@@ -393,6 +423,7 @@
 		<button type="button" class="lightbox-action-btn lightbox-close" aria-label="Close" bind:this={closeButton} onclick={closeViewer}>×</button>
 	</div>
 	<div class="sr-only" aria-live="polite">{zoomMessage || announcement}</div>
+	{#if telegramStatus}<p class="lightbox-telegram-status" role="status">{telegramStatus}</p>{/if}
 	{#if file && isVideo && momentOpen}
 		{#key itemKey}<div class="lightbox-meta lightbox-moment"><MomentCapture {file} getVideo={() => stage?.querySelector('video')} /></div>{/key}
 	{/if}

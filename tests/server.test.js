@@ -64,6 +64,8 @@ describe('standalone server', () => {
     delete process.env.ROLLCALL_VAULT_PASSWORD_HASH;
     delete process.env.ROLLCALL_SESSION_SECRET;
     delete process.env.ROLLCALL_COOKIE_SECURE;
+    delete process.env.ROLLCALL_TELEGRAM_API_ID;
+    delete process.env.ROLLCALL_TELEGRAM_API_HASH;
   });
 
   it('does not mount /api/media when ROLLCALL_MEDIA_DIR is unset', async () => {
@@ -103,6 +105,46 @@ describe('standalone server', () => {
       offset: 0,
       limit: 60,
     });
+  });
+
+  it('mounts Send to Telegram behind auth and only accepts library files', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    process.env.INDEXER_AUTH_TOKEN = 'telegram-test-token';
+    process.env.ROLLCALL_SESSION_SECRET = 'test-session-secret-that-is-long-enough';
+    process.env.ROLLCALL_TELEGRAM_API_ID = '12345';
+    process.env.ROLLCALL_TELEGRAM_API_HASH = 'b'.repeat(32);
+    fs.writeFileSync(path.join(mediaDir, 'clip.jpg'), 'image');
+    fs.writeFileSync(path.join(dataDir, 'outside.jpg'), 'image');
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const app = createApp();
+    const token = 'telegram-test-token';
+
+    expect((await request(app).get('/api/telegram/status')).status).toBe(401);
+    const status = await request(app).get('/api/telegram/status').set('X-Indexer-Token', token);
+    expect(status.body).toEqual({
+      configured: true,
+      account: 'disconnected',
+      destination: 'Saved Messages',
+      vaultLocked: false,
+      jobs: [],
+    });
+    const send = (url) =>
+      request(app)
+        .post('/api/telegram/send')
+        .set('X-Indexer-Token', token)
+        .send({ urls: [url] });
+    expect((await send('/media-files/clip.jpg')).body.code).toBe('TELEGRAM_NOT_CONNECTED');
+    for (const url of [
+      '/media-files/../outside.jpg',
+      '/media-files/%2e%2e/outside.jpg',
+      '/media-files/.rollcall/x.jpg',
+      '/api/media/thumb/clip.jpg',
+    ]) {
+      expect((await send(url)).body.code).toBe('NOT_FOUND');
+    }
+    expect(fs.existsSync(path.join(dataDir, '.telegram-session'))).toBe(false);
   });
 
   it('supports browser sessions while requiring CSRF on state changes', async () => {
