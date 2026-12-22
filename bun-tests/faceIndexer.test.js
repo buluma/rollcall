@@ -127,6 +127,31 @@ describe('faceIndexer under bun:test', () => {
     }
   });
 
+  it('finds people by any handle they own, ignoring case and a leading @', () => {
+    fs.writeFileSync(
+      path.join(dataDir, 'rollcall-index.json'),
+      JSON.stringify({
+        version: 2,
+        model: 'buffalo_l',
+        dim: 512,
+        persons: [
+          { id: 'alice', name: 'Alice', identityHandle: '@Alice' },
+          { id: 'bob', name: 'Bob', identityHandle: 'bob', mergedHandleAliases: ['@bobby'] },
+          { id: 'carol', name: 'Carol', sourceHandles: ['@carol'] },
+          { id: 'faces-only', name: 'Person 4', sourceHandles: [] },
+        ],
+        faces: [],
+      }),
+    );
+    require('../lib/sqliteStore').remove('face-index');
+    delete require.cache[require.resolve('../lib/faceIndexer')];
+    const { personIdsForHandles } = require('../lib/faceIndexer');
+    expect(personIdsForHandles(['alice'])).toEqual(['alice']);
+    expect(personIdsForHandles(['@BOBBY'])).toEqual(['bob']);
+    expect(personIdsForHandles(['Carol', 'nobody'])).toEqual(['carol']);
+    expect(personIdsForHandles([null, '', '@'])).toEqual([]);
+  });
+
   it('reloads the module and flags only handle-less auto-named people as unidentified', () => {
     fs.writeFileSync(
       path.join(dataDir, 'rollcall-index.json'),

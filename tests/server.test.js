@@ -107,6 +107,101 @@ describe('standalone server', () => {
     });
   });
 
+  it("hands an opted-in person's new download to Telegram auto-send", async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    process.env.INDEXER_AUTH_TOKEN = 'telegram-test-token';
+    process.env.ROLLCALL_SESSION_SECRET = 'test-session-secret-that-is-long-enough';
+    process.env.ROLLCALL_TELEGRAM_API_ID = '12345';
+    process.env.ROLLCALL_TELEGRAM_API_HASH = 'b'.repeat(32);
+    fs.writeFileSync(path.join(mediaDir, 'alice-1.jpg'), 'image');
+    fs.writeFileSync(
+      path.join(dataDir, 'rollcall-index.json'),
+      JSON.stringify({
+        version: 2,
+        model: 'buffalo_l',
+        dim: 512,
+        persons: [{ id: 'alice', name: 'Alice', identityHandle: '@alice' }],
+        faces: [],
+      }),
+    );
+    const request = require('./helpers/nativeFetchRequest');
+    const logger = require('../lib/logger');
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+    const { createApp, tiktokRouteOptions } = require('../server');
+    // Imports the legacy JSON index above into SQLite, as a running server already has.
+    expect(
+      require('../lib/faceIndexer')
+        .getPersons()
+        .map((person) => person.id),
+    ).toEqual(['alice']);
+    const app = createApp();
+    const token = 'telegram-test-token';
+    const autoSendUrl = '/api/telegram/persons/alice/auto-send';
+
+    expect((await request(app).get(autoSendUrl).set('X-Indexer-Token', token)).body).toEqual({
+      enabled: false,
+      vaulted: false,
+    });
+    const on = await request(app)
+      .put(autoSendUrl)
+      .set('X-Indexer-Token', token)
+      .send({ enabled: true });
+    expect(on.body).toEqual({ enabled: true, vaulted: false });
+    expect(
+      (
+        await request(app)
+          .get('/api/telegram/persons/nobody/auto-send')
+          .set('X-Indexer-Token', token)
+      ).status,
+    ).toBe(404);
+
+    // Telegram is not signed in here, so each release stops at the connection
+    // check: this proves the handle lookup and the opt-in, and opens no
+    // connection. Indexing is stubbed to succeed.
+    const faceIndexer = require('../lib/faceIndexer');
+    const buildIndex = jest.spyOn(faceIndexer, 'buildIndex').mockResolvedValue({ ok: true });
+    const sqliteStore = require('../lib/sqliteStore');
+    const pending = () => sqliteStore.listAll('telegram-auto-pending').map((entry) => entry.urls);
+    const settle = async () => {
+      for (let i = 0; i < 50 && buildIndex.mock.calls.length === 0; i++)
+        await new Promise((resolve) => delay(resolve, 10));
+      for (let i = 0; i < 50 && pending().length; i++)
+        await new Promise((resolve) => delay(resolve, 10));
+    };
+    const download = (handle) =>
+      tiktokRouteOptions().onDownloaded([
+        { url: '/media-files/alice-1.jpg', type: 'image', sourceHandle: handle },
+      ]);
+
+    // Nobody in the Vault: indexing cannot capture the file, so it goes at once.
+    download('@Alice');
+    expect(pending()).toEqual([]);
+    expect(warn).toHaveBeenCalledWith('telegram.autoSendNotConnected (1 file(s))');
+    await settle();
+
+    // Someone in the Vault: the post waits until indexing has run Vault capture.
+    require('../lib/vaultStore').setPersonMembership('bob', 'Bob', [], true, ['@bob']);
+    warn.mockClear();
+    buildIndex.mockClear();
+    download('@Alice');
+    expect(pending()).toEqual([['/media-files/alice-1.jpg']]);
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('telegram.autoSend'));
+    await settle();
+    expect(pending()).toEqual([]);
+    expect(warn).toHaveBeenCalledWith('telegram.autoSendNotConnected (1 file(s))');
+
+    // A download from a handle nobody opted in is left alone.
+    warn.mockClear();
+    buildIndex.mockClear();
+    download('@someone-else');
+    expect(pending()).toEqual([]);
+    await settle();
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('telegram.autoSend'));
+    buildIndex.mockRestore();
+    warn.mockRestore();
+  });
+
   it('mounts Send to Telegram behind auth and only accepts library files', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;

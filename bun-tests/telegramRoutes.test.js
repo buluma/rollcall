@@ -145,6 +145,46 @@ describe('telegram routes', () => {
     expect((await request(server).get('/api/telegram/jobs/job-2')).status).toBe(403);
   });
 
+  it('reads and sets per-person auto-send, refusing Vault people', async () => {
+    const { account, uploads } = fakes();
+    const settings = { alice: false };
+    const autoSend = {
+      vaulted: (id) => id === 'vee',
+      setting: (id) => ({ enabled: settings[id], vaulted: false }),
+      set: (id, value) => {
+        if (id === 'vee') throw failure(409, 'PERSON_VAULTED');
+        settings[id] = value;
+        return { enabled: value, vaulted: false };
+      },
+    };
+    const server = app({ account, uploads, autoSend });
+    expect((await request(server).get('/api/telegram/persons/alice/auto-send')).body).toEqual({
+      enabled: false,
+      vaulted: false,
+    });
+    const on = await request(server)
+      .put('/api/telegram/persons/alice/auto-send')
+      .send({ enabled: true });
+    expect(on.body).toEqual({ enabled: true, vaulted: false });
+    const vaulted = await request(server)
+      .put('/api/telegram/persons/vee/auto-send')
+      .send({ enabled: true });
+    expect(vaulted.status).toBe(409);
+    expect(vaulted.body.code).toBe('PERSON_VAULTED');
+    expect(
+      (await request(app({ account, uploads })).get('/api/telegram/persons/alice/auto-send'))
+        .status,
+    ).toBe(404);
+    // A locked Vault hides a vaulted person here as on their person page.
+    const locked = app({ account, uploads, autoSend, vaultLocked: () => true });
+    expect((await request(locked).get('/api/telegram/persons/vee/auto-send')).status).toBe(403);
+    expect(
+      (await request(locked).put('/api/telegram/persons/vee/auto-send').send({ enabled: false }))
+        .status,
+    ).toBe(403);
+    expect((await request(locked).get('/api/telegram/persons/alice/auto-send')).status).toBe(200);
+  });
+
   it('works on the Bun router too', async () => {
     const { account, uploads } = fakes();
     const router = createTelegramRoutes({ account, uploads, routerFactory: createBunRouter });

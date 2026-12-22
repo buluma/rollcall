@@ -28,6 +28,7 @@ const path = require('path');
 const thumbnailer = require('./lib/thumbnailer');
 const { createClipIndex, runBackfillRound } = require('./lib/clipIndex');
 const telegramUpload = require('./lib/telegramUpload');
+const { createTelegramAutoSend } = require('./lib/telegramAutoSend');
 const { createOcrIndex, createOcrStatus, OCR_ROUND_OPTIONS } = require('./lib/ocrIndex');
 
 const PORT = Number(process.env.PORT || 8012);
@@ -98,7 +99,13 @@ function tiktokRouteOptions() {
     schedulerStore: sqliteStore,
     vaultLocked,
     historyStore: sqliteStore,
-    onDownloaded: ROLLCALL_MEDIA_DIR ? queueForIndexing : undefined,
+    onDownloaded: ROLLCALL_MEDIA_DIR
+      ? (files) => {
+          queueForIndexing(files);
+          // Auto-send (RC-115) records the post here and sends it once indexed; it never throws.
+          telegram?.autoSend.onDownloaded(files);
+        }
+      : undefined,
     getPersons: faceIndexer.getPersons,
     profileRecovery: createProfileRecovery(sqliteStore, vaultStore, faceIndexer, vaultLocked),
     // isFavoritePerson guards the toggle so a person unfavorited by hand
@@ -170,6 +177,7 @@ function createTelegram(config) {
     client: telegramUpload.gramjsClient,
     store: sqliteStore,
     locate: locateMedia,
+    isVaulted: (url) => vaultStore.isVaulted(vaultStore.relFromUrl(url)),
     // One persons read per album, not per file.
     captions: (urls) => {
       const people = faceIndexer.getPersons();
@@ -188,13 +196,35 @@ function createTelegram(config) {
     spoolDir: path.join(sqliteStore.DATA_DIR, '.telegram-spool'),
     log: ({ event, code }) => logger.warn(`${event}: ${code}`),
   });
-  return { account, uploads, destination: config.destination };
+  const autoSend = createTelegramAutoSend({
+    store: sqliteStore,
+    uploads,
+    connected: () => sessionStore.exists(),
+    personExists: (id) =>
+      typeof id === 'string' && Boolean(sqliteStore.readFaceIndexEntity('persons', id)),
+    personVaulted: (id) => vaultStore.listPeople().some((person) => person.id === id),
+    personIdsForHandles: faceIndexer.personIdsForHandles,
+    // The post's author and the account it was downloaded from, as Vault capture uses.
+    handlesFor: (file) => {
+      const located = locateMedia(file.url);
+      const meta = located ? mediaMeta.getMediaMeta(located.rel) : null;
+      return [file.sourceHandle, meta?.authorHandle, meta?.provenance?.sourceAccount].filter(
+        Boolean,
+      );
+    },
+    isVaulted: (url) => vaultStore.isVaulted(vaultStore.relFromUrl(url)),
+    vaultHasPeople: () => vaultStore.listPeople().length > 0,
+    log: ({ event, code, count }) =>
+      logger.warn(`${event}${code ? `: ${code}` : ''}${count ? ` (${count} file(s))` : ''}`),
+  });
+  return { account, uploads, autoSend, destination: config.destination };
 }
 
 function telegramRouteOptions() {
   return {
     account: telegram?.account,
     uploads: telegram?.uploads,
+    autoSend: telegram?.autoSend,
     destination: telegram?.destination,
     vaultLocked: (req) => VAULT_CONFIGURED && !httpAuth.vaultAuthenticate(requestHeaders(req)),
   };
@@ -279,9 +309,13 @@ function startBackgroundIndexing() {
       }
     }, 60000).unref();
   if (telegram)
-    telegram.uploads.start().catch((error) => {
-      logger.warn('Telegram uploads could not start: ' + error.message);
-    });
+    telegram.uploads
+      .start()
+      // Released pending posts are queued only once the queue has cleared its spool.
+      .then(() => telegram.autoSend.start())
+      .catch((error) => {
+        logger.warn('Telegram uploads could not start: ' + error.message);
+      });
   if (clipIndex && process.env.ROLLCALL_CLIP_SEARCH !== 'false') scheduleBackfill(clipIndex, {});
   if (ocrEnabled) scheduleBackfill(ocrIndex, OCR_ROUND_OPTIONS, ocrStatus);
 }
@@ -446,6 +480,8 @@ async function drainIndexQueue() {
       }
       if (!lastError) {
         deferredIndexDelay = DEFERRED_INDEX_RETRY_MS;
+        // Indexing has run Vault capture for these files, so auto-send may now go (RC-115).
+        telegram?.autoSend.onIndexed(batch.map((file) => file.url));
       } else if (threw) {
         logger.error(`giving up on indexing ${batch.length} file(s): ${lastError}`);
       } else {

@@ -18,6 +18,7 @@
 		requestJson,
 		setStoredToken
 	} from '#lib/rollcall-api.js';
+	import { fetchTelegramStatus, telegramErrorText } from '#lib/telegram.js';
 
 	/** @typedef {import('#lib/rollcall-api.js').MediaFile} PersonFile */
 	/** @typedef {{id: string, cropUrl: string, isCover?: boolean, pinned?: boolean}} PersonFace */
@@ -447,6 +448,61 @@
 			}
 		} catch {
 			// Profile scraping is optional and must not block the gallery.
+		}
+	}
+
+	// Auto-send to Telegram (RC-115). null hides the toggle: Telegram is not
+	// configured, or the person is in the Vault, which is never auto-sent.
+	let autoSend = $state(/** @type {boolean | null} */ (null));
+	let autoSendConnected = $state(false);
+	let autoSendBusy = $state(false);
+	const autoSendKey = $derived(person && !person.vaulted ? person.id : '');
+	$effect(() => {
+		const id = autoSendKey;
+		autoSend = null;
+		if (!id) return;
+		let live = true;
+		(async () => {
+			const status = await fetchTelegramStatus();
+			if (!live || !status?.configured) return;
+			try {
+				/** @type {{enabled: boolean, vaulted: boolean}} */
+				const setting = await requestJson(`/api/telegram/persons/${encodeURIComponent(id)}/auto-send`);
+				if (!live || setting.vaulted) return;
+				autoSend = setting.enabled;
+				autoSendConnected = status.account === 'connected';
+			} catch {
+				// The toggle stays hidden when the setting cannot be read.
+			}
+		})();
+		return () => {
+			live = false;
+		};
+	});
+
+	async function toggleAutoSend() {
+		const id = autoSendKey;
+		if (!id || autoSend === null || autoSendBusy) return;
+		autoSendBusy = true;
+		try {
+			/** @type {{enabled: boolean}} */
+			const result = await requestJson(`/api/telegram/persons/${encodeURIComponent(id)}/auto-send`, {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ enabled: !autoSend })
+			});
+			if (id !== autoSendKey) return;
+			autoSend = result.enabled;
+			notify(
+				result.enabled
+					? `New downloads from ${person?.name || id} will be sent to Telegram${autoSendConnected ? '' : ' once Telegram is connected in Maintenance'}.`
+					: `Stopped sending ${person?.name || id}'s downloads to Telegram.`
+			);
+		} catch (error) {
+			if (error instanceof ApiError && error.status === 401) handleApiError(error);
+			else notify(telegramErrorText(error), true);
+		} finally {
+			autoSendBusy = false;
 		}
 	}
 
@@ -993,6 +1049,9 @@
 							</div>
 						</details>
 						<button class="autoname-btn favorite-btn" type="button" aria-pressed={Boolean(person.favorite)} disabled={favoriteBusy} onclick={togglePersonFavorite}>{person.favorite ? '★ Favorited' : '☆ Favorite'}</button>
+						{#if autoSend !== null}
+							<button id="person-auto-send" class="autoname-btn" type="button" aria-pressed={autoSend} disabled={autoSendBusy} title={autoSend ? 'New downloads from this person go to Telegram automatically. Click to stop.' : 'Send new downloads from this person to Telegram automatically. Files already here are not sent.'} onclick={toggleAutoSend}>{autoSend ? '✈ Auto-send on' : '✈ Auto-send'}</button>
+						{/if}
 						<button class="select-toggle" type="button" aria-pressed={selectMode} class:active={selectMode} onclick={() => setSelectMode(!selectMode)}>{selectMode ? 'Cancel' : 'Select'}</button>
 					</div>
 				</div>

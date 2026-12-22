@@ -696,6 +696,24 @@ describe('createTelegramUploads', () => {
     expect(fs.readdirSync(spoolDir)).toEqual([]);
   });
 
+  test('an automatic job skips a file that became a Vault item, a manual one does not', async () => {
+    const a = add('a.jpg', JPEG);
+    const b = add('b.jpg', JPEG);
+    const vaulted = new Set([b]);
+    const queue = uploads({ isVaulted: (url) => vaulted.has(url) });
+    await queue.start();
+    const auto = queue.enqueue([a, b], undefined, { auto: true });
+    await setImmediate();
+    await queue.idle();
+    expect(queue.job(auto.id)).toMatchObject({ status: 'done', sent: 1, skipped: 1 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].file.name).toBe('a.jpg');
+    const manual = queue.enqueue([b]);
+    await setImmediate();
+    await queue.idle();
+    expect(queue.job(manual.id)).toMatchObject({ status: 'done', sent: 1 });
+  });
+
   test('refuses unknown files, bad input and sending while signed out', async () => {
     const queue = uploads();
     await queue.start();
