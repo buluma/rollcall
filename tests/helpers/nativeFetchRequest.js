@@ -14,8 +14,9 @@ async function sendRequest(app, method, pathname, body, headers, files, cookieJa
     const requestHeaders = { ...headers };
     if (files.length > 0) {
       requestBody = new FormData();
-      for (const { field, data, filename } of files) {
-        requestBody.append(field, new Blob([data]), filename);
+      for (const { field, data, filename, value } of files) {
+        if (value !== undefined) requestBody.append(field, value);
+        else requestBody.append(field, new Blob([data]), filename);
       }
       delete requestHeaders['Content-Type'];
       delete requestHeaders['content-type'];
@@ -100,6 +101,10 @@ function makeRequest(app, cookieJar) {
           },
           attach(field, data, filename) {
             files.push({ field, data, filename });
+            return chain;
+          },
+          field(field, value) {
+            files.push({ field, value });
             return chain;
           },
           then(resolve, reject) {
