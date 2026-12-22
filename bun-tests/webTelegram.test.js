@@ -72,6 +72,7 @@ describe('web telegram helpers', () => {
       'TELEGRAM_API_ID_INVALID',
       'TELEGRAM_EMAIL_SETUP_REQUIRED',
       'TELEGRAM_NO_OTHER_METHOD',
+      'TELEGRAM_QR_EXPIRED',
       'TELEGRAM_BUSY',
       'TELEGRAM_CONNECTED',
       'TELEGRAM_NOT_CONNECTED',

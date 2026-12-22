@@ -24,6 +24,12 @@ function fakes() {
   const account = {
     status: () => 'disconnected',
     delivery: () => null,
+    qr: () => null,
+    takeError: () => null,
+    beginQr: async () => ({
+      status: 'qrWaiting',
+      qr: { url: 'tg://login?token=abc', expiresAt: 1 },
+    }),
     resend: async () => ({
       status: 'codeSent',
       delivery: { via: 'sms', length: 5, emailPattern: null, next: null },
@@ -70,6 +76,8 @@ describe('telegram routes', () => {
       configured: true,
       account: 'disconnected',
       delivery: null,
+      qr: null,
+      error: null,
       destination: 'Saved Messages',
       vaultLocked: false,
       jobs: [{ id: 'job-1', status: 'done' }],
@@ -85,6 +93,11 @@ describe('telegram routes', () => {
       error: 'TELEGRAM_FLOOD_WAIT',
       code: 'TELEGRAM_FLOOD_WAIT',
       seconds: 30,
+    });
+    const qr = await request(server).post('/api/telegram/sign-in/qr').send({});
+    expect(qr.body).toEqual({
+      status: 'qrWaiting',
+      qr: { url: 'tg://login?token=abc', expiresAt: 1 },
     });
     const resend = await request(server).post('/api/telegram/sign-in/resend').send({});
     expect(resend.body.delivery.via).toBe('sms');

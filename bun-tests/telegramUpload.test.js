@@ -366,6 +366,100 @@ describe('createTelegramAccount', () => {
     expect((await account.begin('+254700000000')).status).toBe('codeSent');
   });
 
+  // A client for QR sign-in: each auth.exportLoginToken takes the next answer
+  // (an object, or an Error to throw); `scan()` delivers updateLoginToken.
+  function qrClient(answers) {
+    const client = signInClient();
+    let handler;
+    client.addEventHandler = (fn) => {
+      handler = fn;
+    };
+    client._switchDC = async (dc) => client.calls.push(['switchDC', dc]);
+    const invoke = client.invoke;
+    client.invoke = async (request) => {
+      if (
+        request.className === 'auth.ExportLoginToken' ||
+        request.className === 'auth.ImportLoginToken'
+      ) {
+        client.calls.push([request.className]);
+        const answer = answers.shift();
+        if (answer instanceof Error) throw answer;
+        return answer;
+      }
+      return invoke(request);
+    };
+    client.scan = async (account) => {
+      handler({ className: 'UpdateLoginToken' });
+      for (let i = 0; i < 20 && account.status() === 'qrWaiting'; i++) await setImmediate();
+    };
+    return client;
+  }
+  const loginToken = () => ({
+    className: 'auth.LoginToken',
+    token: Buffer.from('token-bytes'),
+    expires: Math.floor(Date.now() / 1000) + 30,
+  });
+  const loginSuccess = { className: 'auth.LoginTokenSuccess', authorization: {} };
+
+  test('signs in by QR code once the owner scans it', async () => {
+    const client = qrClient([loginToken(), loginSuccess]);
+    const account = telegram.createTelegramAccount({ config, client: () => client, store });
+    const started = await account.beginQr();
+    expect(started.status).toBe('qrWaiting');
+    expect(started.qr.url).toBe(
+      'tg://login?token=' + Buffer.from('token-bytes').toString('base64url'),
+    );
+    expect(account.qr().url).toBe(started.qr.url);
+    await client.scan(account);
+    expect(account.status()).toBe('connected');
+    expect(store.read()).toBe('saved-session');
+    expect(account.qr()).toBeNull();
+    expect(client.calls).toContain('destroy');
+  });
+
+  test('a QR sign-in follows the account to its data centre', async () => {
+    const client = qrClient([
+      loginToken(),
+      { className: 'auth.LoginTokenMigrateTo', dcId: 4, token: Buffer.from('x') },
+      loginSuccess,
+    ]);
+    const account = telegram.createTelegramAccount({ config, client: () => client, store });
+    await account.beginQr();
+    await client.scan(account);
+    expect(client.calls).toContainEqual(['switchDC', 4]);
+    expect(client.calls).toContainEqual(['auth.ImportLoginToken']);
+    expect(account.status()).toBe('connected');
+  });
+
+  test('a scanned QR code asks for the 2FA password when the account has one', async () => {
+    const client = qrClient([loginToken(), rpcError('SESSION_PASSWORD_NEEDED')]);
+    const account = telegram.createTelegramAccount({ config, client: () => client, store });
+    await account.beginQr();
+    await client.scan(account);
+    expect(account.status()).toBe('passwordNeeded');
+    expect(await account.password('hunter2')).toEqual({ status: 'connected' });
+  });
+
+  test('a QR sign-in that fails in the background says why, once', async () => {
+    const client = qrClient([loginToken(), rpcError('SOMETHING_ODD', { code: 400 })]);
+    const account = telegram.createTelegramAccount({ config, client: () => client, store });
+    await account.beginQr();
+    await client.scan(account);
+    expect(account.status()).toBe('disconnected');
+    expect(account.takeError()).toBe('TELEGRAM_REJECTED');
+    expect(account.takeError()).toBeNull();
+    expect(store.exists()).toBe(false);
+  });
+
+  test('a QR sign-in that cannot start reports the error', async () => {
+    const client = qrClient([rpcError('API_ID_INVALID')]);
+    const account = telegram.createTelegramAccount({ config, client: () => client, store });
+    await expect(account.beginQr()).rejects.toMatchObject({ code: 'TELEGRAM_API_ID_INVALID' });
+    expect(account.status()).toBe('disconnected');
+    store.write('saved-session');
+    await expect(account.beginQr()).rejects.toMatchObject({ code: 'TELEGRAM_CONNECTED' });
+  });
+
   test('disconnect logs the session out on Telegram and deletes it', async () => {
     store.write('saved-session');
     const sessions = [];

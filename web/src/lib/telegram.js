@@ -2,10 +2,10 @@
 // it must not import svelte, @sveltejs/kit or $app/*.
 import { ApiError, getStoredToken, requestJson } from './rollcall-api.js';
 
-/** @typedef {'disconnected' | 'codeSent' | 'passwordNeeded' | 'connected'} TelegramAccountStatus */
+/** @typedef {'disconnected' | 'codeSent' | 'qrWaiting' | 'passwordNeeded' | 'connected'} TelegramAccountStatus */
 /** @typedef {{id: string, status: 'queued' | 'uploading' | 'done' | 'failed', code: string | null, total: number, sent: number, skipped: number, alreadySent: number, createdAt: number, updatedAt: number}} TelegramJob */
 /** @typedef {{via: 'app' | 'sms' | 'call' | 'email' | 'fragment' | 'unknown', length: number | null, emailPattern: string | null, next: 'sms' | 'call' | 'fragment' | null}} TelegramDelivery */
-/** @typedef {{configured: false} | {configured: true, account: TelegramAccountStatus, delivery: TelegramDelivery | null, destination: string, vaultLocked: boolean, jobs: TelegramJob[]}} TelegramStatus */
+/** @typedef {{configured: false} | {configured: true, account: TelegramAccountStatus, delivery: TelegramDelivery | null, qr: {url: string, expiresAt: number} | null, error: string | null, destination: string, vaultLocked: boolean, jobs: TelegramJob[]}} TelegramStatus */
 
 /** The server sends at most this many files per request; larger selections go in several. */
 export const TELEGRAM_SEND_LIMIT = 500;
@@ -38,6 +38,8 @@ export function telegramMessage(code, details) {
       return 'The server’s Telegram app credentials are not valid.';
     case 'TELEGRAM_EMAIL_SETUP_REQUIRED':
       return 'Telegram wants a login email on this account before it sends a code. Add one in the Telegram app under Settings → Privacy and Security → Login Email, then try again.';
+    case 'TELEGRAM_QR_EXPIRED':
+      return 'The QR sign-in timed out. Start it again.';
     case 'TELEGRAM_NO_OTHER_METHOD':
       return 'Telegram has no other way to send the code. Use the code already sent, or wait and start again.';
     case 'TELEGRAM_BUSY':
