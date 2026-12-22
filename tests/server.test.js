@@ -126,6 +126,9 @@ describe('standalone server', () => {
     expect(status.body).toEqual({
       configured: true,
       account: 'disconnected',
+      delivery: null,
+      qr: null,
+      error: null,
       destination: 'Saved Messages',
       vaultLocked: false,
       jobs: [],

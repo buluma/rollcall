@@ -23,6 +23,17 @@ function fakes() {
   const calls = [];
   const account = {
     status: () => 'disconnected',
+    delivery: () => null,
+    qr: () => null,
+    takeError: () => null,
+    beginQr: async () => ({
+      status: 'qrWaiting',
+      qr: { url: 'tg://login?token=abc', expiresAt: 1 },
+    }),
+    resend: async () => ({
+      status: 'codeSent',
+      delivery: { via: 'sms', length: 5, emailPattern: null, next: null },
+    }),
     begin: async (phone) => {
       calls.push(['begin', phone]);
       return { status: 'codeSent' };
@@ -64,6 +75,9 @@ describe('telegram routes', () => {
     expect(status.body).toEqual({
       configured: true,
       account: 'disconnected',
+      delivery: null,
+      qr: null,
+      error: null,
       destination: 'Saved Messages',
       vaultLocked: false,
       jobs: [{ id: 'job-1', status: 'done' }],
@@ -80,6 +94,13 @@ describe('telegram routes', () => {
       code: 'TELEGRAM_FLOOD_WAIT',
       seconds: 30,
     });
+    const qr = await request(server).post('/api/telegram/sign-in/qr').send({});
+    expect(qr.body).toEqual({
+      status: 'qrWaiting',
+      qr: { url: 'tg://login?token=abc', expiresAt: 1 },
+    });
+    const resend = await request(server).post('/api/telegram/sign-in/resend').send({});
+    expect(resend.body.delivery.via).toBe('sms');
     const disconnect = await request(server).post('/api/telegram/disconnect').send({});
     expect(disconnect.body).toEqual({ status: 'disconnected', loggedOut: true });
   });
