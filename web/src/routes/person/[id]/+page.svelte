@@ -517,13 +517,13 @@
 		}
 	}
 
-	// The chat list is read once the picker is first opened, then on Refresh.
-	/** @param {boolean} [refresh] */
-	async function loadTelegramChats(refresh = false) {
-		if (chatsLoading || (telegramChats && !refresh)) return;
+	// The chat list is read each time More actions opens; the server reuses it
+	// for 5 minutes, so reopening is quick and new chats show up soon after.
+	async function loadTelegramChats() {
+		if (chatsLoading) return;
 		chatsLoading = true;
 		try {
-			const result = await fetchTelegramChats({ refresh });
+			const result = await fetchTelegramChats();
 			telegramChats = result.chats;
 			telegramDefault = result.defaultDestination;
 		} catch (error) {
@@ -1088,7 +1088,7 @@
 						{#if person.faces?.length}
 							<button type="button" class="autoname-btn" aria-expanded={facesExpanded} aria-controls="person-face-review" onclick={toggleFaceReview}>Review faces ({person.faces.length})</button>
 						{/if}
-						<details class="person-actions-menu">
+						<details class="person-actions-menu" ontoggle={(event) => { if (event.currentTarget.open && autoSend && autoSendConnected) void loadTelegramChats(); }}>
 							<summary>More actions</summary>
 							<div class="control-panel-content">
 								<button class="autoname-btn" type="button" disabled={vaultMoving} onclick={() => moveVaultPerson(!(/** @type {PersonDetail} */ (person).vaulted))}>{person.vaulted ? 'Move person to People' : 'Add person and media to Vault'}</button>
@@ -1101,24 +1101,26 @@
 								<label>Merge into another person
 									<PersonPicker people={otherPeople} loadSuggestions={loadMergeSuggestions} label="Merge this person into another person" placeholder="Choose person…" title={otherPeople.length ? 'Merge this person into another person' : 'No other people to merge into yet'} bind:value={mergeDraft} onpick={chooseMergeTarget} disabled={!otherPeople.length} />
 								</label>
+								{#if autoSend && autoSendConnected}
+									<div class="auto-send-chat-field">
+										<label for="person-auto-send-chat">Send auto-sent downloads to</label>
+										<select id="person-auto-send-chat" title="Where this person's new downloads go" disabled={autoSendBusy} value={autoSendChat} onchange={(event) => pickAutoSendChat(event.currentTarget.value)}>
+											<option value="">Default ({telegramDefault || 'Saved Messages'})</option>
+											{#if autoSendChat && !telegramChats?.some((chat) => chat.id === autoSendChat)}
+												<option value={autoSendChat}>{autoSendChatTitle || autoSendChat}</option>
+											{/if}
+											{#each telegramChats || [] as chat (chat.id)}
+												<option value={chat.id}>{chatLabel(chat)}</option>
+											{/each}
+											{#if chatsLoading}<option disabled>Loading chats…</option>{/if}
+										</select>
+									</div>
+								{/if}
 							</div>
 						</details>
 						<button class="autoname-btn favorite-btn" type="button" aria-pressed={Boolean(person.favorite)} disabled={favoriteBusy} onclick={togglePersonFavorite}>{person.favorite ? '★ Favorited' : '☆ Favorite'}</button>
 						{#if autoSend !== null}
-							<button id="person-auto-send" class="autoname-btn" type="button" aria-pressed={autoSend} disabled={autoSendBusy} title={autoSend ? 'New downloads from this person go to Telegram automatically. Click to stop.' : 'Send new downloads from this person to Telegram automatically. Files already here are not sent.'} onclick={toggleAutoSend}>{autoSend ? '✈ Auto-send on' : '✈ Auto-send'}</button>
-							{#if autoSend && autoSendConnected}
-								<select id="person-auto-send-chat" class="auto-send-chat" aria-label="Telegram chat for this person's downloads" title="Where this person's new downloads go" disabled={autoSendBusy} value={autoSendChat} onfocus={() => loadTelegramChats()} onpointerdown={() => loadTelegramChats()} onchange={(event) => pickAutoSendChat(event.currentTarget.value)}>
-									<option value="">Default ({telegramDefault || 'Saved Messages'})</option>
-									{#if autoSendChat && !telegramChats?.some((chat) => chat.id === autoSendChat)}
-										<option value={autoSendChat}>{autoSendChatTitle || autoSendChat}</option>
-									{/if}
-									{#each telegramChats || [] as chat (chat.id)}
-										<option value={chat.id}>{chatLabel(chat)}</option>
-									{/each}
-									{#if chatsLoading}<option disabled>Loading chats…</option>{/if}
-								</select>
-								<button class="autoname-btn" type="button" title="Read the chat list from Telegram again" disabled={chatsLoading} onclick={() => loadTelegramChats(true)}>↻</button>
-							{/if}
+							<button id="person-auto-send" class="autoname-btn" type="button" aria-pressed={autoSend} disabled={autoSendBusy} title={autoSend ? `New downloads from this person go to ${autoSendChatTitle || telegramDefault || 'Telegram'} automatically (change the chat under More actions). Click to stop.` : 'Send new downloads from this person to Telegram automatically. Files already here are not sent.'} onclick={toggleAutoSend}>{autoSend ? '✈ Auto-send on' : '✈ Auto-send'}</button>
 						{/if}
 						<button class="select-toggle" type="button" aria-pressed={selectMode} class:active={selectMode} onclick={() => setSelectMode(!selectMode)}>{selectMode ? 'Cancel' : 'Select'}</button>
 					</div>
