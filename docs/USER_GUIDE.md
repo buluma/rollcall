@@ -45,3 +45,7 @@ The first complete filesystem scan establishes a baseline with unknown arrival d
 Open a person and choose **More actions → Add person and media to Vault**. Vault lists that person under **People in Vault**. Their indexed media and downloads from their known handles go to the Vault, including media linked to them by later scans.
 
 Use **Select → Add to Vault** in the Library or a person's gallery, and **Select → Move to Library** in the Vault or a person's gallery. **Move person to People** returns the profile to People and its files to the Library. Files added separately or shared with another vaulted person stay in the Vault. Moving a specific file to the Library works even if its person stays in the Vault.
+
+## Send to Telegram
+
+When the server has Telegram configured, **Maintenance → Telegram** signs in with your phone number, the code Telegram sends and, if set, your two-step verification password. Then use **✈** in the media viewer, or **Select → Send to Telegram** in the Library, to send files to your Saved Messages. Photos and videos arrive as albums of up to 10 with the person, handle and source as captions; files stay in Rollcall. Files already sent are not sent again. Unlock the Vault first if it is locked. **Recent sends** on the Maintenance panel shows progress and failures.

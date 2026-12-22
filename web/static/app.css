@@ -1841,6 +1841,21 @@ button.tag-chip:hover {
   font-size: 10px;
 }
 
+.lightbox-telegram-status {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  margin: 0;
+  max-width: calc(100% - 32px);
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: 13px;
+}
+
 .lightbox-action-btn {
   background: rgba(0, 0, 0, 0.5);
   color: #fff;

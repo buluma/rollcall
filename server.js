@@ -14,6 +14,7 @@ const { createProfileRecovery } = require('./lib/profileRecovery');
 const { createTiktokRoutes } = require('./lib/tiktokRoutes');
 const tiktokDownload = require('./lib/tiktokDownload');
 const { createFaceRoutes } = require('./lib/faceRoutes');
+const { createTelegramRoutes } = require('./lib/telegramRoutes');
 const faceIndexer = require('./lib/faceIndexer');
 const { createServerRoutes, serverMounts, authorizeRequest } = require('./lib/serverRoutes');
 const { expressJson, sendResult } = require('./lib/httpTransport');
@@ -26,6 +27,7 @@ const sqliteStore = require('./lib/sqliteStore');
 const path = require('path');
 const thumbnailer = require('./lib/thumbnailer');
 const { createClipIndex, runBackfillRound } = require('./lib/clipIndex');
+const telegramUpload = require('./lib/telegramUpload');
 const { createOcrIndex, createOcrStatus, OCR_ROUND_OPTIONS } = require('./lib/ocrIndex');
 
 const PORT = Number(process.env.PORT || 8012);
@@ -119,6 +121,85 @@ function tiktokRouteOptions() {
 const mediaPath = (url) =>
   path.join(ROLLCALL_MEDIA_DIR, decodeURIComponent(url.slice('/media-files/'.length)));
 
+// Send to Telegram (RC-114): off unless the operator sets the Telegram app
+// credentials; a malformed value fails startup here rather than at first use.
+const TELEGRAM_CONFIG = ROLLCALL_MEDIA_DIR ? telegramUpload.telegramConfig() : undefined;
+const telegram = TELEGRAM_CONFIG ? createTelegram(TELEGRAM_CONFIG) : null;
+
+// A library file as {path, kind}, or null for anything that is not one.
+function locateMedia(url) {
+  if (typeof url !== 'string' || !url.startsWith('/media-files/')) return null;
+  let rel;
+  try {
+    rel = path.posix.normalize(decodeURIComponent(url.slice('/media-files/'.length)));
+  } catch {
+    return null;
+  }
+  if (!rel || rel.startsWith('..') || rel.startsWith('/') || rel.includes('\0')) return null;
+  if (rel.split('/').some((part) => part.startsWith('.'))) return null;
+  const kind = MEDIA_EXTS.get(path.extname(rel).toLowerCase());
+  const file = path.resolve(ROLLCALL_MEDIA_DIR, rel);
+  if (!kind || !file.startsWith(path.resolve(ROLLCALL_MEDIA_DIR) + path.sep)) return null;
+  try {
+    // A symlink must not lead out of the media dir.
+    const real = fs.realpathSync(file);
+    if (!real.startsWith(fs.realpathSync(ROLLCALL_MEDIA_DIR) + path.sep)) return null;
+    if (!fs.statSync(real).isFile()) return null;
+  } catch {
+    return null;
+  }
+  return { path: file, kind, rel };
+}
+
+function createTelegram(config) {
+  const sessionStore = telegramUpload.createSessionStore({
+    file: path.join(sqliteStore.DATA_DIR, '.telegram-session'),
+    secret: process.env.ROLLCALL_SESSION_SECRET,
+  });
+  let uploads;
+  const account = telegramUpload.createTelegramAccount({
+    config,
+    client: telegramUpload.gramjsClient,
+    store: sessionStore,
+    // The upload connection uses the same session; close it before logging out.
+    beforeLogout: () => uploads.release(),
+  });
+  uploads = telegramUpload.createTelegramUploads({
+    config,
+    account,
+    client: telegramUpload.gramjsClient,
+    store: sqliteStore,
+    locate: locateMedia,
+    // One persons read per album, not per file.
+    captions: (urls) => {
+      const people = faceIndexer.getPersons();
+      return urls.map((url) => {
+        const located = locateMedia(url);
+        const meta = located ? mediaMeta.getMediaMeta(located.rel) : null;
+        const person = people.find((p) => p.mediaUrls.includes(url));
+        return telegramUpload.captionFor({
+          personName: person && !person.isUnidentified ? person.name : null,
+          handle: meta?.authorHandle || null,
+          sourceUrl: meta?.sourceUrl || null,
+          fileName: located ? path.basename(located.rel) : null,
+        });
+      });
+    },
+    spoolDir: path.join(sqliteStore.DATA_DIR, '.telegram-spool'),
+    log: ({ event, code }) => logger.warn(`${event}: ${code}`),
+  });
+  return { account, uploads, destination: config.destination };
+}
+
+function telegramRouteOptions() {
+  return {
+    account: telegram?.account,
+    uploads: telegram?.uploads,
+    destination: telegram?.destination,
+    vaultLocked: (req) => VAULT_CONFIGURED && !httpAuth.vaultAuthenticate(requestHeaders(req)),
+  };
+}
+
 // CLIP semantic search (RC-39). Embeds each file's grid thumbnail, the same
 // image the Library shows, so a video is represented by its thumbnail frame.
 const clipIndex = ROLLCALL_MEDIA_DIR
@@ -197,6 +278,10 @@ function startBackgroundIndexing() {
         logger.warn('Integrity schedule failed: ' + error.message);
       }
     }, 60000).unref();
+  if (telegram)
+    telegram.uploads.start().catch((error) => {
+      logger.warn('Telegram uploads could not start: ' + error.message);
+    });
   if (clipIndex && process.env.ROLLCALL_CLIP_SEARCH !== 'false') scheduleBackfill(clipIndex, {});
   if (ocrEnabled) scheduleBackfill(ocrIndex, OCR_ROUND_OPTIONS, ocrStatus);
 }
@@ -414,9 +499,11 @@ function createApp() {
     handlers.push(
       mount.kind === 'tiktok'
         ? createTiktokRoutes(tiktokRouteOptions())
-        : mount.kind === 'media'
-          ? createFaceRoutes(faceRouteOptions())
-          : express.static(mount.root),
+        : mount.kind === 'telegram'
+          ? createTelegramRoutes(telegramRouteOptions())
+          : mount.kind === 'media'
+            ? createFaceRoutes(faceRouteOptions())
+            : express.static(mount.root),
     );
     app.use(mount.prefix, ...handlers);
   }
@@ -433,6 +520,7 @@ module.exports = {
   createApp,
   faceRouteOptions,
   tiktokRouteOptions,
+  telegramRouteOptions,
   getSidebarCounts,
   startBackgroundIndexing,
 };
