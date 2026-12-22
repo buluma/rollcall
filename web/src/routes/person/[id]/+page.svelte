@@ -18,7 +18,7 @@
 		requestJson,
 		setStoredToken
 	} from '#lib/rollcall-api.js';
-	import { fetchTelegramStatus, telegramErrorText } from '#lib/telegram.js';
+	import { chatLabel, fetchTelegramChats, fetchTelegramStatus, telegramErrorText } from '#lib/telegram.js';
 
 	/** @typedef {import('#lib/rollcall-api.js').MediaFile} PersonFile */
 	/** @typedef {{id: string, cropUrl: string, isCover?: boolean, pinned?: boolean}} PersonFace */
@@ -456,6 +456,12 @@
 	let autoSend = $state(/** @type {boolean | null} */ (null));
 	let autoSendConnected = $state(false);
 	let autoSendBusy = $state(false);
+	// The chat this person's posts go to (RC-118); '' is the configured default.
+	let autoSendChat = $state('');
+	let autoSendChatTitle = $state('');
+	let telegramChats = $state(/** @type {import('#lib/telegram.js').TelegramChat[] | null} */ (null));
+	let telegramDefault = $state('');
+	let chatsLoading = $state(false);
 	const autoSendKey = $derived(person && !person.vaulted ? person.id : '');
 	$effect(() => {
 		const id = autoSendKey;
@@ -466,10 +472,13 @@
 			const status = await fetchTelegramStatus();
 			if (!live || !status?.configured) return;
 			try {
-				/** @type {{enabled: boolean, vaulted: boolean}} */
+				/** @type {{enabled: boolean, vaulted: boolean, destination: string | null, destinationTitle: string | null}} */
 				const setting = await requestJson(`/api/telegram/persons/${encodeURIComponent(id)}/auto-send`);
 				if (!live || setting.vaulted) return;
 				autoSend = setting.enabled;
+				autoSendChat = setting.destination || '';
+				autoSendChatTitle = setting.destinationTitle || '';
+				telegramDefault = status.destination;
 				autoSendConnected = status.account === 'connected';
 			} catch {
 				// The toggle stays hidden when the setting cannot be read.
@@ -485,7 +494,7 @@
 		if (!id || autoSend === null || autoSendBusy) return;
 		autoSendBusy = true;
 		try {
-			/** @type {{enabled: boolean}} */
+			/** @type {{enabled: boolean, destination: string | null, destinationTitle: string | null}} */
 			const result = await requestJson(`/api/telegram/persons/${encodeURIComponent(id)}/auto-send`, {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
@@ -493,12 +502,58 @@
 			});
 			if (id !== autoSendKey) return;
 			autoSend = result.enabled;
+			autoSendChat = result.destination || '';
+			autoSendChatTitle = result.destinationTitle || '';
 			notify(
 				result.enabled
 					? `New downloads from ${person?.name || id} will be sent to Telegram${autoSendConnected ? '' : ' once Telegram is connected in Maintenance'}.`
 					: `Stopped sending ${person?.name || id}'s downloads to Telegram.`
 			);
 		} catch (error) {
+			if (error instanceof ApiError && error.status === 401) handleApiError(error);
+			else notify(telegramErrorText(error), true);
+		} finally {
+			autoSendBusy = false;
+		}
+	}
+
+	// The chat list is read once the picker is first opened, then on Refresh.
+	/** @param {boolean} [refresh] */
+	async function loadTelegramChats(refresh = false) {
+		if (chatsLoading || (telegramChats && !refresh)) return;
+		chatsLoading = true;
+		try {
+			const result = await fetchTelegramChats({ refresh });
+			telegramChats = result.chats;
+			telegramDefault = result.defaultDestination;
+		} catch (error) {
+			if (error instanceof ApiError && error.status === 401) handleApiError(error);
+			else notify(telegramErrorText(error), true);
+		} finally {
+			chatsLoading = false;
+		}
+	}
+
+	/** @param {string} chat */
+	async function pickAutoSendChat(chat) {
+		const id = autoSendKey;
+		if (!id || autoSendBusy) return;
+		const before = autoSendChat;
+		autoSendChat = chat;
+		autoSendBusy = true;
+		try {
+			/** @type {{destination: string | null, destinationTitle: string | null}} */
+			const result = await requestJson(`/api/telegram/persons/${encodeURIComponent(id)}/auto-send/destination`, {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ destination: chat || null })
+			});
+			if (id !== autoSendKey) return;
+			autoSendChat = result.destination || '';
+			autoSendChatTitle = result.destinationTitle || '';
+			notify(`New downloads from ${person?.name || id} will go to ${autoSendChatTitle || telegramDefault || 'the default chat'}.`);
+		} catch (error) {
+			if (id === autoSendKey) autoSendChat = before;
 			if (error instanceof ApiError && error.status === 401) handleApiError(error);
 			else notify(telegramErrorText(error), true);
 		} finally {
@@ -1051,6 +1106,19 @@
 						<button class="autoname-btn favorite-btn" type="button" aria-pressed={Boolean(person.favorite)} disabled={favoriteBusy} onclick={togglePersonFavorite}>{person.favorite ? '★ Favorited' : '☆ Favorite'}</button>
 						{#if autoSend !== null}
 							<button id="person-auto-send" class="autoname-btn" type="button" aria-pressed={autoSend} disabled={autoSendBusy} title={autoSend ? 'New downloads from this person go to Telegram automatically. Click to stop.' : 'Send new downloads from this person to Telegram automatically. Files already here are not sent.'} onclick={toggleAutoSend}>{autoSend ? '✈ Auto-send on' : '✈ Auto-send'}</button>
+							{#if autoSend && autoSendConnected}
+								<select id="person-auto-send-chat" class="auto-send-chat" aria-label="Telegram chat for this person's downloads" title="Where this person's new downloads go" disabled={autoSendBusy} value={autoSendChat} onfocus={() => loadTelegramChats()} onpointerdown={() => loadTelegramChats()} onchange={(event) => pickAutoSendChat(event.currentTarget.value)}>
+									<option value="">Default ({telegramDefault || 'Saved Messages'})</option>
+									{#if autoSendChat && !telegramChats?.some((chat) => chat.id === autoSendChat)}
+										<option value={autoSendChat}>{autoSendChatTitle || autoSendChat}</option>
+									{/if}
+									{#each telegramChats || [] as chat (chat.id)}
+										<option value={chat.id}>{chatLabel(chat)}</option>
+									{/each}
+									{#if chatsLoading}<option disabled>Loading chats…</option>{/if}
+								</select>
+								<button class="autoname-btn" type="button" title="Read the chat list from Telegram again" disabled={chatsLoading} onclick={() => loadTelegramChats(true)}>↻</button>
+							{/if}
 						{/if}
 						<button class="select-toggle" type="button" aria-pressed={selectMode} class:active={selectMode} onclick={() => setSelectMode(!selectMode)}>{selectMode ? 'Cancel' : 'Select'}</button>
 					</div>

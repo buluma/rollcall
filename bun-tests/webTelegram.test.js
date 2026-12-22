@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
   TELEGRAM_SEND_LIMIT,
   canSendToTelegram,
+  chatLabel,
   deliveryText,
+  fetchTelegramChats,
   fetchTelegramStatus,
   jobSummary,
   resendLabel,
@@ -87,12 +89,35 @@ describe('web telegram helpers', () => {
       'VAULT_LOCKED',
       'PERSON_VAULTED',
       'AUTO_SEND_INVALID',
+      'AUTO_SEND_OFF',
+      'TELEGRAM_DESTINATION_INVALID',
     ];
     for (const code of codes) expect(telegramMessage(code)).not.toContain(code);
     expect(telegramMessage('TELEGRAM_FLOOD_WAIT', { seconds: 30 })).toContain('30 s');
     expect(telegramMessage('SOMETHING_NEW')).toBe('SOMETHING_NEW');
     expect(telegramMessage(null)).toBe('Sending to Telegram failed.');
     expect(telegramErrorText(new Error('offline'))).toBe('offline');
+  });
+
+  test('reads the chat list, refreshed on request, and labels each chat (RC-118)', async () => {
+    const urls = [];
+    globalThis.fetch = async (url) => {
+      urls.push(url);
+      return new Response(JSON.stringify({ chats: [], fetchedAt: 1, defaultDestination: 'me' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    expect(await fetchTelegramChats()).toEqual({
+      chats: [],
+      fetchedAt: 1,
+      defaultDestination: 'me',
+    });
+    await fetchTelegramChats({ refresh: true });
+    expect(urls).toEqual(['/api/telegram/chats', '/api/telegram/chats?refresh=1']);
+    expect(chatLabel({ id: 'me', title: 'Saved Messages', kind: 'saved' })).toBe('Saved Messages');
+    expect(chatLabel({ id: '-1001', title: 'Clips', kind: 'channel' })).toBe('Clips (channel)');
+    expect(chatLabel({ id: '7', title: 'Alice', kind: 'user' })).toBe('Alice (person)');
   });
 
   test('reads the status and treats a failed read as unknown', async () => {
