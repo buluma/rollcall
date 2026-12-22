@@ -185,6 +185,56 @@ describe('telegram routes', () => {
     expect((await request(locked).get('/api/telegram/persons/alice/auto-send')).status).toBe(200);
   });
 
+  it('lists the chats to post to and picks one per person (RC-118)', async () => {
+    const { account, uploads } = fakes();
+    const refreshes = [];
+    uploads.chats = async ({ refresh }) => {
+      refreshes.push(refresh);
+      return { chats: [{ id: 'me', title: 'Saved Messages', kind: 'saved' }], fetchedAt: 5 };
+    };
+    const picked = [];
+    const autoSend = {
+      vaulted: (id) => id === 'vee',
+      setting: () => ({}),
+      set: () => ({}),
+      setDestination: async (id, destination) => {
+        picked.push([id, destination]);
+        return { enabled: true, destination, destinationTitle: 'Clips' };
+      },
+    };
+    const server = app({ account, uploads, autoSend });
+    const list = await request(server).get('/api/telegram/chats');
+    expect(list.body).toEqual({
+      chats: [{ id: 'me', title: 'Saved Messages', kind: 'saved' }],
+      fetchedAt: 5,
+      defaultDestination: 'Saved Messages',
+    });
+    await request(server).get('/api/telegram/chats?refresh=1');
+    expect(refreshes).toEqual([false, true]);
+    const pick = await request(server)
+      .put('/api/telegram/persons/alice/auto-send/destination')
+      .send({ destination: '-1001' });
+    expect(pick.body).toMatchObject({ destination: '-1001', destinationTitle: 'Clips' });
+    await request(server)
+      .put('/api/telegram/persons/alice/auto-send/destination')
+      .send({ destination: null });
+    await request(server).put('/api/telegram/persons/alice/auto-send/destination').send({});
+    expect(picked).toEqual([
+      ['alice', '-1001'],
+      ['alice', null],
+      ['alice', undefined],
+    ]);
+    const locked = app({ account, uploads, autoSend, vaultLocked: () => true });
+    expect(
+      (
+        await request(locked)
+          .put('/api/telegram/persons/vee/auto-send/destination')
+          .send({ destination: null })
+      ).status,
+    ).toBe(403);
+    expect((await request(app({})).get('/api/telegram/chats')).status).toBe(404);
+  });
+
   it('works on the Bun router too', async () => {
     const { account, uploads } = fakes();
     const router = createTelegramRoutes({ account, uploads, routerFactory: createBunRouter });

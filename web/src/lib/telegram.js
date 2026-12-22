@@ -5,6 +5,7 @@ import { ApiError, getStoredToken, requestJson } from './rollcall-api.js';
 /** @typedef {'disconnected' | 'codeSent' | 'qrWaiting' | 'passwordNeeded' | 'connected'} TelegramAccountStatus */
 /** @typedef {{id: string, status: 'queued' | 'uploading' | 'done' | 'failed', code: string | null, total: number, sent: number, skipped: number, alreadySent: number, createdAt: number, updatedAt: number}} TelegramJob */
 /** @typedef {{via: 'app' | 'sms' | 'call' | 'email' | 'fragment' | 'unknown', length: number | null, emailPattern: string | null, next: 'sms' | 'call' | 'fragment' | null}} TelegramDelivery */
+/** @typedef {{id: string, title: string, kind: 'saved' | 'user' | 'group' | 'channel'}} TelegramChat */
 /** @typedef {{configured: false} | {configured: true, account: TelegramAccountStatus, delivery: TelegramDelivery | null, qr: {url: string, expiresAt: number} | null, error: string | null, destination: string, vaultLocked: boolean, jobs: TelegramJob[]}} TelegramStatus */
 
 /** The server sends at most this many files per request; larger selections go in several. */
@@ -51,7 +52,7 @@ export function telegramMessage(code, details) {
     case 'TELEGRAM_AUTH':
       return 'The Telegram session ended. Connect again in Maintenance.';
     case 'TELEGRAM_DESTINATION':
-      return 'Telegram would not deliver to the configured chat.';
+      return 'Telegram would not deliver to the chosen chat.';
     case 'TELEGRAM_TOO_LARGE':
       return 'The file is over Telegram’s 2000 MiB limit.';
     case 'TELEGRAM_PHOTO_REJECTED':
@@ -67,6 +68,10 @@ export function telegramMessage(code, details) {
       return 'People in the Vault are never sent to Telegram automatically.';
     case 'AUTO_SEND_INVALID':
       return 'Auto-send could not be changed.';
+    case 'AUTO_SEND_OFF':
+      return 'Switch auto-send on before picking a chat.';
+    case 'TELEGRAM_DESTINATION_INVALID':
+      return 'That chat is not one this Telegram account can post to.';
     case 'VAULT_LOCKED':
       return 'Unlock the Vault to send to Telegram.';
     default:
@@ -128,6 +133,26 @@ export async function fetchTelegramStatus() {
   } catch {
     return null;
   }
+}
+
+/**
+ * The chats the signed-in account can post to (RC-118), Saved Messages first.
+ * @param {{refresh?: boolean}} [options]
+ * @returns {Promise<{chats: TelegramChat[], fetchedAt: number, defaultDestination: string}>}
+ */
+export function fetchTelegramChats({ refresh = false } = {}) {
+  return requestJson(`/api/telegram/chats${refresh ? '?refresh=1' : ''}`);
+}
+
+/**
+ * A chat as the picker lists it, with what kind of chat it is.
+ * @param {TelegramChat} chat
+ */
+export function chatLabel(chat) {
+  /** @type {Record<string, string>} */
+  const kinds = { user: 'person', group: 'group', channel: 'channel' };
+  const kind = kinds[chat.kind];
+  return kind ? `${chat.title} (${kind})` : chat.title;
 }
 
 /** True when the send action should be offered. */

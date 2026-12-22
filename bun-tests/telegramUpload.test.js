@@ -714,6 +714,127 @@ describe('createTelegramUploads', () => {
     expect(queue.job(manual.id)).toMatchObject({ status: 'done', sent: 1 });
   });
 
+  test('a job keeps the chat it was queued for (RC-118)', async () => {
+    const a = add('a.jpg', JPEG);
+    const b = add('b.jpg', JPEG);
+    const resolved = [];
+    let cachedChannel = false;
+    let dialogsFetched = 0;
+    const client = () => ({
+      ...sendingClient(),
+      // A fresh connection knows a channel's access hash only after getDialogs.
+      getInputEntity: async (peer) => {
+        resolved.push(peer);
+        if (!cachedChannel) throw new Error('Could not find the input entity for {}');
+        return { channel: peer };
+      },
+      getDialogs: async () => {
+        dialogsFetched++;
+        cachedChannel = true;
+        return [];
+      },
+    });
+    const queue = uploads({ client });
+    await queue.start();
+    const job = queue.enqueue([a], undefined, { auto: true, destination: '-1001234567890' });
+    const manual = queue.enqueue([b]);
+    await setImmediate();
+    await queue.idle();
+    // Both jobs share a createdAt, so they may run in either order.
+    const byFile = Object.fromEntries(
+      sent.map((message) => [message.file.name, message.destination]),
+    );
+    expect(byFile).toEqual({ 'a.jpg': { channel: '-1001234567890' }, 'b.jpg': 'me' });
+    expect(dialogsFetched).toBe(1);
+    expect(queue.job(job.id)).toMatchObject({ status: 'done', sent: 1 });
+    expect(queue.job(manual.id)).toMatchObject({ status: 'done', sent: 1 });
+    expect(store.get('telegram-jobs', job.id).destination).toBe('-1001234567890');
+    expect(() => queue.enqueue([add('c.jpg', JPEG)], undefined, { destination: 'nope' })).toThrow(
+      'TELEGRAM_DESTINATION_INVALID',
+    );
+  });
+
+  test('a chat that cannot be resolved fails the job as a destination error', async () => {
+    const a = add('a.jpg', JPEG);
+    const client = () => ({
+      ...sendingClient(),
+      getInputEntity: async () => {
+        throw new Error('Could not find the input entity for {}');
+      },
+      getDialogs: async () => [],
+    });
+    const queue = uploads({ client });
+    await queue.start();
+    const job = queue.enqueue([a], undefined, { destination: '-1009' });
+    await setImmediate();
+    await queue.idle();
+    expect(queue.job(job.id)).toMatchObject({ status: 'failed', code: 'TELEGRAM_DESTINATION' });
+  });
+
+  test('lists the chats the account can post to, cached for 5 minutes (RC-118)', async () => {
+    let clock = 1_000_000;
+    let fetches = 0;
+    let destroyed = 0;
+    const entity = (className, fields = {}) => ({ className, ...fields });
+    const dialogs = [
+      { id: 42, title: 'Me', entity: entity('User', { self: true }) },
+      { id: 7, title: 'Alice', entity: entity('User') },
+      { id: 8, title: 'Gone', entity: entity('User', { deleted: true }) },
+      { id: -55, title: 'Family', entity: entity('Chat') },
+      { id: -56, title: 'Old group', entity: entity('Chat', { left: true }) },
+      {
+        id: -57,
+        title: 'Muted group',
+        entity: entity('Chat', { defaultBannedRights: { sendMedia: true } }),
+      },
+      { id: '-1001', title: 'My channel', entity: entity('Channel', { creator: true }) },
+      { id: '-1002', title: 'News', entity: entity('Channel') },
+      {
+        id: '-1003',
+        title: 'Posted channel',
+        entity: entity('Channel', { adminRights: { postMessages: true } }),
+      },
+      { id: '-1004', title: 'Supergroup', entity: entity('Channel', { megagroup: true }) },
+      {
+        id: '-1005',
+        title: 'Banned',
+        entity: entity('Channel', { megagroup: true, bannedRights: { sendMedia: true } }),
+      },
+      { id: '-1006', title: 'Forbidden', entity: entity('ChannelForbidden') },
+    ];
+    const client = () => ({
+      ...sendingClient(),
+      destroy: async () => {
+        destroyed++;
+      },
+      getDialogs: async () => {
+        fetches++;
+        return dialogs;
+      },
+    });
+    const queue = uploads({ client, now: () => clock });
+    const first = await queue.chats();
+    expect(first.chats).toEqual([
+      { id: 'me', title: 'Saved Messages', kind: 'saved' },
+      { id: '7', title: 'Alice', kind: 'user' },
+      { id: '-55', title: 'Family', kind: 'group' },
+      { id: '-1001', title: 'My channel', kind: 'channel' },
+      { id: '-1003', title: 'Posted channel', kind: 'channel' },
+      { id: '-1004', title: 'Supergroup', kind: 'group' },
+    ]);
+    expect(destroyed).toBe(1);
+    clock += 4 * 60_000;
+    await queue.chats();
+    expect(fetches).toBe(1);
+    await queue.chats({ refresh: true });
+    expect(fetches).toBe(2);
+    clock += 6 * 60_000;
+    await queue.chats();
+    expect(fetches).toBe(3);
+    sessionStore.remove();
+    await expect(queue.chats()).rejects.toThrow('TELEGRAM_NOT_CONNECTED');
+  });
+
   test('refuses unknown files, bad input and sending while signed out', async () => {
     const queue = uploads();
     await queue.start();

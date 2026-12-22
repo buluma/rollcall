@@ -8,7 +8,7 @@ const { createTelegramAutoSend, PENDING_TTL_MS } = require('../lib/telegramAutoS
 // Per-person auto-send (RC-115): handle matches only, never the Vault, new
 // files only, and nothing goes out before indexing has run Vault capture.
 // vaultHasPeople defaults to true, so posts wait for indexing unless a test says otherwise.
-function setup({ connected = true, enqueue, vaultHasPeople = true } = {}) {
+function setup({ connected = true, enqueue, vaultHasPeople = true, chats } = {}) {
   const data = new Map();
   const queued = [];
   const logs = [];
@@ -41,6 +41,13 @@ function setup({ connected = true, enqueue, vaultHasPeople = true } = {}) {
     handlesFor: (file) => [file.sourceHandle].filter(Boolean),
     isVaulted: (url) => vaultedUrls.has(url),
     vaultHasPeople: () => vaultHasPeople,
+    findChat: async (id) =>
+      (
+        chats || [
+          { id: 'me', title: 'Saved Messages' },
+          { id: '-1001', title: 'Clips' },
+        ]
+      ).find((chat) => chat.id === id),
     log: (entry) => logs.push(entry),
     now: () => clock,
   });
@@ -57,11 +64,21 @@ const urls = (...names) => names.map((name) => `/media-files/${name}`);
 describe('telegram auto-send', () => {
   test('is off until a person opts in, and sends nothing already there', () => {
     const { autoSend, queued, data } = setup();
-    expect(autoSend.setting('alice')).toEqual({ enabled: false, vaulted: false });
+    expect(autoSend.setting('alice')).toEqual({
+      enabled: false,
+      vaulted: false,
+      destination: null,
+      destinationTitle: null,
+    });
     autoSend.onDownloaded(post('@alice', 'a1.jpg'));
     autoSend.onIndexed(urls('a1.jpg'));
     expect(queued).toEqual([]);
-    expect(autoSend.set('alice', true)).toEqual({ enabled: true, vaulted: false });
+    expect(autoSend.set('alice', true)).toEqual({
+      enabled: true,
+      vaulted: false,
+      destination: null,
+      destinationTitle: null,
+    });
     expect(queued).toEqual([]);
     expect([...data.keys()]).toEqual(['telegram-auto-send:alice']);
   });
@@ -119,7 +136,12 @@ describe('telegram auto-send', () => {
     const { autoSend, vaultedPeople } = setup();
     vaultedPeople.add('vee');
     expect(() => autoSend.set('vee', true)).toThrow('PERSON_VAULTED');
-    expect(autoSend.set('vee', false)).toEqual({ enabled: false, vaulted: true });
+    expect(autoSend.set('vee', false)).toEqual({
+      enabled: false,
+      vaulted: true,
+      destination: null,
+      destinationTitle: null,
+    });
     expect(autoSend.vaulted('vee')).toBe(true);
     expect(autoSend.vaulted('alice')).toBe(false);
   });
@@ -179,6 +201,56 @@ describe('telegram auto-send', () => {
     expect(logs).toContainEqual({ event: 'telegram.autoSendFailed', code: 'NOT_FOUND' });
     expect(() => autoSend.onDownloaded(null)).not.toThrow();
     expect(() => autoSend.onIndexed(null)).not.toThrow();
+  });
+
+  test('sends to the chat picked for the person, kept until it is switched off (RC-118)', async () => {
+    const { autoSend, queued } = setup({ vaultHasPeople: false });
+    await expect(autoSend.setDestination('alice', '-1001')).rejects.toThrow('AUTO_SEND_OFF');
+    autoSend.set('alice', true);
+    expect(await autoSend.setDestination('alice', '-1001')).toEqual({
+      enabled: true,
+      vaulted: false,
+      destination: '-1001',
+      destinationTitle: 'Clips',
+    });
+    autoSend.onDownloaded(post('@alice', 'a1.jpg'));
+    expect(queued).toEqual([
+      { urls: urls('a1.jpg'), options: { auto: true, destination: '-1001' } },
+    ]);
+    // Switching it on again keeps the picked chat.
+    expect(autoSend.set('alice', true).destination).toBe('-1001');
+    expect((await autoSend.setDestination('alice', null)).destination).toBe(null);
+    autoSend.onDownloaded(post('@alice', 'a2.jpg'));
+    expect(queued[1]).toEqual({ urls: urls('a2.jpg'), options: { auto: true } });
+    await autoSend.setDestination('alice', '-1001');
+    autoSend.set('alice', false);
+    autoSend.set('alice', true);
+    expect(autoSend.setting('alice').destination).toBe(null);
+  });
+
+  test('refuses a chat the account cannot post to, and a vaulted person (RC-118)', async () => {
+    const { autoSend, vaultedPeople } = setup();
+    autoSend.set('alice', true);
+    await expect(autoSend.setDestination('alice', '-1999')).rejects.toThrow(
+      'TELEGRAM_DESTINATION_INVALID',
+    );
+    await expect(autoSend.setDestination('alice', 42)).rejects.toThrow(
+      'TELEGRAM_DESTINATION_INVALID',
+    );
+    await expect(autoSend.setDestination('nobody', '-1001')).rejects.toThrow('NOT_FOUND');
+    vaultedPeople.add('alice');
+    await expect(autoSend.setDestination('alice', '-1001')).rejects.toThrow('PERSON_VAULTED');
+  });
+
+  test('a post of two opted-in people goes to the first one with a chat picked', async () => {
+    const { autoSend, queued } = setup({ vaultHasPeople: false });
+    autoSend.set('alice', true);
+    autoSend.set('bob', true);
+    await autoSend.setDestination('bob', '-1001');
+    autoSend.onDownloaded([...post('@alice', 'ab.jpg'), ...post('@bob', 'ab.jpg')]);
+    expect(queued).toEqual([
+      { urls: urls('ab.jpg'), options: { auto: true, destination: '-1001' } },
+    ]);
   });
 
   test('refuses unknown people and non-boolean values', () => {

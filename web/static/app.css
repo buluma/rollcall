@@ -240,6 +240,12 @@ h1 {
   color: var(--favorite);
 }
 
+/* The Telegram chat picker beside Auto-send (RC-118): long chat titles must
+   not push the header actions onto extra rows. */
+.auto-send-chat {
+  max-width: 16rem;
+}
+
 /* person.html's rename-in-place — pencil button toggles #person-title's
    row for #person-rename-row (input + Save/Cancel), same idea as the
    People grid's per-card rename (.person-card .name-row) but a full-width

@@ -214,6 +214,7 @@ function createTelegram(config) {
     },
     isVaulted: (url) => vaultStore.isVaulted(vaultStore.relFromUrl(url)),
     vaultHasPeople: () => vaultStore.listPeople().length > 0,
+    findChat: async (id) => (await uploads.chats()).chats.find((chat) => chat.id === id),
     log: ({ event, code, count }) =>
       logger.warn(`${event}${code ? `: ${code}` : ''}${count ? ` (${count} file(s))` : ''}`),
   });

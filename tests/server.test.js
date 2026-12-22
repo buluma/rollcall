@@ -139,15 +139,27 @@ describe('standalone server', () => {
     const token = 'telegram-test-token';
     const autoSendUrl = '/api/telegram/persons/alice/auto-send';
 
-    expect((await request(app).get(autoSendUrl).set('X-Indexer-Token', token)).body).toEqual({
-      enabled: false,
-      vaulted: false,
-    });
+    const off = { enabled: false, vaulted: false, destination: null, destinationTitle: null };
+    expect((await request(app).get(autoSendUrl).set('X-Indexer-Token', token)).body).toEqual(off);
+    // A chat can only be picked while auto-send is on (RC-118).
+    const early = await request(app)
+      .put(`${autoSendUrl}/destination`)
+      .set('X-Indexer-Token', token)
+      .send({ destination: null });
+    expect([early.status, early.body.code]).toEqual([409, 'AUTO_SEND_OFF']);
     const on = await request(app)
       .put(autoSendUrl)
       .set('X-Indexer-Token', token)
       .send({ enabled: true });
-    expect(on.body).toEqual({ enabled: true, vaulted: false });
+    expect(on.body).toEqual({ ...off, enabled: true });
+    // Not signed in to Telegram: no chat list, so no chat can be picked.
+    const chats = await request(app).get('/api/telegram/chats').set('X-Indexer-Token', token);
+    expect([chats.status, chats.body.code]).toEqual([409, 'TELEGRAM_NOT_CONNECTED']);
+    const pick = await request(app)
+      .put(`${autoSendUrl}/destination`)
+      .set('X-Indexer-Token', token)
+      .send({ destination: '-1001' });
+    expect([pick.status, pick.body.code]).toEqual([409, 'TELEGRAM_NOT_CONNECTED']);
     expect(
       (
         await request(app)
