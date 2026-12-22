@@ -102,7 +102,7 @@ function tiktokRouteOptions() {
     onDownloaded: ROLLCALL_MEDIA_DIR
       ? (files) => {
           queueForIndexing(files);
-          // Auto-send (RC-115) never throws, so indexing is unaffected.
+          // Auto-send (RC-115) records the post here and sends it once indexed; it never throws.
           telegram?.autoSend.onDownloaded(files);
         }
       : undefined,
@@ -177,6 +177,7 @@ function createTelegram(config) {
     client: telegramUpload.gramjsClient,
     store: sqliteStore,
     locate: locateMedia,
+    isVaulted: (url) => vaultStore.isVaulted(vaultStore.relFromUrl(url)),
     // One persons read per album, not per file.
     captions: (urls) => {
       const people = faceIndexer.getPersons();
@@ -306,6 +307,7 @@ function startBackgroundIndexing() {
         logger.warn('Integrity schedule failed: ' + error.message);
       }
     }, 60000).unref();
+  if (telegram) telegram.autoSend.start();
   if (telegram)
     telegram.uploads.start().catch((error) => {
       logger.warn('Telegram uploads could not start: ' + error.message);
@@ -474,6 +476,8 @@ async function drainIndexQueue() {
       }
       if (!lastError) {
         deferredIndexDelay = DEFERRED_INDEX_RETRY_MS;
+        // Indexing has run Vault capture for these files, so auto-send may now go (RC-115).
+        telegram?.autoSend.onIndexed(batch.map((file) => file.url));
       } else if (threw) {
         logger.error(`giving up on indexing ${batch.length} file(s): ${lastError}`);
       } else {

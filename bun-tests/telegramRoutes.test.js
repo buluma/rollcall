@@ -149,6 +149,7 @@ describe('telegram routes', () => {
     const { account, uploads } = fakes();
     const settings = { alice: false };
     const autoSend = {
+      vaulted: (id) => id === 'vee',
       setting: (id) => ({ enabled: settings[id], vaulted: false }),
       set: (id, value) => {
         if (id === 'vee') throw failure(409, 'PERSON_VAULTED');
@@ -174,6 +175,14 @@ describe('telegram routes', () => {
       (await request(app({ account, uploads })).get('/api/telegram/persons/alice/auto-send'))
         .status,
     ).toBe(404);
+    // A locked Vault hides a vaulted person here as on their person page.
+    const locked = app({ account, uploads, autoSend, vaultLocked: () => true });
+    expect((await request(locked).get('/api/telegram/persons/vee/auto-send')).status).toBe(403);
+    expect(
+      (await request(locked).put('/api/telegram/persons/vee/auto-send').send({ enabled: false }))
+        .status,
+    ).toBe(403);
+    expect((await request(locked).get('/api/telegram/persons/alice/auto-send')).status).toBe(200);
   });
 
   it('works on the Bun router too', async () => {

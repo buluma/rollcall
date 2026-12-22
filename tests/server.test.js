@@ -156,17 +156,39 @@ describe('standalone server', () => {
       ).status,
     ).toBe(404);
 
-    // Telegram is not signed in here, so the hook stops at the connection
-    // check: it proves the handle lookup and the opt-in, and opens nothing.
+    // Indexing is stubbed to succeed; Telegram is not signed in here, so the
+    // release stops at the connection check: this proves the handle lookup,
+    // the opt-in and the wait for indexing, and opens no connection.
+    const faceIndexer = require('../lib/faceIndexer');
+    const buildIndex = jest.spyOn(faceIndexer, 'buildIndex').mockResolvedValue({ ok: true });
+    const sqliteStore = require('../lib/sqliteStore');
+    const pending = () => sqliteStore.listAll('telegram-auto-pending').map((entry) => entry.urls);
+    const settle = async () => {
+      for (let i = 0; i < 50 && buildIndex.mock.calls.length === 0; i++)
+        await new Promise((resolve) => delay(resolve, 10));
+      for (let i = 0; i < 50 && pending().length; i++)
+        await new Promise((resolve) => delay(resolve, 10));
+    };
+
     tiktokRouteOptions().onDownloaded([
       { url: '/media-files/alice-1.jpg', type: 'image', sourceHandle: '@Alice' },
     ]);
+    // Recorded and waiting for indexing; nothing has gone out yet.
+    expect(pending()).toEqual([['/media-files/alice-1.jpg']]);
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('telegram.autoSend'));
+    await settle();
+    expect(pending()).toEqual([]);
     expect(warn).toHaveBeenCalledWith('telegram.autoSendNotConnected (1 file(s))');
+
     warn.mockClear();
     tiktokRouteOptions().onDownloaded([
       { url: '/media-files/alice-1.jpg', type: 'image', sourceHandle: '@someone-else' },
     ]);
+    expect(pending()).toEqual([]);
+    buildIndex.mockClear();
+    await settle();
     expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('telegram.autoSend'));
+    buildIndex.mockRestore();
     warn.mockRestore();
   });
 
