@@ -83,15 +83,18 @@
 		<h2>Telegram</h2>
 		{#if status.account === 'connected'}
 			<p>Connected. Library files can be sent to {status.destination}; the copies here are kept.</p>
-			<button id="telegram-disconnect" type="button" class="danger" disabled={busy} onclick={disconnect}>Disconnect Telegram</button>
 			{#if status.vaultLocked}
 				<p>Unlock the Vault to send files or see recent sends.</p>
 			{:else if status.jobs.length}
-				<details>
+				<details class="telegram-recent">
 					<summary>Recent sends</summary>
 					{#each status.jobs as job (job.id)}<p>{jobSummary(job)}</p>{/each}
 				</details>
 			{/if}
+			<!-- Kept apart from Recent sends so opening that list cannot hit Disconnect. -->
+			<div class="telegram-disconnect-row">
+				<button id="telegram-disconnect" type="button" class="danger" disabled={busy} onclick={disconnect}>Disconnect Telegram</button>
+			</div>
 		{:else}
 			<form onsubmit={submit}>
 				<p>Sign in with your Telegram account so the server can send files to {status.destination}. It uses its own session, encrypted on the server and left out of backups.</p>
@@ -148,4 +151,11 @@
 		height: 100%;
 	}
 	.telegram-qr-steps { margin: 0 0 8px; padding-left: 20px; }
+	.telegram-recent { margin: 12px 0; }
+	.telegram-recent summary { cursor: pointer; }
+	.telegram-disconnect-row {
+		margin-top: 24px;
+		padding-top: 16px;
+		border-top: 1px solid #333;
+	}
 </style>
