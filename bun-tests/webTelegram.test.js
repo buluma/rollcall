@@ -85,6 +85,8 @@ describe('web telegram helpers', () => {
       'UNSUPPORTED',
       'NOT_FOUND',
       'VAULT_LOCKED',
+      'PERSON_VAULTED',
+      'AUTO_SEND_INVALID',
     ];
     for (const code of codes) expect(telegramMessage(code)).not.toContain(code);
     expect(telegramMessage('TELEGRAM_FLOOD_WAIT', { seconds: 30 })).toContain('30 s');

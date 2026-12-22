@@ -28,6 +28,7 @@ const path = require('path');
 const thumbnailer = require('./lib/thumbnailer');
 const { createClipIndex, runBackfillRound } = require('./lib/clipIndex');
 const telegramUpload = require('./lib/telegramUpload');
+const { createTelegramAutoSend } = require('./lib/telegramAutoSend');
 const { createOcrIndex, createOcrStatus, OCR_ROUND_OPTIONS } = require('./lib/ocrIndex');
 
 const PORT = Number(process.env.PORT || 8012);
@@ -98,7 +99,13 @@ function tiktokRouteOptions() {
     schedulerStore: sqliteStore,
     vaultLocked,
     historyStore: sqliteStore,
-    onDownloaded: ROLLCALL_MEDIA_DIR ? queueForIndexing : undefined,
+    onDownloaded: ROLLCALL_MEDIA_DIR
+      ? (files) => {
+          queueForIndexing(files);
+          // Auto-send (RC-115) never throws, so indexing is unaffected.
+          telegram?.autoSend.onDownloaded(files);
+        }
+      : undefined,
     getPersons: faceIndexer.getPersons,
     profileRecovery: createProfileRecovery(sqliteStore, vaultStore, faceIndexer, vaultLocked),
     // isFavoritePerson guards the toggle so a person unfavorited by hand
@@ -188,13 +195,34 @@ function createTelegram(config) {
     spoolDir: path.join(sqliteStore.DATA_DIR, '.telegram-spool'),
     log: ({ event, code }) => logger.warn(`${event}: ${code}`),
   });
-  return { account, uploads, destination: config.destination };
+  const autoSend = createTelegramAutoSend({
+    store: sqliteStore,
+    uploads,
+    connected: () => sessionStore.exists(),
+    personExists: (id) =>
+      typeof id === 'string' && Boolean(sqliteStore.readFaceIndexEntity('persons', id)),
+    personVaulted: (id) => vaultStore.listPeople().some((person) => person.id === id),
+    personIdsForHandles: faceIndexer.personIdsForHandles,
+    // The post's author and the account it was downloaded from, as Vault capture uses.
+    handlesFor: (file) => {
+      const located = locateMedia(file.url);
+      const meta = located ? mediaMeta.getMediaMeta(located.rel) : null;
+      return [file.sourceHandle, meta?.authorHandle, meta?.provenance?.sourceAccount].filter(
+        Boolean,
+      );
+    },
+    isVaulted: (url) => vaultStore.isVaulted(vaultStore.relFromUrl(url)),
+    log: ({ event, code, count }) =>
+      logger.warn(`${event}${code ? `: ${code}` : ''}${count ? ` (${count} file(s))` : ''}`),
+  });
+  return { account, uploads, autoSend, destination: config.destination };
 }
 
 function telegramRouteOptions() {
   return {
     account: telegram?.account,
     uploads: telegram?.uploads,
+    autoSend: telegram?.autoSend,
     destination: telegram?.destination,
     vaultLocked: (req) => VAULT_CONFIGURED && !httpAuth.vaultAuthenticate(requestHeaders(req)),
   };

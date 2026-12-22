@@ -107,6 +107,69 @@ describe('standalone server', () => {
     });
   });
 
+  it("hands an opted-in person's new download to Telegram auto-send", async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    process.env.INDEXER_AUTH_TOKEN = 'telegram-test-token';
+    process.env.ROLLCALL_SESSION_SECRET = 'test-session-secret-that-is-long-enough';
+    process.env.ROLLCALL_TELEGRAM_API_ID = '12345';
+    process.env.ROLLCALL_TELEGRAM_API_HASH = 'b'.repeat(32);
+    fs.writeFileSync(path.join(mediaDir, 'alice-1.jpg'), 'image');
+    fs.writeFileSync(
+      path.join(dataDir, 'rollcall-index.json'),
+      JSON.stringify({
+        version: 2,
+        model: 'buffalo_l',
+        dim: 512,
+        persons: [{ id: 'alice', name: 'Alice', identityHandle: '@alice' }],
+        faces: [],
+      }),
+    );
+    const request = require('./helpers/nativeFetchRequest');
+    const logger = require('../lib/logger');
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+    const { createApp, tiktokRouteOptions } = require('../server');
+    // Imports the legacy JSON index above into SQLite, as a running server already has.
+    expect(
+      require('../lib/faceIndexer')
+        .getPersons()
+        .map((person) => person.id),
+    ).toEqual(['alice']);
+    const app = createApp();
+    const token = 'telegram-test-token';
+    const autoSendUrl = '/api/telegram/persons/alice/auto-send';
+
+    expect((await request(app).get(autoSendUrl).set('X-Indexer-Token', token)).body).toEqual({
+      enabled: false,
+      vaulted: false,
+    });
+    const on = await request(app)
+      .put(autoSendUrl)
+      .set('X-Indexer-Token', token)
+      .send({ enabled: true });
+    expect(on.body).toEqual({ enabled: true, vaulted: false });
+    expect(
+      (
+        await request(app)
+          .get('/api/telegram/persons/nobody/auto-send')
+          .set('X-Indexer-Token', token)
+      ).status,
+    ).toBe(404);
+
+    // Telegram is not signed in here, so the hook stops at the connection
+    // check: it proves the handle lookup and the opt-in, and opens nothing.
+    tiktokRouteOptions().onDownloaded([
+      { url: '/media-files/alice-1.jpg', type: 'image', sourceHandle: '@Alice' },
+    ]);
+    expect(warn).toHaveBeenCalledWith('telegram.autoSendNotConnected (1 file(s))');
+    warn.mockClear();
+    tiktokRouteOptions().onDownloaded([
+      { url: '/media-files/alice-1.jpg', type: 'image', sourceHandle: '@someone-else' },
+    ]);
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('telegram.autoSend'));
+    warn.mockRestore();
+  });
+
   it('mounts Send to Telegram behind auth and only accepts library files', async () => {
     process.env.ROLLCALL_MEDIA_DIR = mediaDir;
     process.env.ROLLCALL_DATA_DIR = dataDir;

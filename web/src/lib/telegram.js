@@ -63,6 +63,10 @@ export function telegramMessage(code, details) {
       return 'The video could not be turned into a streamable MP4.';
     case 'NOT_FOUND':
       return 'The file is no longer in the library.';
+    case 'PERSON_VAULTED':
+      return 'People in the Vault are never sent to Telegram automatically.';
+    case 'AUTO_SEND_INVALID':
+      return 'Auto-send could not be changed.';
     case 'VAULT_LOCKED':
       return 'Unlock the Vault to send to Telegram.';
     default:
