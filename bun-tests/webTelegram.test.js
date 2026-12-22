@@ -101,6 +101,18 @@ describe('web telegram helpers', () => {
     expect(await fetchTelegramStatus()).toBeNull();
   });
 
+  test('a 401 from the status probe does not sign the app out', async () => {
+    const events = [];
+    globalThis.window = { dispatchEvent: (event) => events.push(event.type) };
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ error: 'unauthorized' }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      });
+    expect(await fetchTelegramStatus()).toBeNull();
+    expect(events).toEqual([]);
+  });
+
   test('summarises each job state', () => {
     const base = { total: 3, sent: 1, skipped: 0, createdAt: 0, code: null };
     expect(jobSummary({ ...base, status: 'queued' })).toContain('3 queued');

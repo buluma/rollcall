@@ -128,9 +128,11 @@
 	let telegramReady = $state(false);
 	let telegramBusy = $state(false);
 	let telegramStatus = $state('');
+	// Asked each time the viewer opens, not on mount: the viewer is always mounted, even before sign-in.
 	$effect(() => {
 		void viewer.session;
 		telegramStatus = '';
+		if (!viewer.open) return;
 		fetchTelegramStatus().then((status) => (telegramReady = canSendToTelegram(status)));
 	});
 	$effect(() => {

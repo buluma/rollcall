@@ -1,6 +1,6 @@
 // Send to Telegram (RC-114). Plain module: the root test suite imports it, so
 // it must not import svelte, @sveltejs/kit or $app/*.
-import { ApiError, requestJson } from './rollcall-api.js';
+import { ApiError, getStoredToken, requestJson } from './rollcall-api.js';
 
 /** @typedef {'disconnected' | 'codeSent' | 'passwordNeeded' | 'connected'} TelegramAccountStatus */
 /** @typedef {{id: string, status: 'queued' | 'uploading' | 'done' | 'failed', code: string | null, total: number, sent: number, skipped: number, alreadySent: number, createdAt: number, updatedAt: number}} TelegramJob */
@@ -72,8 +72,15 @@ export function telegramErrorText(error) {
 
 /** @returns {Promise<TelegramStatus | null>} null when the server cannot say. */
 export async function fetchTelegramStatus() {
+  // A plain fetch, not requestJson: this optional probe runs from always-mounted
+  // components, and a 401 here must not sign the whole app out.
   try {
-    return await requestJson('/api/telegram/status');
+    const token = getStoredToken();
+    const response = await fetch('/api/telegram/status', {
+      credentials: 'same-origin',
+      headers: token ? { 'X-Indexer-Token': token } : {},
+    });
+    return response.ok ? await response.json() : null;
   } catch {
     return null;
   }
