@@ -379,11 +379,22 @@ function faceRouteOptions() {
 }
 
 const SIDEBAR_COUNTS_CACHE_MS = 15_000;
+// Files added or removed outside Rollcall don't change the database, so
+// unchanged counts are still refreshed this often.
+const SIDEBAR_COUNTS_MAX_AGE_MS = 5 * 60_000;
 let cachedSidebarCounts = null;
 
 function getSidebarCounts() {
-  if (cachedSidebarCounts && cachedSidebarCounts.expiresAt > Date.now()) {
-    return cachedSidebarCounts.value;
+  // Counting scans the whole media directory and every open tab polls this, so
+  // counts older than the cache time are reused until the database changes.
+  // The token is read first: a write during the count makes the next one fresh.
+  const token = sqliteStore.changeToken();
+  if (cachedSidebarCounts) {
+    const age = Date.now() - cachedSidebarCounts.countedAt;
+    const unchanged = cachedSidebarCounts.token === token;
+    if (age < (unchanged ? SIDEBAR_COUNTS_MAX_AGE_MS : SIDEBAR_COUNTS_CACHE_MS)) {
+      return cachedSidebarCounts.value;
+    }
   }
   // Counts are shared across sessions, so people built only from Vault
   // files are left out, like vaulted files in the inbox count below.
@@ -405,7 +416,7 @@ function getSidebarCounts() {
   );
   const files = [];
   fs.accessSync(ROLLCALL_MEDIA_DIR, fs.constants.R_OK);
-  scanMediaDir(ROLLCALL_MEDIA_DIR, ROLLCALL_MEDIA_DIR, files);
+  const scanComplete = scanMediaDir(ROLLCALL_MEDIA_DIR, ROLLCALL_MEDIA_DIR, files);
   // Public aggregate covers only unvaulted Library media; never reveal Vault counts.
   const inbox = vaultStore
     .decorate(files)
@@ -413,7 +424,8 @@ function getSidebarCounts() {
       (file) => !file.vaultId && file.provenance?.arrivedAt > 0 && !file.inboxReviewedAt,
     ).length;
   const value = { unknown, review: qualityReview + duplicateSuggestions.length, inbox };
-  cachedSidebarCounts = { value, expiresAt: Date.now() + SIDEBAR_COUNTS_CACHE_MS };
+  // An incomplete scan may have missed files, so its counts are not reused.
+  cachedSidebarCounts = { value, countedAt: Date.now(), token: scanComplete ? token : null };
   return value;
 }
 
