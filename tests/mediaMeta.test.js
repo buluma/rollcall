@@ -286,6 +286,70 @@ describe('mediaMeta writes the SQLite store durably', () => {
     expect(meta.applyMediaMeta({}, meta.getMediaMeta('new.mp4')).provenance).toEqual(original);
   });
 
+  test('recordImport() saves the metadata and the import event in one write', () => {
+    const meta = require('../lib/mediaMeta');
+    const store = require('../lib/sqliteStore');
+    meta.setMediaMeta('clip.mp4', { author: 'Alice' });
+    const set = jest.spyOn(store, 'set');
+
+    const provenance = meta.recordImport(
+      'clip.mp4',
+      { method: 'download', arrivedAt: 200, importJobId: 'batch-1' },
+      { createdAt: 100 },
+    );
+
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(provenance).toMatchObject({ arrivedAt: 200, arrivalBasis: 'imported' });
+    expect(meta.getMediaMeta('clip.mp4')).toEqual({ author: 'Alice', createdAt: 100, provenance });
+  });
+
+  test('recordImport() still saves new metadata for a file whose import is already known', () => {
+    const meta = require('../lib/mediaMeta');
+    const original = meta.recordImport('clip.mp4', { method: 'download', arrivedAt: 200 });
+
+    const again = meta.recordImport(
+      'clip.mp4',
+      { method: 'download', arrivedAt: 300 },
+      { description: 'refreshed' },
+    );
+
+    expect(again).toEqual(original);
+    expect(meta.getMediaMeta('clip.mp4')).toEqual({
+      description: 'refreshed',
+      provenance: original,
+    });
+  });
+
+  test('deleteMediaMetas() removes many records with one write per store', () => {
+    const meta = require('../lib/mediaMeta');
+    const store = require('../lib/sqliteStore');
+    fs.mkdirSync(meta.THUMBS_DIR, { recursive: true });
+    for (const id of [1, 2, 3]) {
+      fs.writeFileSync(path.join(meta.THUMBS_DIR, `${id}-cover.jpg`), 'cover');
+      meta.setMediaMeta(`${id}.mp4`, {
+        sourceUrl: `https://www.tiktok.com/@u/video/${id}`,
+        coverUrl: `/api/media/media-thumbs/${id}-cover.jpg`,
+      });
+    }
+    meta.excludeVideoId('https://www.tiktok.com/@u/video/9');
+    const set = jest.spyOn(store, 'set');
+
+    const removed = meta.deleteMediaMetas(['1.mp4', 'unknown.mp4', '2.mp4', '1.mp4']);
+
+    expect(set.mock.calls.map(([namespace]) => namespace)).toEqual([
+      'media-meta',
+      'excluded-video-ids',
+    ]);
+    expect(removed).toHaveLength(2);
+    expect(Object.keys(meta.getAllMediaMeta())).toEqual(['3.mp4']);
+    expect(meta.getExcludedVideoIds()).toEqual(['9', '1', '2']);
+    expect(fs.readdirSync(meta.THUMBS_DIR)).toEqual(['3-cover.jpg']);
+
+    set.mockClear();
+    expect(meta.deleteMediaMetas(['unknown.mp4'])).toEqual([]);
+    expect(set).not.toHaveBeenCalled();
+  });
+
   test('establishes an unknown legacy baseline and timestamps only subsequent discovery', () => {
     const meta = require('../lib/mediaMeta');
     meta.setMediaMeta('legacy.mp4', { createdAt: 100, sourceUrl: 'https://example.test/post' });

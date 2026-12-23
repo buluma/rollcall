@@ -7,7 +7,14 @@ module.exports = [
   {
     // web/.gitignore excludes the SvelteKit build output, but the linter
     // only reads this root config, not nested ignore files.
-    ignores: ['node_modules/**', 'coverage/**', 'data/**', 'web/.svelte-kit/**', 'web/build/**'],
+    ignores: [
+      'node_modules/**',
+      'coverage/**',
+      'data/**',
+      'redesign-mockup/**',
+      'web/.svelte-kit/**',
+      'web/build/**',
+    ],
   },
   js.configs.recommended,
   {
