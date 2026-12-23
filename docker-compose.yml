@@ -26,6 +26,8 @@ services:
       # host (see ~/Library/LaunchAgents/com.buluma.tgdl-faces.plist) —
       # override via .env if the sidecar lives elsewhere.
       ROLLCALL_SIDECAR_URL: ${ROLLCALL_SIDECAR_URL:-http://host.docker.internal:8011}
+      # Raise this when grouping a large library takes close to 5 minutes.
+      ROLLCALL_CLUSTER_TIMEOUT_MS: ${ROLLCALL_CLUSTER_TIMEOUT_MS:-300000}
       TIKWM_API_KEY: ${TIKWM_API_KEY:-}
       TIKWM_FOLLOWING_USERNAME: ${TIKWM_FOLLOWING_USERNAME:-shadowwalker652}
       TIKTOK_FOLLOWING_EXPORT: ${TIKTOK_FOLLOWING_EXPORT:-}
