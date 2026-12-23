@@ -8,7 +8,7 @@ jest.mock('../lib/vaultStore', () => ({
   abortDelete: jest.fn(),
   completeDelete: jest.fn(),
 }));
-jest.mock('../lib/mediaMeta', () => ({ deleteMediaMeta: jest.fn() }));
+jest.mock('../lib/mediaMeta', () => ({ deleteMediaMetas: jest.fn() }));
 jest.mock('../lib/logger', () => ({ warn: jest.fn() }));
 
 const express = require('express');
@@ -120,7 +120,7 @@ test('failed single deletion aborts preparation and retries despite metadata cle
   expect(failed.status).toBe(409);
   expect(failed.body).toEqual({ error: 'busy' });
   expect(vault.abortDelete).toHaveBeenCalledWith(a);
-  meta.deleteMediaMeta.mockImplementationOnce(() => {
+  meta.deleteMediaMetas.mockImplementationOnce(() => {
     throw new Error('cleanup');
   });
   const retry = await api.delete('/media').send({ url: urls[0] });
@@ -138,7 +138,7 @@ test('whole-batch failure aborts all preparations and preserves the host respons
   expect(response.status).toBe(422);
   expect(response.body).toEqual(failure);
   expect(vault.abortDelete.mock.calls).toEqual([[a], [b], [c]]);
-  expect(meta.deleteMediaMeta).not.toHaveBeenCalled();
+  expect(meta.deleteMediaMetas).not.toHaveBeenCalled();
 });
 
 test('mixed batch settles by result, continues cleanup and allows retry', async () => {
@@ -158,7 +158,7 @@ test('mixed batch settles by result, continues cleanup and allows retry', async 
       results: [{ ok: true, url: urls[1], rel: b.rel }],
     });
   const api = mount({ deleteMediaFiles });
-  meta.deleteMediaMeta.mockImplementationOnce(() => {
+  meta.deleteMediaMetas.mockImplementationOnce(() => {
     throw new Error('cleanup');
   });
   const response = await api.delete('/batch').send({ urls });
@@ -167,7 +167,8 @@ test('mixed batch settles by result, continues cleanup and allows retry', async 
   expect(deleteMediaFiles.mock.calls).toEqual([[urls]]);
   expect(vault.completeDelete.mock.calls).toEqual([[a], [c]]);
   expect(vault.abortDelete.mock.calls).toEqual([[b]]);
-  expect(meta.deleteMediaMeta.mock.calls).toEqual([[a.rel], [c.rel]]);
+  // One call for the whole batch, so the metadata store is rewritten once.
+  expect(meta.deleteMediaMetas.mock.calls).toEqual([[[a.rel, c.rel]]]);
   expect(logger.warn).toHaveBeenCalledTimes(1);
 
   expect((await api.delete('/batch').send({ urls: [urls[1]] })).status).toBe(200);

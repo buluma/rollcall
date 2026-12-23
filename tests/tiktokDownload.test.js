@@ -107,7 +107,7 @@ describe('tiktokDownload.downloadMedia', () => {
     expect(fs.existsSync(workDir)).toBe(false);
     expect(tiktokClient.resolveVideo).toHaveBeenCalledTimes(1);
     expect(tiktokClient.resolveVideo).toHaveBeenCalledWith(url, undefined, { metadataOnly: true });
-    expect(mediaMeta.setMediaMeta.mock.calls[0][1]).toMatchObject({
+    expect(mediaMeta.recordImport.mock.calls[0][2]).toMatchObject({
       stats: { likes: 0, plays: 25 },
       music: { id: '42' },
     });
@@ -220,6 +220,7 @@ describe('tiktokDownload.downloadMedia', () => {
     expect(mediaMeta.recordImport).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({ importJobId: 'job' }),
+      expect.objectContaining({ authorHandle: '@alice' }),
     );
   });
 
@@ -362,8 +363,9 @@ describe('tiktokDownload.downloadMedia', () => {
 
     await downloadMedia('https://vt.tiktok.com/x', mediaDir);
 
-    expect(mediaMeta.setMediaMeta).toHaveBeenCalledWith(
+    expect(mediaMeta.recordImport).toHaveBeenCalledWith(
       expect.any(String),
+      expect.objectContaining({ method: 'download' }),
       expect.objectContaining({ sourceUrl: 'https://www.tiktok.com/@example.creator/video/111' }),
     );
   });
@@ -384,8 +386,9 @@ describe('tiktokDownload.downloadMedia', () => {
 
     await downloadMedia('https://www.tiktok.com/@a/video/1', mediaDir);
 
-    expect(mediaMeta.setMediaMeta).toHaveBeenCalledWith(
+    expect(mediaMeta.recordImport).toHaveBeenCalledWith(
       expect.any(String),
+      expect.objectContaining({ method: 'download' }),
       expect.objectContaining({ music }),
     );
   });
@@ -403,9 +406,9 @@ describe('tiktokDownload.downloadMedia', () => {
 
     await downloadMedia('https://vt.tiktok.com/x', mediaDir);
 
-    expect(mediaMeta.setMediaMeta).toHaveBeenCalledTimes(2);
-    for (const call of mediaMeta.setMediaMeta.mock.calls) {
-      expect(call[1].sourceUrl).toBe('https://www.tiktok.com/@example.creator/photo/222');
+    expect(mediaMeta.recordImport).toHaveBeenCalledTimes(2);
+    for (const call of mediaMeta.recordImport.mock.calls) {
+      expect(call[2].sourceUrl).toBe('https://www.tiktok.com/@example.creator/photo/222');
     }
   });
 
@@ -419,8 +422,9 @@ describe('tiktokDownload.downloadMedia', () => {
 
     await downloadMedia('https://vt.tiktok.com/x', mediaDir);
 
-    expect(mediaMeta.setMediaMeta).toHaveBeenCalledWith(
+    expect(mediaMeta.recordImport).toHaveBeenCalledWith(
       expect.any(String),
+      expect.objectContaining({ method: 'download' }),
       expect.objectContaining({ sourceUrl: 'https://vt.tiktok.com/x' }),
     );
   });
@@ -459,24 +463,28 @@ describe('tiktokDownload.downloadMedia', () => {
       'https://cdn.example/avatar.jpg',
       expect.stringContaining('-avatar.jpg'),
     );
-    expect(mediaMeta.setMediaMeta).toHaveBeenCalledWith(filename, {
-      sourceUrl: 'https://vt.tiktok.com/x',
-      author: 'Example Creator Studio',
-      authorHandle: '@example.creator',
-      authorAvatarUrl: expect.stringContaining('-avatar.jpg'),
-      coverUrl: expect.stringContaining('-cover.jpg'),
-      createdAt: 1783279226,
-      description: 'a caption',
-      duration: 12,
-      stats: {
-        likes: 305620,
-        plays: 4648608,
-        shares: 13352,
-        comments: 7538,
-        downloads: 64708,
-        collects: 31226,
+    expect(mediaMeta.recordImport).toHaveBeenCalledWith(
+      filename,
+      expect.objectContaining({ method: 'download' }),
+      {
+        sourceUrl: 'https://vt.tiktok.com/x',
+        author: 'Example Creator Studio',
+        authorHandle: '@example.creator',
+        authorAvatarUrl: expect.stringContaining('-avatar.jpg'),
+        coverUrl: expect.stringContaining('-cover.jpg'),
+        createdAt: 1783279226,
+        description: 'a caption',
+        duration: 12,
+        stats: {
+          likes: 305620,
+          plays: 4648608,
+          shares: 13352,
+          comments: 7538,
+          downloads: 64708,
+          collects: 31226,
+        },
       },
-    });
+    );
   });
 
   it('persists metadata for a photo post with a shared avatar and no coverUrl', async () => {
@@ -502,10 +510,10 @@ describe('tiktokDownload.downloadMedia', () => {
       'https://cdn.example/avatar.jpg',
       expect.stringContaining('-avatar.jpg'),
     );
-    expect(mediaMeta.setMediaMeta).toHaveBeenCalledTimes(2); // once per image
-    for (const call of mediaMeta.setMediaMeta.mock.calls) {
-      expect(call[1].coverUrl).toBeNull(); // images don't get a coverUrl
-      expect(call[1].author).toBe('Alice');
+    expect(mediaMeta.recordImport).toHaveBeenCalledTimes(2); // once per image
+    for (const call of mediaMeta.recordImport.mock.calls) {
+      expect(call[2].coverUrl).toBeNull(); // images don't get a coverUrl
+      expect(call[2].author).toBe('Alice');
     }
   });
 
