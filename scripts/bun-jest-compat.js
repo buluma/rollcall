@@ -1,7 +1,7 @@
 // Temporary test-runner bridge for the remaining CommonJS Jest suites.
 // Application code must not depend on these Jest-shaped aliases.
 const path = require('node:path');
-const { jest: jestCompat, mock } = require('bun:test');
+const { afterAll, jest: jestCompat, mock } = require('bun:test');
 
 // lib/sqliteStore.js opens a real SQLite connection at *require* time
 // against ROLLCALL_DATA_DIR, falling back to ./data — this repo's own live
@@ -18,7 +18,12 @@ const { jest: jestCompat, mock } = require('bun:test');
 if (!process.env.ROLLCALL_DATA_DIR) {
   const fs = require('node:fs');
   const os = require('node:os');
-  process.env.ROLLCALL_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-test-default-'));
+  const defaultDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-test-default-'));
+  process.env.ROLLCALL_DATA_DIR = defaultDataDir;
+  // --isolate re-runs this preload for every file, so each file leaves its own
+  // directory behind unless it is removed here. The variable stays set so late
+  // code still can't fall back to ./data. bun test never emits process 'exit'.
+  afterAll(() => fs.rmSync(defaultDataDir, { recursive: true, force: true }));
 }
 
 const factories = new Map();
