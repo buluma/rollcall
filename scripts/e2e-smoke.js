@@ -12,6 +12,7 @@ const { chromium } = require('playwright');
 const dns = require('dns').promises;
 const { downloadToFile } = require('../lib/resilientDownloader');
 const { runSidebarScenarios } = require('./e2e-sidebar');
+const { runTopBarScenarios } = require('./e2e-top-bar');
 const { runDuplicatesScenarios } = require('./e2e-duplicates');
 const { runLibraryViewerScenarios } = require('./e2e-library-viewer');
 const { runMediaChangedScenarios } = require('./e2e-media-changed');
@@ -340,12 +341,7 @@ async function runCoreScenarios({ browser, baseUrl }) {
     const padding = () => main.evaluate((element) => window.getComputedStyle(element).padding);
     assert.strictEqual(await padding(), '16px 24px 40px', `${route} desktop padding`);
     await page.setViewportSize({ width: 390, height: 844 });
-    const hasTopBar = route === '/' || route === '/person/p1';
-    assert.strictEqual(
-      await padding(),
-      hasTopBar ? '16px 24px 40px' : '64px 24px 40px',
-      `${route} mobile padding`,
-    );
+    assert.strictEqual(await padding(), '16px 24px 40px', `${route} mobile padding`);
     await page.setViewportSize({ width: 1280, height: 720 });
   }
 
@@ -510,6 +506,7 @@ const SCENARIOS = [
   { name: 'core', browser: true, run: runCoreScenarios },
   { name: 'inbox', browser: true, run: runInboxScenarios },
   area('sidebar', runSidebarScenarios),
+  area('top-bar', runTopBarScenarios),
   area('duplicates', runDuplicatesScenarios),
   area('library-viewer', runLibraryViewerScenarios),
   area('media-changed', runMediaChangedScenarios),

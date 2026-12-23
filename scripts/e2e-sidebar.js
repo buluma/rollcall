@@ -68,7 +68,7 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
             };
           });
         const sidebar = '.sidebar-header h1';
-        const header = '.people-header a';
+        const header = '.app-top-bar a';
         assert.deepEqual(await wordmark(sidebar), await wordmark(header));
         assert.deepEqual(await wordmark(`${sidebar} span`), await wordmark(`${header} span`));
       }

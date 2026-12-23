@@ -23,6 +23,8 @@
 	let token = $state('');
 	let error = $state('');
 	let submitting = $state(false);
+	// The person page has its own sticky header; error pages fill the screen.
+	const hasTopBar = $derived(page.route.id !== '/person/[id]' && !page.error);
 	let revision = 0;
 	let handledAddMediaUrl = '';
 	$effect(() => {
@@ -98,7 +100,16 @@
 
 {#if phase === 'ready'}
 	<Sidebar authVia={authStatus.via || ''} deferStorage={page.route.id === '/' && !peopleReady} />
-	<div class="main-content" id="main-content">{@render children()}</div>
+	<div class="main-content" id="main-content">
+		{#if hasTopBar}
+			<header class="app-top-bar">
+				<a class="rollcall-wordmark" href="/" aria-label="Rollcall home">rollcall<span>.</span></a>
+				<!-- This branch only renders after a successful auth check; a failed one replaces the whole shell. -->
+				<span class="api-status" role="status"><span class="api-status-dot" aria-hidden="true"></span>Connected</span>
+			</header>
+		{/if}
+		{@render children()}
+	</div>
 	<AddMediaDialog />
 	<CommandPalette />
 	<MediaViewer />

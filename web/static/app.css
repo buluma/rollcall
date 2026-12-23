@@ -23,6 +23,7 @@
   --media-radius: 8px;
   --lightbox-meta-width: 360px;
   --lightbox-control-offset: 16px;
+  --top-bar-height: 54px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -193,6 +194,32 @@ h1 {
 
 .rollcall-wordmark span {
   color: var(--accent);
+}
+
+/* Shell-wide bar above every page except person detail; the header rule above
+   makes it sticky. The height is fixed so .date-sticky-indicator can clear it. */
+.app-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  height: var(--top-bar-height);
+  padding: 0 24px;
+}
+
+.api-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.api-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #16a34a;
 }
 
 /* person.html's name + face/confidence/media-count line, side by side
@@ -1233,7 +1260,7 @@ button:disabled {
    silently covering it. */
 .date-sticky-indicator {
   position: fixed;
-  top: 12px;
+  top: calc(var(--top-bar-height) + 12px);
   right: 20px;
   background: var(--card-bg);
   border: 1px solid var(--border);
@@ -3597,6 +3624,16 @@ a.moment-album-card {
   margin: 0;
   color: var(--muted);
 }
+.workspace-heading-link {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--accent);
+  text-decoration: none;
+}
+.workspace-heading-link:hover {
+  text-decoration: underline;
+}
 .workspace-heading[hidden],
 .vault-recovery[hidden] {
   display: none;
@@ -3813,8 +3850,12 @@ a.moment-album-card {
   .sidebar.collapsed ~ .main-content {
     margin-left: 0;
   }
-  .main-content > main {
+  /* Clear the floating sidebar toggle: pages under the top bar already do. */
+  .main-content > main:first-child {
     padding-top: 64px;
+  }
+  .app-top-bar {
+    padding-left: 64px;
   }
   .workspace-heading h1 {
     font-size: 22px;
