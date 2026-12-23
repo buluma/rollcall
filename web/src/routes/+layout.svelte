@@ -23,8 +23,26 @@
 	let token = $state('');
 	let error = $state('');
 	let submitting = $state(false);
-	// The person page has its own sticky header; error pages fill the screen.
-	const hasTopBar = $derived(page.route.id !== '/person/[id]' && !page.error);
+	// Page titles shown in the sticky top bar. The person page is left out
+	// because it has its own sticky header; error pages fill the screen.
+	/** @type {Record<string, string>} */
+	const PAGE_TITLES = {
+		'/': 'People',
+		'/library': 'Library',
+		'/vault': 'Vault',
+		'/albums': 'Albums',
+		'/albums/moments/[id]': 'Moment album',
+		'/favorites': 'Favorites',
+		'/overview': 'Slideshow',
+		'/review': 'Review',
+		'/duplicates': 'Duplicates',
+		'/following': 'Following',
+		'/downloads': 'Downloads',
+		'/maintenance': 'Maintenance',
+		'/similar': 'More like this',
+		'/sound': 'Same sound'
+	};
+	const pageTitle = $derived(page.error ? '' : PAGE_TITLES[page.route.id || ''] || '');
 	let revision = 0;
 	let handledAddMediaUrl = '';
 	$effect(() => {
@@ -101,9 +119,9 @@
 {#if phase === 'ready'}
 	<Sidebar authVia={authStatus.via || ''} deferStorage={page.route.id === '/' && !peopleReady} />
 	<div class="main-content" id="main-content">
-		{#if hasTopBar}
+		{#if pageTitle}
 			<header class="app-top-bar">
-				<a class="rollcall-wordmark" href="/" aria-label="Rollcall home">rollcall<span>.</span></a>
+				<h1>{pageTitle}</h1>
 				<!-- This branch only renders after a successful auth check; a failed one replaces the whole shell. -->
 				<span class="api-status" role="status"><span class="api-status-dot" aria-hidden="true"></span>Connected</span>
 			</header>

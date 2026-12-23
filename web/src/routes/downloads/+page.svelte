@@ -21,7 +21,7 @@
 
 <svelte:head><title>Downloads · Rollcall</title></svelte:head>
 <main>
-	<header class="workspace-heading"><h1>Downloads</h1><p>{tab.summary}</p></header>
+	<header class="workspace-heading"><p>{tab.summary}</p></header>
 	<nav class="downloads-tabs" aria-label="Downloads views">
 		{#each tabs as item (item.id)}<button type="button" aria-pressed={tab.id === item.id} onclick={() => select(item.id)}>{item.label}</button>{/each}
 	</nav>

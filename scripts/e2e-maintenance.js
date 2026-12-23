@@ -113,7 +113,7 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     await page.goto(`${baseUrl}/?tab=maintenance`);
     await page.waitForURL(/\/maintenance$/);
     const heading = page.locator('header.workspace-heading');
-    await heading.getByRole('heading', { name: 'Maintenance', level: 1 }).waitFor();
+    await page.getByRole('heading', { name: 'Maintenance', level: 1 }).waitFor();
     await heading.getByRole('button', { name: 'Refresh status' }).waitFor();
     await heading.getByRole('link', { name: 'TikwmAPI dashboard' }).waitFor();
     await page.getByText('Failed: sidecar down').waitFor();

@@ -3,19 +3,19 @@
 
 const assert = require('node:assert/strict');
 
-const PAGES = [
-  '/',
-  '/library',
-  '/vault',
-  '/albums',
-  '/favorites',
-  '/overview',
-  '/review',
-  '/duplicates',
-  '/following',
-  '/downloads',
-  '/maintenance',
-];
+const PAGES = {
+  '/': 'People',
+  '/library': 'Library',
+  '/vault': 'Vault',
+  '/albums': 'Albums',
+  '/favorites': 'Favorites',
+  '/overview': 'Slideshow',
+  '/review': 'Review',
+  '/duplicates': 'Duplicates',
+  '/following': 'Following',
+  '/downloads': 'Downloads',
+  '/maintenance': 'Maintenance',
+};
 
 async function runTopBarScenarios(browser, signIn, baseUrl) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
@@ -25,12 +25,15 @@ async function runTopBarScenarios(browser, signIn, baseUrl) {
     await page.route('**/tiktok/following?*', (route) =>
       route.fulfill({ json: { username: 'owner', total: 0, users: [], hasMore: false } }),
     );
-    for (const path of PAGES) {
+    for (const [path, title] of Object.entries(PAGES)) {
       await page.goto(baseUrl + path);
       const bar = page.locator('.app-top-bar');
       await bar.getByText('Connected', { exact: true }).waitFor();
       assert.equal(await bar.count(), 1, `${path} should have one top bar`);
-      await page.locator('#main-content main h1').first().waitFor();
+      await bar.getByRole('heading', { name: title, level: 1, exact: true }).waitFor();
+      // The bar carries the title, so neither it nor the brand appears twice.
+      assert.equal(await page.locator('#main-content h1').count(), 1, `${path} titles`);
+      assert.equal(await page.locator('.rollcall-wordmark').count(), 1, `${path} wordmarks`);
       // The fixture is small, so make every page tall enough to scroll. Pages
       // still loading can re-render or restore their own scroll position, so
       // keep scrolling until it holds and measure in that same frame.
@@ -71,9 +74,9 @@ async function runTopBarScenarios(browser, signIn, baseUrl) {
     // Phones float the sidebar toggle over the page's top-left corner.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${baseUrl}/library`);
-    const wordmark = await page.locator('.app-top-bar a').boundingBox();
+    const title = await page.locator('.app-top-bar h1').boundingBox();
     const toggle = await page.locator('#sidebar-toggle').boundingBox();
-    assert(wordmark.x >= toggle.x + toggle.width, 'wordmark should clear the sidebar toggle');
+    assert(title.x >= toggle.x + toggle.width, 'title should clear the sidebar toggle');
   } finally {
     await context.close();
   }

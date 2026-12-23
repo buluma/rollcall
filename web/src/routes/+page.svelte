@@ -622,7 +622,6 @@
 			</form>
 		{:else}
 			<header class="workspace-heading">
-				<h1>People</h1>
 				<p>Find familiar faces and explore their photos and videos.</p>
 			</header>
 

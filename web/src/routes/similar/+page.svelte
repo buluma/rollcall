@@ -78,7 +78,7 @@
 
 <svelte:head><title>More like this · Rollcall</title></svelte:head>
 <main>
-	<section class="review-header"><div><h1>More like this</h1><p>Media that looks similar to this item. Videos are compared by their thumbnail frame.</p></div></section>
+	<section class="review-header"><div><p>Media that looks similar to this item. Videos are compared by their thumbnail frame.</p></div></section>
 	{#if result}
 		<section class="similar-source" aria-labelledby="original-heading">
 			<h2 id="original-heading">Original item</h2>

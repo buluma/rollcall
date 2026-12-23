@@ -449,7 +449,6 @@
 		</section>
 	{:else}
 		<header class="workspace-heading">
-			<h1 id="favorites-heading">Favorites</h1>
 			<p>Your saved photos and videos, together in one place.</p>
 		</header>
 

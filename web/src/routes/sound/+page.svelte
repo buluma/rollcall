@@ -84,7 +84,6 @@
 	<a class="back-link" href={returnUrl || '/library'}>{returnUrl ? 'Back to browsing' : 'Back to Library'}</a>
 	<section class="review-header">
 		<div>
-			<h1>Same sound</h1>
 			{#if result?.sound}
 				<p>♫ {result.sound.title || 'Untitled sound'}{result.sound.author ? ` · ${result.sound.author}` : ''}{result.sound.original ? ' · original sound' : ''}</p>
 			{:else}

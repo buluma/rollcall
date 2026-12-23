@@ -106,7 +106,7 @@
 
 <svelte:head><title>Following · Rollcall</title></svelte:head>
 <main>
-	<header class="workspace-heading"><h1>Following</h1><p>Accounts a TikTok handle follows, and which ones are already in your library.</p><a class="workspace-heading-link" href="/downloads?tab=profiles">Profile backfills and monitoring</a></header>
+	<header class="workspace-heading"><p>Accounts a TikTok handle follows, and which ones are already in your library.</p><a class="workspace-heading-link" href="/downloads?tab=profiles">Profile backfills and monitoring</a></header>
 	<form class="tab-toolbar" onsubmit={(event) => { event.preventDefault(); void loadFollowing(true); }}>
 		<input id="following-username" class="search-input" type="text" placeholder="TikTok handle…" aria-label="TikTok handle" bind:value={username} />
 		<button id="following-load-btn" disabled={loading}>Load following</button>

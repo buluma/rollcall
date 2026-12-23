@@ -168,10 +168,7 @@
 
 <main>
 	<header class="workspace-heading maintenance-heading">
-		<div>
-			<h1>Maintenance</h1>
-			<p>Monitor Rollcall jobs and run recurring work from your external scheduler.</p>
-		</div>
+		<p>Monitor Rollcall jobs and run recurring work from your external scheduler.</p>
 		<div class="maintenance-header-actions">
 			<button id="maintenance-refresh-btn" disabled={refreshing} onclick={refreshAll}>Refresh status</button>
 			<a class="maintenance-dashboard-link" href="https://tikwmapi.com/dashboard" target="_blank" rel="noopener noreferrer">TikwmAPI dashboard</a>
@@ -252,7 +249,7 @@
 	.maintenance-heading {
 		display: flex;
 		flex-wrap: wrap;
-		align-items: flex-start;
+		align-items: center;
 		justify-content: space-between;
 		gap: 16px;
 	}

@@ -1390,7 +1390,6 @@
 		</section>
 	{:else}
 		<header class="workspace-heading">
-			<h1 id="library-heading">{filters.vault === 'vaulted' ? 'Vault' : 'Library'}</h1>
 			<span id="media-scope-label" class="sr-only">{filters.vault === 'vaulted' ? 'Vault · Vaulted' : 'Library · Unvaulted'}</span>
 			<p>{filters.vault === 'vaulted' ? 'Media you have moved out of your main library.' : 'Your photos and videos, organized around the people in them.'}</p>
 		</header>

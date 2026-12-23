@@ -490,10 +490,6 @@
 			</form>
 		</section>
 	{:else}
-		<header class="workspace-heading">
-			<h1>Albums</h1>
-		</header>
-
 		<div class="tab-toolbar albums-toolbar">
 			<label class="sr-only" for="album-search">Search albums</label>
 			<input id="album-search" type="search" class="search-input" placeholder="Search albums…" bind:value={searchTerm} oninput={resetLimits} />
