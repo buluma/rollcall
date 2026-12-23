@@ -82,8 +82,27 @@ jobs:
         with:
           persist-credentials: false
 
+      # Stand-ins for files that exist on a real host but not in a checkout.
+      - name: Add files the image must not contain
+        run: |
+          mkdir -p web/node_modules/decoy
+          touch .env .env.before-decoy web/.env.local web/node_modules/decoy/index.js
+
       - name: Build Docker image
         run: docker build --tag rollcall:ci .
+
+      - name: Check image contents
+        run: |
+          set -eu
+          leaked=$(docker run --rm --entrypoint sh rollcall:ci -c \
+            'find /app -path /app/node_modules -prune -o \( -name ".env*" -o -name node_modules -o -path /app/web -o -path /app/tests \) -print')
+          if [ -n "$leaked" ]; then
+            echo "Files that must stay out of the image:" >&2
+            echo "$leaked" >&2
+            exit 1
+          fi
+          # Everything in /app belongs to the user the server runs as.
+          test -z "$(docker run --rm --entrypoint sh rollcall:ci -c 'find /app ! -user pwuser -print -quit')"
 
       - name: Smoke-test container
         run: |

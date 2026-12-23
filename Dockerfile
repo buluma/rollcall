@@ -28,25 +28,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3-
     && python3 -m venv /opt/tiktok-extractors \
     && /opt/tiktok-extractors/bin/pip install --no-cache-dir yt-dlp==2026.12.6 gallery-dl==1.32.22
 
+# Run as the image's built-in non-root user (uid/gid 1001, see
+# https://playwright.dev/docs/docker) rather than root — Chromium refuses
+# its own sandbox under root (Playwright falls back to --no-sandbox), which
+# drops a real security boundary for a process that renders untrusted TikTok
+# profile pages. Switching before the install and copies below makes pwuser
+# own /app from the start: a later `chown -R` would store a second copy of
+# node_modules (about 100 MB) in its own layer.
+RUN mkdir -p /data && chown pwuser:pwuser /app /data
+USER pwuser
+
 # Dependencies first so `bun install` only reruns when package.json or bun.lock
 # changes, not on every source edit.
-COPY package.json bun.lock ./
+COPY --chown=pwuser:pwuser package.json bun.lock ./
 # Install once with development tooling so the package prepare hook and the
 # better-sqlite3 native-addon install can run, then prune dev dependencies
 # without rerunning lifecycle scripts in the production image.
 RUN bun install --frozen-lockfile \
     && bun install --frozen-lockfile --production --ignore-scripts
 
-COPY . .
-
-# Run as the image's built-in non-root user (uid/gid 1001, see
-# https://playwright.dev/docs/docker) rather than root — Chromium refuses
-# its own sandbox under root (Playwright falls back to --no-sandbox), which
-# drops a real security boundary for a process that renders untrusted TikTok
-# profile pages. /app must be writable by pwuser since Bun installed dependencies above (and
-# left node_modules owned by) root.
-RUN mkdir -p /data && chown -R pwuser:pwuser /app /data
-USER pwuser
+COPY --chown=pwuser:pwuser . .
 
 # ROLLCALL_SIDECAR_URL is intentionally not set here — it defaults to
 # http://127.0.0.1:8011 (lib/config.js), which is wrong once this runs in a

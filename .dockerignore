@@ -1,7 +1,28 @@
-node_modules
-coverage
+# Patterns match from the build context root; `**/` also matches nested folders.
+
+# Secrets and data. `.env*` also covers backups such as .env.before-<change>.
+**/.env*
+**/*.log
 data
-.env
-*.log
+
+**/node_modules
+coverage
 .git
 .github
+
+# Not used by the indexer at runtime. Leaving these out keeps a docs, test or
+# web change from producing a new indexer image. `web` has its own Dockerfile;
+# scripts/ stays because the maintenance commands run in the container.
+web
+tests
+bun-tests
+docs
+plans
+*.md
+
+# Local tool folders
+.claude
+.remember
+.vscode
+redesign-mockup
+**/.DS_Store
