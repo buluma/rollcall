@@ -40,6 +40,8 @@ describe('fetchTransport under bun:test', () => {
     expect(options.method).toBe('GET');
     expect(options.redirect).toBe('follow');
     expect(options.signal).toBeInstanceOf(AbortSignal);
+    // Without this Bun drops a silent request after 300 s, however long `timeout` is.
+    expect(options.timeout).toBe(false);
     expect(options.headers.get('accept')).toBe('application/json, text/plain, */*');
     expect(options.headers.get('x-test')).toBe('value');
   });
