@@ -49,7 +49,6 @@
 	let authToken = $state('');
 	let authError = $state('');
 	let authSubmitting = $state(false);
-	let apiOnline = $state(false);
 
 	/** @type {PeopleFilters} */
 	let filters = $state({ search: '', hideSingles: true, favoritesOnly: false, sort: 'count', date: '' });
@@ -353,7 +352,6 @@
 	/** @param {import('#lib/rollcall-api.js').AuthStatus} status */
 	function setAuthStatus(status) {
 		auth = { loading: false, ...status };
-		apiOnline = true;
 		authRequired = false;
 		authError = '';
 	}
@@ -398,7 +396,6 @@
 			people = reset ? data.persons || [] : [...people, ...(data.persons || [])];
 			peopleOffset = offset + (data.persons || []).length;
 			peopleTotal = typeof data.total === 'number' ? data.total : people.length;
-			apiOnline = true;
 		} catch (error) {
 			if (requestId === listRequestId) handleApiError(error);
 		} finally {
@@ -602,16 +599,6 @@
 </svelte:head>
 
 <div class="people-shell">
-	<header class="people-header">
-		<a class="rollcall-wordmark" href="/" aria-label="Rollcall home">rollcall<span>.</span></a>
-		<div class="people-header-actions">
-			<span class="api-status" class:online={apiOnline} role="status" aria-live="polite">
-				<span class="api-status-dot" aria-hidden="true"></span>
-				{apiOnline ? 'Connected' : 'Connecting'}
-			</span>
-		</div>
-	</header>
-
 	<main>
 		{#if auth.loading}
 			<p class="empty-state" role="status">Connecting to Rollcall…</p>
@@ -635,7 +622,6 @@
 			</form>
 		{:else}
 			<header class="workspace-heading">
-				<h1>People</h1>
 				<p>Find familiar faces and explore their photos and videos.</p>
 			</header>
 
@@ -768,41 +754,6 @@
 </div>
 
 <style>
-	.people-shell {
-		min-height: 100vh;
-	}
-
-	.people-header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 20px;
-		padding: 14px 24px;
-	}
-
-	.people-header-actions,
-	.api-status {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-	}
-
-	.api-status {
-		color: var(--muted);
-		font-size: 11px;
-	}
-
-	.api-status-dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: #a1a1aa;
-	}
-
-	.api-status.online .api-status-dot {
-		background: #16a34a;
-	}
-
 	.auth-panel {
 		width: min(100%, 420px);
 		margin: 48px auto;
@@ -855,11 +806,5 @@
 
 	.people-toast.error {
 		background: #991b1b;
-	}
-
-	@media (max-width: 560px) {
-		.people-header {
-			padding: 12px 16px;
-		}
 	}
 </style>

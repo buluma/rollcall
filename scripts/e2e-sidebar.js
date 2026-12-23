@@ -54,23 +54,6 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
       if (url === '/') {
         const review = page.locator('.sidebar-item[href="/review"] .sidebar-label');
         assert.equal(await review.innerText(), 'Review queues');
-        const wordmark = (selector) =>
-          page.locator(selector).evaluate((element) => {
-            const { color, fontFamily, fontSize, fontWeight, letterSpacing } =
-              window.getComputedStyle(element);
-            return {
-              text: element.textContent,
-              color,
-              fontFamily,
-              fontSize,
-              fontWeight,
-              letterSpacing,
-            };
-          });
-        const sidebar = '.sidebar-header h1';
-        const header = '.people-header a';
-        assert.deepEqual(await wordmark(sidebar), await wordmark(header));
-        assert.deepEqual(await wordmark(`${sidebar} span`), await wordmark(`${header} span`));
       }
       await page.locator('#sidebar-toggle').click();
       await collapsed(page, true);

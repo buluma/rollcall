@@ -251,7 +251,7 @@
 	{#if auth.loading}<p role="status">Connecting to Rollcall…</p>
 	{:else if authRequired}<section class="auth-panel"><h1>Sign in to view Duplicates</h1><form onsubmit={signIn}>{#if auth.configured}<label for="duplicates-password">App password</label><input id="duplicates-password" type="password" bind:value={password} required />{:else}<label for="duplicates-token">API token</label><input id="duplicates-token" type="password" bind:value={token} required />{/if}{#if authError}<p role="alert">{authError}</p>{/if}<button disabled={authBusy}>Sign in</button></form></section>
 	{:else}
-		<header class="workspace-heading"><h1>Duplicates</h1><p>Find identical files and keep only the copy you want.</p></header>
+		<header class="workspace-heading"><p>Find identical files and keep only the copy you want.</p></header>
 		<div class="tab-toolbar"><button type="button" disabled={scanning || busy} onclick={startScan}>Scan for duplicates</button><span role="status" title={failedUrls.join('\n')}>{scanStatus}</span></div>
 		{#if error}<p role="alert">{error}</p>{/if}{#if message}<p role="status">{message}</p>{/if}
 		{#if selected.size}<div class="bulk-bar"><span>{selected.size} selected{selectedBytes ? ` · ${formatBytes(selectedBytes)}` : ''}</span><button class="danger" disabled={busy || scanning} onclick={deleteSelected}>Delete selected</button></div>{/if}

@@ -288,7 +288,7 @@
 			{#if authError}<p role="alert">{authError}</p>{/if}<button class="primary-action">Sign in</button>
 		</form></section>
 	{:else}
-		<header class="workspace-heading"><h1>Review</h1><p>Review new media, unknown people, and possible matches.</p></header>
+		<header class="workspace-heading"><p>Review new media, unknown people, and possible matches.</p></header>
 		<nav class="review-tabs" aria-label="Review queues">
 			{#each [{id:'inbox',label:'New media'}, {id:'unknown',label:'Unknown people'}, {id:'matches',label:'Possible matches'}, {id:'recovery',label:'Profile recovery'}] as item (item.id)}<button type="button" aria-pressed={queue === item.id} onclick={() => selectQueue(item.id)}>{item.label}</button>{/each}
 		</nav>

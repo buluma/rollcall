@@ -184,7 +184,7 @@
 						<button type="button" onclick={() => (renaming = false)}>Cancel</button>
 					</form>
 				{:else}
-					<h1>{album.name}</h1>
+					<h2>{album.name}</h2>
 				{/if}
 				<p>{entries.length} moment{entries.length === 1 ? '' : 's'}. "Play album" plays them in order; a single moment pauses at its end.</p>
 			</div>
