@@ -156,4 +156,29 @@ describe('direct TikTok providers', () => {
       error: 'gallery_dl_extraction_failed',
     });
   });
+
+  it('fetches the slides of a photo post listed under a /video/ link, not its sound', async () => {
+    // What yt-dlp reports for such a post: its only format is the soundtrack.
+    downloadingExtractor(config.TIKTOK_YTDLP_PATH, { vcodec: 'none', acodec: 'mp4' }, 2048);
+    const slide = { type: 'image', imagePost: { images: [{}] }, desc: 'Caption' };
+    extractor(config.TIKTOK_GALLERY_DL_PATH, [[3, 'https://cdn.example/1.webp', slide]]);
+    const url = 'https://www.tiktok.com/@Creator/video/124';
+    const resolve = () => resolvePost(url, undefined, { workDir: mkdtempSync(join(dir, 'work-')) });
+
+    const photo = await resolve();
+    expect(photo).toMatchObject({
+      ok: true,
+      isPhotoPost: true,
+      images: ['https://cdn.example/1.webp'],
+      authorHandle: '@Creator',
+      description: 'Caption',
+    });
+    expect(photo.localFile).toBeUndefined();
+
+    // Failing lets the caller fall back to TikWM instead of saving the sound.
+    extractor(config.TIKTOK_GALLERY_DL_PATH, []);
+    expect(await resolve()).toEqual({ ok: false, error: 'gallery_dl_extraction_failed' });
+    config.TIKTOK_GALLERY_DL_PATH = '';
+    expect(await resolve()).toEqual({ ok: false, error: 'yt_dlp_extraction_failed' });
+  });
 });
