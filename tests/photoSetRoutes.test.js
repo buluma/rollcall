@@ -302,6 +302,61 @@ describe('photo set routes', () => {
       expect((await request(locked).delete(`/photo-sets/${id}`)).status).toBe(403);
     });
 
+    async function readySet() {
+      const url = `/photo-sets?url=${encodeURIComponent(VIDEO)}`;
+      await request(locked).post('/photo-sets').set('Cookie', cookie()).send({ url: VIDEO });
+      for (;;) {
+        const { set } = (await request(locked).get(url).set('Cookie', cookie())).body;
+        if (set.state !== 'running') return { url, id: set.id };
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    }
+
+    // Deleting a Vault video also ends its Vault membership.
+    test('deleting the Vault video drops its set instead of unlocking it', async () => {
+      const { url, id } = await readySet();
+      vaultStore.removeItem(vaultStore.findByRel('clips/dance one.mp4').id);
+      fs.rmSync(path.join(mediaDir, 'clips', 'dance one.mp4'));
+
+      expect((await request(locked).get(url)).body).not.toHaveProperty('set.photos');
+      expect(
+        (
+          await request(locked)
+            .post(`/photo-sets/${id}/save`)
+            .send({ photos: [0] })
+        ).status,
+      ).toBe(404);
+      // The set is gone for good, even if a file with that name comes back.
+      fs.writeFileSync(path.join(mediaDir, 'clips', 'dance one.mp4'), 'another video');
+      expect((await request(locked).get(url)).body).toEqual({ set: null });
+    });
+
+    test('a set made from a Vault video needs the Vault even after the video leaves it', async () => {
+      const { url, id } = await readySet();
+      vaultStore.releaseFiles(['clips/dance one.mp4']);
+
+      expect((await request(locked).get(url)).status).toBe(403);
+      expect((await request(locked).delete(`/photo-sets/${id}`)).status).toBe(403);
+      expect((await request(locked).get(url).set('Cookie', cookie())).body.set.id).toBe(id);
+    });
+
+    test('another name for a Vault video does not get around the Vault', async () => {
+      fs.symlinkSync(
+        path.join(mediaDir, 'clips', 'dance one.mp4'),
+        path.join(mediaDir, 'alias.mp4'),
+      );
+      fs.symlinkSync(path.join(mediaDir, 'clips'), path.join(mediaDir, 'linked'));
+
+      // The last one only exists on a case-insensitive disk (macOS).
+      for (const url of [
+        '/media-files/alias.mp4',
+        '/media-files/linked/dance%20one.mp4',
+        '/media-files/clips/DANCE%20ONE.mp4',
+      ])
+        expect([400, 404]).toContain((await start(locked, url)).status);
+      expect(pickPhotos).not.toHaveBeenCalled();
+    });
+
     test('photos from a Vault video are in the Vault before their files appear', async () => {
       const unlocked = (req) => req.set('Cookie', cookie());
       await unlocked(request(locked).post('/photo-sets')).send({ url: VIDEO });
