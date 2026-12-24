@@ -20,6 +20,8 @@ async function runPhotoSetScenarios(browser, signIn, baseUrl) {
     let set = null;
     // What the sidebar was last told, when that is no longer true.
     let staleRow = null;
+    // Sets of other videos, by url.
+    const others = new Map();
     let saveFails = true;
     const running = (id) => ({ id, state: 'running', done: 1, total: 4, error: null, photos: [] });
     const photos = [1.5, 4, 62].map((sec) => ({ sec, preview: PREVIEW }));
@@ -29,20 +31,28 @@ async function runPhotoSetScenarios(browser, signIn, baseUrl) {
       const method = request.method();
       if (method === 'GET' && pathname.endsWith('/current')) {
         const shown = staleRow || set;
-        const { photos: found, ...rest } = shown || {};
+        const held = new Map(shown && [['/media-files/clip.mp4', shown]]);
         return route.fulfill({
           json: {
-            set: shown && { ...rest, url: '/media-files/clip.mp4', photoCount: found.length },
+            sets: [...held, ...others].map(([url, { photos: found, ...rest }]) => ({
+              ...rest,
+              url,
+              photoCount: found.length,
+            })),
           },
         });
       }
+      if (method === 'GET' && others.has(searchParams.get('url')))
+        return route.fulfill({ json: { set: others.get(searchParams.get('url')) } });
       if (method === 'GET') {
         assert.equal(searchParams.get('url'), '/media-files/clip.mp4');
         return route.fulfill({ json: { set } });
       }
       writes.push({ method, pathname, body: request.postDataJSON() });
       if (method === 'DELETE') {
-        set = null;
+        const other = [...others].find(([, { id }]) => pathname.endsWith(`/${id}`));
+        if (other) others.delete(other[0]);
+        else set = null;
         return route.fulfill({ json: { ok: true } });
       }
       if (pathname.endsWith('/save')) {
@@ -155,6 +165,7 @@ async function runPhotoSetScenarios(browser, signIn, baseUrl) {
     await runIndicatorScenario(page, baseUrl, {
       setTo: (next) => (set = next && { ...running('set-2'), ...next }),
       setStaleRow: (next) => (staleRow = next && { ...running('set-2'), ...next }),
+      others,
       photos,
       writes,
     });
@@ -165,7 +176,7 @@ async function runPhotoSetScenarios(browser, signIn, baseUrl) {
 
 // Away from the viewer, the sidebar names the video a set belongs to and its
 // card in the grid is marked.
-async function runIndicatorScenario(page, baseUrl, { setTo, setStaleRow, photos, writes }) {
+async function runIndicatorScenario(page, baseUrl, { setTo, setStaleRow, others, photos, writes }) {
   await page.setViewportSize({ width: 1280, height: 900 });
   const clip = {
     url: '/media-files/clip.mp4',
@@ -203,7 +214,7 @@ async function runIndicatorScenario(page, baseUrl, { setTo, setStaleRow, photos,
   setTo({ state: 'running' });
   await page.goto(`${baseUrl}/library`);
   const sidebar = page.locator('#sidebar');
-  const indicator = sidebar.getByRole('button', { name: /clip\.mp4/ });
+  const indicator = sidebar.locator('.photo-set-job-open[aria-label$="clip.mp4"]');
   const badge = page.locator('.media-card .photo-set-badge');
   await indicator.getByText('Photo set 25%').waitFor();
   await badge.waitFor();
@@ -307,6 +318,8 @@ async function runIndicatorScenario(page, baseUrl, { setTo, setStaleRow, photos,
   await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
   await indicator.waitFor({ state: 'detached', timeout: 2000 });
 
+  await runQueueScenario(page, { setTo, others, photos, writes });
+
   // Unlocking it shows the set at once.
   let unlocked = false;
   await page.route('**/api/vault/status', (route) =>
@@ -341,6 +354,47 @@ async function runIndicatorScenario(page, baseUrl, { setTo, setStaleRow, photos,
   await sidebar.waitFor();
   await checked;
   assert.equal(await indicator.count(), 0, 'the previous session must not show through');
+}
+
+// Several sets at once: one row and one badge each, and a way out of the queue.
+async function runQueueScenario(page, { setTo, others, photos, writes }) {
+  const queued = (id) => ({ id, state: 'queued', done: 0, total: 0, error: null, photos: [] });
+  setTo({ state: 'running' });
+  others.set('/media-files/other.mp4', queued('set-3'));
+  for (let i = 4; i < 9; i++) others.set(`/media-files/more-${i}.mp4`, queued(`set-${i}`));
+  await page.reload();
+  const list = page.locator('#sidebar').getByRole('list', { name: 'Photo sets' });
+  const rows = list.getByRole('listitem');
+  const row = rows.filter({ hasText: 'other.mp4' });
+  await row.getByText('Photo set queued').waitFor();
+  assert.equal(await rows.count(), 7);
+  assert.deepEqual(
+    await page
+      .locator('.media-card .photo-set-badge')
+      .evaluateAll((badges) => badges.map((badge) => badge.getAttribute('aria-label'))),
+    ['Photo set 25%', 'Photo set queued'],
+  );
+  const { height } = await list.boundingBox();
+  assert(height <= 200, `a long queue must scroll, not grow to ${height}px`);
+
+  // The panel says why nothing happens yet, and carries on when its turn comes.
+  await row.getByRole('button', { name: /^Photo set queued/ }).click();
+  const viewer = page.getByRole('dialog', { name: 'Media viewer' });
+  const panel = viewer.getByRole('region', { name: 'Photo set' });
+  await panel.getByText('In the queue').waitFor();
+  others.set('/media-files/other.mp4', { ...queued('set-3'), state: 'ready', photos });
+  await panel.getByRole('button', { name: 'Save 3 photos' }).waitFor();
+  await viewer.getByRole('button', { name: 'Close', exact: true }).click();
+  await row.getByText('3 photos to review').waitFor();
+  assert.equal(await row.getByRole('button').count(), 1, 'photos are not dismissed unseen');
+
+  const waiting = rows.filter({ hasText: 'more-4.mp4' });
+  await waiting.getByRole('button', { name: 'Remove from queue: more-4.mp4' }).click();
+  await waiting.waitFor({ state: 'detached' });
+  assert.equal(await rows.count(), 6);
+  assert.equal(writes.at(-1).pathname, '/api/media/photo-sets/set-4');
+  others.clear();
+  setTo(null);
 }
 
 module.exports = { runPhotoSetScenarios };

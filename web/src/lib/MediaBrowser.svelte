@@ -1289,7 +1289,7 @@
 			if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
 			vaultPassword = '';
 			vaultUnlocked = true;
-			// It may belong to a Vault video, which was not mentioned until now.
+			// Sets of Vault videos were not mentioned until now.
 			void refreshPhotoSetJob();
 			await loadMedia(true);
 		} catch (error) {

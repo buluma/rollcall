@@ -226,61 +226,147 @@ describe('photo set routes', () => {
     expect((await request(api).delete('/photo-sets/unknown')).status).toBe(404);
   });
 
-  test('runs one at a time; a finished set gives way to a new one', async () => {
-    let finish;
-    pickPhotos.mockImplementationOnce(
-      () => new Promise((resolve) => (finish = () => resolve({ photos: [] }))),
+  // A picker that waits for finish(), so a test decides when each run ends.
+  function heldPicker() {
+    const runs = [];
+    pickPhotos.mockImplementation(
+      (video, outDir, { signal, onProgress }) =>
+        new Promise((resolve, reject) => {
+          onProgress({ done: 1, total: 4 });
+          runs.push({ video: path.basename(video), signal, finish: resolve, fail: reject });
+        }),
     );
-    await start();
-    expect((await start(api, '/media-files/other.mp4')).status).toBe(409);
-    expect(await current(api, '/media-files/other.mp4')).toBe(null);
-    finish();
-    await settled();
+    return runs;
+  }
+  const OTHER = '/media-files/other.mp4';
+  const THIRD = '/media-files/third.mp4';
+  const overview = async (server = api) =>
+    (await request(server).get('/photo-sets/current')).body.sets;
+  const states = async () => (await overview()).map(({ url, state }) => [url, state]);
+  async function until(check) {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error('did not happen');
+  }
 
-    expect((await start(api, '/media-files/other.mp4')).status).toBe(202);
-    await settled(api, '/media-files/other.mp4');
-    expect(await current()).toBe(null);
+  test('queues sets, makes one at a time and keeps each for review', async () => {
+    fs.writeFileSync(path.join(mediaDir, 'third.mp4'), 'third video');
+    const runs = heldPicker();
+    await start();
+    const queued = await start(api, OTHER);
+    expect(queued.status).toBe(202);
+    expect(queued.body.set).toMatchObject({ state: 'queued', done: 0, photos: [] });
+    await start(api, THIRD);
+    // Asking again for the same video neither restarts it nor queues it twice.
+    expect((await start(api, OTHER)).body.set.id).toBe(queued.body.set.id);
+    expect(await states()).toEqual([
+      [VIDEO, 'running'],
+      [OTHER, 'queued'],
+      [THIRD, 'queued'],
+    ]);
+    expect(runs).toHaveLength(1);
+
+    runs[0].finish({ photos: [] });
+    await until(() => runs.length === 2);
+    expect(runs[1].video).toBe('other.mp4');
+    // One failure does not hold up the rest.
+    runs[1].fail(new Error('face detection failed: timeout'));
+    await until(() => runs.length === 3);
+    runs[2].finish({ photos: [] });
+    await settled(api, THIRD);
+    expect(await states()).toEqual([
+      [VIDEO, 'ready'],
+      [OTHER, 'failed'],
+      [THIRD, 'ready'],
+    ]);
   });
 
-  test('says which video the set belongs to, without its photos', async () => {
-    const which = async () => (await request(api).get('/photo-sets/current')).body.set;
-    let finish;
-    pickPhotos.mockImplementationOnce(async (video, outDir, { onProgress }) => {
-      onProgress({ done: 1, total: 4 });
-      await new Promise((resolve) => (finish = resolve));
-      throw new Error('face detection failed: timeout');
-    });
-    expect(await which()).toBe(null);
+  test('a set can leave the queue, and a cancelled run ends before the next starts', async () => {
+    fs.writeFileSync(path.join(mediaDir, 'third.mp4'), 'third video');
+    const runs = heldPicker();
+    const first = (await start()).body.set;
+    const second = (await start(api, OTHER)).body.set;
+    await start(api, THIRD);
 
+    expect((await request(api).delete(`/photo-sets/${second.id}`)).status).toBe(200);
+    expect((await request(api).delete(`/photo-sets/${first.id}`)).status).toBe(200);
+    expect(runs[0].signal.aborted).toBe(true);
+    // The picker only stops between two moments of the video.
+    expect(await states()).toEqual([[THIRD, 'queued']]);
+    expect(runs).toHaveLength(1);
+    runs[0].fail(new Error('aborted'));
+    await until(() => runs.length === 2);
+    expect(runs[1].video).toBe('third.mp4');
+  });
+
+  test('skips a queued video that is deleted before its turn', async () => {
+    fs.writeFileSync(path.join(mediaDir, 'third.mp4'), 'third video');
+    const runs = heldPicker();
+    await start();
+    await start(api, OTHER);
+    await start(api, THIRD);
+    fs.rmSync(path.join(mediaDir, 'other.mp4'));
+    runs[0].finish({ photos: [] });
+    await until(() => runs.length === 2);
+
+    expect(runs[1].video).toBe('third.mp4');
+    expect(await states()).toEqual([
+      [VIDEO, 'ready'],
+      [THIRD, 'running'],
+    ]);
+  });
+
+  test('a new set for the same video takes the place of its finished one', async () => {
     const { id } = (await start()).body.set;
-    expect(await which()).toEqual({
-      id,
-      url: VIDEO,
-      state: 'running',
-      done: 1,
-      total: 4,
-      error: null,
-      photoCount: 0,
-    });
-    finish();
     await settled();
-    expect(await which()).toMatchObject({
-      state: 'failed',
-      error: 'face detection failed: timeout',
-    });
+    const again = (await start()).body.set;
 
-    await start(api, '/media-files/other.mp4');
-    await settled(api, '/media-files/other.mp4');
-    const ready = await which();
-    expect(ready).toMatchObject({
-      url: '/media-files/other.mp4',
-      state: 'ready',
-      photoCount: 3,
+    expect(again.id).not.toBe(id);
+    expect((await overview()).map((set) => set.id)).toEqual([again.id]);
+  });
+
+  test('holds a limited number of sets, since they stay in memory', async () => {
+    heldPicker();
+    const urls = Array.from({ length: 11 }, (_, i) => {
+      fs.writeFileSync(path.join(mediaDir, `v${i}.mp4`), 'video');
+      return `/media-files/v${i}.mp4`;
     });
+    for (const url of urls.slice(0, 10)) expect((await start(api, url)).status).toBe(202);
+
+    const refused = await start(api, urls[10]);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toContain('10 photo sets');
+    // A set that is already there can still be opened.
+    expect((await start(api, urls[3])).status).toBe(202);
+    const [, , waiting] = await overview();
+    await request(api).delete(`/photo-sets/${waiting.id}`);
+    expect((await start(api, urls[10])).status).toBe(202);
+  });
+
+  test('lists which videos have a set, without the photos', async () => {
+    expect(await overview()).toEqual([]);
+    const runs = heldPicker();
+    const { id } = (await start()).body.set;
+    expect(await overview()).toEqual([
+      { id, url: VIDEO, state: 'running', done: 1, total: 4, error: null, photoCount: 0 },
+    ]);
+    runs[0].fail(new Error('face detection failed: timeout'));
+    await settled();
+    expect(await overview()).toMatchObject([
+      { state: 'failed', error: 'face detection failed: timeout' },
+    ]);
+  });
+
+  test('gives the photo count of a finished set', async () => {
+    const { id } = (await start()).body.set;
+    await settled();
+    const [ready] = await overview();
+    expect(ready).toMatchObject({ id, state: 'ready', photoCount: 3 });
     expect(ready).not.toHaveProperty('photos');
-
-    await request(api).delete(`/photo-sets/${ready.id}`);
-    expect(await which()).toBe(null);
+    await request(api).delete(`/photo-sets/${id}`);
+    expect(await overview()).toEqual([]);
   });
 
   test('reports why a set could not be made', async () => {
@@ -355,12 +441,24 @@ describe('photo set routes', () => {
 
     test('which Vault video has a set is only told while unlocked', async () => {
       const { id } = await readySet();
+      await start(locked, OTHER);
+      const seen = async (...headers) => {
+        const req = request(locked).get('/photo-sets/current');
+        const res = await (headers.length ? req.set(...headers) : req);
+        return res.body.sets.map((set) => set.url);
+      };
 
-      const whileLocked = await request(locked).get('/photo-sets/current');
-      expect(whileLocked.status).toBe(200);
-      expect(whileLocked.body).toEqual({ set: null });
-      const unlocked = await request(locked).get('/photo-sets/current').set('Cookie', cookie());
-      expect(unlocked.body.set).toMatchObject({ id, url: VIDEO });
+      expect(await seen()).toEqual([OTHER]);
+      expect(await seen('Cookie', cookie())).toEqual([VIDEO, OTHER]);
+      expect((await request(locked).delete(`/photo-sets/${id}`)).status).toBe(403);
+    });
+
+    test('a locked request cannot replace a set made from a Vault video', async () => {
+      const { url, id } = await readySet();
+      vaultStore.releaseFiles(['clips/dance one.mp4']);
+
+      expect((await start(locked)).status).toBe(403);
+      expect((await request(locked).get(url).set('Cookie', cookie())).body.set.id).toBe(id);
     });
 
     // Deleting a Vault video also ends its Vault membership.
