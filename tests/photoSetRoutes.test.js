@@ -593,6 +593,18 @@ describe('photo set routes', () => {
       expect(await overview()).toEqual([]);
     });
 
+    test("puts the photos on the account's person once they are scanned", async () => {
+      const linkAccountMedia = jest.fn(() => ({ ok: true }));
+      const server = app({ linkAccountMedia });
+      await finished((await send({ handle: 'demo.room' }, { server })).body.import.id, server);
+      await until(() => linkAccountMedia.mock.calls.length);
+
+      expect(facesBuildIndex).toHaveBeenCalledTimes(1);
+      const [handle, urls] = linkAccountMedia.mock.calls[0];
+      expect(handle).toBe('@demo.room');
+      expect(urls.sort()).toEqual(photos().map((name) => `/media-files/${name}`));
+    });
+
     test('adds nothing when the same video arrives again', async () => {
       await finished((await send()).body.import.id);
       const again = await finished((await send()).body.import.id);

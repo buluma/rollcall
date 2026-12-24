@@ -1,8 +1,10 @@
-import { afterAll, beforeEach, expect, spyOn, test } from 'bun:test';
+import { afterAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -13,6 +15,7 @@ process.env.ROLLCALL_MEDIA_DIR = root;
 fs.mkdirSync(root);
 const store = require('../lib/sqliteStore');
 const vaultStore = require('../lib/vaultStore');
+const mediaMeta = require('../lib/mediaMeta');
 const sidecar = require('../lib/faceSidecarClient');
 const indexer = require('../lib/faceIndexer');
 const auth = require('../lib/auth');
@@ -321,6 +324,13 @@ const call = (method, target, headers = {}) => {
   for (const [name, value] of Object.entries(headers)) pending.set(name, value);
   return pending;
 };
+async function until(check) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    if (await check()) return;
+    await sleep(10);
+  }
+  throw new Error('condition not met');
+}
 function vaultFile(name) {
   return vaultStore.createItem({
     storageName: name,
@@ -500,4 +510,108 @@ test('linking does not label a file as indexed before a scan reads it', () => {
   vaultStore.setPersonMembership(person.id, 'Sassy', [{ storageName: 'b.jpg', size: 5 }], true);
   saveIndex(loadIndex());
   expect(vaultStore.list().find(({ id }) => id === item.id).indexStatus).toBe('queued');
+});
+
+describe('files from a known account', () => {
+  const ana = { id: 'ana', name: 'Ana', nameSource: 'custom', identityHandle: '@ana' };
+  const withAccount = (person = {}) => {
+    const index = loadIndex();
+    Object.assign(index.persons[0], ana, person);
+    index.faces[0].personId = 'ana';
+    index.faces[0].sourceHandle = '@ana';
+    saveIndex(index);
+  };
+
+  test("join the account's person without a face", () => {
+    withAccount();
+    expect(indexer.linkAccountMedia('@ana', [url('a.jpg'), url('b.jpg')])).toEqual({
+      ok: true,
+      personId: 'ana',
+      created: false,
+      linked: [url('b.jpg')],
+    });
+    expect(people()).toEqual(['Ana']);
+    expect(byName('Ana')).toMatchObject({ count: 1, mediaUrls: [url('a.jpg'), url('b.jpg')] });
+    // A file they were already found in is not marked as added separately.
+    expect(loadIndex().persons[0].linkedMediaUrls).toEqual([url('b.jpg')]);
+  });
+
+  test('join the person an account was merged into', () => {
+    withAccount({ mergedHandleAliases: ['@ana.old'] });
+    indexer.linkAccountMedia('@ana.old', [url('b.jpg')]);
+    expect(people()).toEqual(['Ana']);
+    expect(byName('Ana').mediaUrls).toContain(url('b.jpg'));
+  });
+
+  test('make a person for an account that has none, whom later faces join', async () => {
+    const { personId } = indexer.linkAccountMedia('@new', [url('b.jpg'), url('c.jpg')]);
+    expect(byName('@new')).toMatchObject({
+      id: personId,
+      count: 0,
+      mediaUrls: [url('b.jpg'), url('c.jpg')],
+      faceUrl: '/api/media/thumb/b.jpg',
+    });
+
+    detections = [[1]];
+    await indexer.buildIndex([{ url: url('d.jpg'), type: 'image', sourceHandle: '@new' }]);
+    expect(people()).toEqual(['@new', 'Ann']);
+    expect(byName('@new')).toMatchObject({ id: personId, count: 1 });
+    expect(byName('@new').mediaUrls.sort()).toEqual(['b.jpg', 'c.jpg', 'd.jpg'].map(url));
+  });
+
+  test('change nothing when they are missing, already there, or the index needs a rebuild', () => {
+    withAccount();
+    expect(indexer.linkAccountMedia('@ana', [url('a.jpg')]).linked).toEqual([]);
+    expect(indexer.linkAccountMedia('@new', [url('gone.jpg')])).toMatchObject({ linked: [] });
+    expect(people()).toEqual(['Ana']);
+    store.patchFaceIndex({ version: 1 });
+    expect(indexer.linkAccountMedia('@new', [url('b.jpg')])).toMatchObject({ ok: false });
+    expect(store.readFaceIndex(['persons']).persons).toHaveLength(1);
+  });
+});
+
+test('an uploaded file without a face appears on its account, and stays removed', async () => {
+  const profile = async () =>
+    (await call('get', '/persons', unlocked)).body.persons.find(
+      ({ name }) => name === '@demo.room',
+    );
+  // Not a copy of a file the library already has, which would be used instead.
+  const backView = await sharp(image).negate().jpeg().toBuffer();
+  const upload = await call('post', '/upload', unlocked)
+    .field('handle', 'demo.room')
+    .attach('files', backView, 'back.jpg');
+  expect(upload.status).toBe(201);
+  const [{ url: uploaded }] = upload.body.uploaded;
+  await until(async () => (await profile()) !== undefined);
+  expect((await profile()).mediaUrls).toEqual([uploaded]);
+  expect((await call('get', '/persons')).body.persons.map(({ name }) => name)).toEqual(['Ann']);
+
+  const { id } = await profile();
+  indexer.linkPersonMedia(id, url('b.jpg'));
+  await call('delete', `/persons/${id}/media`, unlocked).send({ url: uploaded });
+  await call('post', '/index-faces', unlocked);
+  await until(() => !indexer.getStatus().running);
+  expect((await profile()).mediaUrls).toEqual([url('b.jpg')]);
+});
+
+test('the backfill script adds sent files to their account, only with --apply', () => {
+  const sent = { method: 'photo-set', arrivedAt: 1 };
+  mediaMeta.setMediaMeta('b.jpg', { authorHandle: '@demo.room', provenance: sent });
+  mediaMeta.setMediaMeta('gone.jpg', { authorHandle: '@demo.room', provenance: sent });
+  mediaMeta.setMediaMeta('c.jpg', {
+    authorHandle: '@dancer',
+    provenance: { method: 'tiktok-download', arrivedAt: 1 },
+  });
+  const run = (...args) =>
+    execFileSync('bun', [path.join(import.meta.dir, '../scripts/link-account-media.js'), ...args], {
+      env: { ...process.env, ROLLCALL_DATA_DIR: data, ROLLCALL_MEDIA_DIR: root },
+      encoding: 'utf8',
+    });
+
+  expect(run()).toContain('@demo.room: 1 file(s), new person');
+  expect(people()).toEqual(['Ann']);
+
+  expect(run('--apply')).toContain('Added 1 file(s) to 1 person(s), 1 of them new');
+  expect(byName('@demo.room').mediaUrls).toEqual([url('b.jpg')]);
+  expect(run()).toContain('0 file(s)');
 });

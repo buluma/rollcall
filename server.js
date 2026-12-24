@@ -342,6 +342,7 @@ function faceRouteOptions() {
     renamePerson: faceIndexer.renamePerson,
     createPerson: faceIndexer.createPerson,
     linkPersonMedia: faceIndexer.linkPersonMedia,
+    linkAccountMedia: faceIndexer.linkAccountMedia,
     unlinkPersonMedia: faceIndexer.unlinkPersonMedia,
     mergePerson: faceIndexer.mergePerson,
     deletePerson: faceIndexer.deletePerson,
