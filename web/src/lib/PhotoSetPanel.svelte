@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { notifyMediaChanged } from '#lib/rollcall-api.js';
 	import { formatClock } from '#lib/moment-albums.js';
+	import { refreshPhotoSetJob } from '#lib/photo-set-job.svelte.js';
 	import { discardPhotoSet, getPhotoSet, photoCount, photoSetErrorText, savedText, savePhotoSet, startPhotoSet } from '#lib/photo-set.js';
 
 	// The media viewer's "Make photo set" panel: starts picking photos from the
@@ -55,6 +56,7 @@
 			if (live) failure = photoSetErrorText(error);
 		} finally {
 			busy = false;
+			void refreshPhotoSetJob();
 		}
 	}
 
@@ -71,6 +73,7 @@
 			failure = photoSetErrorText(error);
 		} finally {
 			busy = false;
+			void refreshPhotoSetJob();
 		}
 	}
 
@@ -84,6 +87,8 @@
 		} catch (error) {
 			failure = photoSetErrorText(error);
 			busy = false;
+		} finally {
+			void refreshPhotoSetJob();
 		}
 	}
 

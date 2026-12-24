@@ -21,6 +21,7 @@
  * @property {{onDelete: (url: string) => boolean | Promise<boolean>}} [delete] Resolves true when the file was deleted.
  * @property {(file: ViewerFile) => unknown} [onReverseSearch]
  * @property {boolean} [playThrough] When an item's endTime is reached, go on to the next item (a moment album playing in order).
+ * @property {boolean} [photoSet] Open with the "Make photo set" panel showing.
  */
 /** @type {{open: boolean, files: ViewerFile[], index: number, options: ViewerOptions, session: number}} */
 export const viewer = $state({ open: false, files: [], index: 0, options: {}, session: 0 });

@@ -80,7 +80,7 @@
 		speed = 1;
 		zoomMessage = '';
 		momentOpen = false;
-		photoSetOpen = false;
+		photoSetOpen = Boolean(viewer.options.photoSet);
 	});
 	$effect(() => {
 		void viewer.session;

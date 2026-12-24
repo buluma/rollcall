@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import PersonPicker from '#lib/PersonPicker.svelte';
+	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
 	import VaultBadge from '#lib/VaultBadge.svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import {
@@ -1238,6 +1239,7 @@
 										{#if file.type === 'video'}<video src={file.url} poster={thumbnailUrl(file.url)} preload="metadata" muted playsinline></video>
 										{:else}<img src={thumbnailUrl(file.url)} alt={filename(file.url)} loading="lazy" />{/if}
 									</div>
+									<PhotoSetBadge url={file.url} />
 								</div>
 								<div class="media-card-actions">
 									{#if file.vaultId}<VaultBadge of="file" />{/if}

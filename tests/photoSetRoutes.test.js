@@ -242,6 +242,47 @@ describe('photo set routes', () => {
     expect(await current()).toBe(null);
   });
 
+  test('says which video the set belongs to, without its photos', async () => {
+    const which = async () => (await request(api).get('/photo-sets/current')).body.set;
+    let finish;
+    pickPhotos.mockImplementationOnce(async (video, outDir, { onProgress }) => {
+      onProgress({ done: 1, total: 4 });
+      await new Promise((resolve) => (finish = resolve));
+      throw new Error('face detection failed: timeout');
+    });
+    expect(await which()).toBe(null);
+
+    const { id } = (await start()).body.set;
+    expect(await which()).toEqual({
+      id,
+      url: VIDEO,
+      state: 'running',
+      done: 1,
+      total: 4,
+      error: null,
+      photoCount: 0,
+    });
+    finish();
+    await settled();
+    expect(await which()).toMatchObject({
+      state: 'failed',
+      error: 'face detection failed: timeout',
+    });
+
+    await start(api, '/media-files/other.mp4');
+    await settled(api, '/media-files/other.mp4');
+    const ready = await which();
+    expect(ready).toMatchObject({
+      url: '/media-files/other.mp4',
+      state: 'ready',
+      photoCount: 3,
+    });
+    expect(ready).not.toHaveProperty('photos');
+
+    await request(api).delete(`/photo-sets/${ready.id}`);
+    expect(await which()).toBe(null);
+  });
+
   test('reports why a set could not be made', async () => {
     pickPhotos.mockRejectedValueOnce(new Error('face detection failed: timeout'));
     await start();
@@ -311,6 +352,16 @@ describe('photo set routes', () => {
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
     }
+
+    test('which Vault video has a set is only told while unlocked', async () => {
+      const { id } = await readySet();
+
+      const whileLocked = await request(locked).get('/photo-sets/current');
+      expect(whileLocked.status).toBe(200);
+      expect(whileLocked.body).toEqual({ set: null });
+      const unlocked = await request(locked).get('/photo-sets/current').set('Cookie', cookie());
+      expect(unlocked.body.set).toMatchObject({ id, url: VIDEO });
+    });
 
     // Deleting a Vault video also ends its Vault membership.
     test('deleting the Vault video drops its set instead of unlocking it', async () => {
