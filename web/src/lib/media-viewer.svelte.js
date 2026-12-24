@@ -13,7 +13,9 @@
  * A file the viewer can show: at least a url, plus whatever metadata the page has.
  * A video item can also point at a moment inside it: `startTime` opens it
  * there and `endTime` pauses it there, both in seconds (see video-range.js).
- * @typedef {Partial<import('#lib/rollcall-api.js').MediaFile> & {url: string, startTime?: number, endTime?: number}} ViewerFile
+ * `detailsMissing` says its metadata could not be loaded, so that the info
+ * panel does not present it as unknown.
+ * @typedef {Partial<import('#lib/rollcall-api.js').MediaFile> & {url: string, startTime?: number, endTime?: number, detailsMissing?: boolean}} ViewerFile
  */
 /**
  * @typedef {object} ViewerOptions
@@ -21,7 +23,7 @@
  * @property {{onDelete: (url: string) => boolean | Promise<boolean>}} [delete] Resolves true when the file was deleted.
  * @property {(file: ViewerFile) => unknown} [onReverseSearch]
  * @property {boolean} [playThrough] When an item's endTime is reached, go on to the next item (a moment album playing in order).
- * @property {boolean} [photoSet] Open with the "Make photo set" panel showing.
+ * @property {boolean} [photoSet] Open with the photo set panel showing the set that is there, without starting one.
  */
 /** @type {{open: boolean, files: ViewerFile[], index: number, options: ViewerOptions, session: number}} */
 export const viewer = $state({ open: false, files: [], index: 0, options: {}, session: 0 });

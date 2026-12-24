@@ -6,6 +6,7 @@ import {
   clearStoredToken,
   deleteMediaBatch,
   fetchMediaList,
+  findMediaFile,
   getAuthStatus,
   getStoredToken,
   isOwnMediaChange,
@@ -168,6 +169,15 @@ describe('media helpers', () => {
   test('fetchMediaList encodes its params', async () => {
     await fetchMediaList({ search: 'a b', limit: '5' });
     expect(calls[0].url).toBe('/api/media/media-list?search=a+b&limit=5');
+  });
+
+  test('findMediaFile looks a file up by name and returns only that file', async () => {
+    const file = { url: '/media-files/x/a%20b.mp4', type: 'video', vaultId: 'v1' };
+    const page = { files: [{ url: '/media-files/y/a%20b.mp4', type: 'video' }, file] };
+    replies.push(json(page), json(page));
+    expect(await findMediaFile(file.url)).toEqual(file);
+    expect(calls[0].url).toBe('/api/media/media-list?search=a+b.mp4&limit=200');
+    expect(await findMediaFile('/media-files/z/a%20b.mp4')).toBeNull();
   });
 
   test('media-changed events carry their source', () => {

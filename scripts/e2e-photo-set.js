@@ -18,6 +18,8 @@ async function runPhotoSetScenarios(browser, signIn, baseUrl) {
 
     const writes = [];
     let set = null;
+    // What the sidebar was last told, when that is no longer true.
+    let staleRow = null;
     let saveFails = true;
     const running = (id) => ({ id, state: 'running', done: 1, total: 4, error: null, photos: [] });
     const photos = [1.5, 4, 62].map((sec) => ({ sec, preview: PREVIEW }));
@@ -26,9 +28,12 @@ async function runPhotoSetScenarios(browser, signIn, baseUrl) {
       const { pathname, searchParams } = new URL(request.url());
       const method = request.method();
       if (method === 'GET' && pathname.endsWith('/current')) {
-        const { photos: found, ...rest } = set || {};
+        const shown = staleRow || set;
+        const { photos: found, ...rest } = shown || {};
         return route.fulfill({
-          json: { set: set && { ...rest, url: '/media-files/clip.mp4', photoCount: found.length } },
+          json: {
+            set: shown && { ...rest, url: '/media-files/clip.mp4', photoCount: found.length },
+          },
         });
       }
       if (method === 'GET') {
@@ -149,6 +154,7 @@ async function runPhotoSetScenarios(browser, signIn, baseUrl) {
 
     await runIndicatorScenario(page, baseUrl, {
       setTo: (next) => (set = next && { ...running('set-2'), ...next }),
+      setStaleRow: (next) => (staleRow = next && { ...running('set-2'), ...next }),
       photos,
       writes,
     });
@@ -159,21 +165,41 @@ async function runPhotoSetScenarios(browser, signIn, baseUrl) {
 
 // Away from the viewer, the sidebar names the video a set belongs to and its
 // card in the grid is marked.
-async function runIndicatorScenario(page, baseUrl, { setTo, photos, writes }) {
+async function runIndicatorScenario(page, baseUrl, { setTo, setStaleRow, photos, writes }) {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.route('**/api/media/media-list**', (route) =>
-    route.fulfill({
+  const clip = {
+    url: '/media-files/clip.mp4',
+    type: 'video',
+    vaultId: 'vault-1',
+    sourceUrl: 'https://www.tiktok.com/@a/video/1',
+    provenance: { method: 'download', arrivedAt: 1760000000 },
+  };
+  let detailsFail = false;
+  await page.route('**/api/media/media-list**', (route) => {
+    if (detailsFail && new URL(route.request().url()).searchParams.get('search') === 'clip.mp4')
+      return route.fulfill({ status: 500, json: { error: 'disk error' } });
+    return route.fulfill({
       json: {
-        files: [
-          { url: '/media-files/clip.mp4', type: 'video' },
-          { url: '/media-files/other.mp4', type: 'video' },
-        ],
+        files: [clip, { url: '/media-files/other.mp4', type: 'video' }],
         total: 2,
         typeCounts: { image: 0, video: 2 },
         vaultCounts: { vaulted: 0, unvaulted: 2 },
       },
-    }),
-  );
+    });
+  });
+  let favorites = [clip.url];
+  await page.route('**/api/media/favorites', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { favorites } });
+    assert.deepEqual(route.request().postDataJSON(), { url: clip.url });
+    favorites = favorites.length ? [] : [clip.url];
+    return route.fulfill({ json: { favorited: favorites.length > 0 } });
+  });
+  const deletes = [];
+  await page.route('**/api/media/media', (route) => {
+    deletes.push(route.request().postDataJSON());
+    setTo(null);
+    return route.fulfill({ json: { success: true } });
+  });
   setTo({ state: 'running' });
   await page.goto(`${baseUrl}/library`);
   const sidebar = page.locator('#sidebar');
@@ -218,13 +244,103 @@ async function runIndicatorScenario(page, baseUrl, { setTo, photos, writes }) {
     ['DELETE', '/api/media/photo-sets/set-2'],
   );
 
-  // Locking the Vault hides it without waiting for the next check.
+  // Choosing a failed set shows why it failed; only "Try again" reruns it.
+  setTo({ state: 'failed', error: 'face detection failed: timeout' });
+  await page.reload();
+  let writesBefore = writes.length;
+  await indicator.click();
+  await panel.getByText('Could not make a photo set: face detection failed: timeout').waitFor();
+  assert.equal(writes.length, writesBefore, 'opening a failed set must not restart it');
+  await panel.getByRole('button', { name: 'Try again' }).click();
+  await panel.getByRole('progressbar').waitFor();
+  assert.equal(writes.at(-1).method, 'POST');
+  await viewer.getByRole('button', { name: 'Close', exact: true }).click();
+
+  // A row for a set that is gone says so instead of starting a new run, which
+  // could replace a finished set of another video.
+  setTo(null);
+  setStaleRow({ state: 'ready', photos });
+  await page.reload();
+  writesBefore = writes.length;
+  await indicator.click();
+  await panel.getByRole('alert').getByText('This photo set is gone.').waitFor();
+  assert.equal(writes.length, writesBefore, 'a stale row must not start a run');
+  setStaleRow(null);
+  await panel.getByRole('button', { name: 'Make a new set' }).click();
+  await panel.getByRole('progressbar').waitFor();
+  assert.equal(writes.length, writesBefore + 1);
+  await viewer.getByRole('button', { name: 'Close', exact: true }).click();
+
+  // The video opens with its details and the usual actions.
   setTo({ state: 'ready', photos });
+  await page.reload();
+  await indicator.click();
+  await panel.getByRole('button', { name: 'Save 3 photos' }).waitFor();
+  await viewer.getByRole('button', { name: 'Remove from favorites' }).click();
+  await viewer.getByRole('button', { name: 'Add to favorites' }).waitFor();
+  await viewer.getByRole('button', { name: 'Show details' }).click();
+  await viewer.getByText('Method: Download').waitFor();
+  await viewer.getByRole('link', { name: /View on TikTok/ }).waitFor();
+  page.once('dialog', (dialog) => dialog.accept());
+  await viewer.getByRole('button', { name: 'Delete media' }).click();
+  await viewer.waitFor({ state: 'hidden' });
+  assert.deepEqual(deletes, [{ url: clip.url }]);
+  // The next check is 15 s away: the delete itself has to clear the row.
+  await indicator.waitFor({ state: 'detached', timeout: 2000 });
+
+  // Details that did not load are not shown as unknown ones.
+  setTo({ state: 'ready', photos });
+  await page.reload();
+  detailsFail = true;
+  await indicator.click();
+  await panel.getByRole('button', { name: 'Save 3 photos' }).waitFor();
+  await viewer.getByRole('button', { name: 'Show details' }).click();
+  await viewer.getByText('Details could not be loaded.').waitFor();
+  assert.equal(await viewer.getByText('Arrival date unknown').count(), 0);
+  await viewer.getByRole('button', { name: 'Close', exact: true }).click();
+  detailsFail = false;
+
+  // Locking the Vault hides it without waiting for the next check.
   await page.reload();
   await indicator.waitFor();
   setTo(null);
   await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
   await indicator.waitFor({ state: 'detached', timeout: 2000 });
+
+  // Unlocking it shows the set at once.
+  let unlocked = false;
+  await page.route('**/api/vault/status', (route) =>
+    route.fulfill({ json: { configured: true, unlocked } }),
+  );
+  await page.route('**/api/vault/unlock', (route) => {
+    unlocked = true;
+    setTo({ state: 'ready', photos });
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route('**/api/media/vault/persons', (route) =>
+    route.fulfill({ json: { persons: [] } }),
+  );
+  await page.goto(`${baseUrl}/vault`);
+  await page.getByLabel('Vault password').fill('fixture');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await indicator.waitFor({ timeout: 2000 });
+
+  // Signing back in must not show what the last session saw, even when the
+  // server does not answer.
+  await page.route('**/api/media/photo-sets/current', (route) =>
+    route.fulfill({ status: 500, json: { error: 'down' } }),
+  );
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('rollcall-auth-lost'));
+  });
+  await sidebar.waitFor({ state: 'detached' });
+  await page.route('**/api/auth/login', (route) => route.fulfill({ json: { ok: true } }));
+  await page.locator('#shell-password, #shell-token').fill('fixture-token');
+  const checked = page.waitForResponse('**/api/media/photo-sets/current');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await sidebar.waitFor();
+  await checked;
+  assert.equal(await indicator.count(), 0, 'the previous session must not show through');
 }
 
 module.exports = { runPhotoSetScenarios };
