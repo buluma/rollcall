@@ -418,6 +418,41 @@ test('while locked, a person with only Vault files cannot be opened or changed',
   expect((await call('delete', target, unlocked)).status).toBe(200);
 });
 
+test('while locked, faces in the Vault or of hidden people cannot be changed', async () => {
+  vaultFile('b.jpg');
+  const index = loadIndex();
+  index.faces.push(
+    { ...face('f2', 'b.jpg', 'ann', 0), pinnedPersonId: 'ann' },
+    face('f3', 'b.jpg', 'hidden', 1),
+  );
+  index.persons[0].mediaUrls.push(url('b.jpg'));
+  index.persons.push({
+    id: 'hidden',
+    name: 'Hidden',
+    nameSource: 'custom',
+    mediaUrls: [url('b.jpg')],
+    faceCount: 1,
+    centroid: vector(1),
+  });
+  saveIndex(index);
+  const before = JSON.stringify(loadIndex());
+
+  for (const id of ['f2', 'f3']) {
+    for (const body of [{ personId: 'ann' }, { unpin: true }, { setCover: true }])
+      expect((await call('patch', `/faces/${id}`).send(body)).status).toBe(403);
+    expect((await call('delete', `/faces/${id}`)).status).toBe(403);
+  }
+  // Nor can a visible face be moved onto someone the locked lists leave out.
+  expect((await call('patch', '/faces/f1').send({ personId: 'hidden' })).status).toBe(403);
+  expect(JSON.stringify(loadIndex())).toBe(before);
+
+  expect((await call('patch', '/faces/f1').send({ setCover: true })).status).toBe(200);
+  expect((await call('delete', '/faces/nobody')).status).toBe(404);
+  expect((await call('patch', '/faces/f2', unlocked).send({ unpin: true })).status).toBe(200);
+  expect((await call('patch', '/faces/f3', unlocked).send({ personId: 'ann' })).status).toBe(200);
+  expect((await call('delete', '/faces/f2', unlocked)).status).toBe(200);
+});
+
 test('the routes need an unlocked Vault, a Vault file and a name', async () => {
   vaultFile('b.jpg');
   const body = { name: 'Sassy', url: url('b.jpg') };
