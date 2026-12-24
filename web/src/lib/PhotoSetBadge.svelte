@@ -2,11 +2,11 @@
 	import { photoSetJob } from '#lib/photo-set-job.svelte.js';
 	import { photoSetStatusText } from '#lib/photo-set.js';
 
-	// Marks the video whose photo set is being made or waits for review.
+	// Marks the video that has a photo set: queued, being made or waiting for review.
 	/** @type {{url: string}} */
 	let { url } = $props();
 
-	const set = $derived(photoSetJob.current?.url === url ? photoSetJob.current : null);
+	const set = $derived(photoSetJob.sets.find((item) => item.url === url));
 </script>
 
 {#if set}

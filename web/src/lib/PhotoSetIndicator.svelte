@@ -5,25 +5,27 @@
 	import { discardPhotoSet, photoSetStatusText } from '#lib/photo-set.js';
 	import { findMediaFile, notifyMediaChanged, requestJson } from '#lib/rollcall-api.js';
 
-	// The sidebar's note about the photo set being made or waiting for review:
-	// which video it is, and a way back to it from any page.
+	// The sidebar's rows about the photo sets that are queued, being made or
+	// waiting for review: which video each is for, and a way back to it from any
+	// page.
+	/** @typedef {import('#lib/photo-set.js').PhotoSetSummary} PhotoSetSummary */
 	/** @type {{onopen: () => void}} */
 	let { onopen } = $props();
 
 	const RUNNING_POLL_MS = 3000;
 	const IDLE_POLL_MS = 15000;
-	let dismissing = $state(false);
-	let opening = $state(false);
+	// The ids of the sets being dismissed and opened.
+	let dismissing = $state('');
+	let opening = $state('');
 	/** @type {string[]} */
 	let favoriteUrls = $state([]);
 	let live = true;
-	const set = $derived(photoSetJob.current);
-	const text = $derived(set ? photoSetStatusText(set) : '');
-	const filename = $derived(set ? decodeName(set.url) : '');
-	const pollMs = $derived(set?.state === 'running' ? RUNNING_POLL_MS : IDLE_POLL_MS);
+	const isDone = (/** @type {PhotoSetSummary} */ { state }) => state === 'ready' || state === 'failed';
+	const pollMs = $derived(photoSetJob.sets.every(isDone) ? IDLE_POLL_MS : RUNNING_POLL_MS);
 	// Photos are dealt with in the viewer's panel; a set without any has
 	// nothing there to save or discard.
-	const dismissible = $derived(set?.state === 'failed' || (set?.state === 'ready' && !set.photoCount));
+	const isDismissible = (/** @type {PhotoSetSummary} */ { state, photoCount }) =>
+		state === 'queued' || state === 'failed' || (state === 'ready' && !photoCount);
 
 	/** @param {string} url */
 	function decodeName(url) {
@@ -37,17 +39,17 @@
 
 	// The row can be on any page, so the video's details and favorites are
 	// loaded here. Either may fail without keeping the set out of reach.
-	async function open() {
-		if (!set || opening) return;
-		const { url } = set;
-		opening = true;
+	/** @param {PhotoSetSummary} set */
+	async function open({ id, url }) {
+		if (opening) return;
+		opening = id;
 		try {
 			const [file, favorites] = await Promise.all([
 				findMediaFile(url).catch(() => null),
 				/** @type {Promise<{favorites?: string[]} | null>} */ (requestJson('/api/media/favorites')).catch(() => null)
 			]);
 			// Meanwhile the Vault may have been locked or the session ended.
-			if (!live || photoSetJob.current?.url !== url) return;
+			if (!live || !photoSetJob.sets.some((set) => set.url === url)) return;
 			favoriteUrls = favorites?.favorites || [];
 			openViewer([file || { url, type: 'video', detailsMissing: true }], 0, {
 				photoSet: true,
@@ -56,7 +58,7 @@
 			});
 			onopen();
 		} finally {
-			opening = false;
+			opening = '';
 		}
 	}
 
@@ -89,16 +91,17 @@
 		}
 	}
 
-	async function dismiss() {
-		if (!set || dismissing) return;
-		dismissing = true;
+	/** @param {PhotoSetSummary} set */
+	async function dismiss({ id }) {
+		if (dismissing) return;
+		dismissing = id;
 		try {
-			await discardPhotoSet(set.id);
+			await discardPhotoSet(id);
 		} catch {
 			// Already gone or replaced: the refresh below shows what is there now.
 		} finally {
 			await refreshPhotoSetJob();
-			dismissing = false;
+			dismissing = '';
 		}
 	}
 
@@ -120,14 +123,23 @@
 	});
 </script>
 
-<!-- Announces the outcome, not every percent on the way there. -->
-<span class="sr-only" role="status">{set && set.state !== 'running' ? `${text}: ${filename}` : ''}</span>
-{#if set}
-	<div class="photo-set-job" class:is-done={set.state !== 'running'}>
-		<button type="button" class="photo-set-job-open" aria-label={`${text}: ${filename}`} title={[text, filename, set.error].filter(Boolean).join('\n')} aria-busy={opening} onclick={open}>
-			<img src={set.url.replace(/^\/media-files\//, '/api/media/thumb/')} alt="" />
-			<span class="sidebar-label"><span class="photo-set-job-status">{text}</span><span class="photo-set-job-name">{filename}</span></span>
-		</button>
-		{#if dismissible}<button type="button" class="photo-set-job-dismiss sidebar-label" aria-label="Dismiss photo set" title="Dismiss" disabled={dismissing} onclick={dismiss}>×</button>{/if}
-	</div>
+<!-- Announces each outcome once, not every percent on the way there. -->
+<div class="sr-only" role="status" aria-atomic="false">
+	{#each photoSetJob.sets.filter(isDone) as set (set.id)}<p>{photoSetStatusText(set)}: {decodeName(set.url)}</p>{/each}
+</div>
+{#if photoSetJob.sets.length}
+	<ul class="photo-set-jobs" aria-label="Photo sets">
+		{#each photoSetJob.sets as set (set.id)}
+			{@const text = photoSetStatusText(set)}
+			{@const filename = decodeName(set.url)}
+			{@const dismissLabel = set.state === 'queued' ? 'Remove from queue' : 'Dismiss photo set'}
+			<li class="photo-set-job" class:is-done={isDone(set)}>
+				<button type="button" class="photo-set-job-open" aria-label={`${text}: ${filename}`} title={[text, filename, set.error].filter(Boolean).join('\n')} aria-busy={opening === set.id} onclick={() => open(set)}>
+					<img src={set.url.replace(/^\/media-files\//, '/api/media/thumb/')} alt="" />
+					<span class="sidebar-label"><span class="photo-set-job-status">{text}</span><span class="photo-set-job-name">{filename}</span></span>
+				</button>
+				{#if isDismissible(set)}<button type="button" class="photo-set-job-dismiss sidebar-label" aria-label={`${dismissLabel}: ${filename}`} title={dismissLabel} disabled={dismissing === set.id} onclick={() => dismiss(set)}>×</button>{/if}
+			</li>
+		{/each}
+	</ul>
 {/if}

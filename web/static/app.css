@@ -3302,11 +3302,21 @@ a.moment-album-card {
   line-height: 1.2;
   pointer-events: none;
 }
+/* About three rows; a longer queue scrolls instead of pushing the navigation away. */
+.photo-set-jobs {
+  display: grid;
+  flex-shrink: 0;
+  gap: 6px;
+  max-height: min(200px, 30vh);
+  margin: 8px 8px 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
 .photo-set-job {
   display: flex;
-  flex-shrink: 0;
   align-items: center;
-  margin: 8px 8px 0;
+  min-width: 0;
   border-radius: 6px;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }

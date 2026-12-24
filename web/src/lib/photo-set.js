@@ -5,7 +5,7 @@ import { ApiError, requestJson } from './rollcall-api.js';
 /**
  * @typedef {object} PhotoSet
  * @property {string} id
- * @property {'running' | 'ready' | 'failed'} state
+ * @property {'queued' | 'running' | 'ready' | 'failed'} state The server makes one at a time; the others are queued.
  * @property {number} done Moments of the video looked at so far.
  * @property {number} total 0 until the video has been opened.
  * @property {string | null} error
@@ -13,8 +13,8 @@ import { ApiError, requestJson } from './rollcall-api.js';
  */
 
 /**
- * The set the server holds, whichever video it is for.
- * @typedef {Omit<PhotoSet, 'photos'> & {url: string, photoCount: number}} CurrentPhotoSet
+ * A set in the list of all that the server holds: its video, but not its photos.
+ * @typedef {Omit<PhotoSet, 'photos'> & {url: string, photoCount: number}} PhotoSetSummary
  */
 
 const BASE = '/api/media/photo-sets';
@@ -27,8 +27,8 @@ const post = (body) => ({
 
 /** @param {string} url @returns {Promise<{set: PhotoSet | null}>} */
 export const getPhotoSet = (url) => requestJson(`${BASE}?url=${encodeURIComponent(url)}`);
-/** @returns {Promise<{set: CurrentPhotoSet | null}>} */
-export const getCurrentPhotoSet = () => requestJson(`${BASE}/current`);
+/** Oldest first. @returns {Promise<{sets: PhotoSetSummary[]}>} */
+export const listPhotoSets = () => requestJson(`${BASE}/current`);
 /** @param {string} url @returns {Promise<{set: PhotoSet}>} */
 export const startPhotoSet = (url) => requestJson(BASE, post({ url }));
 /**
@@ -45,8 +45,9 @@ export const discardPhotoSet = (id) =>
 /** @param {number} count */
 export const photoCount = (count) => `${count} photo${count === 1 ? '' : 's'}`;
 
-/** @param {CurrentPhotoSet} set */
+/** @param {PhotoSetSummary} set */
 export function photoSetStatusText({ state, done, total, photoCount: count }) {
+  if (state === 'queued') return 'Photo set queued';
   if (state === 'failed') return 'Photo set failed';
   if (state === 'ready') return count ? `${photoCount(count)} to review` : 'No clear photos found';
   return total ? `Photo set ${Math.round((done / total) * 100)}%` : 'Starting photo set…';

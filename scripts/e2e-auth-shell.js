@@ -113,7 +113,7 @@ async function runAuthShellScenarios(browser, baseUrl) {
       route.fulfill({ json: { mediaBytes: 1024 } }),
     );
     await page.route('**/api/media/photo-sets/current', (route) =>
-      route.fulfill({ json: { set: null } }),
+      route.fulfill({ json: { sets: [] } }),
     );
     await page.goto(`${baseUrl}/favorites`);
     await page.getByLabel('API token').fill('wrong-token');
@@ -172,7 +172,7 @@ async function runAuthShellScenarios(browser, baseUrl) {
       route.fulfill({ json: { media: [] } }),
     );
     await page.route('**/api/media/photo-sets/current', (route) =>
-      route.fulfill({ json: { set: null } }),
+      route.fulfill({ json: { sets: [] } }),
     );
     await page.route('**/api/media/persons-names', (route) =>
       route.fulfill({ json: { persons: [] } }),

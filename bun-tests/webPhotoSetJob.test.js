@@ -16,11 +16,11 @@ const { photoSetJob, pollPhotoSetJob, refreshPhotoSetJob, resetPhotoSetJob } =
 describe('photo-set-job', () => {
   let answers;
   const set = (id) => ({ id, url: '/media-files/a.mp4', state: 'running' });
-  const answer = (index, value) => answers[index].resolve(Response.json({ set: value }));
+  const answer = (index, value) => answers[index].resolve(Response.json({ sets: value }));
 
   beforeEach(() => {
     answers = [];
-    photoSetJob.current = null;
+    photoSetJob.sets = [];
     globalThis.document = { cookie: '' };
     globalThis.localStorage = { getItem: () => null };
     globalThis.fetch = () => {
@@ -39,49 +39,49 @@ describe('photo-set-job', () => {
   test('a slow answer still counts while the next poll is on its way', async () => {
     const first = pollPhotoSetJob();
     const second = pollPhotoSetJob();
-    answer(0, set('slow'));
+    answer(0, [set('slow')]);
     await first;
-    expect(photoSetJob.current.id).toBe('slow');
-    answer(1, null);
+    expect(photoSetJob.sets[0].id).toBe('slow');
+    answer(1, []);
     await second;
-    expect(photoSetJob.current).toBeNull();
+    expect(photoSetJob.sets).toEqual([]);
   });
 
   test('an answer that arrives after a newer one is dropped', async () => {
     const first = pollPhotoSetJob();
     const second = pollPhotoSetJob();
-    answer(1, set('newer'));
+    answer(1, [set('newer')]);
     await second;
-    answer(0, set('older'));
+    answer(0, [set('older')]);
     await first;
-    expect(photoSetJob.current.id).toBe('newer');
+    expect(photoSetJob.sets[0].id).toBe('newer');
   });
 
   test('a failed poll keeps what is shown', async () => {
-    photoSetJob.current = set('kept');
+    photoSetJob.sets = [set('kept')];
     const failed = pollPhotoSetJob();
     answers[0].reject(new Error('offline'));
     await failed;
-    expect(photoSetJob.current.id).toBe('kept');
+    expect(photoSetJob.sets[0].id).toBe('kept');
   });
 
   test('an answer from before a refresh does not bring back a set that is gone', async () => {
     const poll = pollPhotoSetJob();
     const refresh = refreshPhotoSetJob();
-    answer(0, set('discarded'));
+    answer(0, [set('discarded')]);
     await poll;
-    expect(photoSetJob.current).toBeNull();
-    answer(1, null);
+    expect(photoSetJob.sets).toEqual([]);
+    answer(1, []);
     await refresh;
-    expect(photoSetJob.current).toBeNull();
+    expect(photoSetJob.sets).toEqual([]);
   });
 
   test('a reset hides the set before the server answers, and also when it fails', async () => {
-    photoSetJob.current = set('previous-session');
+    photoSetJob.sets = [set('previous-session')];
     const reset = resetPhotoSetJob();
-    expect(photoSetJob.current).toBeNull();
+    expect(photoSetJob.sets).toEqual([]);
     answers[0].reject(new Error('offline'));
     await reset;
-    expect(photoSetJob.current).toBeNull();
+    expect(photoSetJob.sets).toEqual([]);
   });
 });

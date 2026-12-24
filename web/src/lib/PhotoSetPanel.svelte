@@ -9,7 +9,7 @@
 	// open video, then shows them to untick the duds before any are saved. The
 	// server keeps the set, so closing the panel or the page loses nothing.
 	// With `existingOnly` it shows the set that is there, and starts a run only
-	// when asked to: that would replace another video's finished set.
+	// when asked to.
 
 	/** @type {{file: import('#lib/media-viewer.svelte.js').ViewerFile, existingOnly?: boolean, close: () => void}} */
 	let { file, existingOnly = false, close } = $props();
@@ -34,7 +34,7 @@
 	function show(next) {
 		if (!live) return;
 		set = next;
-		if (next?.state === 'running') timer = setTimeout(poll, POLL_MS);
+		if (next?.state === 'queued' || next?.state === 'running') timer = setTimeout(poll, POLL_MS);
 		else picked = (next?.photos || []).map(() => true);
 	}
 
@@ -122,7 +122,10 @@
 	<div class="lightbox-meta-heading">Photo set</div>
 	{#if failure}<p class="photo-set-note maintenance-error" role="alert">{failure}</p>{/if}
 	{#if message}<p class="photo-set-note" role="status">{message}</p>{/if}
-	{#if set?.state === 'running'}
+	{#if set?.state === 'queued'}
+		<p class="photo-set-note" role="status">In the queue: photo sets are made one at a time. You can close this and come back.</p>
+		<button type="button" class="photo-set-secondary" disabled={busy} onclick={discard}>Remove from queue</button>
+	{:else if set?.state === 'running'}
 		<p class="photo-set-note" role="status">Looking for good photos. You can close this and come back.</p>
 		<progress aria-label="Photo set progress" max={set.total || 1} value={set.done}></progress>
 		<button type="button" class="photo-set-secondary" disabled={busy} onclick={discard}>Cancel</button>
