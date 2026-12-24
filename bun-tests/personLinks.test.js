@@ -453,6 +453,17 @@ test('while locked, faces in the Vault or of hidden people cannot be changed', a
   expect((await call('delete', '/faces/f2', unlocked)).status).toBe(200);
 });
 
+// Older Vault data can hold two active records for one path.
+test('a released record does not unlock a face whose file is still in the Vault', async () => {
+  const released = vaultFile('a.jpg');
+  const vault = store.get('vault');
+  vault.items.twin = { ...released, id: 'twin' };
+  Object.assign(vault.items[released.id], { standalone: false, excludedFromPersonVault: true });
+  store.set('vault', vault);
+  indexer.linkPersonMedia('ann', url('c.jpg'));
+  expect((await call('delete', '/faces/f1')).status).toBe(403);
+});
+
 test('the routes need an unlocked Vault, a Vault file and a name', async () => {
   vaultFile('b.jpg');
   const body = { name: 'Sassy', url: url('b.jpg') };
