@@ -64,10 +64,10 @@ function flag(key, param, empty, on) {
 }
 
 /**
- * A size in MB, 0 or more.
+ * A size or length, 0 or more.
  * @param {string} key @returns {UrlFilterDef}
  */
-function megabytes(key) {
+function amount(key) {
   return {
     key,
     param: key,
@@ -117,12 +117,22 @@ export const SEARCH_URL_FILTERS = [
   text('tag', null),
   choice('type', null, ['image', 'video']),
   choice('coverage', null, ['faces', 'no-faces', 'unscanned']),
-  megabytes('minMb'),
-  megabytes('maxMb'),
+  amount('minMb'),
+  amount('maxMb'),
+  amount('minSec'),
+  amount('maxSec'),
   choice('date', '', DATES),
   day('from'),
   day('to'),
-  choice('sort', 'date-desc', ['date-desc', 'date-asc', 'name', 'size-desc', 'size-asc']),
+  choice('sort', 'date-desc', [
+    'date-desc',
+    'date-asc',
+    'name',
+    'size-desc',
+    'size-asc',
+    'duration-desc',
+    'duration-asc',
+  ]),
 ];
 
 /** @type {UrlFilterDef[]} People (/). */

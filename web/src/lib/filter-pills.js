@@ -6,6 +6,8 @@
 //   { key, empty, label(value, filters) -> string }
 // A filter is active when its value differs from `empty` (and isn't blank).
 
+import { formatTimestamp } from './media-format.js';
+
 const DATE_LABELS = {
   today: 'Today',
   week: 'Last 7 days',
@@ -54,6 +56,8 @@ export const SEARCH_PILLS = [
   ...LIBRARY_PILLS,
   { key: 'minMb', empty: null, label: (value) => `Above ${value} MB` },
   { key: 'maxMb', empty: null, label: (value) => `Below ${value} MB` },
+  { key: 'minSec', empty: null, label: (value) => `Longer than ${formatTimestamp(value)}` },
+  { key: 'maxSec', empty: null, label: (value) => `Shorter than ${formatTimestamp(value)}` },
   { key: 'from', empty: '', label: (value) => `From ${value}` },
   { key: 'to', empty: '', label: (value) => `Until ${value}` },
 ];

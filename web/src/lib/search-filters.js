@@ -1,8 +1,9 @@
-// Size and date ranges for the Search page (RC-122). Kept free of Svelte
+// Size, length and date ranges for the Search page (RC-122). Kept free of Svelte
 // imports so the root test suite can load it.
 
 /** @typedef {{minMb: number | null, maxMb: number | null}} SizeRange */
-/** @typedef {SizeRange & {from: string, to: string}} SearchRanges */
+/** @typedef {{minSec: number | null, maxSec: number | null}} LengthRange */
+/** @typedef {SizeRange & LengthRange & {from: string, to: string}} SearchRanges */
 
 const MB = 1024 * 1024;
 
@@ -19,9 +20,39 @@ export const SIZE_PRESETS = [
   { label: 'Above 100 MB', minMb: 100, maxMb: null },
 ];
 
-/** @param {SizeRange} filters */
-export function activeSizePreset({ minMb, maxMb }) {
-  return SIZE_PRESETS.find((preset) => preset.minMb === minMb && preset.maxMb === maxMb);
+/** @type {(LengthRange & {label: string})[]} One-click video lengths. */
+export const LENGTH_PRESETS = [
+  { label: 'Any length', minSec: null, maxSec: null },
+  { label: 'Under 15 s', minSec: null, maxSec: 15 },
+  { label: 'Under 1 min', minSec: null, maxSec: 60 },
+  { label: 'Over 1 min', minSec: 60, maxSec: null },
+  { label: 'Over 3 min', minSec: 180, maxSec: null },
+  { label: 'Over 10 min', minSec: 600, maxSec: null },
+];
+
+/**
+ * The preset that is exactly the range in `filters`, if one is.
+ * @template {{label: string}} T
+ * @param {T[]} presets @param {Record<string, any>} filters
+ * @returns {T | undefined}
+ */
+export function activePreset(presets, filters) {
+  return presets.find((preset) =>
+    Object.entries(preset).every(([key, value]) => key === 'label' || filters[key] === value),
+  );
+}
+
+/**
+ * Seconds from "1:30" or "1:02:03", or from a plain number of minutes. Null
+ * when it is neither.
+ * @param {string} text
+ */
+export function parseLength(text) {
+  const value = text.trim();
+  if (/^\d+(\.\d+)?$/.test(value)) return Math.round(Number(value) * 60);
+  const clock = /^(?:(\d+):(?=\d\d:))?(\d+):([0-5]\d)$/.exec(value);
+  if (!clock) return null;
+  return Number(clock[1] || 0) * 3600 + Number(clock[2]) * 60 + Number(clock[3]);
 }
 
 /**
@@ -38,10 +69,12 @@ function dayStart(day, plusDays = 0) {
  * @param {SearchRanges} filters
  * @returns {Record<string, number>}
  */
-export function rangeParams({ minMb, maxMb, from, to }) {
+export function rangeParams({ minMb, maxMb, minSec, maxSec, from, to }) {
   return {
     ...(minMb !== null && { minSize: Math.round(minMb * MB) }),
     ...(maxMb !== null && { maxSize: Math.round(maxMb * MB) }),
+    ...(minSec !== null && { minDuration: minSec }),
+    ...(maxSec !== null && { maxDuration: maxSec }),
     ...(from && { from: dayStart(from) }),
     ...(to && { to: dayStart(to, 1) }),
   };

@@ -1,7 +1,13 @@
 /* global URLSearchParams */
 import { describe, expect, test } from 'bun:test';
 import { activePills, resetPill, SEARCH_PILLS } from '../web/src/lib/filter-pills.js';
-import { activeSizePreset, rangeParams, SIZE_PRESETS } from '../web/src/lib/search-filters.js';
+import {
+  activePreset,
+  LENGTH_PRESETS,
+  parseLength,
+  rangeParams,
+  SIZE_PRESETS,
+} from '../web/src/lib/search-filters.js';
 import {
   filtersFromParams,
   filtersToParams,
@@ -17,6 +23,8 @@ const EMPTY = {
   coverage: null,
   minMb: null,
   maxMb: null,
+  minSec: null,
+  maxSec: null,
   date: '',
   from: '',
   to: '',
@@ -30,6 +38,10 @@ describe('search ranges (RC-122)', () => {
       minSize: 10485760,
       maxSize: 524288,
     });
+    expect(rangeParams({ ...EMPTY, minSec: 90, maxSec: 600 })).toEqual({
+      minDuration: 90,
+      maxDuration: 600,
+    });
     // The last day counts in full, so the range ends when the next day starts.
     expect(rangeParams({ ...EMPTY, from: '2026-12-01', to: '2026-12-31' })).toEqual({
       from: new Date(2026, 11, 1).getTime() / 1000,
@@ -40,9 +52,18 @@ describe('search ranges (RC-122)', () => {
   test('a preset is active only for exactly its range', () => {
     const above10 = SIZE_PRESETS.find((preset) => preset.label === 'Above 10 MB');
     expect(above10).toMatchObject({ minMb: 10, maxMb: null });
-    expect(activeSizePreset({ ...EMPTY, minMb: 10 })).toBe(above10);
-    expect(activeSizePreset({ ...EMPTY, minMb: 10, maxMb: 20 })).toBeUndefined();
-    expect(activeSizePreset(EMPTY).label).toBe('Any size');
+    expect(activePreset(SIZE_PRESETS, { ...EMPTY, minMb: 10 })).toBe(above10);
+    expect(activePreset(SIZE_PRESETS, { ...EMPTY, minMb: 10, maxMb: 20 })).toBeUndefined();
+    expect(activePreset(SIZE_PRESETS, EMPTY).label).toBe('Any size');
+    expect(activePreset(LENGTH_PRESETS, { ...EMPTY, maxSec: 60 }).label).toBe('Under 1 min');
+    expect(activePreset(LENGTH_PRESETS, EMPTY).label).toBe('Any length');
+  });
+
+  test('lengths are typed as a clock time or as minutes', () => {
+    const cases = { '1:30': 90, ' 0:05 ': 5, '1:02:03': 3723, 2: 120, 1.5: 90, 0: 0 };
+    for (const [text, seconds] of Object.entries(cases)) expect(parseLength(text)).toBe(seconds);
+    for (const text of ['', '1:75', '1:5', ':30', '-1', '2m', '1:2:3'])
+      expect(parseLength(text)).toBe(null);
   });
 
   test('every filter survives a trip through the URL', () => {
@@ -53,13 +74,15 @@ describe('search ranges (RC-122)', () => {
       type: 'video',
       minMb: 1.5,
       maxMb: 100,
+      minSec: 90,
+      maxSec: 600,
       from: '2026-12-01',
       to: '2026-12-31',
       sort: 'size-desc',
     };
     const params = filtersToParams(filters, SEARCH_URL_FILTERS);
     expect(params.toString()).toBe(
-      'search=beach&in=vault&type=video&minMb=1.5&maxMb=100&from=2026-12-01&to=2026-12-31&sort=size-desc',
+      'search=beach&in=vault&type=video&minMb=1.5&maxMb=100&minSec=90&maxSec=600&from=2026-12-01&to=2026-12-31&sort=size-desc',
     );
     expect(filtersFromParams(params, SEARCH_URL_FILTERS)).toEqual(filters);
     expect(filtersToParams(EMPTY, SEARCH_URL_FILTERS).toString()).toBe('');
@@ -78,12 +101,13 @@ describe('search ranges (RC-122)', () => {
   });
 
   test('each bound has its own removable pill', () => {
-    const filters = { ...EMPTY, vault: 'vaulted', minMb: 10, maxMb: 50, to: '2026-12-31' };
+    const filters = { ...EMPTY, vault: 'vaulted', minMb: 10, maxMb: 50, minSec: 90, maxSec: 600 };
     expect(activePills(filters, SEARCH_PILLS).map((pill) => pill.label)).toEqual([
       'In: Vault',
       'Above 10 MB',
       'Below 50 MB',
-      'Until 2026-12-31',
+      'Longer than 1:30',
+      'Shorter than 10:00',
     ]);
     expect(resetPill(filters, 'minMb', SEARCH_PILLS)).toEqual({ ...filters, minMb: null });
     expect(activePills(EMPTY, SEARCH_PILLS)).toEqual([]);
