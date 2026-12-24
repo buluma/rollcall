@@ -19,6 +19,7 @@ const EMPTY = {
   smart: false,
   vault: '',
   tag: null,
+  label: null,
   type: null,
   coverage: null,
   minMb: null,
@@ -71,6 +72,7 @@ describe('search ranges (RC-122)', () => {
       ...EMPTY,
       search: 'beach',
       vault: 'vaulted',
+      label: '@garden_club',
       type: 'video',
       minMb: 1.5,
       maxMb: 100,
@@ -82,7 +84,7 @@ describe('search ranges (RC-122)', () => {
     };
     const params = filtersToParams(filters, SEARCH_URL_FILTERS);
     expect(params.toString()).toBe(
-      'search=beach&in=vault&type=video&minMb=1.5&maxMb=100&minSec=90&maxSec=600&from=2026-12-01&to=2026-12-31&sort=size-desc',
+      'search=beach&in=vault&label=%40garden_club&type=video&minMb=1.5&maxMb=100&minSec=90&maxSec=600&from=2026-12-01&to=2026-12-31&sort=size-desc',
     );
     expect(filtersFromParams(params, SEARCH_URL_FILTERS)).toEqual(filters);
     expect(filtersToParams(EMPTY, SEARCH_URL_FILTERS).toString()).toBe('');
@@ -98,6 +100,14 @@ describe('search ranges (RC-122)', () => {
       'in=x',
     ])
       expect(filtersFromParams(new URLSearchParams(query), SEARCH_URL_FILTERS)).toEqual(EMPTY);
+  });
+
+  test('a label seen on screen has its own pill', () => {
+    const filters = { ...EMPTY, label: 'lakehouse.com' };
+    expect(activePills(filters, SEARCH_PILLS)).toEqual([
+      { key: 'label', label: 'On screen: lakehouse.com' },
+    ]);
+    expect(resetPill(filters, 'label', SEARCH_PILLS)).toEqual(EMPTY);
   });
 
   test('each bound has its own removable pill', () => {

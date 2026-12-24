@@ -227,6 +227,8 @@ Deleting a media file (`DELETE /api/media/media` or `/media/batch`) moves upload
 
 The Library shows only unvaulted media, while the dedicated Vault section shows only vaulted media. The underlying filters use `GET /api/media/media-list?vault=vaulted` or `vault=unvaulted`; each response also includes `vaultCounts` for the current search/tag/coverage scope. The Search page combines both and adds `minSize`/`maxSize` (bytes), `minDuration`/`maxDuration` (seconds) and `from`/`to` (Unix seconds of the post date) ranges, where the lower bound is included and the upper one is not, and sorting by `size-desc`, `size-asc`, `duration-desc` or `duration-asc`. Files without a `vaultId` are legacy or externally downloaded media that has not been registered in the vault.
 
+The Search page's "Seen on screen" tiles come from `GET /api/media/screen-labels` (`?vault=vaulted` or `vault=unvaulted` to look in one place): site addresses, @handles and a fixed list of app names that OCR read in at least three files, each with its `count` and up to three `covers`. A cropped or misread site address counts towards the common one it resembles, which is a guess. `media-list?label=` lists the files behind a label. While the Vault is locked, its files add no labels, counts or covers. A handle seen on screen is never used to decide who a file's author is.
+
 `lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` (and the `/tiktok/resolve` / `/tiktok/profile` routes built on them) never write to disk, they only resolve URLs. `lib/tiktokDownload.js` and `/tiktok/download` are the one exception: they deliberately do download and save into `ROLLCALL_MEDIA_DIR`, see "Face-indexing API" below.
 
 ### Face-indexing API
