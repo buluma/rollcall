@@ -5,6 +5,8 @@
 	import MediaMeta from '#lib/MediaMeta.svelte';
 	import VideoTimeline from '#lib/VideoTimeline.svelte';
 	import MomentCapture from '#lib/MomentCapture.svelte';
+	import PhotoSetPanel from '#lib/PhotoSetPanel.svelte';
+	import AddPerson from '#lib/AddPerson.svelte';
 	import { videoRange } from '#lib/video-range.js';
 	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
 
@@ -59,13 +61,16 @@
 	// every item change. It shares the info panel's slot: opening one closes
 	// the other.
 	let momentOpen = $state(false);
+	// The "Make photo set" panel shares that slot and closes the same way.
+	let photoSetOpen = $state(false);
 	// Per-open state.
 	let metaOpen = $state(false);
 	let deleteInFlight = $state(false);
 	// The page owns favorites; bumped after a toggle so the star re-reads it.
 	let favoriteTick = $state(0);
 	// Persons for the item the info panel last loaded, keyed by itemKey.
-	/** @type {{key: string, persons: {id: string, slug?: string | null, name?: string}[]} | null} */
+	/** @typedef {{id: string, slug?: string | null, name?: string, linked?: boolean}} FilePerson */
+	/** @type {{key: string, persons: FilePerson[]} | null} */
 	let faces = $state(null);
 
 	$effect(() => {
@@ -75,6 +80,7 @@
 		speed = 1;
 		zoomMessage = '';
 		momentOpen = false;
+		photoSetOpen = false;
 	});
 	$effect(() => {
 		void viewer.session;
@@ -178,12 +184,17 @@
 
 	function toggleMeta() {
 		metaOpen = !metaOpen;
-		if (metaOpen) momentOpen = false;
+		if (metaOpen) momentOpen = photoSetOpen = false;
 	}
 
 	function toggleMoment() {
 		momentOpen = !momentOpen;
-		if (momentOpen) metaOpen = false;
+		if (momentOpen) metaOpen = photoSetOpen = false;
+	}
+
+	function togglePhotoSet() {
+		photoSetOpen = !photoSetOpen;
+		if (photoSetOpen) metaOpen = momentOpen = false;
 	}
 
 	function cycleSpeed() {
@@ -199,17 +210,22 @@
 		const url = file.url;
 		if (untrack(() => faces?.key) === key) return;
 		faces = { key, persons: [] };
-		void requestJson(`/api/media/media-faces?url=${encodeURIComponent(url)}`)
-			.then((/** @type {{persons?: {id: string, name?: string}[]} | null} */ data) => {
-				if (untrack(() => faces?.key) === key) faces = { key, persons: data?.persons || [] };
-			})
-			.catch(() => {
-				// Best effort: the rest of the panel is useful without it.
-			});
+		void loadFaces(key, url);
 	});
 
+	/** @param {string} key @param {string} url */
+	async function loadFaces(key, url) {
+		try {
+			/** @type {{persons?: FilePerson[]} | null} */
+			const data = await requestJson(`/api/media/media-faces?url=${encodeURIComponent(url)}`);
+			if (untrack(() => faces?.key) === key) faces = { key, persons: data?.persons || [] };
+		} catch {
+			// Best effort: the rest of the panel is useful without it.
+		}
+	}
+
 	/** @type {Record<string, string>} */
-	const METHODS = { upload: 'Upload', download: 'Download', filesystem: 'Filesystem discovery' };
+	const METHODS = { upload: 'Upload', download: 'Download', filesystem: 'Filesystem discovery', 'photo-set': 'Photo set from a video' };
 	/** @param {import('#lib/media-viewer.svelte.js').ViewerFile} item */
 	function provenanceRows(item) {
 		/** @type {Partial<import('#lib/rollcall-api.js').MediaProvenance>} */
@@ -294,6 +310,8 @@
 	function onKeydown(event) {
 		if (!viewer.open) return;
 		if (event.key === 'Escape') {
+			// An open person list takes Escape for itself.
+			if (/** @type {Element | null} */ (event.target)?.matches?.('[role="combobox"][aria-expanded="true"]')) return;
 			closeViewer();
 			return;
 		}
@@ -374,7 +392,8 @@
 	aria-label="Media viewer"
 	tabindex="-1"
 	hidden={!file}
-	class:has-meta={metaOpen || momentOpen}
+	class:has-meta={metaOpen || momentOpen || photoSetOpen}
+	class:has-photo-set={photoSetOpen}
 	bind:this={root}
 	onclick={(event) => { if (event.target === root || event.target === stage) closeViewer(); }}
 >
@@ -384,9 +403,9 @@
 			{#key itemKey}
 				{#if isVideo}
 					<!-- svelte-ignore a11y_media_has_caption -->
-					<video class="lightbox-media" src={file.url} poster={file.coverUrl || undefined} controls playsinline use:playback={file} onended={() => navigate(1)}></video>
+					<video class="lightbox-media" src={file.url} poster={file.coverUrl || undefined} controls playsinline use:playback={file} onended={() => { if (!photoSetOpen) navigate(1); }}></video>
 					{#key mediaRevision}
-						<VideoTimeline url={file.url} getVideo={() => stage.querySelector('video')} capture={() => { metaOpen = false; momentOpen = true; }} />
+						<VideoTimeline url={file.url} getVideo={() => stage.querySelector('video')} capture={() => { metaOpen = photoSetOpen = false; momentOpen = true; }} />
 					{/key}
 				{:else}
 					<img class="lightbox-media" src={file.url} alt={file.url} style:width={zoom === 1 ? null : `${zoom * 100}%`} />
@@ -411,6 +430,7 @@
 			<a class="lightbox-action-btn lightbox-more-like-this" href={`/similar?url=${encodeURIComponent(file.url)}`} aria-label="More like this" title="More like this" onclick={closeViewer}>≈</a>
 			{#if file.music?.id}<a class="lightbox-action-btn lightbox-same-sound" href={`/sound?url=${encodeURIComponent(file.url)}`} aria-label="Same sound" title={`Same sound: ${file.music.title || 'unknown title'}`} onclick={closeViewer}>♫</a>{/if}
 			{#if isVideo}<button type="button" class="lightbox-action-btn lightbox-moment-toggle" aria-pressed={momentOpen} aria-label={momentOpen ? 'Close moment panel' : 'Save a moment'} title="Save a moment" onclick={toggleMoment}>✂</button>{/if}
+			{#if isVideo}<button type="button" class="lightbox-action-btn lightbox-photo-set-toggle" aria-pressed={photoSetOpen} aria-label={photoSetOpen ? 'Close photo set' : 'Make photo set'} title="Make photo set" onclick={togglePhotoSet}>▦</button>{/if}
 			{#if reverseSearch && file.type === 'image'}<button type="button" class="lightbox-action-btn lightbox-reverse-search" aria-label="Find similar images" title="Find similar images" onclick={searchSimilar}>⌕</button>{/if}
 			{#if telegramReady}<button type="button" class="lightbox-action-btn lightbox-telegram" aria-label="Send to Telegram" title="Send to Telegram" disabled={telegramBusy} onclick={sendCurrentToTelegram}>✈</button>{/if}
 			{#if deleteOptions}<button type="button" class="lightbox-action-btn lightbox-delete is-danger" aria-label="Delete media" title="Delete media" disabled={deleteInFlight} onclick={deleteCurrent}>⌫</button>{/if}
@@ -429,6 +449,9 @@
 	{#if file && isVideo && momentOpen}
 		{#key itemKey}<div class="lightbox-meta lightbox-moment"><MomentCapture {file} getVideo={() => stage?.querySelector('video')} /></div>{/key}
 	{/if}
+	{#if file && isVideo && photoSetOpen}
+		{#key itemKey}<div class="lightbox-meta lightbox-photo-set"><PhotoSetPanel {file} close={() => (photoSetOpen = false)} /></div>{/key}
+	{/if}
 	<div class="lightbox-meta" hidden={!metaOpen}>
 		{#if file && metaOpen}
 			<MediaMeta file={metaFile} />
@@ -439,13 +462,18 @@
 			</section>
 			<div class="lightbox-meta-faces">
 				{#if faces?.key === itemKey && faces.persons.length}
-					<div class="lightbox-meta-heading">Faces in this file</div>
+					<div class="lightbox-meta-heading">People in this file</div>
 					<div class="lightbox-meta-face-chips">
 						<!-- Client-side navigation keeps the page, so close first. -->
 						{#each faces.persons as person (person.id)}<a class="tag-chip" href={`/person/${encodeURIComponent(person.slug || person.id)}`} onclick={closeViewer}>{person.name || 'Unnamed'}</a>{/each}
 					</div>
 				{/if}
 			</div>
+			{#if file.vaultId}
+				{@const url = file.url}
+				{@const key = itemKey}
+				{#key key}<AddPerson {url} persons={faces?.key === key ? faces.persons : []} onchange={() => loadFaces(key, url)} />{/key}
+			{/if}
 		{/if}
 	</div>
 </div>

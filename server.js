@@ -27,6 +27,7 @@ const logger = require('./lib/logger');
 const sqliteStore = require('./lib/sqliteStore');
 const path = require('path');
 const thumbnailer = require('./lib/thumbnailer');
+const { pickPhotos } = require('./lib/photoSetPicker');
 const { createClipIndex, runBackfillRound } = require('./lib/clipIndex');
 const telegramUpload = require('./lib/telegramUpload');
 const { createTelegramAutoSend } = require('./lib/telegramAutoSend');
@@ -319,6 +320,9 @@ function faceRouteOptions() {
     getMergeSuggestions: faceIndexer.getMergeSuggestions,
     dismissDuplicatePersonSuggestion: faceIndexer.dismissDuplicatePersonSuggestion,
     renamePerson: faceIndexer.renamePerson,
+    createPerson: faceIndexer.createPerson,
+    linkPersonMedia: faceIndexer.linkPersonMedia,
+    unlinkPersonMedia: faceIndexer.unlinkPersonMedia,
     mergePerson: faceIndexer.mergePerson,
     deletePerson: faceIndexer.deletePerson,
     getPersonWithFaces: faceIndexer.getPersonWithFaces,
@@ -340,6 +344,7 @@ function faceRouteOptions() {
     updateSavedCollection: faceIndexer.updateSavedCollection,
     deleteSavedCollection: faceIndexer.deleteSavedCollection,
     momentAlbums: sqliteStore.momentAlbums,
+    pickPhotos,
     onInboxReviewed: () => {
       cachedSidebarCounts = null;
     },

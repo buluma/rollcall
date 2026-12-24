@@ -36,12 +36,14 @@ const { runSmartSearchScenarios } = require('./e2e-smart-search');
 const { runPaletteScenarios } = require('./e2e-palette');
 const { runMigrationGapScenarios } = require('./e2e-migration-gaps');
 const { runVaultExitScenarios } = require('./e2e-vault-exit');
+const { runPersonFromVaultScenarios } = require('./e2e-person-from-vault');
 const { runAuthShellScenarios } = require('./e2e-auth-shell');
 const { runReviewPolishScenarios } = require('./e2e-review-polish');
 const { runMutationRaceScenarios } = require('./e2e-mutation-races');
 const { runSimilarScenarios } = require('./e2e-similar');
 const { runTextMatchScenarios } = require('./e2e-text-match');
 const { runMomentAlbumScenarios } = require('./e2e-moment-albums');
+const { runPhotoSetScenarios } = require('./e2e-photo-set');
 const { runSoundScenarios } = require('./e2e-sound');
 const { runFilterPillScenarios } = require('./e2e-filter-pills');
 const { runUrlFilterScenarios } = require('./e2e-url-filters');
@@ -530,12 +532,14 @@ const SCENARIOS = [
   area('similar', runSimilarScenarios),
   area('text-match', runTextMatchScenarios),
   area('moment-albums', runMomentAlbumScenarios),
+  area('photo-set', runPhotoSetScenarios),
   area('sound', runSoundScenarios),
   area('filter-pills', runFilterPillScenarios),
   area('url-filters', runUrlFilterScenarios),
   area('palette', runPaletteScenarios),
   area('migration-gaps', runMigrationGapScenarios),
   area('vault-exit', runVaultExitScenarios),
+  area('person-from-vault', runPersonFromVaultScenarios),
   {
     name: 'auth-shell',
     browser: true,

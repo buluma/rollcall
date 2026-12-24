@@ -202,4 +202,30 @@ describe('faceSidecarClient under bun:test', () => {
       status: 503,
     });
   });
+
+  test('detectObjects posts base64 and the threshold to /detect-objects', async () => {
+    const objects = [{ object: 'person', confidence: 0.8, x: 1, y: 2, w: 3, h: 4 }];
+    globalThis.fetch.mockResolvedValue(jsonResponse({ objects }));
+
+    const result = await client.detectObjects(Buffer.from('jpeg'), {
+      url: 'http://faces.local',
+      minConfidence: 0.4,
+    });
+
+    expect(result).toEqual({ ok: true, objects });
+    const [url, init] = globalThis.fetch.mock.calls[0];
+    expect(url).toBe('http://faces.local/detect-objects');
+    expect(JSON.parse(init.body)).toEqual({
+      image_b64: Buffer.from('jpeg').toString('base64'),
+      confidence: 0.4,
+    });
+  });
+
+  test('detectObjects treats a malformed result as an error', async () => {
+    globalThis.fetch.mockResolvedValue(jsonResponse({}));
+
+    await expect(
+      client.detectObjects(Buffer.from('x'), { url: 'http://faces.local' }),
+    ).resolves.toEqual({ ok: false, error: 'bad_objects_result' });
+  });
 });
