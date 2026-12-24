@@ -66,6 +66,7 @@ describe('standalone server', () => {
     delete process.env.ROLLCALL_COOKIE_SECURE;
     delete process.env.ROLLCALL_TELEGRAM_API_ID;
     delete process.env.ROLLCALL_TELEGRAM_API_HASH;
+    delete process.env.ROLLCALL_NTFY_URL;
   });
 
   it('does not mount /api/media when ROLLCALL_MEDIA_DIR is unset', async () => {
@@ -105,6 +106,47 @@ describe('standalone server', () => {
       offset: 0,
       limit: 60,
     });
+  });
+
+  it('sends an ntfy alert when an integrity check finds a missing file', async () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    process.env.INDEXER_AUTH_TOKEN = 'integrity-test-token';
+    fs.writeFileSync(path.join(mediaDir, 'here.jpg'), 'image');
+    const alerts = [];
+    let received;
+    const delivered = new Promise((resolve) => (received = resolve));
+    const ntfy = require('http').createServer((req, res) => {
+      alerts.push([req.method, req.url, req.headers.title]);
+      req.resume();
+      res.end('{}');
+      received();
+    });
+    await new Promise((resolve) => ntfy.listen(0, '127.0.0.1', resolve));
+    try {
+      process.env.ROLLCALL_NTFY_URL = `http://127.0.0.1:${ntfy.address().port}/topic`;
+      const request = require('./helpers/nativeFetchRequest');
+      const { createApp } = require('../server');
+      require('../lib/mediaMeta').recordDiscoveredMedia(['here.jpg', 'gone.jpg']);
+      const app = createApp();
+      const scan = await request(app)
+        .post('/api/media/integrity/scan')
+        .set('X-Indexer-Token', 'integrity-test-token')
+        .send({ verify: false });
+      expect(scan.status).toBe(200);
+      await delivered;
+      expect(alerts).toEqual([['POST', '/topic', 'Rollcall: media files missing']]);
+    } finally {
+      ntfy.closeAllConnections();
+      await new Promise((resolve) => ntfy.close(resolve));
+    }
+  });
+
+  it('refuses to start with a malformed ntfy URL', () => {
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    process.env.ROLLCALL_NTFY_URL = 'heimdal-alerts';
+    expect(() => require('../server')).toThrow('ROLLCALL_NTFY_URL must be an http(s) ntfy topic');
   });
 
   it("hands an opted-in person's new download to Telegram auto-send", async () => {

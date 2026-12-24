@@ -252,6 +252,7 @@ const integrity = ROLLCALL_MEDIA_DIR
   ? require('./lib/mediaIntegrity').createIntegrity(
       ROLLCALL_MEDIA_DIR,
       faceIndexer.integrityInventory,
+      require('./lib/integrityAlerts').createIntegrityAlerts(process.env.ROLLCALL_NTFY_URL),
     )
   : null;
 
