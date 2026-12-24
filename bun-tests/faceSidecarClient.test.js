@@ -1,8 +1,11 @@
+/* global Response */
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { serve, sleep, spawn } from 'bun';
 import { Buffer } from 'node:buffer';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import process from 'node:process';
 import client from '../lib/faceSidecarClient.js';
 
 function embedding(value = 0.1) {
@@ -229,3 +232,43 @@ describe('faceSidecarClient under bun:test', () => {
     ).resolves.toEqual({ ok: false, error: 'bad_objects_result' });
   });
 });
+
+// Bun drops a silent request after 300 s unless told not to, which cut long
+// clustering runs short of ROLLCALL_CLUSTER_TIMEOUT_MS. The limit is read at
+// startup, so a child process runs with a much shorter one.
+test('a silent /cluster call may outlast the idle limit of Bun, but not its own timeout', async () => {
+  const server = serve({
+    port: 0,
+    idleTimeout: 60,
+    fetch: async () => {
+      // Bun checks its limit every few seconds, so a 1 s limit acts after up to 8 s.
+      await sleep(11_000);
+      return Response.json({ clusters: [], noise: [0] });
+    },
+  });
+  const cluster = async (timeoutMs) => {
+    const child = spawn(
+      [
+        process.execPath,
+        '-e',
+        `const { clusterFaces } = require('./lib/faceSidecarClient');
+        const faces = [{ embedding: new Array(512).fill(0.1) }];
+        clusterFaces(faces, { url: '${server.url}', timeoutMs: ${timeoutMs} })
+          .then(({ ok, error }) => console.log(JSON.stringify({ ok, error })));`,
+      ],
+      {
+        cwd: path.join(import.meta.dir, '..'),
+        env: { ...process.env, BUN_CONFIG_HTTP_IDLE_TIMEOUT: '1' },
+      },
+    );
+    return JSON.parse(await child.stdout.text());
+  };
+  try {
+    expect(await Promise.all([cluster(30_000), cluster(500)])).toEqual([
+      { ok: true },
+      { ok: false, error: 'timeout' },
+    ]);
+  } finally {
+    await server.stop(true);
+  }
+}, 30_000);
