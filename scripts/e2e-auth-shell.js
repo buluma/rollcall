@@ -111,6 +111,9 @@ async function runAuthShellScenarios(browser, baseUrl) {
     await page.route('**/api/media/storage-stats', (route) =>
       route.fulfill({ json: { mediaBytes: 1024 } }),
     );
+    await page.route('**/api/media/photo-sets/current', (route) =>
+      route.fulfill({ json: { set: null } }),
+    );
     await page.goto(`${baseUrl}/favorites`);
     await page.getByLabel('API token').fill('wrong-token');
     await page.getByRole('button', { name: 'Sign in' }).click();
@@ -166,6 +169,9 @@ async function runAuthShellScenarios(browser, baseUrl) {
     });
     await page.route('**/api/media/favorites/media', (route) =>
       route.fulfill({ json: { media: [] } }),
+    );
+    await page.route('**/api/media/photo-sets/current', (route) =>
+      route.fulfill({ json: { set: null } }),
     );
     await page.route('**/api/media/persons-names', (route) =>
       route.fulfill({ json: { persons: [] } }),

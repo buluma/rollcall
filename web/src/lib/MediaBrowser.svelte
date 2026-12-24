@@ -4,6 +4,7 @@
 	import { onMount, tick } from 'svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { formatTimestamp } from '#lib/media-format.js';
+	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, LIBRARY_PILLS, resetPill } from '#lib/filter-pills.js';
 	import { coverageLine, quickPickTags, viewSummary } from '#lib/library-summary.js';
@@ -1549,6 +1550,7 @@
 											{#if file.type === 'video'}<video src={file.url} poster={thumbnailUrl(file.url)} preload="metadata" muted playsinline use:previewVideo></video>
 											{:else}<img src={thumbnailUrl(file.url)} alt={filename(file.url)} loading="lazy" />{/if}
 										</div>
+										<PhotoSetBadge url={file.url} />
 									</div>
 									<div class="media-card-actions">
 										<button class="fav-btn" type="button" aria-label={favoriteUrls.includes(file.url) ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={favoriteUrls.includes(file.url)} onclick={() => void toggleFavorite(file.url)}>{favoriteUrls.includes(file.url) ? '★' : '☆'}</button>

@@ -3285,6 +3285,80 @@ a.moment-album-card {
   font-size: 11px;
 }
 
+/* The video a photo set belongs to: a badge on its card, and a row in the
+   sidebar that leads back to it (just the thumbnail when collapsed). */
+.photo-set-badge {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 1;
+  max-width: calc(100% - 16px);
+  padding: 6px 10px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.2;
+  pointer-events: none;
+}
+.photo-set-job {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  margin: 8px 8px 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.photo-set-job-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.photo-set-job-open img {
+  flex-shrink: 0;
+  width: 32px;
+  height: 44px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.photo-set-job-open .sidebar-label {
+  min-width: 0;
+}
+.photo-set-job.is-done img {
+  outline: 2px solid var(--accent);
+}
+.photo-set-job-status {
+  display: block;
+}
+.photo-set-job-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 10px;
+}
+.photo-set-job-dismiss {
+  flex-shrink: 0;
+  min-width: 32px;
+  min-height: 32px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+  cursor: pointer;
+}
+
 /* Photo sets: the approval panel in the media viewer. Wider than the info
    panel, since the photos have to be judged from their previews. */
 .lightbox.has-photo-set {

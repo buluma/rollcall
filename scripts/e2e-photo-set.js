@@ -1,5 +1,5 @@
 'use strict';
-/* global document, HTMLMediaElement */
+/* global document, window, HTMLMediaElement */
 const assert = require('assert');
 
 // "Make photo set" in the media viewer: start, watch progress, untick the
@@ -25,6 +25,12 @@ async function runPhotoSetScenarios(browser, signIn, baseUrl) {
       const request = route.request();
       const { pathname, searchParams } = new URL(request.url());
       const method = request.method();
+      if (method === 'GET' && pathname.endsWith('/current')) {
+        const { photos: found, ...rest } = set || {};
+        return route.fulfill({
+          json: { set: set && { ...rest, url: '/media-files/clip.mp4', photoCount: found.length } },
+        });
+      }
       if (method === 'GET') {
         assert.equal(searchParams.get('url'), '/media-files/clip.mp4');
         return route.fulfill({ json: { set } });
@@ -140,9 +146,85 @@ async function runPhotoSetScenarios(browser, signIn, baseUrl) {
     await viewer.getByRole('button', { name: 'Next', exact: true }).click();
     await viewer.locator('img.lightbox-media').waitFor();
     assert.equal(await open.count(), 0);
+
+    await runIndicatorScenario(page, baseUrl, {
+      setTo: (next) => (set = next && { ...running('set-2'), ...next }),
+      photos,
+      writes,
+    });
   } finally {
     await context.close();
   }
+}
+
+// Away from the viewer, the sidebar names the video a set belongs to and its
+// card in the grid is marked.
+async function runIndicatorScenario(page, baseUrl, { setTo, photos, writes }) {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.route('**/api/media/media-list**', (route) =>
+    route.fulfill({
+      json: {
+        files: [
+          { url: '/media-files/clip.mp4', type: 'video' },
+          { url: '/media-files/other.mp4', type: 'video' },
+        ],
+        total: 2,
+        typeCounts: { image: 0, video: 2 },
+        vaultCounts: { vaulted: 0, unvaulted: 2 },
+      },
+    }),
+  );
+  setTo({ state: 'running' });
+  await page.goto(`${baseUrl}/library`);
+  const sidebar = page.locator('#sidebar');
+  const indicator = sidebar.getByRole('button', { name: /clip\.mp4/ });
+  const badge = page.locator('.media-card .photo-set-badge');
+  await indicator.getByText('Photo set 25%').waitFor();
+  await badge.waitFor();
+  assert.equal(await badge.count(), 1);
+  assert.equal(
+    await page.locator('.media-card:has(.photo-set-badge)').getAttribute('data-url'),
+    '/media-files/clip.mp4',
+  );
+  assert.equal(await badge.getAttribute('aria-label'), 'Photo set 25%');
+
+  // Finishing shows up by itself; one click goes to the photos.
+  setTo({ state: 'ready', photos });
+  await indicator.getByText('3 photos to review').waitFor();
+  assert.equal(await badge.getAttribute('aria-label'), '3 photos to review');
+  await page.locator('#sidebar-toggle').click();
+  await indicator.locator('img').waitFor();
+  await indicator.click();
+  const viewer = page.getByRole('dialog', { name: 'Media viewer' });
+  const panel = viewer.getByRole('region', { name: 'Photo set' });
+  await panel.getByRole('button', { name: 'Save 3 photos' }).waitFor();
+
+  // Dealing with the set clears both marks at once.
+  await panel.getByRole('button', { name: 'Discard' }).click();
+  await indicator.waitFor({ state: 'detached' });
+  await badge.waitFor({ state: 'detached' });
+  await viewer.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.locator('#sidebar-toggle').click();
+
+  // Nothing to review: it can be dismissed without opening the video.
+  setTo({ state: 'failed', error: 'face detection failed: timeout' });
+  await page.reload();
+  await indicator.getByText('Photo set failed').waitFor();
+  assert.match(await indicator.getAttribute('title'), /face detection failed: timeout/);
+  await sidebar.getByRole('button', { name: 'Dismiss photo set' }).click();
+  await indicator.waitFor({ state: 'detached' });
+  assert.deepEqual(
+    [writes.at(-1).method, writes.at(-1).pathname],
+    ['DELETE', '/api/media/photo-sets/set-2'],
+  );
+
+  // Locking the Vault hides it without waiting for the next check.
+  setTo({ state: 'ready', photos });
+  await page.reload();
+  await indicator.waitFor();
+  setTo(null);
+  await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
+  await indicator.waitFor({ state: 'detached', timeout: 2000 });
 }
 
 module.exports = { runPhotoSetScenarios };

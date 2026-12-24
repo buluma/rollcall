@@ -50,7 +50,7 @@ To name someone face detection did not find, open the file in the Vault, choose 
 
 ## Photo sets
 
-Open a video and choose **▦ Make photo set**. Rollcall looks through the video for sharp, varied shots of the people in it, including back views and covered faces, and shows them with everything ticked. Untick the ones you don't want and choose **Save**. Nothing is saved before that. You can close the panel while it works and come back to it from the same video. Only one set exists at a time: starting one for another video replaces a finished set you have not saved, and a server restart loses it.
+Open a video and choose **▦ Make photo set**. Rollcall looks through the video for sharp, varied shots of the people in it, including back views and covered faces, and shows them with everything ticked. Untick the ones you don't want and choose **Save**. Nothing is saved before that. You can close the panel while it works. The sidebar shows the video's thumbnail and the progress on every page, then how many photos wait for review; choose it to go back to the video and its photos. The video's card in the Library, Favorites and the person's gallery has the same note. For a Vault video, both are hidden while the Vault is locked. Only one set exists at a time: starting one for another video replaces a finished set you have not saved, and a server restart loses it.
 
 Saved photos are ordinary media files next to the video, with the video's date and account, so they appear under the same person. Photos from a Vault video go to the Vault. If the video has no known account, photos without a visible face are not linked to anyone.
 

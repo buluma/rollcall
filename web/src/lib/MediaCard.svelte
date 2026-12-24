@@ -1,5 +1,6 @@
 <script>
 	import MediaMeta from '#lib/MediaMeta.svelte';
+	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
 	import { hasMediaMeta } from '#lib/media-format.js';
 	import { hoverPlay } from '#lib/hover-play.js';
 
@@ -76,6 +77,7 @@
 				<img src={thumbUrl} alt={file.url} loading="lazy" />
 			{/if}
 		</div>
+		<PhotoSetBadge url={file.url} />
 	</div>
 	<div class="media-card-actions">
 		{#if favorite}
