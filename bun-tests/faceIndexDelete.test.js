@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { afterAll, beforeEach, expect, test } from 'bun:test';
+import { afterAll, beforeEach, expect, spyOn, test } from 'bun:test';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -161,6 +161,51 @@ test('a crop file another face still uses is kept', () => {
   indexer.deleteMediaFile(url('d.jpg'));
   expect(fs.existsSync(crop('shared'))).toBe(false);
   expect(loadIndex().faces.map((item) => item.id)).toEqual(['f2', 'f3', 'f4', 'f6']);
+});
+
+test('rejecting a face writes only that face and its person', () => {
+  expect(indexer.rejectFace('f2')).toBe(true);
+  expect(writes()).toEqual(['DELETE faces f2', 'UPDATE persons ann']);
+  let index = loadIndex();
+  expect(index.faces.map((item) => item.id)).toEqual(['f1', 'f3', 'f4', 'f5', 'f6']);
+  expect(index.persons.map((item) => item.id)).toEqual(['ann', 'bob', 'cat']);
+  expect(index.persons[0]).toMatchObject({
+    mediaUrls: [url('a.jpg'), url('e.jpg')],
+    faceCount: 2,
+    pinnedCoverFaceId: null,
+  });
+  // The file stays in the library and is not scanned again.
+  expect(index.indexedUrls).toContain(url('b.jpg'));
+  expect(index.favorites).toEqual([url('b.jpg'), url('c.jpg')]);
+  expect(fs.existsSync(path.join(root, 'b.jpg'))).toBe(true);
+  expect(fs.existsSync(crop('f2'))).toBe(false);
+
+  // A person's last face takes the person with it.
+  expect(indexer.rejectFace('f3')).toBe(true);
+  index = loadIndex();
+  expect(index.persons.map((item) => item.id)).toEqual(['ann', 'cat']);
+  expect(fs.existsSync(crop('bob'))).toBe(false);
+  expect(indexer.rejectFace('f3')).toBe(false);
+});
+
+test('rejecting a face that belongs to nobody removes just that face', () => {
+  const index = loadIndex();
+  index.faces.push(face('f8', 'e.jpg', null, 8));
+  saveIndex(index);
+  probe.exec('DELETE FROM test_writes');
+  expect(indexer.rejectFace('f8')).toBe(true);
+  expect(writes()).toEqual(['DELETE faces f8']);
+});
+
+test('deleting a file and rejecting a face never load the whole index', () => {
+  const get = spyOn(store, 'get');
+  try {
+    expect(indexer.deleteMediaFile(url('b.jpg')).ok).toBe(true);
+    expect(indexer.rejectFace('f4')).toBe(true);
+    expect(get.mock.calls.filter(([namespace]) => namespace === 'face-index')).toEqual([]);
+  } finally {
+    get.mockRestore();
+  }
 });
 
 test('a full save keeps the position of rows that are still in order', () => {
