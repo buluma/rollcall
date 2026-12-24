@@ -2,6 +2,7 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import PhotoSetIndicator from '#lib/PhotoSetIndicator.svelte';
 	import { clearStoredToken, passwordLogout, requestJson } from '#lib/rollcall-api.js';
 
 	/** @type {{authVia: string, deferStorage: boolean}} */
@@ -240,6 +241,7 @@
 		Search Rollcall… <kbd>{shortcutHint}</kbd>
 	</button>
 	{#if indexingProgress}<div class="sidebar-jobs" role="status">{indexingProgress}</div>{/if}
+	<PhotoSetIndicator onopen={closeMobileSidebar} />
 
 	<div class="sidebar-nav">
 		{#each groups as group (group.label)}
