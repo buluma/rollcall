@@ -105,8 +105,9 @@ function start() {
   const server = Bun.serve({
     hostname: HOST,
     port: PORT,
-    // Multipart is streamed into Formidable and retains its 50-file / 1-GiB
-    // per-file limits. JSON has a separate 1-MiB limit in readJson().
+    // Multipart is streamed into Formidable and retains its limits: 50 files,
+    // 1 GiB each and 10 GiB together. JSON has a separate 1-MiB limit in
+    // readJson().
     maxRequestBodySize: 50 * 1024 * 1024 * 1024,
     idleTimeout: IDLE_TIMEOUT_SECONDS,
     fetch: createHandler(),
