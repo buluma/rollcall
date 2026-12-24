@@ -95,6 +95,7 @@ describe('mediaScanner.scanMediaDir', () => {
       {
         url: '/media-files/photo.jpg',
         type: 'image',
+        size: 5,
         provenance: expect.objectContaining({ arrivedAt: null, arrivalBasis: 'unknown' }),
       },
     ]);

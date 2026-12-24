@@ -5,7 +5,9 @@
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { formatTimestamp } from '#lib/media-format.js';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
-	import { activePills, LIBRARY_PILLS, resetPill } from '#lib/filter-pills.js';
+	import { activePills, LIBRARY_PILLS, resetPill, SEARCH_PILLS } from '#lib/filter-pills.js';
+	import SearchFilters from '#lib/SearchFilters.svelte';
+	import { rangeParams } from '#lib/search-filters.js';
 	import { coverageLine, quickPickTags, viewSummary } from '#lib/library-summary.js';
 	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
 	import {
@@ -13,6 +15,7 @@
 		filtersFromParams,
 		filtersToParams,
 		LIBRARY_URL_FILTERS,
+		SEARCH_URL_FILTERS,
 		urlWithFilters
 	} from '#lib/url-filters.js';
 	import {
@@ -41,8 +44,12 @@
 	 * @property {string} view
 	 * @property {string} sort
 	 * @property {string} density
-	 * @property {string} vault
+	 * @property {string} vault '' (both, Search only), 'unvaulted' or 'vaulted'.
 	 * @property {boolean} smart
+	 * @property {number | null} minMb Search only, like the three below.
+	 * @property {number | null} maxMb
+	 * @property {string} from
+	 * @property {string} to
 	 */
 	/** @typedef {{tag: string, count?: number}} MediaTag */
 	/** @typedef {{id: string, name?: string, filters?: Record<string, unknown>}} SavedCollection */
@@ -56,11 +63,17 @@
 
 	let { scope = 'library' } = $props();
 	let isVault = $derived(scope === 'vault');
+	// The Search page (RC-122): Library and Vault together, with size and date
+	// ranges. Its filters are kept apart from the ones the Library remembers.
+	let isSearch = $derived(scope === 'search');
+	let urlFilters = $derived(isSearch ? SEARCH_URL_FILTERS : LIBRARY_URL_FILTERS);
+	let pills = $derived(isSearch ? SEARCH_PILLS : LIBRARY_PILLS);
+	let browseTab = $derived(isSearch ? 'search' : isVault ? 'vault' : 'photos');
+	let browseContextKey = $derived(isSearch ? 'rollcall-search-context-v1' : 'rollcall-browse-context-v1');
 
 	const PAGE_SIZE = 60;
 	// Tags this instance's media-changed announcements; it reloads itself.
 	const MEDIA_CHANGE_SOURCE = Symbol('media-browser');
-	const BROWSE_CONTEXT_KEY = 'rollcall-browse-context-v1';
 	const DATE_OPTIONS = [
 		{ value: '', label: 'Any date' },
 		{ value: 'today', label: 'Today' },
@@ -110,7 +123,11 @@
 		sort: 'date-desc',
 		density: 'standard',
 		vault: 'unvaulted',
-		smart: false
+		smart: false,
+		minMb: null,
+		maxMb: null,
+		from: '',
+		to: ''
 	});
 	/** @type {LibraryFile[]} */
 	let mediaFiles = $state([]);
@@ -194,7 +211,7 @@
 	let hasMore = $derived(mediaOffset < mediaTotal);
 	let selectedFiles = $derived(mediaFiles.filter((file) => selectedUrls.includes(file.url)));
 	let selectedHasLibraryFiles = $derived(selectedFiles.some((file) => !file.vaultId));
-	let activeFilters = $derived(activePills({ ...filters, smart: smartActive }, LIBRARY_PILLS));
+	let activeFilters = $derived(activePills({ ...filters, smart: smartActive }, pills));
 	let visibleTags = $derived(quickPickTags(mediaTags, filters.tag, 10));
 	let typeSummary = $derived(
 		viewSummary({
@@ -202,7 +219,7 @@
 			typeCounts,
 			// vaultCounts ignore the type filter, so only name the other side
 			// when no type is picked.
-			elsewhere: filters.type ? 0 : (filters.vault === 'vaulted' ? vaultCounts.unvaulted : vaultCounts.vaulted) || 0,
+			elsewhere: filters.type || isSearch ? 0 : (filters.vault === 'vaulted' ? vaultCounts.unvaulted : vaultCounts.vaulted) || 0,
 			scope: filters.vault === 'vaulted' ? 'vault' : 'library'
 		})
 	);
@@ -226,7 +243,7 @@
 			const timestamp = Number(file.createdAt);
 			const date = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : null;
 			const day = date ? `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}` : null;
-			if (view === 'date' && sort !== 'name' && day !== null && day !== lastDay) {
+			if (view === 'date' && sort.startsWith('date') && day !== null && day !== lastDay) {
 				// day is only non-null when date is.
 				const headerDate = /** @type {Date} */ (date);
 				flush();
@@ -315,12 +332,12 @@
 	));
 	let visibleRows = $derived(virtualRows.slice(virtualWindow.start, virtualWindow.end + 1));
 	let showDateIndicator = $derived(
-		effectiveView === 'date' && filters.sort !== 'name' && Boolean(virtualWindow.month)
+		effectiveView === 'date' && filters.sort.startsWith('date') && Boolean(virtualWindow.month)
 	);
 
 	function readBrowseState() {
 		try {
-			const value = JSON.parse(sessionStorage.getItem(BROWSE_CONTEXT_KEY) || '{}');
+			const value = JSON.parse(sessionStorage.getItem(browseContextKey) || '{}');
 			return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 		} catch {
 			return {};
@@ -342,15 +359,24 @@
 			sort: ['date-desc', 'date-asc', 'name'].includes(saved.mediaSort) ? saved.mediaSort : 'date-desc',
 			density: ['compact', 'standard', 'comfortable'].includes(saved.mediaDensity) ? saved.mediaDensity : 'standard',
 			vault: isVault ? 'vaulted' : 'unvaulted',
-			smart: saved.mediaSmartSearch === true
+			smart: saved.mediaSmartSearch === true,
+			minMb: null,
+			maxMb: null,
+			from: '',
+			to: ''
 		};
+		if (isSearch) {
+			const query = new URLSearchParams(typeof saved.searchQuery === 'string' ? saved.searchQuery : '');
+			filters = { ...filters, ...filtersFromParams(query, SEARCH_URL_FILTERS) };
+		}
 		return saved;
 	}
 
 	function saveBrowseState() {
 		const next = {
 			...readBrowseState(),
-			activeTab: isVault ? 'vault' : 'photos',
+			activeTab: browseTab,
+			...(isSearch && { searchQuery: urlFilterKey(filters) }),
 			photoSearchTerm: filters.search,
 			mediaSmartSearch: filters.smart,
 			mediaTagFilter: filters.tag,
@@ -364,7 +390,7 @@
 			scrollY: window.scrollY || 0
 		};
 		try {
-			sessionStorage.setItem(BROWSE_CONTEXT_KEY, JSON.stringify(next));
+			sessionStorage.setItem(browseContextKey, JSON.stringify(next));
 		} catch {
 			// The view still works if session storage is unavailable.
 		}
@@ -372,20 +398,20 @@
 
 	// The URL-mirrored filters (RC-84) in canonical form, for comparing states.
 	/** @param {Record<string, unknown>} value */
-	const urlFilterKey = (value) => filtersToParams(value, LIBRARY_URL_FILTERS).toString();
+	const urlFilterKey = (value) => filtersToParams(value, urlFilters).toString();
 
 	// A bare ?tag= (Albums, the command palette, a tag chip) is a tag link: it
 	// keeps the other filters, unlike a URL describing a whole filtered view.
 	/** @param {URLSearchParams} params */
 	const isTagLink = (params) =>
-		Boolean(params.get('tag')) && LIBRARY_URL_FILTERS.every((def) => def.key === 'tag' || !params.has(def.param));
+		!isSearch && Boolean(params.get('tag')) && LIBRARY_URL_FILTERS.every((def) => def.key === 'tag' || !params.has(def.param));
 
 	// A URL with filter params is the whole filtered view: filters it doesn't
 	// name are cleared. Display settings (view, density) stay as they were.
 	/** @param {URL} url */
 	function applyUrlFilters(url) {
 		clearTimeout(searchTimer);
-		filters = { ...filters, ...filtersFromParams(url.searchParams, LIBRARY_URL_FILTERS) };
+		filters = { ...filters, ...filtersFromParams(url.searchParams, urlFilters) };
 		saveBrowseState();
 	}
 
@@ -394,7 +420,7 @@
 	// search isn't one navigation per keystroke.
 	function scheduleUrlSync() {
 		clearTimeout(urlSyncTimer);
-		const shown = filtersFromParams(new URLSearchParams(window.location.search), LIBRARY_URL_FILTERS);
+		const shown = filtersFromParams(new URLSearchParams(window.location.search), urlFilters);
 		urlSyncTimer = setTimeout(syncUrl, filters.search === shown.search ? 0 : 300);
 	}
 
@@ -405,7 +431,7 @@
 		const current = new URL(window.location.href);
 		if (selectedCollectionId) current.searchParams.set('collection', selectedCollectionId);
 		else current.searchParams.delete('collection');
-		const next = urlWithFilters(current, filters, LIBRARY_URL_FILTERS, ['reveal']);
+		const next = urlWithFilters(current, filters, urlFilters, ['reveal']);
 		if (next === `${window.location.pathname}${window.location.search}${window.location.hash}`) return;
 		// SvelteKit 3 replaced keepFocus/noScroll with reset: false.
 		void goto(next, { replace: true, reset: false });
@@ -654,10 +680,11 @@
 			loadingMore = true;
 		}
 		try {
-			if (filters.vault === 'vaulted') {
+			// Search needs it too, to say when a locked Vault is left out.
+			if (isSearch || filters.vault === 'vaulted') {
 				await refreshVaultStatus();
 				if (requestId !== mediaRequestId) return;
-				if (vaultConfigured && !vaultUnlocked) {
+				if (filters.vault === 'vaulted' && vaultConfigured && !vaultUnlocked) {
 					vaultLocked = true;
 					mediaFiles = [];
 					mediaOffset = 0;
@@ -667,7 +694,7 @@
 					vaultPeople = [];
 					return;
 				}
-				if (reset) {
+				if (reset && isVault) {
 					vaultPeopleError = '';
 					try {
 						/** @type {{persons?: VaultPerson[]}} */
@@ -697,6 +724,7 @@
 				params.set('date', filters.date);
 				if (filters.date === 'today') params.set('dateOffset', String(new Date().getTimezoneOffset()));
 			}
+			if (isSearch) for (const [name, value] of Object.entries(rangeParams(filters))) params.set(name, String(value));
 			const result = await fetchMediaList(params);
 			if (requestId !== mediaRequestId) return;
 			const pageFiles = result.files || [];
@@ -760,6 +788,8 @@
 	}
 
 	async function loadCoverageSummary() {
+		// The totals describe the whole library, not a search.
+		if (isSearch) return;
 		try {
 			const [coverage, totals] = await Promise.all([
 				/** @type {Promise<{indexed?: string[], detected?: string[]}>} */ (requestJson('/api/media/face-coverage')),
@@ -855,8 +885,15 @@
 	/** @param {'tag' | 'coverage' | 'type' | 'date'} key @param {string} value */
 	function changeFilter(key, value) {
 		/** @type {Record<string, unknown>} */ (filters)[key] = value || null;
-		if (key === 'date') filters.date = value;
+		if (key === 'date') filters = { ...filters, date: value, from: '', to: '' };
 		selectedCollectionId = '';
+		saveBrowseState();
+		void loadMedia(true);
+	}
+
+	/** @param {Partial<LibraryFilters>} patch */
+	function changeSearch(patch) {
+		filters = { ...filters, ...patch };
 		saveBrowseState();
 		void loadMedia(true);
 	}
@@ -891,7 +928,7 @@
 	/** @param {string} key */
 	function removeFilter(key) {
 		if (key === 'search') clearTimeout(searchTimer);
-		filters = resetPill(filters, key, LIBRARY_PILLS);
+		filters = resetPill(filters, key, pills);
 		selectedCollectionId = '';
 		saveBrowseState();
 		void loadMedia(true);
@@ -899,7 +936,7 @@
 
 	function clearFilters() {
 		clearTimeout(searchTimer);
-		filters = { ...filters, search: '', tag: null, coverage: null, type: null, date: '' };
+		for (const { key } of pills) filters = resetPill(filters, key, pills);
 		selectedCollectionId = '';
 		saveBrowseState();
 		void loadMedia(true);
@@ -1174,11 +1211,11 @@
 		const params = to.url.searchParams;
 		const collection = params.get('collection') || '';
 		// Our own URL sync, or a link to what is already showing.
-		if (urlFilterKey(filtersFromParams(params, LIBRARY_URL_FILTERS)) === urlFilterKey(filters) && collection === selectedCollectionId) return;
+		if (urlFilterKey(filtersFromParams(params, urlFilters)) === urlFilterKey(filters) && collection === selectedCollectionId) return;
 		if (type !== 'popstate') {
 			// A plain /library link (the sidebar) keeps the current filters.
 			if (isTagLink(params)) applyTagLink(to.url);
-			else if (filterParamsPresent(params, LIBRARY_URL_FILTERS)) applyUrlFilters(to.url);
+			else if (filterParamsPresent(params, urlFilters)) applyUrlFilters(to.url);
 			else return;
 		} else {
 			// Back/forward: the entry's URL is the whole view it showed.
@@ -1263,6 +1300,12 @@
 	}
 
 	function handleVaultLocked() {
+		if (isSearch && filters.vault !== 'vaulted') {
+			// Vault files may be among the results; the reload leaves them out.
+			mediaFiles = [];
+			void loadMedia(true);
+			return;
+		}
 		if (filters.vault !== 'vaulted') return;
 		mediaRequestId++;
 		loading = false;
@@ -1326,10 +1369,10 @@
 		// filters stay and are written into the URL after the first load.
 		const revealed = applyReveal(url);
 		if (!revealed && isTagLink(url.searchParams)) applyTagLink(url);
-		else if (!revealed && filterParamsPresent(url.searchParams, LIBRARY_URL_FILTERS)) applyUrlFilters(url);
+		else if (!revealed && filterParamsPresent(url.searchParams, urlFilters)) applyUrlFilters(url);
 		// Scroll back only to the view that was left, e.g. after a reload.
 		const sameView = !revealed && urlFilterKey(filters) === sessionFilters;
-		const restoreScrollY = !requestedCollectionId && sameView && saved.activeTab === (isVault ? 'vault' : 'photos') && Number.isFinite(saved.scrollY) ? saved.scrollY : 0;
+		const restoreScrollY = !requestedCollectionId && sameView && saved.activeTab === browseTab && Number.isFinite(saved.scrollY) ? saved.scrollY : 0;
 		const onScroll = () => {
 			if (scrollRaf) return;
 			scrollRaf = requestAnimationFrame(() => {
@@ -1365,8 +1408,8 @@
 </script>
 
 <svelte:head>
-	<title>{isVault ? 'Vault' : 'Library'} · Rollcall</title>
-	<meta name="description" content={isVault ? 'Browse your Rollcall Vault.' : 'Browse photos and videos in your Rollcall media library.'} />
+	<title>{isSearch ? 'Search' : isVault ? 'Vault' : 'Library'} · Rollcall</title>
+	<meta name="description" content={isSearch ? 'Search your Rollcall photos and videos by text, type, size and date.' : isVault ? 'Browse your Rollcall Vault.' : 'Browse photos and videos in your Rollcall media library.'} />
 </svelte:head>
 
 <main class="library-page">
@@ -1374,7 +1417,7 @@
 		<p class="empty-state" role="status">Connecting to Rollcall…</p>
 	{:else if authRequired}
 		<section class="auth-panel library-auth-panel" aria-labelledby="library-auth-title">
-			<h1 id="library-auth-title">Sign in to view your {isVault ? 'Vault' : 'Library'}</h1>
+			<h1 id="library-auth-title">Sign in to {isSearch ? 'search your media' : `view your ${isVault ? 'Vault' : 'Library'}`}</h1>
 			<p>Use your Rollcall credentials to browse photos and videos.</p>
 			<form onsubmit={submitLogin}>
 				{#if auth.configured}
@@ -1390,8 +1433,8 @@
 		</section>
 	{:else}
 		<header class="workspace-heading">
-			<span id="media-scope-label" class="sr-only">{filters.vault === 'vaulted' ? 'Vault · Vaulted' : 'Library · Unvaulted'}</span>
-			<p>{filters.vault === 'vaulted' ? 'Media you have moved out of your main library.' : 'Your photos and videos, organized around the people in them.'}</p>
+			<span id="media-scope-label" class="sr-only">{isSearch ? 'Search · Library and Vault' : filters.vault === 'vaulted' ? 'Vault · Vaulted' : 'Library · Unvaulted'}</span>
+			<p>{isSearch ? 'Find photos and videos anywhere in Rollcall by text, type, size and date.' : filters.vault === 'vaulted' ? 'Media you have moved out of your main library.' : 'Your photos and videos, organized around the people in them.'}</p>
 		</header>
 
 		<div class="tab-toolbar library-primary-toolbar">
@@ -1413,24 +1456,27 @@
 		</div>
 
 		<div class="library-options">
-			<details class="control-panel" bind:open={filtersPanelOpen} ontoggle={scheduleViewportSync}>
+			{#if !isSearch}<details class="control-panel" bind:open={filtersPanelOpen} ontoggle={scheduleViewportSync}>
 				<summary aria-controls="library-panel-0">Filters {#if activeFilters.length}<span>({activeFilters.length})</span>{/if}</summary>
-			</details>
+			</details>{/if}
 			<details class="control-panel" bind:open={displayPanelOpen} ontoggle={scheduleViewportSync}>
 				<summary aria-controls="library-panel-1">View</summary>
 			</details>
-			<details class="control-panel" bind:open={collectionsPanelOpen} ontoggle={scheduleViewportSync}>
+			<!-- Collections cannot hold sizes and date ranges; a search is kept as a bookmark. -->
+			{#if !isSearch}<details class="control-panel" bind:open={collectionsPanelOpen} ontoggle={scheduleViewportSync}>
 				<summary aria-controls="library-panel-2">Collections</summary>
-			</details>
-			<div class="control-panel-content" id="library-panel-0" hidden={!filtersPanelOpen}>
+			</details>{/if}
+			<div class="control-panel-content" id="library-panel-0" hidden={!filtersPanelOpen && !isSearch}>
 				<label class="sr-only" for="media-sort">Sort library media</label>
 				<select id="media-sort" aria-label="Sort library media" value={filters.sort} onchange={(event) => changeDisplay('sort', event.currentTarget.value)}>
 					<option value="date-desc">Sort: newest first</option><option value="date-asc">Sort: oldest first</option><option value="name">Sort: filename A–Z</option>
+					{#if isSearch}<option value="size-desc">Sort: largest first</option><option value="size-asc">Sort: smallest first</option>{/if}
 				</select>
 				<label class="sr-only" for="media-date-filter">Filter media by date</label>
 				<select id="media-date-filter" aria-label="Filter media by date" value={filters.date} onchange={(event) => changeFilter('date', event.currentTarget.value)}>
 					{#each DATE_OPTIONS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
 				</select>
+				{#if isSearch}<SearchFilters {filters} onchange={changeSearch} />{/if}
 				<div id="media-type-filter" class="tag-list-bar" aria-label="Filter by media type">
 					<span class="filter-group-label" aria-hidden="true">Type</span>
 					{#each TYPE_OPTIONS as option (option.value)}<button class="tag-chip" class:active={filters.type === (option.value || null)} type="button" aria-pressed={filters.type === (option.value || null)} onclick={() => changeFilter('type', option.value)}>{option.label}</button>{/each}
@@ -1473,6 +1519,7 @@
 		{#if showDateIndicator}<div id="media-date-indicator" class="date-sticky-indicator" aria-hidden="true">{virtualWindow.month}</div>{/if}
 		{#if coverageSummary}<section class="toolbar"><span id="coverage" class="coverage">{coverageSummary}</span></section>{/if}
 		{#if smartStatus}<p id="smart-search-status" class="coverage" role="status">{smartStatus}</p>{/if}
+		{#if isSearch && !filters.vault && vaultConfigured && !vaultUnlocked}<p id="search-vault-note" class="coverage" role="status">The Vault is locked, so its files are left out. Choose Vault to unlock it.</p>{/if}
 		<p id="media-type-summary" class="vault-summary" aria-live="polite">{typeSummary}</p>
 
 		{#if filters.tag}
@@ -1554,7 +1601,7 @@
 										<button class="fav-btn" type="button" aria-label={favoriteUrls.includes(file.url) ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={favoriteUrls.includes(file.url)} onclick={() => void toggleFavorite(file.url)}>{favoriteUrls.includes(file.url) ? '★' : '☆'}</button>
 									</div>
 									<div class="media-card-meta">
-										<span>{file.type === 'video' ? 'Video' : 'Photo'} · {formatDate(file.createdAt)}</span>
+										<span>{file.type === 'video' ? 'Video' : 'Photo'} · {formatDate(file.createdAt)}{#if isSearch && file.size !== undefined}{` · ${formatBytes(file.size)}`}{/if}</span>
 										{#if file.textMatch}
 											{@const at = file.type === 'video' ? formatTimestamp(file.textMatch.t) : null}
 											<div class="media-text-match"><span class="media-text-match-snippet" title={`On screen: ${file.textMatch.snippet}`}>“{file.textMatch.snippet}”</span>{#if at}<button class="media-text-match-jump" type="button" aria-label={`Play ${filename(file.url)} from ${at}, where this text appears`} onclick={() => void openMedia(file, file.textMatch?.t)}>▶ {at}</button>{/if}</div>

@@ -14,6 +14,7 @@
 				{ label: 'People', tab: 'people', icon: 'people' },
 				{ label: 'Library', tab: 'photos', icon: 'photos' },
 				{ label: 'Vault', tab: 'vault', icon: 'vault' },
+				{ label: 'Search', tab: 'search', icon: 'search' },
 				{ label: 'Albums', tab: 'albums', icon: 'albums' },
 				{ label: 'Favorites', tab: 'favorites', icon: 'favorites' },
 				{ label: 'Slideshow', tab: 'overview', icon: 'slideshow' }
@@ -82,6 +83,7 @@
 		if (item.tab === 'people') return '/';
 		if (item.tab === 'photos') return '/library';
 		if (item.tab === 'vault') return '/vault';
+		if (item.tab === 'search') return '/search';
 		if (item.tab === 'review') return '/review';
 		if (item.tab === 'duplicates') return '/duplicates';
 		if (item.tab === 'overview') return '/overview';
@@ -99,6 +101,7 @@
 		if (item.tab === 'people') return pathname === '/' || pathname.startsWith('/person/');
 		if (item.tab === 'photos') return pathname === '/library';
 		if (item.tab === 'vault') return pathname === '/vault';
+		if (item.tab === 'search') return pathname === '/search';
 		if (item.tab === 'review') return pathname === '/review';
 		if (item.tab === 'duplicates') return pathname === '/duplicates';
 		if (item.tab === 'overview') return pathname === '/overview';
@@ -111,7 +114,7 @@
 
 	/** @param {{tab: string}} item */
 	function itemRequiresReload(item) {
-		return !['people', 'photos', 'vault', 'albums', 'favorites', 'review', 'duplicates', 'overview', 'following', 'downloads', 'maintenance'].includes(item.tab);
+		return !['people', 'photos', 'vault', 'search', 'albums', 'favorites', 'review', 'duplicates', 'overview', 'following', 'downloads', 'maintenance'].includes(item.tab);
 	}
 
 	$effect(() => {
@@ -262,6 +265,8 @@
 									<path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z" /><circle cx="12" cy="12.5" r="3.2" />
 								{:else if item.icon === 'vault'}
 									<path d="M5 7h14v12H5zM8 7V5h8v2M9 12h6M9 15h4" />
+								{:else if item.icon === 'search'}
+									<circle cx="11" cy="11" r="7" /><path d="M21 21l-4.35-4.35" />
 								{:else if item.icon === 'albums'}
 									<path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6z" />
 								{:else if item.icon === 'favorites'}

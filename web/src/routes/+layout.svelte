@@ -30,6 +30,7 @@
 		'/': 'People',
 		'/library': 'Library',
 		'/vault': 'Vault',
+		'/search': 'Search',
 		'/albums': 'Albums',
 		'/albums/moments/[id]': 'Moment album',
 		'/favorites': 'Favorites',

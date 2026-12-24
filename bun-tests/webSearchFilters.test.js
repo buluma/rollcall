@@ -1,0 +1,91 @@
+/* global URLSearchParams */
+import { describe, expect, test } from 'bun:test';
+import { activePills, resetPill, SEARCH_PILLS } from '../web/src/lib/filter-pills.js';
+import { activeSizePreset, rangeParams, SIZE_PRESETS } from '../web/src/lib/search-filters.js';
+import {
+  filtersFromParams,
+  filtersToParams,
+  SEARCH_URL_FILTERS,
+} from '../web/src/lib/url-filters.js';
+
+const EMPTY = {
+  search: '',
+  smart: false,
+  vault: '',
+  tag: null,
+  type: null,
+  coverage: null,
+  minMb: null,
+  maxMb: null,
+  date: '',
+  from: '',
+  to: '',
+  sort: 'date-desc',
+};
+
+describe('search ranges (RC-122)', () => {
+  test('sizes are sent in bytes, dates as whole local days', () => {
+    expect(rangeParams(EMPTY)).toEqual({});
+    expect(rangeParams({ ...EMPTY, minMb: 10, maxMb: 0.5 })).toEqual({
+      minSize: 10485760,
+      maxSize: 524288,
+    });
+    // The last day counts in full, so the range ends when the next day starts.
+    expect(rangeParams({ ...EMPTY, from: '2026-12-01', to: '2026-12-31' })).toEqual({
+      from: new Date(2026, 11, 1).getTime() / 1000,
+      to: new Date(2027, 0, 1).getTime() / 1000,
+    });
+  });
+
+  test('a preset is active only for exactly its range', () => {
+    const above10 = SIZE_PRESETS.find((preset) => preset.label === 'Above 10 MB');
+    expect(above10).toMatchObject({ minMb: 10, maxMb: null });
+    expect(activeSizePreset({ ...EMPTY, minMb: 10 })).toBe(above10);
+    expect(activeSizePreset({ ...EMPTY, minMb: 10, maxMb: 20 })).toBeUndefined();
+    expect(activeSizePreset(EMPTY).label).toBe('Any size');
+  });
+
+  test('every filter survives a trip through the URL', () => {
+    const filters = {
+      ...EMPTY,
+      search: 'beach',
+      vault: 'vaulted',
+      type: 'video',
+      minMb: 1.5,
+      maxMb: 100,
+      from: '2026-12-01',
+      to: '2026-12-31',
+      sort: 'size-desc',
+    };
+    const params = filtersToParams(filters, SEARCH_URL_FILTERS);
+    expect(params.toString()).toBe(
+      'search=beach&in=vault&type=video&minMb=1.5&maxMb=100&from=2026-12-01&to=2026-12-31&sort=size-desc',
+    );
+    expect(filtersFromParams(params, SEARCH_URL_FILTERS)).toEqual(filters);
+    expect(filtersToParams(EMPTY, SEARCH_URL_FILTERS).toString()).toBe('');
+  });
+
+  test('a hand-edited URL cannot set a nonsense range', () => {
+    for (const query of [
+      'minMb=big',
+      'minMb=-1',
+      'maxMb=',
+      'from=yesterday',
+      'to=2026-02-31',
+      'in=x',
+    ])
+      expect(filtersFromParams(new URLSearchParams(query), SEARCH_URL_FILTERS)).toEqual(EMPTY);
+  });
+
+  test('each bound has its own removable pill', () => {
+    const filters = { ...EMPTY, vault: 'vaulted', minMb: 10, maxMb: 50, to: '2026-12-31' };
+    expect(activePills(filters, SEARCH_PILLS).map((pill) => pill.label)).toEqual([
+      'In: Vault',
+      'Above 10 MB',
+      'Below 50 MB',
+      'Until 2026-12-31',
+    ]);
+    expect(resetPill(filters, 'minMb', SEARCH_PILLS)).toEqual({ ...filters, minMb: null });
+    expect(activePills(EMPTY, SEARCH_PILLS)).toEqual([]);
+  });
+});

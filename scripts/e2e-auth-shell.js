@@ -12,6 +12,7 @@ async function runAuthShellScenarios(browser, baseUrl) {
       '/favorites',
       '/library',
       '/vault',
+      '/search',
       '/albums',
       '/overview',
       '/following',

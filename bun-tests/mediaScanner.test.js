@@ -91,6 +91,7 @@ describe('mediaScanner.scanMediaDir', () => {
       {
         url: '/media-files/photo.jpg',
         type: 'image',
+        size: 5,
         provenance: expect.objectContaining({ arrivedAt: null, arrivalBasis: 'unknown' }),
       },
     ]);
@@ -224,6 +225,7 @@ describe('mediaScanner metadata merge', () => {
     expect(results.find((result) => result.url.endsWith('fresh-nometa.jpg'))).toEqual({
       url: '/media-files/fresh-nometa.jpg',
       type: 'image',
+      size: 5,
       provenance: expect.objectContaining({ arrivedAt: null, arrivalBasis: 'unknown' }),
     });
   });

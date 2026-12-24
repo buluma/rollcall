@@ -63,6 +63,39 @@ function flag(key, param, empty, on) {
   return choice(key, empty, { [on]: !empty }, param);
 }
 
+/**
+ * A size in MB, 0 or more.
+ * @param {string} key @returns {UrlFilterDef}
+ */
+function megabytes(key) {
+  return {
+    key,
+    param: key,
+    empty: null,
+    parse: (raw) => (/^\d+(\.\d+)?$/.test(raw) ? Number(raw) : undefined),
+    format: (value) => (typeof value === 'number' ? String(value) : null),
+  };
+}
+
+/**
+ * A calendar day as YYYY-MM-DD, the value a date input uses.
+ * @param {string} key @returns {UrlFilterDef}
+ */
+function day(key) {
+  const valid = (/** @type {string} */ raw) => {
+    const time = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? Date.parse(raw) : NaN;
+    // Date.parse rolls 31 February over instead of refusing it.
+    return !Number.isNaN(time) && new Date(time).toISOString().startsWith(raw);
+  };
+  return {
+    key,
+    param: key,
+    empty: '',
+    parse: (raw) => (valid(raw) ? raw : undefined),
+    format: (value) => value || null,
+  };
+}
+
 const DATES = ['today', 'week', 'month', 'older'];
 
 /** @type {UrlFilterDef[]} Library and Vault (MediaBrowser). */
@@ -74,6 +107,22 @@ export const LIBRARY_URL_FILTERS = [
   choice('coverage', null, ['faces', 'no-faces', 'unscanned']),
   choice('date', '', DATES),
   choice('sort', 'date-desc', ['date-desc', 'date-asc', 'name']),
+];
+
+/** @type {UrlFilterDef[]} Search (MediaBrowser, RC-122). */
+export const SEARCH_URL_FILTERS = [
+  text('search', ''),
+  flag('smart', 'smart', false, '1'),
+  choice('vault', '', { library: 'unvaulted', vault: 'vaulted' }, 'in'),
+  text('tag', null),
+  choice('type', null, ['image', 'video']),
+  choice('coverage', null, ['faces', 'no-faces', 'unscanned']),
+  megabytes('minMb'),
+  megabytes('maxMb'),
+  choice('date', '', DATES),
+  day('from'),
+  day('to'),
+  choice('sort', 'date-desc', ['date-desc', 'date-asc', 'name', 'size-desc', 'size-asc']),
 ];
 
 /** @type {UrlFilterDef[]} People (/). */

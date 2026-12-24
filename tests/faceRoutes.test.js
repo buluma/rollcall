@@ -1048,6 +1048,82 @@ describe('GET /api/media/media-list ?type= filter', () => {
   });
 });
 
+describe('GET /api/media/media-list size and date ranges (RC-122)', () => {
+  const MB = 1024 * 1024;
+  const day = (iso) => Date.parse(iso) / 1000;
+  let tmpDir;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-media-range-'));
+  });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  async function list(query) {
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => {
+        const add = (name, type, size, createdAt) =>
+          out.push({ url: `/media-files/${name}`, type, size, createdAt });
+        add('new.mp4', 'video', 50 * MB, day('2026-12-20T12:00:00Z'));
+        add('exact.mp4', 'video', 10 * MB, day('2026-12-10T00:00:00Z'));
+        add('small.jpg', 'image', 1000, day('2026-12-01T00:00:00Z'));
+        add('empty.jpg', 'image', 0, day('2026-11-01T00:00:00Z'));
+        // A host app's scanner may report neither.
+        add('unknown.mp4', 'video', undefined, undefined);
+      },
+    });
+    const res = await request(app).get(`/api/media/media-list?${query}`);
+    return { ...res, names: res.body.files?.map((file) => file.url.slice(13)) };
+  }
+
+  test('above and below a size split the files with nothing in both', async () => {
+    const above = await list(`minSize=${10 * MB}`);
+    expect(above.names).toEqual(['new.mp4', 'exact.mp4']);
+    expect(above.body).toMatchObject({ total: 2, typeCounts: { image: 0, video: 2 } });
+    expect((await list(`maxSize=${10 * MB}`)).names).toEqual(['small.jpg', 'empty.jpg']);
+    expect((await list(`minSize=1&maxSize=${11 * MB}`)).names).toEqual(['exact.mp4', 'small.jpg']);
+  });
+
+  test('a date range includes its start, leaves out its end and skips undated files', async () => {
+    const [from, to] = [day('2026-12-01T00:00:00Z'), day('2026-12-10T00:00:00Z')];
+    expect((await list(`from=${from}&to=${to}`)).names).toEqual(['small.jpg']);
+    expect((await list(`to=${from}`)).names).toEqual(['empty.jpg']);
+  });
+
+  test('ranges combine with each other and the other filters', async () => {
+    const from = day('2026-12-01T00:00:00Z');
+    expect((await list(`from=${from}&minSize=1&type=image&search=small`)).names).toEqual([
+      'small.jpg',
+    ]);
+    expect((await list(`from=${from}&minSize=1&type=image&search=new`)).names).toEqual([]);
+  });
+
+  test('sorts by size, with files of unknown size last', async () => {
+    expect((await list('sort=size-desc')).names).toEqual([
+      'new.mp4',
+      'exact.mp4',
+      'small.jpg',
+      'empty.jpg',
+      'unknown.mp4',
+    ]);
+    expect((await list('sort=size-asc')).names).toEqual([
+      'empty.jpg',
+      'small.jpg',
+      'exact.mp4',
+      'new.mp4',
+      'unknown.mp4',
+    ]);
+  });
+
+  test.each(['minSize=big', 'maxSize=-1', 'from=1&from=2', 'to=NaN', 'sort=size'])(
+    '400s on %s',
+    async (query) => {
+      expect((await list(query)).status).toBe(400);
+    },
+  );
+});
+
 describe('GET /api/media/media-faces', () => {
   test('timeline only includes timed detections for this file and visible people', async () => {
     const url = '/media-files/clip.mp4';
