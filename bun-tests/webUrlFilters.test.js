@@ -23,6 +23,7 @@ const PEOPLE_DEFAULTS = {
   search: '',
   hideSingles: true,
   favoritesOnly: false,
+  vault: '',
   sort: 'count',
   date: '',
 };
@@ -82,15 +83,23 @@ describe('url-filters', () => {
       search: 'amy',
       hideSingles: false,
       favoritesOnly: true,
+      vault: 'hide',
       sort: '',
       date: 'today',
     };
     const params = filtersToParams(filters, PEOPLE_URL_FILTERS);
-    expect(params.toString()).toBe('search=amy&singles=show&favorites=1&sort=default&date=today');
+    expect(params.toString()).toBe(
+      'search=amy&singles=show&favorites=1&vault=hide&sort=default&date=today',
+    );
     expect(filtersFromParams(params, PEOPLE_URL_FILTERS)).toEqual(filters);
     expect(
       filtersToParams({ ...PEOPLE_DEFAULTS, sort: 'latest' }, PEOPLE_URL_FILTERS).toString(),
     ).toBe('sort=latest');
+    for (const vault of ['only', 'hide'])
+      expect(filtersToParams({ ...PEOPLE_DEFAULTS, vault }, PEOPLE_URL_FILTERS).toString()).toBe(
+        `vault=${vault}`,
+      );
+    expect(filtersFromParams(new URLSearchParams('vault=x'), PEOPLE_URL_FILTERS).vault).toBe('');
     expect(filtersFromParams(new URLSearchParams('sort=added'), PEOPLE_URL_FILTERS).sort).toBe(
       'added',
     );

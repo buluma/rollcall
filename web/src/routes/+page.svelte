@@ -4,6 +4,7 @@
 	import { getContext, onMount, tick } from 'svelte';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import PersonPicker from '#lib/PersonPicker.svelte';
+	import VaultBadge from '#lib/VaultBadge.svelte';
 	import { exactPerson, personLabel } from '#lib/person-picker.js';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, PEOPLE_PILLS, resetPill } from '#lib/filter-pills.js';
@@ -27,9 +28,10 @@
 	 * @property {number} [confidence]
 	 * @property {string} [faceUrl]
 	 * @property {boolean} [favorite]
+	 * @property {'all' | 'some'} [vaultShare] How much of their media is in the Vault; absent while it is locked.
 	 */
 	/** @typedef {{id: string, name?: string, faceUrl?: string | null, count?: number}} PersonName */
-	/** @typedef {{search: string, hideSingles: boolean, favoritesOnly: boolean, sort: string, date: string}} PeopleFilters */
+	/** @typedef {{search: string, hideSingles: boolean, favoritesOnly: boolean, vault: string, sort: string, date: string}} PeopleFilters */
 	/** @typedef {Record<string, unknown> & {personOrder?: unknown, scrollY?: unknown}} BrowseContext */
 
 	const PAGE_SIZE = 60;
@@ -38,6 +40,7 @@
 	// back returns to the same grid; a new browser session starts at defaults.
 	const BROWSE_CONTEXT_KEY = 'rollcall-browse-context-v1';
 	const SORT_VALUES = ['', 'count', 'latest', 'added'];
+	const VAULT_VALUES = ['', 'only', 'hide'];
 	const DATE_VALUES = ['', 'today', 'week', 'month', 'older'];
 
 	/** @typedef {{loading: boolean} & import('#lib/rollcall-api.js').AuthStatus} PageAuth */
@@ -51,7 +54,7 @@
 	let authSubmitting = $state(false);
 
 	/** @type {PeopleFilters} */
-	let filters = $state({ search: '', hideSingles: true, favoritesOnly: false, sort: 'count', date: '' });
+	let filters = $state({ search: '', hideSingles: true, favoritesOnly: false, vault: '', sort: 'count', date: '' });
 	let filterPanelOpen = $state(false);
 	/** @type {PersonCard[]} */
 	let people = $state([]);
@@ -60,6 +63,7 @@
 	let loading = $state(false);
 	let loadingMore = $state(false);
 	let pageError = $state('');
+	let vaultLocked = $state(false);
 	let toastMessage = $state('');
 	let editingPersonId = $state('');
 	/** @type {Record<string, string>} */
@@ -95,6 +99,7 @@
 			search: typeof saved.searchTerm === 'string' ? saved.searchTerm : filters.search,
 			hideSingles: typeof saved.hideSingles === 'boolean' ? saved.hideSingles : filters.hideSingles,
 			favoritesOnly: typeof saved.favoritesOnly === 'boolean' ? saved.favoritesOnly : filters.favoritesOnly,
+			vault: VAULT_VALUES.includes(/** @type {string} */ (saved.personsVaultFilter)) ? /** @type {string} */ (saved.personsVaultFilter) : filters.vault,
 			sort: SORT_VALUES.includes(/** @type {string} */ (saved.personsSort)) ? /** @type {string} */ (saved.personsSort) : filters.sort,
 			date: DATE_VALUES.includes(/** @type {string} */ (saved.personsDateFilter)) ? /** @type {string} */ (saved.personsDateFilter) : filters.date
 		};
@@ -111,6 +116,7 @@
 					searchTerm: filters.search,
 					hideSingles: filters.hideSingles,
 					favoritesOnly: filters.favoritesOnly,
+					personsVaultFilter: filters.vault,
 					personsSort: filters.sort,
 					personsDateFilter: filters.date,
 					scrollY: window.scrollY || 0,
@@ -384,6 +390,7 @@
 		if (search) params.set('search', search);
 		if (filters.hideSingles) params.set('minCount', '2');
 		if (filters.favoritesOnly) params.set('favoritesOnly', 'true');
+		if (filters.vault) params.set('vault', filters.vault);
 		if (filters.sort) params.set('sort', filters.sort);
 		if (filters.date) {
 			params.set('date', filters.date);
@@ -396,8 +403,12 @@
 			people = reset ? data.persons || [] : [...people, ...(data.persons || [])];
 			peopleOffset = offset + (data.persons || []).length;
 			peopleTotal = typeof data.total === 'number' ? data.total : people.length;
+			vaultLocked = false;
 		} catch (error) {
-			if (requestId === listRequestId) handleApiError(error);
+			if (requestId !== listRequestId) return;
+			vaultLocked = filters.vault === 'only' && error instanceof ApiError && error.status === 403;
+			if (vaultLocked) people = [];
+			else handleApiError(error);
 		} finally {
 			if (requestId === listRequestId) {
 				loading = false;
@@ -448,7 +459,7 @@
 
 	function clearFilters() {
 		clearTimeout(searchTimer);
-		filters = { search: '', hideSingles: false, favoritesOnly: false, sort: 'count', date: '' };
+		filters = { search: '', hideSingles: false, favoritesOnly: false, vault: '', sort: 'count', date: '' };
 		loadPeople(true);
 	}
 
@@ -646,6 +657,11 @@
 						<input type="checkbox" checked={filters.favoritesOnly} onchange={(event) => updateFilter('favoritesOnly', event.currentTarget.checked)} />
 						Favorites only
 					</label>
+					<select aria-label="Filter people by Vault" value={filters.vault} onchange={(event) => updateFilter('vault', event.currentTarget.value)}>
+						<option value="">Vault: show everyone</option>
+						<option value="only">Vault: only</option>
+						<option value="hide">Vault: hide</option>
+					</select>
 					<select aria-label="Sort people by" value={filters.sort} onchange={(event) => updateFilter('sort', event.currentTarget.value)}>
 						<option value="count">Sort: most faces</option>
 						<option value="latest">Sort: latest media</option>
@@ -669,9 +685,10 @@
 				<p class="empty-state" role="status">Loading people…</p>
 			{:else if people.length === 0}
 				<p class="empty-state" role="status">
-					{activeFilters.length ? 'No people match the current filters.' : 'No people yet. Add media to your Library to get started.'}
+					{vaultLocked ? 'Unlock the Vault to see the people in it.' : activeFilters.length ? 'No people match the current filters.' : 'No people yet. Add media to your Library to get started.'}
 				</p>
 				<div class="empty-state-actions">
+					{#if vaultLocked}<a class="empty-state-link" href="/vault">Open Vault</a>{/if}
 					{#if activeFilters.length}
 						<button type="button" class="primary-action" onclick={clearFilters}>Clear filters</button>
 					{:else}
@@ -686,6 +703,7 @@
 							<a class="person-card-image-link" href={personDetailHref(person.slug || person.id)} aria-label={`View all media for ${personName(person)}`}>
 								<img src={person.faceUrl || '/favicon.svg'} alt={personName(person)} loading="lazy" />
 							</a>
+							{#if person.vaultShare}<VaultBadge of={person.vaultShare} />{/if}
 							<button
 								type="button"
 								class="person-fav-btn"

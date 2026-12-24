@@ -1278,6 +1278,64 @@ describe('standalone server', () => {
     expect((await agent.get('/api/media/vault/items')).status).toBe(403);
   });
 
+  it('marks people with Vault files only while the Vault is unlocked', async () => {
+    delete process.env.INDEXER_AUTH_TOKEN;
+    delete process.env.ROLLCALL_AUTH_PASSWORD_HASH;
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    const { hashPassword } = require('../lib/auth');
+    process.env.ROLLCALL_VAULT_PASSWORD_HASH = hashPassword('vault secret');
+    process.env.ROLLCALL_SESSION_SECRET = 'test-session-secret-that-is-long-enough';
+    const person = (id, files) => ({
+      id,
+      name: id,
+      mediaUrls: files.map((f) => `/media-files/${f}`),
+    });
+    fs.writeFileSync(
+      path.join(dataDir, 'rollcall-index.json'),
+      JSON.stringify({
+        version: 2,
+        model: 'buffalo_l',
+        dim: 512,
+        persons: [
+          person('hidden', ['v1.jpg']),
+          person('mixed', ['v2.jpg', 'l1.jpg']),
+          person('open', ['l2.jpg']),
+        ],
+        faces: [],
+      }),
+    );
+    const request = require('./helpers/nativeFetchRequest');
+    const { createApp } = require('../server');
+    const vaultStore = require('../lib/vaultStore');
+    for (const storageName of ['v1.jpg', 'v2.jpg'])
+      vaultStore.createItem({ storageName, type: 'image' });
+    const agent = request.agent(createApp());
+    const marks = async () =>
+      (await agent.get('/api/media/persons')).body.persons.map((p) => [p.id, p.vaultShare]);
+
+    expect(await marks()).toEqual([
+      ['mixed', undefined],
+      ['open', undefined],
+    ]);
+    const filtered = async (vault) => {
+      const res = await agent.get(`/api/media/persons?vault=${vault}`);
+      return res.status === 200 ? [res.body.total, res.body.persons.map((p) => p.id)] : res.status;
+    };
+    // Locked, the filter must not tell which people have Vault files.
+    expect(await filtered('only')).toBe(403);
+    expect(await filtered('hide')).toEqual([2, ['mixed', 'open']]);
+    await agent.post('/api/vault/unlock').send({ password: 'vault secret' });
+    expect(await marks()).toEqual([
+      ['hidden', 'all'],
+      ['mixed', 'some'],
+      ['open', undefined],
+    ]);
+    expect(await filtered('only')).toEqual([1, ['hidden']]);
+    expect(await filtered('hide')).toEqual([2, ['mixed', 'open']]);
+    expect(await filtered('nope')).toBe(400);
+  });
+
   it('moves a person and their existing media into and out of the locked Vault', async () => {
     delete process.env.INDEXER_AUTH_TOKEN;
     delete process.env.ROLLCALL_AUTH_PASSWORD_HASH;

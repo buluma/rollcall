@@ -58,8 +58,11 @@
 		}
 	}
 
+	// The browser sends `close` a moment after the dialog is gone. Clean up right
+	// away instead, or it would undo whatever the user does in that moment.
 	function close() {
 		dialog?.close();
+		closed();
 	}
 
 	async function confirm() {
@@ -94,6 +97,8 @@
 	}
 
 	function closed() {
+		// Already cleaned up by close(), or open again with another preview.
+		if (!plan || dialog?.open) return;
 		revision++;
 		plan = null;
 		submitting = false;
@@ -103,7 +108,7 @@
 	const label = (/** @type {PreviewPerson} */ person) => person.name || person.id;
 </script>
 
-<dialog class="merge-preview" aria-labelledby="merge-preview-title" bind:this={dialog} oncancel={(event) => { if (submitting) event.preventDefault(); }} onclose={closed}>
+<dialog class="merge-preview" aria-labelledby="merge-preview-title" bind:this={dialog} oncancel={(event) => { event.preventDefault(); if (!submitting) close(); }} onclose={closed}>
 	<h2 id="merge-preview-title">Preview person merge</h2>
 	{#if plan?.loading}
 		<p role="status">Loading faces and merge impact…</p>
