@@ -380,6 +380,44 @@ test('a person made from Vault files is hidden while the Vault is locked', async
   expect(await names('/persons?minCount=2')).toEqual([]);
 });
 
+test('while locked, no response names the Vault files of a visible person', async () => {
+  vaultFile('b.jpg');
+  const { person } = indexer.createPerson('Sassy', url('b.jpg'));
+  indexer.linkPersonMedia(person.id, url('c.jpg'));
+  const targets = [
+    '/persons',
+    '/persons-names',
+    `/persons/${person.id}`,
+    `/media-faces?url=${encodeURIComponent(url('c.jpg'))}`,
+  ];
+  for (const target of targets) {
+    const text = JSON.stringify((await call('get', target)).body);
+    expect(text).toContain('Sassy');
+    expect(text).not.toContain('b.jpg');
+    expect(JSON.stringify((await call('get', target, unlocked)).body)).toContain('b.jpg');
+  }
+});
+
+test('while locked, a person with only Vault files cannot be opened or changed', async () => {
+  vaultFile('b.jpg');
+  const { person } = indexer.createPerson('Sassy', url('b.jpg'));
+  // A slug is guessable, so it must answer like a name that does not exist.
+  const bySlug = await call('get', `/persons/${person.slug}?by=path`);
+  const unknown = await call('get', '/persons/nobody?by=path');
+  expect([bySlug.status, bySlug.body]).toEqual([unknown.status, unknown.body]);
+  const target = `/persons/${person.id}`;
+  expect((await call('get', target)).status).toBe(403);
+  expect((await call('patch', target).send({ name: 'Other' })).status).toBe(403);
+  expect((await call('patch', target).send({ mergeInto: 'ann' })).status).toBe(403);
+  expect((await call('patch', '/persons/ann').send({ mergeInto: person.id })).status).toBe(403);
+  expect((await call('delete', target)).status).toBe(403);
+  expect(people()).toEqual(['Ann', 'Sassy']);
+
+  expect((await call('get', `/persons/${person.slug}?by=path`, unlocked)).status).toBe(200);
+  expect((await call('patch', target, unlocked).send({ name: 'Other' })).status).toBe(200);
+  expect((await call('delete', target, unlocked)).status).toBe(200);
+});
+
 test('the routes need an unlocked Vault, a Vault file and a name', async () => {
   vaultFile('b.jpg');
   const body = { name: 'Sassy', url: url('b.jpg') };
