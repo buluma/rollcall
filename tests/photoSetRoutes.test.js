@@ -534,4 +534,137 @@ describe('photo set routes', () => {
         expect(vaultStore.isVaulted(vaultStore.relFromUrl(url))).toBe(true);
     });
   });
+
+  describe('importing a video for its photos', () => {
+    const MP4 = Buffer.concat([
+      Buffer.from([0, 0, 0, 24]),
+      Buffer.from('ftypisom'),
+      Buffer.alloc(64),
+    ]);
+    const send = (fields = {}, { server = api, data = MP4, name = 'room-1.mp4' } = {}) => {
+      let req = request(server).post('/photo-sets/import');
+      for (const [field, value] of Object.entries({ count: '2', ...fields }))
+        req = req.field(field, value);
+      return data ? req.attach('files', data, name) : req;
+    };
+    const read = (id, server = api) => request(server).get(`/photo-sets/import/${id}`);
+    async function finished(id, server = api) {
+      let job;
+      await until(async () => {
+        job = (await read(id, server)).body.import;
+        return job.state === 'done' || job.state === 'failed';
+      });
+      return job;
+    }
+    const photos = () => fs.readdirSync(mediaDir).filter((name) => name.startsWith('room-1'));
+    const leftovers = () => fs.readdirSync(mediaDir).filter((name) => name.startsWith('.rollcall'));
+
+    test('saves the photos to the Vault for the account and drops the video', async () => {
+      const sent = await send({ handle: 'Demo.Room', sourceUrl: 'https://demo.invalid/room' });
+      expect(sent.status).toBe(202);
+
+      const job = await finished(sent.body.import.id);
+
+      expect(job).toMatchObject({ state: 'done', saved: 3, duplicates: 0, error: null });
+      expect(pickPhotos.mock.calls[0][2].count).toBe(2);
+      expect(photos()).toHaveLength(3);
+      expect(photos()[0]).toMatch(/^room-1-0\.50s-[0-9a-f-]{36}\.jpg$/);
+      expect(leftovers()).toEqual([]);
+      for (const name of photos()) expect(vaultStore.isVaulted(name)).toBe(true);
+      const meta = mediaMeta.getMediaMeta(photos()[0]);
+      expect(meta).toMatchObject({
+        authorHandle: '@demo.room',
+        provenance: {
+          method: 'photo-set',
+          importJobId: job.id,
+          sourceUrl: 'https://demo.invalid/room',
+          sourceAccount: '@demo.room',
+        },
+      });
+      // Nobody has looked at these, so they wait in the Inbox like an upload.
+      expect(meta).not.toHaveProperty('inboxReviewedAt');
+      expect(facesBuildIndex.mock.calls[0][0]).toHaveLength(3);
+      expect(facesBuildIndex.mock.calls[0][0][0]).toMatchObject({ sourceHandle: '@demo.room' });
+      // An import is not a set to review.
+      expect(await overview()).toEqual([]);
+    });
+
+    test('adds nothing when the same video arrives again', async () => {
+      await finished((await send()).body.import.id);
+      const again = await finished((await send()).body.import.id);
+      expect(again).toMatchObject({ state: 'done', saved: 0, duplicates: 3 });
+      expect(photos()).toHaveLength(3);
+    });
+
+    test('works while the Vault is locked and does not answer with photos', async () => {
+      const locked = app({ vaultConfigured: true, vaultSessionSecret: SECRET });
+      const { id } = (await send({}, { server: locked })).body.import;
+      const job = await finished(id, locked);
+      expect(Object.keys(job).sort()).toEqual(
+        ['done', 'duplicates', 'error', 'id', 'saved', 'state', 'total'].sort(),
+      );
+      expect(job.state).toBe('done');
+    });
+
+    test('refuses bad requests and leaves nothing behind', async () => {
+      const responses = [
+        await send({}, { data: null }),
+        await send({}, { data: Buffer.from('not a video') }),
+        await send({}, { name: 'still.jpg' }),
+        await send({ handle: 'two words' }),
+        await send({ sourceUrl: 'ftp://demo.invalid/' }),
+        ...(await Promise.all(['0', '21', '1.5', 'x', ''].map((count) => send({ count })))),
+        await send().attach('files', MP4, 'room-2.mp4'),
+      ];
+      expect(responses.map(({ status }) => status)).toEqual(responses.map(() => 400));
+      expect((await read('unknown')).status).toBe(404);
+      expect(pickPhotos).not.toHaveBeenCalled();
+      expect(leftovers()).toEqual([]);
+    });
+
+    test('a failed import reports why, saves nothing and removes the video', async () => {
+      pickPhotos.mockRejectedValueOnce(new Error('person detection failed: timeout'));
+      const picked = await finished((await send()).body.import.id);
+      expect(picked).toMatchObject({ state: 'failed', error: 'person detection failed: timeout' });
+
+      const recordImport = jest.spyOn(mediaMeta, 'recordImport');
+      let calls = 0;
+      recordImport.mockImplementation(() => {
+        if (++calls === 2) throw new Error('disk full');
+      });
+      const stored = await finished((await send()).body.import.id);
+      recordImport.mockRestore();
+      expect(stored).toMatchObject({ state: 'failed', saved: 0, error: 'disk full' });
+      expect(photos()).toEqual([]);
+      expect(vaultStore.list()).toEqual([]);
+      expect(leftovers()).toEqual([]);
+    });
+
+    test('waits for sets, and holds a few videos at most', async () => {
+      const runs = heldPicker();
+      await start();
+      const jobs = [];
+      for (let i = 0; i < 3; i++) jobs.push((await send()).body.import.id);
+      expect((await send()).status).toBe(503);
+      expect(leftovers()).toHaveLength(3);
+      await start(api, OTHER);
+
+      runs[0].finish({ photos: [] });
+      await until(() => runs.length === 2);
+      expect(runs[1].video).toBe('other.mp4');
+      runs[1].finish({ photos: [] });
+      for (const [i, id] of jobs.entries()) {
+        await until(() => runs.length === i + 3);
+        runs[i + 2].finish({ photos: [] });
+        expect(await finished(id)).toMatchObject({ state: 'done', saved: 0 });
+      }
+      expect(leftovers()).toEqual([]);
+    });
+
+    test('removes videos that a restart left behind', () => {
+      fs.mkdirSync(path.join(mediaDir, '.rollcall-photo-import-old'));
+      app();
+      expect(leftovers()).toEqual([]);
+    });
+  });
 });

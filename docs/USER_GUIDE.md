@@ -64,6 +64,8 @@ Saved photos are ordinary media files next to the video, with the video's date a
 
 A short clip gives about one photo per two seconds, and any video at most 20. Up to 120 moments are checked, so a long recording can have good moments that are missed. Closed eyes are not detected.
 
+Hentai-Park can also send its recordings here for photos. Rollcall keeps only the photos, puts them in the Vault under the recording's account, and lists them in the Vault Inbox because nobody has reviewed them. These wait until your own sets are made.
+
 ## Send to Telegram
 
 When the server has Telegram configured, **Maintenance → Telegram** signs in with your phone number, the code Telegram sends (usually a message from “Telegram” in your Telegram app, not an SMS; the form says where it went) and, if set, your two-step verification password. If the code never arrives, choose **Sign in with a QR code instead** and scan it in Telegram on your phone under Settings → Devices → Link Desktop Device. Then use **✈** in the media viewer, or **Select → Send to Telegram** in the Library, to send files to your Saved Messages. Photos and videos arrive as albums of up to 10 with the person, handle and source as captions; files stay in Rollcall. Files already sent are not sent again. Unlock the Vault first if it is locked. **Recent sends** on the Maintenance panel shows progress and failures.
