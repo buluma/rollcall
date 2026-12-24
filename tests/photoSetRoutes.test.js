@@ -556,7 +556,11 @@ describe('photo set routes', () => {
       });
       return job;
     }
-    const photos = () => fs.readdirSync(mediaDir).filter((name) => name.startsWith('room-1'));
+    const photos = () =>
+      fs
+        .readdirSync(mediaDir)
+        .filter((name) => name.startsWith('room-1'))
+        .sort();
     const leftovers = () => fs.readdirSync(mediaDir).filter((name) => name.startsWith('.rollcall'));
 
     test('saves the photos to the Vault for the account and drops the video', async () => {
