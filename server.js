@@ -16,6 +16,7 @@ const tiktokDownload = require('./lib/tiktokDownload');
 const { createFaceRoutes } = require('./lib/faceRoutes');
 const { createTelegramRoutes } = require('./lib/telegramRoutes');
 const faceIndexer = require('./lib/faceIndexer');
+const { createDeferredIndexQueue } = require('./lib/deferredIndexQueue');
 const { createServerRoutes, serverMounts, authorizeRequest } = require('./lib/serverRoutes');
 const { expressJson, sendResult } = require('./lib/httpTransport');
 const mediaMeta = require('./lib/mediaMeta');
@@ -57,39 +58,15 @@ const requestHeaders = (req) => ({ get: (name) => req.get(name) });
 // thrown away.
 const MAX_INDEX_BATCH_RETRIES = 3;
 const INDEX_RETRY_DELAY_MS = 5000;
-// The sidecar runs on a laptop that can sleep for hours, far longer than the
-// quick retries above (RC-69). A batch still failing after them is parked
-// here, keyed by URL so a file is held once however many batches carried it,
-// and retried on one timer that backs off up to the cap, rather than dropped.
-const DEFERRED_INDEX_RETRY_MS = 60_000;
-const MAX_DEFERRED_INDEX_RETRY_MS = 30 * 60_000;
 
 let pendingIndexFiles = [];
 let draining = false;
-const deferredIndexFiles = new Map();
-let deferredIndexTimer = null;
-let deferredIndexDelay = DEFERRED_INDEX_RETRY_MS;
+// Holds batches still failing after the quick retries above.
+const deferredIndexQueue = createDeferredIndexQueue(queueForIndexing);
 
 function queueForIndexing(files) {
   pendingIndexFiles.push(...files);
   if (!draining) drainIndexQueue();
-}
-
-function deferIndexBatch(batch) {
-  for (const file of batch) deferredIndexFiles.set(file.url, file);
-  if (deferredIndexTimer) return;
-  const delay = deferredIndexDelay;
-  deferredIndexDelay = Math.min(delay * 2, MAX_DEFERRED_INDEX_RETRY_MS);
-  logger.warn(
-    `deferring ${deferredIndexFiles.size} file(s) for indexing; retrying in ${delay / 1000}s`,
-  );
-  deferredIndexTimer = setTimeout(() => {
-    deferredIndexTimer = null;
-    const files = Array.from(deferredIndexFiles.values());
-    deferredIndexFiles.clear();
-    queueForIndexing(files);
-  }, delay);
-  deferredIndexTimer.unref?.();
 }
 
 function tiktokRouteOptions() {
@@ -498,7 +475,7 @@ async function drainIndexQueue() {
         continue;
       }
       if (!lastError) {
-        deferredIndexDelay = DEFERRED_INDEX_RETRY_MS;
+        deferredIndexQueue.resetBackoff();
         // Indexing has run Vault capture for these files, so auto-send may now go (RC-115).
         telegram?.autoSend.onIndexed(batch.map((file) => file.url));
       } else if (threw) {
@@ -508,7 +485,7 @@ async function drainIndexQueue() {
           `indexing ${batch.length} file(s) still failing after ` +
             `${MAX_INDEX_BATCH_RETRIES} attempts: ${lastError}`,
         );
-        deferIndexBatch(batch);
+        deferredIndexQueue.defer(batch);
       }
     }
   } finally {
