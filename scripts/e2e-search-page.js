@@ -60,6 +60,36 @@ async function runSearchPageScenarios(browser, signIn, baseUrl) {
     await chip('Any size').click();
     await first.waitFor();
 
+    // Lengths: photos have none, and typed text shows how it was read.
+    await chip('Over 1 min').click();
+    await waitForQuery('?minSec=60');
+    await page.getByText('No matching media.').waitFor();
+    const longest = page.getByLabel('Longest length, as minutes:seconds');
+    await longest.fill('2');
+    await longest.press('Enter');
+    await waitForQuery('?minSec=60&maxSec=120');
+    assert.equal(await longest.inputValue(), '2:00');
+    await longest.fill('soon');
+    await longest.press('Enter');
+    await waitForQuery('?minSec=60');
+    assert.equal(await longest.inputValue(), '');
+    await chip('Any length').click();
+    await first.waitFor();
+    await page.route('**/api/media/media-list?*', (route) =>
+      route.fulfill({
+        json: {
+          files: [{ url: '/media-files/long.mp4', type: 'video', size: 5242880, duration: 754.2 }],
+          total: 1,
+          typeCounts: { video: 1 },
+        },
+      }),
+    );
+    await page.locator('#media-sort').selectOption('duration-desc');
+    await page.getByText('5.0 MB · 12:34').waitFor();
+    await page.unroute('**/api/media/media-list?*');
+    await page.locator('#media-sort').selectOption('date-desc');
+    await first.waitFor();
+
     // Dates combine with the rest and replace the preset.
     await page.locator('#media-date-filter').selectOption('older');
     await waitForQuery('?date=older');

@@ -1048,7 +1048,7 @@ describe('GET /api/media/media-list ?type= filter', () => {
   });
 });
 
-describe('GET /api/media/media-list size and date ranges (RC-122)', () => {
+describe('GET /api/media/media-list size, date and length ranges (RC-122)', () => {
   const MB = 1024 * 1024;
   const day = (iso) => Date.parse(iso) / 1000;
   let tmpDir;
@@ -1063,10 +1063,10 @@ describe('GET /api/media/media-list size and date ranges (RC-122)', () => {
     const app = buildApp(jest.fn(), {
       mediaDataDir: tmpDir,
       scanMediaDir: (dir, base, out) => {
-        const add = (name, type, size, createdAt) =>
-          out.push({ url: `/media-files/${name}`, type, size, createdAt });
-        add('new.mp4', 'video', 50 * MB, day('2026-12-20T12:00:00Z'));
-        add('exact.mp4', 'video', 10 * MB, day('2026-12-10T00:00:00Z'));
+        const add = (name, type, size, createdAt, duration) =>
+          out.push({ url: `/media-files/${name}`, type, size, createdAt, duration });
+        add('new.mp4', 'video', 50 * MB, day('2026-12-20T12:00:00Z'), 60);
+        add('exact.mp4', 'video', 10 * MB, day('2026-12-10T00:00:00Z'), 754.2);
         add('small.jpg', 'image', 1000, day('2026-12-01T00:00:00Z'));
         add('empty.jpg', 'image', 0, day('2026-11-01T00:00:00Z'));
         // A host app's scanner may report neither.
@@ -1116,12 +1116,28 @@ describe('GET /api/media/media-list size and date ranges (RC-122)', () => {
     ]);
   });
 
-  test.each(['minSize=big', 'maxSize=-1', 'from=1&from=2', 'to=NaN', 'sort=size'])(
-    '400s on %s',
-    async (query) => {
-      expect((await list(query)).status).toBe(400);
-    },
-  );
+  test('filters and sorts by length, leaving out photos and unknown lengths', async () => {
+    expect((await list('minDuration=60')).names).toEqual(['new.mp4', 'exact.mp4']);
+    expect((await list('maxDuration=754.2')).names).toEqual(['new.mp4']);
+    expect((await list('minDuration=0')).names).toEqual(['new.mp4', 'exact.mp4']);
+    expect((await list('sort=duration-desc&type=video')).names).toEqual([
+      'exact.mp4',
+      'new.mp4',
+      'unknown.mp4',
+    ]);
+    expect((await list('sort=duration-asc&minDuration=1')).names).toEqual(['new.mp4', 'exact.mp4']);
+  });
+
+  test.each([
+    'minDuration=1:30',
+    'minSize=big',
+    'maxSize=-1',
+    'from=1&from=2',
+    'to=NaN',
+    'sort=size',
+  ])('400s on %s', async (query) => {
+    expect((await list(query)).status).toBe(400);
+  });
 });
 
 describe('GET /api/media/media-faces', () => {

@@ -47,8 +47,10 @@
 	 * @property {string} density
 	 * @property {string} vault '' (both, Search only), 'unvaulted' or 'vaulted'.
 	 * @property {boolean} smart
-	 * @property {number | null} minMb Search only, like the three below.
+	 * @property {number | null} minMb Search only, like the five below.
 	 * @property {number | null} maxMb
+	 * @property {number | null} minSec
+	 * @property {number | null} maxSec
 	 * @property {string} from
 	 * @property {string} to
 	 */
@@ -127,6 +129,8 @@
 		smart: false,
 		minMb: null,
 		maxMb: null,
+		minSec: null,
+		maxSec: null,
 		from: '',
 		to: ''
 	});
@@ -363,6 +367,8 @@
 			smart: saved.mediaSmartSearch === true,
 			minMb: null,
 			maxMb: null,
+			minSec: null,
+			maxSec: null,
 			from: '',
 			to: ''
 		};
@@ -1410,7 +1416,7 @@
 
 <svelte:head>
 	<title>{isSearch ? 'Search' : isVault ? 'Vault' : 'Library'} · Rollcall</title>
-	<meta name="description" content={isSearch ? 'Search your Rollcall photos and videos by text, type, size and date.' : isVault ? 'Browse your Rollcall Vault.' : 'Browse photos and videos in your Rollcall media library.'} />
+	<meta name="description" content={isSearch ? 'Search your Rollcall photos and videos by text, type, size, length and date.' : isVault ? 'Browse your Rollcall Vault.' : 'Browse photos and videos in your Rollcall media library.'} />
 </svelte:head>
 
 <main class="library-page">
@@ -1435,7 +1441,7 @@
 	{:else}
 		<header class="workspace-heading">
 			<span id="media-scope-label" class="sr-only">{isSearch ? 'Search · Library and Vault' : filters.vault === 'vaulted' ? 'Vault · Vaulted' : 'Library · Unvaulted'}</span>
-			<p>{isSearch ? 'Find photos and videos anywhere in Rollcall by text, type, size and date.' : filters.vault === 'vaulted' ? 'Media you have moved out of your main library.' : 'Your photos and videos, organized around the people in them.'}</p>
+			<p>{isSearch ? 'Find photos and videos anywhere in Rollcall by text, type, size, length and date.' : filters.vault === 'vaulted' ? 'Media you have moved out of your main library.' : 'Your photos and videos, organized around the people in them.'}</p>
 		</header>
 
 		<div class="tab-toolbar library-primary-toolbar">
@@ -1471,7 +1477,7 @@
 				<label class="sr-only" for="media-sort">Sort library media</label>
 				<select id="media-sort" aria-label="Sort library media" value={filters.sort} onchange={(event) => changeDisplay('sort', event.currentTarget.value)}>
 					<option value="date-desc">Sort: newest first</option><option value="date-asc">Sort: oldest first</option><option value="name">Sort: filename A–Z</option>
-					{#if isSearch}<option value="size-desc">Sort: largest first</option><option value="size-asc">Sort: smallest first</option>{/if}
+					{#if isSearch}<option value="size-desc">Sort: largest first</option><option value="size-asc">Sort: smallest first</option><option value="duration-desc">Sort: longest first</option><option value="duration-asc">Sort: shortest first</option>{/if}
 				</select>
 				<label class="sr-only" for="media-date-filter">Filter media by date</label>
 				<select id="media-date-filter" aria-label="Filter media by date" value={filters.date} onchange={(event) => changeFilter('date', event.currentTarget.value)}>
@@ -1603,7 +1609,7 @@
 										<button class="fav-btn" type="button" aria-label={favoriteUrls.includes(file.url) ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={favoriteUrls.includes(file.url)} onclick={() => void toggleFavorite(file.url)}>{favoriteUrls.includes(file.url) ? '★' : '☆'}</button>
 									</div>
 									<div class="media-card-meta">
-										<span>{file.type === 'video' ? 'Video' : 'Photo'} · {formatDate(file.createdAt)}{#if isSearch && file.size !== undefined}{` · ${formatBytes(file.size)}`}{/if}</span>
+										<span>{file.type === 'video' ? 'Video' : 'Photo'} · {formatDate(file.createdAt)}{#if isSearch && file.size !== undefined}{` · ${formatBytes(file.size)}`}{/if}{#if isSearch && file.duration}{` · ${formatTimestamp(file.duration)}`}{/if}</span>
 										{#if file.textMatch}
 											{@const at = file.type === 'video' ? formatTimestamp(file.textMatch.t) : null}
 											<div class="media-text-match"><span class="media-text-match-snippet" title={`On screen: ${file.textMatch.snippet}`}>“{file.textMatch.snippet}”</span>{#if at}<button class="media-text-match-jump" type="button" aria-label={`Play ${filename(file.url)} from ${at}, where this text appears`} onclick={() => void openMedia(file, file.textMatch?.t)}>▶ {at}</button>{/if}</div>

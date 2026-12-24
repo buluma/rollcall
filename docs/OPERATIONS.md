@@ -117,6 +117,10 @@ Face clustering retries at most three times after concurrent edits. Further chan
 
 Files whose indexing fails for a reason that may pass, such as an unreachable sidecar, are retried automatically: after one minute, then with doubling waits up to 30 minutes. This covers downloads, uploads, Vault restores and scans. The waiting list is kept in memory, so after a restart run **Scan & index media** to pick those files up.
 
+## Video lengths
+
+Search filters by video length. TikTok reports it for downloads; the standalone server reads it with `ffprobe` for other videos, starting a minute after startup and then every 10 minutes for new files. The first run on an existing library covers every such file, at roughly 0.1 s each on a Raspberry Pi 5. Lengths are stored with the media metadata. A file `ffprobe` cannot read is marked and not tried again; a timeout or a missing `ffprobe` is logged and retried.
+
 ## Media integrity checks
 
 In Maintenance, choose **Check now** or save an off (default), daily or weekly schedule. Saving sets the first due time one or seven days ahead and captures the SHA-256 checkbox. Later runs keep the server's local time of day from when the schedule was saved, even after a late run. The standalone server checks once per minute, runs one overdue check after restart and defers a due check, until a later minute, while another check, face indexing, the download indexing queue, or a CLIP or OCR backfill round runs. Cancel stops at the next directory, file or hash chunk. SQLite stores the schedule, observed sizes and modification times, and the last completed report. Observations are kept for files seen in the last check and for files under a folder that check could not read. Failed or cancelled checks retain that report. The status shows counts and the first 100 entries of each finding.

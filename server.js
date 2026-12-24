@@ -27,6 +27,7 @@ const logger = require('./lib/logger');
 const sqliteStore = require('./lib/sqliteStore');
 const path = require('path');
 const thumbnailer = require('./lib/thumbnailer');
+const { fillVideoDurations } = require('./lib/videoDurations');
 const { pickPhotos } = require('./lib/photoSetPicker');
 const { createClipIndex, runBackfillRound } = require('./lib/clipIndex');
 const telegramUpload = require('./lib/telegramUpload');
@@ -267,6 +268,24 @@ function scheduleBackfill(index, roundOptions, tracker) {
   setInterval(tick, BACKFILL_INTERVAL_MS).unref?.();
 }
 
+// Gives new videos without a length one within an interval (RC-122).
+function scheduleVideoDurations() {
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      await fillVideoDurations({ mediaDir: ROLLCALL_MEDIA_DIR, logger });
+    } catch (error) {
+      logger.warn(`Reading video lengths failed: ${error.message}`);
+    } finally {
+      running = false;
+    }
+  };
+  setTimeout(tick, BACKFILL_FIRST_RUN_MS).unref?.();
+  setInterval(tick, BACKFILL_INTERVAL_MS).unref?.();
+}
+
 // The CLIP and OCR loops run independently; each is switched off by its
 // env var.
 function startBackgroundIndexing() {
@@ -277,6 +296,7 @@ function startBackgroundIndexing() {
     } catch (error) {
       logger.warn('Could not remove unfinished download work dirs: ' + error.message);
     }
+    scheduleVideoDurations();
   }
   if (integrity)
     setInterval(() => {
