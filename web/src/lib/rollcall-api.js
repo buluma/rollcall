@@ -13,6 +13,7 @@
  * @typedef {object} MediaFile
  * @property {string} url
  * @property {'image' | 'video'} type
+ * @property {number} [size] In bytes.
  * @property {number} [createdAt]
  * @property {{name?: string | null, handle?: string | null, avatarUrl?: string | null}} [author]
  * @property {string} [coverUrl]

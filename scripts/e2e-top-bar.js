@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const PAGES = {
   '/': 'People',
   '/library': 'Library',
+  '/search': 'Search',
   '/vault': 'Vault',
   '/albums': 'Albums',
   '/favorites': 'Favorites',

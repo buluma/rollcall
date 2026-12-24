@@ -44,6 +44,20 @@ export const LIBRARY_PILLS = [
   { key: 'coverage', empty: null, label: (value) => `Faces: ${named(COVERAGE_LABELS, value)}` },
 ];
 
+/** @type {PillDef[]} The Library's filters plus the Search page's own (RC-122). */
+export const SEARCH_PILLS = [
+  {
+    key: 'vault',
+    empty: '',
+    label: (value) => `In: ${value === 'vaulted' ? 'Vault' : 'Library'}`,
+  },
+  ...LIBRARY_PILLS,
+  { key: 'minMb', empty: null, label: (value) => `Above ${value} MB` },
+  { key: 'maxMb', empty: null, label: (value) => `Below ${value} MB` },
+  { key: 'from', empty: '', label: (value) => `From ${value}` },
+  { key: 'to', empty: '', label: (value) => `Until ${value}` },
+];
+
 /** @type {PillDef[]} */
 export const PEOPLE_PILLS = [
   { key: 'search', empty: '', label: (value) => `Search: ${String(value).trim()}` },

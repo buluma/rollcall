@@ -2,6 +2,12 @@
 
 Start with the [README](../README.md) for installation and sign-in. These workflows use the standalone UI. Backup and recovery instructions are in [operations](OPERATIONS.md).
 
+## Search
+
+Open **Search** in the sidebar to look through the Library and the Vault together. Combine text, photos or videos, faces, tags, file size and post date; every filter you add narrows the results. Sizes have one-click ranges such as **Below 10 MB** and **Above 100 MB**, and **Min** and **Max** take any size in MB. A file of exactly 10 MB counts as above 10 MB. The two date fields take any range, both days included, and replace a preset such as **Last 7 days**. Files without a post date are left out while a date range is set.
+
+Sort by **largest first** to find what takes up the most space. **Select** works as in the Library, including delete and moving files in or out of the Vault. While the Vault is locked its files are left out; choose **In → Vault** to unlock it. The address bar holds the whole search, so bookmark it to keep it.
+
 ## New-media Inbox
 
 The Inbox shows media with a known arrival time. Older media without arrival provenance stays in Library or Vault until a later import records it. Opening an Inbox item does not mark it reviewed; use the card action or **Mark displayed items reviewed**. The Inbox has separate Library and Vault scopes. Vault items require an unlocked Vault and are excluded from the public sidebar badge. Review state persists in the media metadata store.
