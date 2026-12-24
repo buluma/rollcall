@@ -5,6 +5,7 @@
 	import MediaMeta from '#lib/MediaMeta.svelte';
 	import VideoTimeline from '#lib/VideoTimeline.svelte';
 	import MomentCapture from '#lib/MomentCapture.svelte';
+	import AddPerson from '#lib/AddPerson.svelte';
 	import { videoRange } from '#lib/video-range.js';
 	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
 
@@ -65,7 +66,8 @@
 	// The page owns favorites; bumped after a toggle so the star re-reads it.
 	let favoriteTick = $state(0);
 	// Persons for the item the info panel last loaded, keyed by itemKey.
-	/** @type {{key: string, persons: {id: string, slug?: string | null, name?: string}[]} | null} */
+	/** @typedef {{id: string, slug?: string | null, name?: string, linked?: boolean}} FilePerson */
+	/** @type {{key: string, persons: FilePerson[]} | null} */
 	let faces = $state(null);
 
 	$effect(() => {
@@ -199,14 +201,19 @@
 		const url = file.url;
 		if (untrack(() => faces?.key) === key) return;
 		faces = { key, persons: [] };
-		void requestJson(`/api/media/media-faces?url=${encodeURIComponent(url)}`)
-			.then((/** @type {{persons?: {id: string, name?: string}[]} | null} */ data) => {
-				if (untrack(() => faces?.key) === key) faces = { key, persons: data?.persons || [] };
-			})
-			.catch(() => {
-				// Best effort: the rest of the panel is useful without it.
-			});
+		void loadFaces(key, url);
 	});
+
+	/** @param {string} key @param {string} url */
+	async function loadFaces(key, url) {
+		try {
+			/** @type {{persons?: FilePerson[]} | null} */
+			const data = await requestJson(`/api/media/media-faces?url=${encodeURIComponent(url)}`);
+			if (untrack(() => faces?.key) === key) faces = { key, persons: data?.persons || [] };
+		} catch {
+			// Best effort: the rest of the panel is useful without it.
+		}
+	}
 
 	/** @type {Record<string, string>} */
 	const METHODS = { upload: 'Upload', download: 'Download', filesystem: 'Filesystem discovery' };
@@ -294,6 +301,8 @@
 	function onKeydown(event) {
 		if (!viewer.open) return;
 		if (event.key === 'Escape') {
+			// An open person list takes Escape for itself.
+			if (/** @type {Element | null} */ (event.target)?.matches?.('[role="combobox"][aria-expanded="true"]')) return;
 			closeViewer();
 			return;
 		}
@@ -439,13 +448,18 @@
 			</section>
 			<div class="lightbox-meta-faces">
 				{#if faces?.key === itemKey && faces.persons.length}
-					<div class="lightbox-meta-heading">Faces in this file</div>
+					<div class="lightbox-meta-heading">People in this file</div>
 					<div class="lightbox-meta-face-chips">
 						<!-- Client-side navigation keeps the page, so close first. -->
 						{#each faces.persons as person (person.id)}<a class="tag-chip" href={`/person/${encodeURIComponent(person.slug || person.id)}`} onclick={closeViewer}>{person.name || 'Unnamed'}</a>{/each}
 					</div>
 				{/if}
 			</div>
+			{#if file.vaultId}
+				{@const url = file.url}
+				{@const key = itemKey}
+				{#key key}<AddPerson {url} persons={faces?.key === key ? faces.persons : []} onchange={() => loadFaces(key, url)} />{/key}
+			{/if}
 		{/if}
 	</div>
 </div>

@@ -1,0 +1,419 @@
+import { afterAll, beforeEach, expect, spyOn, test } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import process from 'node:process';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const data = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-person-links-'));
+const root = path.join(data, 'media');
+process.env.ROLLCALL_DATA_DIR = data;
+process.env.ROLLCALL_MEDIA_DIR = root;
+fs.mkdirSync(root);
+const store = require('../lib/sqliteStore');
+const vaultStore = require('../lib/vaultStore');
+const sidecar = require('../lib/faceSidecarClient');
+const indexer = require('../lib/faceIndexer');
+const auth = require('../lib/auth');
+const { createFaceRoutes } = require('../lib/faceRoutes');
+const { MEDIA_EXTS, scanMediaDir } = require('../lib/mediaScanner');
+const express = require('express');
+const sharp = require('sharp');
+const request = require('../tests/helpers/nativeFetchRequest');
+const { loadIndex, saveIndex } = indexer._private;
+
+const url = (name) => `/media-files/${name}`;
+const vector = (axis) => {
+  const embedding = new Array(512).fill(0);
+  embedding[axis] = 1;
+  return embedding;
+};
+// Decodable, so cropping the detected faces works.
+const image = await sharp({ create: { width: 40, height: 40, channels: 3, background: '#888' } })
+  .jpeg()
+  .toBuffer();
+// The axes of the faces the fake detector finds in the next scanned files.
+let detections = [];
+spyOn(sidecar, 'health').mockImplementation(async () => ({ ok: true }));
+spyOn(sidecar, 'detectFaces').mockImplementation(async () => ({
+  ok: true,
+  faces: (detections.shift() || []).map((axis) => ({
+    x: 0,
+    y: 0,
+    w: 10,
+    h: 10,
+    score: 0.9,
+    embedding: vector(axis),
+  })),
+}));
+// Faces with the same vector are one cluster.
+spyOn(sidecar, 'clusterFaces').mockImplementation(async (faces) => {
+  const groups = new Map();
+  faces.forEach((face, idx) => {
+    const key = face.embedding.indexOf(Math.max(...face.embedding));
+    groups.set(key, [...(groups.get(key) || []), idx]);
+  });
+  return {
+    ok: true,
+    noise: [],
+    clusters: [...groups.values()].map((memberIdxs) => ({
+      memberIdxs,
+      centroid: faces[memberIdxs[0]].embedding,
+      faceCount: memberIdxs.length,
+    })),
+  };
+});
+
+afterAll(() => {
+  store.close();
+  fs.rmSync(data, { recursive: true, force: true });
+});
+
+function face(id, file, personId, axis) {
+  return { id, mediaUrl: url(file), personId, embedding: vector(axis), qualityScore: 1 };
+}
+
+const scan = (...files) =>
+  indexer.buildIndex(files.map((file) => ({ url: url(file), type: 'image' })));
+const byName = (name) => indexer.getPersons().find((person) => person.name === name);
+const people = () =>
+  indexer
+    .getPersons()
+    .map((person) => person.name)
+    .sort();
+
+beforeEach(() => {
+  store.remove('face-index');
+  store.remove('vault');
+  detections = [];
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.mkdirSync(root);
+  for (const file of ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'])
+    fs.writeFileSync(path.join(root, file), image);
+  saveIndex({
+    faces: [face('f1', 'a.jpg', 'ann', 0)],
+    persons: [
+      { id: 'ann', name: 'Ann', nameSource: 'custom', mediaUrls: [url('a.jpg')], faceCount: 1 },
+    ].map((person) => ({ ...person, centroid: vector(0) })),
+    indexed: [],
+    indexedUrls: [],
+  });
+});
+
+test('creates a named person from a file without faces', () => {
+  const result = indexer.createPerson('Sassy', url('b.jpg'));
+  expect(result).toMatchObject({ ok: true, person: { name: 'Sassy', slug: 'sassy' } });
+  expect(byName('Sassy')).toMatchObject({
+    id: result.person.id,
+    count: 0,
+    mediaUrls: [url('b.jpg')],
+    faceUrl: '/api/media/thumb/b.jpg',
+    isUnidentified: false,
+  });
+  expect(indexer.getPersonWithFaces(result.person.id)).toMatchObject({ count: 0, faces: [] });
+  expect(byName('Ann').mediaUrls).toEqual([url('a.jpg')]);
+});
+
+test('creates the first person of an empty index', () => {
+  store.remove('face-index');
+  expect(indexer.createPerson('Sassy', url('b.jpg')).ok).toBe(true);
+  expect(people()).toEqual(['Sassy']);
+});
+
+test('refuses a missing file', () => {
+  expect(indexer.createPerson('Sassy', url('gone.jpg'))).toMatchObject({ ok: false, status: 404 });
+  expect(people()).toEqual(['Ann']);
+});
+
+test('refuses to write over an index that needs a rebuild', () => {
+  store.patchFaceIndex({ version: 1 });
+  expect(indexer.createPerson('Sassy', url('b.jpg'))).toMatchObject({ ok: false, status: 409 });
+  expect(store.readFaceIndex(['persons']).persons).toHaveLength(1);
+});
+
+test('a hand-made person survives scans, with and without other faces in the index', async () => {
+  indexer.createPerson('Sassy', url('b.jpg'));
+  detections = [[1]];
+  await scan('c.jpg');
+  expect(people()).toEqual(['Ann', 'Person 1', 'Sassy']);
+  expect(byName('Sassy').mediaUrls).toEqual([url('b.jpg')]);
+
+  store.remove('face-index');
+  indexer.createPerson('Sassy', url('b.jpg'));
+  detections = [[]];
+  await scan('b.jpg');
+  expect(people()).toEqual(['Sassy']);
+});
+
+test('the only new face in a linked file belongs to the hand-made person', async () => {
+  const { person } = indexer.createPerson('Sassy', url('b.jpg'));
+  detections = [[1]];
+  await scan('b.jpg');
+  expect(people()).toEqual(['Ann', 'Sassy']);
+  expect(byName('Sassy')).toMatchObject({ id: person.id, count: 1 });
+
+  // From here on they match new files by their face, like anyone else.
+  detections = [[1]];
+  await scan('c.jpg');
+  expect(byName('Sassy').mediaUrls.sort()).toEqual([url('b.jpg'), url('c.jpg')]);
+});
+
+test('two new faces in a linked file are not guessed onto the hand-made person', async () => {
+  indexer.createPerson('Sassy', url('b.jpg'));
+  detections = [[1, 2]];
+  await scan('b.jpg');
+  expect(people()).toEqual(['Ann', 'Person 1', 'Person 2', 'Sassy']);
+  expect(byName('Sassy').count).toBe(0);
+});
+
+test("a known person's face in a linked file stays theirs", async () => {
+  indexer.createPerson('Sassy', url('b.jpg'));
+  detections = [[0]];
+  await scan('b.jpg');
+  expect(people()).toEqual(['Ann', 'Sassy']);
+  expect(byName('Ann').mediaUrls.sort()).toEqual([url('a.jpg'), url('b.jpg')]);
+  expect(byName('Sassy').count).toBe(0);
+});
+
+test('linked files do not let a stranger take over an existing person', async () => {
+  indexer.linkPersonMedia('ann', url('b.jpg'));
+  indexer.linkPersonMedia('ann', url('c.jpg'));
+  detections = [[1], [1]];
+  // The stranger's cluster comes first, before Ann's own is matched.
+  sidecar.clusterFaces.mockImplementationOnce(async () => ({
+    ok: true,
+    noise: [],
+    clusters: [[1, 2], [0]].map((memberIdxs, axis) => ({
+      memberIdxs,
+      centroid: vector(axis ? 0 : 1),
+      faceCount: memberIdxs.length,
+    })),
+  }));
+  await scan('b.jpg', 'c.jpg');
+  expect(people()).toEqual(['Ann', 'Person 1']);
+  expect(byName('Ann')).toMatchObject({ id: 'ann', count: 1 });
+  expect(byName('Ann').mediaUrls.sort()).toEqual([url('a.jpg'), url('b.jpg'), url('c.jpg')]);
+});
+
+test('linked files do not weigh against an existing person whose faces shifted', async () => {
+  indexer.linkPersonMedia('ann', url('b.jpg'));
+  indexer.linkPersonMedia('ann', url('c.jpg'));
+  const index = loadIndex();
+  // Out of reach of the distance check, so only their own file can match them.
+  index.persons[0].centroid = vector(5);
+  index.faces[0].embedding = vector(0);
+  saveIndex(index);
+  detections = [[1]];
+  await scan('d.jpg');
+  expect(byName('Ann')).toMatchObject({ id: 'ann', count: 1 });
+});
+
+test('losing the last face keeps a person who still has linked files', () => {
+  indexer.linkPersonMedia('ann', url('b.jpg'));
+  expect(indexer.rejectFace('f1')).toBe(true);
+  expect(byName('Ann')).toMatchObject({
+    count: 0,
+    mediaUrls: [url('b.jpg')],
+    faceUrl: '/api/media/thumb/b.jpg',
+  });
+});
+
+test('moving the last face away keeps a person who still has linked files', () => {
+  indexer.linkPersonMedia('ann', url('b.jpg'));
+  const { person } = indexer.createPerson('Sassy', url('c.jpg'));
+  expect(indexer.reassignFace('f1', person.id)).toBe(true);
+  expect(byName('Ann')).toMatchObject({ count: 0, mediaUrls: [url('b.jpg')] });
+  expect(byName('Sassy').mediaUrls.sort()).toEqual([url('a.jpg'), url('c.jpg')]);
+});
+
+test('deleting files drops their links, and the person with their last file', () => {
+  const { person } = indexer.createPerson('Sassy', url('b.jpg'));
+  indexer.linkPersonMedia(person.id, url('c.jpg'));
+  indexer.deleteMediaFile(url('b.jpg'));
+  expect(byName('Sassy')).toMatchObject({
+    mediaUrls: [url('c.jpg')],
+    faceUrl: '/api/media/thumb/c.jpg',
+  });
+  indexer.deleteMediaFile(url('c.jpg'));
+  expect(people()).toEqual(['Ann']);
+});
+
+test('a scan drops links to files that vanished from disk', async () => {
+  const { person } = indexer.createPerson('Sassy', url('b.jpg'));
+  indexer.linkPersonMedia(person.id, url('c.jpg'));
+  fs.rmSync(path.join(root, 'b.jpg'));
+  await scan();
+  expect(byName('Sassy').mediaUrls).toEqual([url('c.jpg')]);
+  fs.rmSync(path.join(root, 'c.jpg'));
+  detections = [[1]];
+  await scan('d.jpg');
+  expect(people()).toEqual(['Ann', 'Person 1']);
+});
+
+test('merging carries linked files in both directions', async () => {
+  const sassy = indexer.createPerson('Sassy', url('b.jpg')).person;
+  const twin = indexer.createPerson('Twin', url('c.jpg')).person;
+  expect(indexer.mergePerson(twin.id, sassy.id)).toBe(true);
+  expect(byName('Sassy')).toMatchObject({
+    count: 0,
+    mediaUrls: [url('b.jpg'), url('c.jpg')],
+    faceUrl: '/api/media/thumb/b.jpg',
+  });
+  expect(indexer.mergePerson(sassy.id, 'ann')).toBe(true);
+  detections = [[1]];
+  await scan('d.jpg');
+  expect(people()).toEqual(['Ann', 'Person 1']);
+  expect(byName('Ann').mediaUrls.sort()).toEqual([url('a.jpg'), url('b.jpg'), url('c.jpg')]);
+});
+
+test('a person created while a scan is clustering is not lost', async () => {
+  detections = [[1]];
+  sidecar.clusterFaces.mockImplementationOnce(async () => {
+    indexer.createPerson('Sassy', url('b.jpg'));
+    return { ok: true, clusters: [], noise: [0, 1] };
+  });
+  await scan('c.jpg');
+  expect(people()).toEqual(['Ann', 'Person 1', 'Sassy']);
+});
+
+test('a file linked while a scan is clustering is not lost', async () => {
+  detections = [[1]];
+  sidecar.clusterFaces.mockImplementationOnce(async () => {
+    indexer.linkPersonMedia('ann', url('b.jpg'));
+    return { ok: true, clusters: [], noise: [0, 1] };
+  });
+  await scan('c.jpg');
+  expect(byName('Ann').mediaUrls.sort()).toEqual([url('a.jpg'), url('b.jpg')]);
+});
+
+test('unlinking keeps files with their face and removes a person left with nothing', () => {
+  indexer.linkPersonMedia('ann', url('a.jpg'));
+  expect(indexer.unlinkPersonMedia('ann', url('a.jpg'))).toEqual({ ok: true, removed: false });
+  expect(byName('Ann').mediaUrls).toEqual([url('a.jpg')]);
+  expect(indexer.unlinkPersonMedia('ann', url('a.jpg'))).toMatchObject({ ok: false });
+
+  const { person } = indexer.createPerson('Sassy', url('b.jpg'));
+  indexer.toggleFavoritePerson(person.id);
+  expect(indexer.unlinkPersonMedia(person.id, url('b.jpg'))).toEqual({ ok: true, removed: true });
+  expect(people()).toEqual(['Ann']);
+  expect(indexer.getFavoritePersonIds()).toEqual([]);
+});
+
+const SECRET = 'person-links-secret';
+const app = express();
+app.use(express.json());
+app.use(
+  createFaceRoutes({
+    ...indexer,
+    mediaDataDir: root,
+    scanMediaDir,
+    mediaExts: MEDIA_EXTS,
+    facesBuildIndex: indexer.buildIndex,
+    facesStatus: indexer.getStatus,
+    vaultConfigured: true,
+    vaultSessionSecret: SECRET,
+  }),
+);
+const unlocked = { cookie: `rollcall_vault_session=${auth.signSession(SECRET)}` };
+const call = (method, target, headers = {}) => {
+  const pending = request(app)[method](target);
+  for (const [name, value] of Object.entries(headers)) pending.set(name, value);
+  return pending;
+};
+function vaultFile(name) {
+  return vaultStore.createItem({
+    storageName: name,
+    originalName: name,
+    type: 'image',
+    size: 5,
+    sha256: name,
+  });
+}
+
+test('the routes create, extend and undo a person from Vault files', async () => {
+  vaultFile('b.jpg');
+  vaultFile('c.jpg');
+  const created = await call('post', '/persons', unlocked).send({
+    name: '  Sassy ',
+    url: url('b.jpg'),
+  });
+  expect(created.status).toBe(201);
+  // Slugs stay reserved after a person is gone, so earlier tests may hold 'sassy'.
+  expect(created.body.person).toEqual({
+    id: expect.any(String),
+    name: 'Sassy',
+    slug: expect.stringMatching(/^sassy/),
+  });
+  const { id, slug } = created.body.person;
+
+  const linked = await call('post', `/persons/${id}/media`, unlocked).send({ url: url('c.jpg') });
+  expect(linked.status).toBe(200);
+  const faces = `/media-faces?url=${encodeURIComponent(url('c.jpg'))}`;
+  expect((await call('get', faces, unlocked)).body.persons).toEqual([
+    { id, name: 'Sassy', slug, faceUrl: '/api/media/thumb/b.jpg', linked: true },
+  ]);
+  // Someone made by hand is not a one-off detection, so the filter for those keeps them.
+  const listed = await call('get', '/persons?minCount=2', unlocked);
+  expect(listed.body.persons.map((person) => person.name)).toEqual(['Sassy']);
+
+  const removed = await call('delete', `/persons/${id}/media`, unlocked).send({
+    url: url('c.jpg'),
+  });
+  expect(removed.body).toEqual({ success: true, removed: false });
+  expect((await call('get', faces, unlocked)).body.persons).toEqual([]);
+});
+
+test('a person made from Vault files is hidden while the Vault is locked', async () => {
+  vaultFile('b.jpg');
+  await call('post', '/persons', unlocked).send({ name: 'Sassy', url: url('b.jpg') });
+  const names = async (target, headers) =>
+    (await call('get', target, headers)).body.persons.map((person) => person.name);
+  expect(await names('/persons', unlocked)).toEqual(['Ann', 'Sassy']);
+  expect(await names('/persons')).toEqual(['Ann']);
+  expect(await names('/persons-names')).toEqual(['Ann']);
+
+  // Nor does a visible person give away that some of their files are in it.
+  vaultFile('c.jpg');
+  await call('post', '/persons/ann/media', unlocked).send({ url: url('c.jpg') });
+  expect((await call('get', '/persons')).body.persons[0]).not.toHaveProperty('hasLinkedMedia');
+  expect(await names('/persons?minCount=2')).toEqual([]);
+});
+
+test('the routes need an unlocked Vault, a Vault file and a name', async () => {
+  vaultFile('b.jpg');
+  const body = { name: 'Sassy', url: url('b.jpg') };
+  expect((await call('post', '/persons').send(body)).status).toBe(403);
+  expect((await call('post', '/persons/ann/media').send(body)).status).toBe(403);
+  expect((await call('delete', '/persons/ann/media').send(body)).status).toBe(403);
+  for (const bad of [
+    { ...body, name: ' ' },
+    { ...body, name: 5 },
+    { ...body, url: undefined },
+    { ...body, url: '/media-files/../secret.jpg' },
+    { ...body, url: url('c.jpg') },
+  ])
+    expect((await call('post', '/persons', unlocked).send(bad)).status).toBe(400);
+  expect((await call('post', '/persons/nobody/media', unlocked).send(body)).status).toBe(404);
+  expect((await call('delete', '/persons/ann/media', unlocked).send(body)).status).toBe(404);
+  expect(people()).toEqual(['Ann']);
+});
+
+test('the last file of a person in the Vault cannot be unlinked from under them', async () => {
+  vaultFile('b.jpg');
+  const { person } = indexer.createPerson('Sassy', url('b.jpg'));
+  vaultStore.setPersonMembership(person.id, 'Sassy', [], true);
+  const res = await call('delete', `/persons/${person.id}/media`, unlocked).send({
+    url: url('b.jpg'),
+  });
+  expect(res.status).toBe(409);
+  expect(people()).toEqual(['Ann', 'Sassy']);
+});
+
+test('linking does not label a file as indexed before a scan reads it', () => {
+  const item = vaultFile('b.jpg');
+  const { person } = indexer.createPerson('Sassy', url('b.jpg'));
+  vaultStore.setPersonMembership(person.id, 'Sassy', [{ storageName: 'b.jpg', size: 5 }], true);
+  saveIndex(loadIndex());
+  expect(vaultStore.list().find(({ id }) => id === item.id).indexStatus).toBe('queued');
+});
