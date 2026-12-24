@@ -10,6 +10,15 @@
  */
 
 /**
+ * A site, @handle or app name OCR read in several files.
+ * @typedef {object} ScreenLabel
+ * @property {string} label
+ * @property {'site' | 'handle' | 'app'} kind
+ * @property {number} count Files showing it.
+ * @property {string[]} covers Media URLs of its newest files.
+ */
+
+/**
  * @typedef {object} MediaFile
  * @property {string} url
  * @property {'image' | 'video'} type

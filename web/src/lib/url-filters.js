@@ -115,6 +115,7 @@ export const SEARCH_URL_FILTERS = [
   flag('smart', 'smart', false, '1'),
   choice('vault', '', { library: 'unvaulted', vault: 'vaulted' }, 'in'),
   text('tag', null),
+  text('label', null),
   choice('type', null, ['image', 'video']),
   choice('coverage', null, ['faces', 'no-faces', 'unscanned']),
   amount('minMb'),

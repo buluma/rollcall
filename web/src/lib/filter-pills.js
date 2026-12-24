@@ -54,6 +54,7 @@ export const SEARCH_PILLS = [
     label: (value) => `In: ${value === 'vaulted' ? 'Vault' : 'Library'}`,
   },
   ...LIBRARY_PILLS,
+  { key: 'label', empty: null, label: (value) => `On screen: ${value}` },
   { key: 'minMb', empty: null, label: (value) => `Above ${value} MB` },
   { key: 'maxMb', empty: null, label: (value) => `Below ${value} MB` },
   { key: 'minSec', empty: null, label: (value) => `Longer than ${formatTimestamp(value)}` },

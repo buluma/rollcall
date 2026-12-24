@@ -2365,6 +2365,99 @@ describe('GET /api/media/sound (Sound Trails, RC-75)', () => {
   });
 });
 
+describe('screen labels: sites, handles and apps seen on screen', () => {
+  let tmpDir;
+  let decorate;
+  let freshFaceRoutes;
+  // Four Library files and three Vault ones carry the same handle; the site
+  // is only ever seen in the Vault.
+  const LIBRARY = [1, 2, 3, 4].map((n) => `/media-files/open-${n}.jpg`);
+  const VAULT = [1, 2, 3].map((n) => `/media-files/hidden-${n}.jpg`);
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-labels-'));
+    // Required together, as in the /similar suite: the spy must land on the
+    // vaultStore the routes use.
+    ({ createFaceRoutes: freshFaceRoutes } = require('../lib/faceRoutes'));
+    const vaultStore = require('../lib/vaultStore');
+    decorate = jest
+      .spyOn(vaultStore, 'decorate')
+      .mockImplementation((files) =>
+        files.map((file) => (VAULT.includes(file.url) ? { ...file, vaultId: 'v' } : file)),
+      );
+  });
+  afterEach(() => {
+    decorate.mockRestore();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  function labelApp(extra = {}) {
+    const deps = {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => {
+        for (const url of [...LIBRARY, ...VAULT]) out.push({ url, type: 'image', size: 1 });
+        out.push({ url: '/media-files/plain.jpg', type: 'image', size: 1 });
+      },
+      ocrText: (url) => {
+        if (VAULT.includes(url)) return '@garden_club lakehouse.com';
+        return LIBRARY.includes(url) ? '@garden_club' : '';
+      },
+      ...extra,
+    };
+    return buildApp(jest.fn(), deps, freshFaceRoutes);
+  }
+  const locked = { vaultConfigured: true, vaultSessionSecret: 'test-secret' };
+  const counts = (res) => res.body.labels.map(({ label, count }) => [label, count]);
+
+  test('counts Library and Vault together, or one of them', async () => {
+    const app = labelApp();
+    expect(counts(await request(app).get('/api/media/screen-labels'))).toEqual([
+      ['@garden_club', 7],
+      ['lakehouse.com', 3],
+    ]);
+    expect(counts(await request(app).get('/api/media/screen-labels?vault=unvaulted'))).toEqual([
+      ['@garden_club', 4],
+    ]);
+    expect((await request(app).get('/api/media/screen-labels?vault=all')).status).toBe(400);
+  });
+
+  test('a locked Vault adds no labels, counts or covers', async () => {
+    const res = await request(labelApp(locked)).get('/api/media/screen-labels');
+    expect(counts(res)).toEqual([['@garden_club', 4]]);
+    expect(JSON.stringify(res.body)).not.toContain('hidden');
+    expect(JSON.stringify(res.body)).not.toContain('lakehouse');
+    const vault = await request(labelApp(locked)).get('/api/media/screen-labels?vault=vaulted');
+    expect(vault.status).toBe(403);
+  });
+
+  test('media-list ?label= returns as many files as the label counted', async () => {
+    const list = async (app, query) =>
+      (await request(app).get(`/api/media/media-list?${query}`)).body.total;
+    const app = labelApp();
+    expect(await list(app, 'label=%40garden_club')).toBe(7);
+    expect(await list(app, 'label=%40garden_club&vault=unvaulted')).toBe(4);
+    expect(await list(app, 'label=unknown.com')).toBe(0);
+    expect(await list(labelApp(locked), 'label=%40garden_club')).toBe(4);
+    expect(await list(labelApp(locked), 'label=lakehouse.com')).toBe(0);
+    const repeated = await request(app).get('/api/media/media-list?label=a&label=b');
+    expect(repeated.status).toBe(400);
+  });
+
+  test('other filters narrow a label without changing what it covers', async () => {
+    const app = labelApp();
+    const narrowed = await request(app).get(
+      '/api/media/media-list?label=%40garden_club&search=open-1',
+    );
+    expect(narrowed.body.files.map((file) => file.url)).toEqual(['/media-files/open-1.jpg']);
+  });
+
+  test('without OCR there are no labels', async () => {
+    const app = labelApp({ ocrText: undefined });
+    expect((await request(app).get('/api/media/screen-labels')).body).toEqual({ labels: [] });
+    expect((await request(app).get('/api/media/media-list?label=x.com')).body.total).toBe(0);
+  });
+});
+
 describe('GET /api/media/media-list plain search over on-screen text (OCR)', () => {
   let tmpDir;
   beforeEach(() => {

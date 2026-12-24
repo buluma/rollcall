@@ -9,6 +9,7 @@
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, LIBRARY_PILLS, resetPill, SEARCH_PILLS } from '#lib/filter-pills.js';
 	import SearchFilters from '#lib/SearchFilters.svelte';
+	import ScreenLabels from '#lib/ScreenLabels.svelte';
 	import { rangeParams } from '#lib/search-filters.js';
 	import { coverageLine, quickPickTags, viewSummary } from '#lib/library-summary.js';
 	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
@@ -48,7 +49,8 @@
 	 * @property {string} density
 	 * @property {string} vault '' (both, Search only), 'unvaulted' or 'vaulted'.
 	 * @property {boolean} smart
-	 * @property {number | null} minMb Search only, like the five below.
+	 * @property {string | null} label Search only, like the six below.
+	 * @property {number | null} minMb
 	 * @property {number | null} maxMb
 	 * @property {number | null} minSec
 	 * @property {number | null} maxSec
@@ -128,6 +130,7 @@
 		density: 'standard',
 		vault: 'unvaulted',
 		smart: false,
+		label: null,
 		minMb: null,
 		maxMb: null,
 		minSec: null,
@@ -146,6 +149,8 @@
 	let vaultCounts = $state(/** @type {{vaulted?: number, unvaulted?: number}} */ ({}));
 	/** @type {MediaTag[]} */
 	let mediaTags = $state([]);
+	/** @type {import('#lib/rollcall-api.js').ScreenLabel[]} */
+	let screenLabels = $state([]);
 	let tagQuery = $state('');
 	/** @type {string[]} */
 	let favoriteUrls = $state([]);
@@ -366,6 +371,7 @@
 			density: ['compact', 'standard', 'comfortable'].includes(saved.mediaDensity) ? saved.mediaDensity : 'standard',
 			vault: isVault ? 'vaulted' : 'unvaulted',
 			smart: saved.mediaSmartSearch === true,
+			label: null,
 			minMb: null,
 			maxMb: null,
 			minSec: null,
@@ -647,6 +653,21 @@
 		}
 	}
 
+	// Follows where the search looks (Library, Vault or both), not its other
+	// filters, so the tiles stay put while a search is narrowed.
+	/** @param {number} requestId */
+	async function loadScreenLabels(requestId) {
+		/** @type {import('#lib/rollcall-api.js').ScreenLabel[]} */
+		let labels = [];
+		try {
+			const result = await requestJson(`/api/media/screen-labels${filters.vault ? `?vault=${filters.vault}` : ''}`);
+			labels = result.labels || [];
+		} catch (error) {
+			if (error instanceof ApiError && error.status === 401) handleApiError(error);
+		}
+		if (requestId === mediaRequestId) screenLabels = labels;
+	}
+
 	function loadPersonNames() {
 		if (!personNamesPromise) {
 			personNamesPromise = requestJson('/api/media/persons-names')
@@ -694,6 +715,7 @@
 				if (requestId !== mediaRequestId) return;
 				if (filters.vault === 'vaulted' && vaultConfigured && !vaultUnlocked) {
 					vaultLocked = true;
+					screenLabels = [];
 					mediaFiles = [];
 					mediaOffset = 0;
 					mediaTotal = 0;
@@ -724,6 +746,7 @@
 			if (filters.search.trim()) params.set('search', filters.search.trim());
 			if (smartActive) params.set('smart', '1');
 			if (filters.tag) params.set('tag', filters.tag);
+			if (isSearch && filters.label) params.set('label', filters.label);
 			if (filters.coverage) params.set('coverage', filters.coverage);
 			if (filters.vault) params.set('vault', filters.vault);
 			if (filters.type) params.set('type', filters.type);
@@ -744,7 +767,7 @@
 			vaultCounts = result.vaultCounts || {};
 			smartCoverage = result.smart || null;
 			smartError = '';
-			if (reset) await loadMediaTags();
+			if (reset) await Promise.all([loadMediaTags(), isSearch && loadScreenLabels(requestId)]);
 			await tick();
 			syncViewport();
 		} catch (error) {
@@ -931,6 +954,11 @@
 		selectedCollectionId = '';
 		saveBrowseState();
 		void loadMedia(true);
+	}
+
+	/** @param {string} label */
+	function pickLabel(label) {
+		changeSearch({ label: filters.label === label ? null : label });
 	}
 
 	/** @param {string} key */
@@ -1188,7 +1216,7 @@
 			// Keep the name as given when it isn't valid percent-encoding.
 		}
 		clearTimeout(searchTimer);
-		filters = { ...filters, search: name, tag: null, coverage: null, type: null, date: '' };
+		filters = { ...filters, search: name, tag: null, label: null, coverage: null, type: null, date: '' };
 		saveBrowseState();
 		if (urlSyncReady) syncUrl();
 		return true;
@@ -1310,6 +1338,8 @@
 	}
 
 	function handleVaultLocked() {
+		// Labels and covers may come from Vault files.
+		screenLabels = [];
 		if (isSearch && filters.vault !== 'vaulted') {
 			// Vault files may be among the results; the reload leaves them out.
 			mediaFiles = [];
@@ -1532,6 +1562,8 @@
 		{#if smartStatus}<p id="smart-search-status" class="coverage" role="status">{smartStatus}</p>{/if}
 		{#if isSearch && !filters.vault && vaultConfigured && !vaultUnlocked}<p id="search-vault-note" class="coverage" role="status">The Vault is locked, so its files are left out. Choose Vault to unlock it.</p>{/if}
 		<p id="media-type-summary" class="vault-summary" aria-live="polite">{typeSummary}</p>
+
+		{#if isSearch && !vaultLocked}<ScreenLabels labels={screenLabels} active={filters.label} onpick={pickLabel} onresize={() => void tick().then(syncViewport)} />{/if}
 
 		{#if filters.tag}
 			<div id="media-tag-filter" class="tag-filter-bar"><span>Filtering by {filters.tag}</span><button type="button" onclick={() => setTagFilter(filters.tag)}>Clear</button></div>
