@@ -1318,12 +1318,22 @@ describe('standalone server', () => {
       ['mixed', undefined],
       ['open', undefined],
     ]);
+    const filtered = async (vault) => {
+      const res = await agent.get(`/api/media/persons?vault=${vault}`);
+      return res.status === 200 ? [res.body.total, res.body.persons.map((p) => p.id)] : res.status;
+    };
+    // Locked, the filter must not tell which people have Vault files.
+    expect(await filtered('only')).toBe(403);
+    expect(await filtered('hide')).toEqual([2, ['mixed', 'open']]);
     await agent.post('/api/vault/unlock').send({ password: 'vault secret' });
     expect(await marks()).toEqual([
       ['hidden', 'all'],
       ['mixed', 'some'],
       ['open', undefined],
     ]);
+    expect(await filtered('only')).toEqual([1, ['hidden']]);
+    expect(await filtered('hide')).toEqual([2, ['mixed', 'open']]);
+    expect(await filtered('nope')).toBe(400);
   });
 
   it('moves a person and their existing media into and out of the locked Vault', async () => {

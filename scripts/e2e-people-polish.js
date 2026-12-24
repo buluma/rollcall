@@ -22,6 +22,7 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
       },
     );
     let ids = Array.from({ length: 130 }, (_, i) => `p${String(130 - i).padStart(3, '0')}`);
+    let vaultLocked = false;
     const vaultShare = { p130: 'all', p129: 'some' };
     const person = (id) => ({
       id,
@@ -32,6 +33,15 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
     });
     await page.route(/\/api\/media\/persons\?/, (route) => {
       const params = new URL(route.request().url()).searchParams;
+      const vault = params.get('vault');
+      if (vault === 'only' && vaultLocked)
+        return route.fulfill({ status: 403, json: { error: 'Vault locked' } });
+      if (vault) {
+        const shown = ids.filter((id) => (vaultShare[id] === 'all') === (vault === 'only'));
+        return route.fulfill({
+          json: { persons: shown.slice(0, 60).map(person), total: shown.length },
+        });
+      }
       if (params.get('search') === 'unmatched')
         return route.fulfill({ json: { persons: [], total: 0 } });
       const offset = Number(params.get('offset') || 0);
@@ -92,6 +102,27 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
     assert.equal(await cardBadge(1).getAttribute('title'), 'Some files are in the Vault');
     assert.equal((await cardBadge(1).innerText()).trim(), 'Some');
     assert.equal(await cardBadge(2).count(), 0);
+
+    // The Vault filter shows only those people, hides them, and is kept in the URL.
+    const count = (text) => page.locator('.people-count', { hasText: text }).waitFor();
+    const vaultFilter = page.getByRole('combobox', { name: 'Filter people by Vault' });
+    await page.getByText('Filters and sorting').click();
+    await vaultFilter.selectOption('only');
+    await count('Showing 1 of 1 person');
+    await page.waitForURL((url) => url.searchParams.get('vault') === 'only');
+    await vaultFilter.selectOption('hide');
+    await count('Showing 60 of 129 people');
+    assert.equal(await cardBadge(0).getAttribute('title'), 'Some files are in the Vault');
+    vaultLocked = true;
+    await vaultFilter.selectOption('only');
+    await page.getByText('Unlock the Vault to see the people in it.').waitFor();
+    assert.equal(
+      await page.getByRole('link', { name: 'Open Vault' }).getAttribute('href'),
+      '/vault',
+    );
+    await page.getByRole('button', { name: 'Remove filter: Vault only' }).click();
+    await count('Showing 60 of 130 people');
+    await page.getByText('Filters and sorting').click();
     assert.equal(await page.locator('.persons-grid .person-card').count(), 60);
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.waitForFunction(

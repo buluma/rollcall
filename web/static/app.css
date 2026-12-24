@@ -3985,6 +3985,11 @@ a.moment-album-card {
 .empty-state-actions[hidden] {
   display: none;
 }
+.empty-state-link {
+  align-self: center;
+  color: var(--accent);
+  font-size: 12px;
+}
 #tab-people > .empty-state,
 #tab-review > .empty-state {
   max-width: 560px;

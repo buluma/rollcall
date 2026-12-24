@@ -49,6 +49,11 @@ export const PEOPLE_PILLS = [
   { key: 'search', empty: '', label: (value) => `Search: ${String(value).trim()}` },
   { key: 'hideSingles', empty: false, label: () => 'Hiding people with one match' },
   { key: 'favoritesOnly', empty: false, label: () => 'Favorites only' },
+  {
+    key: 'vault',
+    empty: '',
+    label: (value) => (value === 'only' ? 'Vault only' : 'Hiding Vault-only people'),
+  },
   DATE,
 ];
 

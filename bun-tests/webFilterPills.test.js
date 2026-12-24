@@ -51,6 +51,12 @@ describe('filter-pills', () => {
       { key: 'favoritesOnly', label: 'Favorites only' },
       { key: 'date', label: 'Date: Older' },
     ]);
+    expect(activePills({ vault: 'only' }, PEOPLE_PILLS)).toEqual([
+      { key: 'vault', label: 'Vault only' },
+    ]);
+    expect(activePills({ vault: 'hide' }, PEOPLE_PILLS)).toEqual([
+      { key: 'vault', label: 'Hiding Vault-only people' },
+    ]);
   });
 
   test('Favorites names the person and source', () => {
