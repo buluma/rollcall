@@ -1,6 +1,6 @@
 /**
  * @typedef {object} MediaProvenance
- * @property {'upload' | 'download' | 'filesystem'} method
+ * @property {'upload' | 'download' | 'filesystem' | 'photo-set'} method
  * @property {number | null} arrivedAt
  * @property {'imported' | 'discovered' | 'estimated' | 'unknown'} arrivalBasis
  * @property {string | null} importJobId

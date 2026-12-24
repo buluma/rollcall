@@ -3285,6 +3285,88 @@ a.moment-album-card {
   font-size: 11px;
 }
 
+/* Photo sets: the approval panel in the media viewer. Wider than the info
+   panel, since the photos have to be judged from their previews. */
+.lightbox.has-photo-set {
+  --lightbox-meta-width: min(640px, 55vw);
+}
+.photo-set {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.photo-set-note {
+  margin: 0;
+  font-size: 12px;
+}
+.photo-set progress {
+  width: 100%;
+  accent-color: var(--accent, #dc2626);
+}
+/* Stays in reach while the photos scroll, below the viewer's own buttons. */
+.photo-set-actions {
+  position: sticky;
+  top: 56px;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+  background: #141416;
+}
+.photo-set-secondary {
+  align-self: flex-start;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid #303034;
+  border-radius: 8px;
+  background: #1c1c1f;
+  color: #f0f0f2;
+  font-size: 12px;
+  cursor: pointer;
+}
+.photo-set-secondary:hover {
+  border-color: #9a9aa0;
+}
+.photo-set-secondary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.photo-set-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.photo-set-item {
+  position: relative;
+  cursor: pointer;
+}
+.photo-set-item img {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+}
+.photo-set-item.is-off img {
+  opacity: 0.3;
+}
+.photo-set-item input {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--accent, #dc2626);
+}
+@media (max-width: 760px) {
+  .lightbox-meta.lightbox-photo-set {
+    max-height: 70vh;
+  }
+  .photo-set-actions {
+    top: 0;
+  }
+}
+
 /* ── Overview tab — rolling media player (web/src/routes/overview) ── */
 .overview-intro {
   color: var(--muted);

@@ -1,3 +1,4 @@
+/* global AbortController */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -202,6 +203,12 @@ describe('selectPhotos', () => {
   });
 });
 
+describe('defaultCount', () => {
+  test('asks for fewer photos from a short clip, up to 20', () => {
+    expect([1, 11, 25, 144, 3600].map(picker.defaultCount)).toEqual([4, 6, 13, 20, 20]);
+  });
+});
+
 describe('pickPhotos', () => {
   const person = { object: 'person', confidence: 0.9, x: 80, y: 20, w: 160, h: 220 };
 
@@ -334,6 +341,31 @@ describe('pickPhotos', () => {
       FFMPEG_TEST_TIMEOUT_MS,
     );
   }
+
+  videoTest(
+    'stops when cancelled and leaves nothing behind',
+    async () => {
+      const video = path.join(dir, 'cancel.mp4');
+      const outDir = path.join(dir, 'cancel');
+      writeTwoScenes(video);
+      const controller = new AbortController();
+      const seen = [];
+
+      await expect(
+        picker.pickPhotos(video, outDir, {
+          sidecar: sidecar(),
+          signal: controller.signal,
+          onProgress: ({ done }) => {
+            seen.push(done);
+            if (done === 2) controller.abort();
+          },
+        }),
+      ).rejects.toThrow('aborted');
+      expect(seen).toEqual([1, 2]);
+      expect(fs.existsSync(outDir)).toBe(false);
+    },
+    FFMPEG_TEST_TIMEOUT_MS,
+  );
 
   test('never writes into a folder that already has files', async () => {
     const outDir = path.join(dir, 'used');
