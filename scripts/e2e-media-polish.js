@@ -86,9 +86,12 @@ async function runMediaPolishScenarios(browser, signIn, baseUrl) {
       .setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('fixture') });
     await dialog.getByRole('button', { name: 'Upload files' }).click();
     await dialog
-      .getByText('1 file uploaded and saved. Waiting for the face detection service.', {
-        exact: false,
-      })
+      .getByText(
+        '1 file uploaded and saved to the Vault. Waiting for the face detection service.',
+        {
+          exact: false,
+        },
+      )
       .waitFor();
     await page.keyboard.press('Escape');
 

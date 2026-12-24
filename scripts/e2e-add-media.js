@@ -21,11 +21,14 @@ async function runAddMediaScenarios(browser, signIn, baseUrl) {
     const dialog = page.getByRole('dialog', { name: 'Add media' });
     await dialog.waitFor();
     assert.equal(new URL(page.url()).pathname, '/maintenance');
+    await dialog.getByText('They will be saved to the Vault and indexed').waitFor();
     await dialog
       .getByLabel('Images and videos to upload')
       .setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('fixture') });
     await dialog.getByRole('button', { name: 'Upload files' }).click();
-    await dialog.getByText('1 file uploaded and saved. Queued for face detection.').waitFor();
+    await dialog
+      .getByText('1 file uploaded and saved to the Vault. Queued for face detection.')
+      .waitFor();
     assert.equal(uploaded, 1);
     // A Library file leaves the Library when a copy of it is uploaded, so the dialog says so.
     const uploadAgain = async (result, message) => {
@@ -45,8 +48,30 @@ async function runAddMediaScenarios(browser, signIn, baseUrl) {
     );
     await uploadAgain(
       { total: 3, uploaded: [moved, {}, moved] },
-      '1 file uploaded and saved. 2 files were already in the Library and moved to the Vault. Queued for face detection.',
+      '1 file uploaded and saved to the Vault. 2 files were already in the Library and moved to the Vault. Queued for face detection.',
     );
+    // A locked Vault hides the upload straight away, so the dialog says how to see it.
+    let sidecar = 'ok';
+    await page.route('**/api/vault/status', (route) =>
+      route.fulfill({ json: { configured: true, unlocked: false } }),
+    );
+    await page.route('**/api/media/index-status', (route) =>
+      route.fulfill({ json: { running: false, sidecar } }),
+    );
+    await uploadAgain(
+      { total: 1, uploaded: [moved] },
+      '1 file was already in the Library and moved to the Vault. Unlock the Vault to see it.',
+    );
+    await uploadAgain(
+      { total: 2, uploaded: [{}, {}] },
+      '2 files uploaded and saved to the Vault. Unlock the Vault to see them. Queued for face detection.',
+    );
+    sidecar = 'unreachable';
+    await uploadAgain(
+      { total: 1, uploaded: [{}] },
+      '1 file uploaded and saved to the Vault. Unlock the Vault to see it. Waiting for the face detection service.',
+    );
+    await page.unroute('**/api/vault/status');
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     assert.equal(await add.evaluate((node) => node === node.ownerDocument.activeElement), true);
