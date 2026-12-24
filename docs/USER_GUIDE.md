@@ -46,6 +46,8 @@ Open a person and choose **More actions → Add person and media to Vault**. Vau
 
 Use **Select → Add to Vault** in the Library or a person's gallery, and **Select → Move to Library** in the Vault or a person's gallery. **Move person to People** returns the profile to People and its files to the Library. Files added separately or shared with another vaulted person stay in the Vault. Moving a specific file to the Library works even if its person stays in the Vault.
 
+To name someone face detection did not find, open the file in the Vault, choose **ⓘ** and use **Add a person**. A new name creates a person; an existing name adds the file to that person. This works for one Vault file at a time. The person is kept through later scans without needing a detected face, and is hidden while the Vault is locked if all their files are in it. If a later scan finds exactly one new, unknown person in that file, their faces join the person you made; otherwise merge them yourself. **Remove … from this file** undoes it, and removes a person who has no other files or faces. Deleting the file also removes the link, and restoring the file does not bring it back.
+
 ## Photo sets
 
 Open a video and choose **▦ Make photo set**. Rollcall looks through the video for sharp, varied shots of the people in it, including back views and covered faces, and shows them with everything ticked. Untick the ones you don't want and choose **Save**. Nothing is saved before that. You can close the panel while it works and come back to it from the same video. Only one set exists at a time: starting one for another video replaces a finished set you have not saved, and a server restart loses it.
