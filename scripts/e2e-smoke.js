@@ -13,6 +13,7 @@ const dns = require('dns').promises;
 const { downloadToFile } = require('../lib/resilientDownloader');
 const { runSidebarScenarios } = require('./e2e-sidebar');
 const { runTopBarScenarios } = require('./e2e-top-bar');
+const { runNarrowToolbarScenarios } = require('./e2e-narrow-toolbar');
 const { runDuplicatesScenarios } = require('./e2e-duplicates');
 const { runLibraryViewerScenarios } = require('./e2e-library-viewer');
 const { runMediaChangedScenarios } = require('./e2e-media-changed');
@@ -512,6 +513,7 @@ const SCENARIOS = [
   { name: 'inbox', browser: true, run: runInboxScenarios },
   area('sidebar', runSidebarScenarios),
   area('top-bar', runTopBarScenarios),
+  area('narrow-toolbar', runNarrowToolbarScenarios),
   area('duplicates', runDuplicatesScenarios),
   area('library-viewer', runLibraryViewerScenarios),
   area('media-changed', runMediaChangedScenarios),
