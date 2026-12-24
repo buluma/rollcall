@@ -5,6 +5,7 @@
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { formatTimestamp } from '#lib/media-format.js';
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
+	import { refreshPhotoSetJob } from '#lib/photo-set-job.svelte.js';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, LIBRARY_PILLS, resetPill, SEARCH_PILLS } from '#lib/filter-pills.js';
 	import SearchFilters from '#lib/SearchFilters.svelte';
@@ -1288,6 +1289,8 @@
 			if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
 			vaultPassword = '';
 			vaultUnlocked = true;
+			// It may belong to a Vault video, which was not mentioned until now.
+			void refreshPhotoSetJob();
 			await loadMedia(true);
 		} catch (error) {
 			vaultError = errorText(error) || 'Unlock failed.';
@@ -1395,6 +1398,7 @@
 			if (isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) return;
 			void loadMedia(true);
 			void loadCoverageSummary();
+			void loadFavorites();
 		};
 		window.addEventListener('rollcall-media-changed', mediaChanged);
 		void initialize(restoreScrollY, requestedCollectionId);

@@ -212,6 +212,23 @@ export function fetchMediaList(params) {
 }
 
 /**
+ * One file's full record, for a page that only has its url. The media list
+ * matches part of a name in any folder, hence the check on the url.
+ * @param {string} url
+ * @returns {Promise<MediaFile | null>} null when it is gone or in a locked Vault.
+ */
+export async function findMediaFile(url) {
+  let search = url.split('/').pop() || url;
+  try {
+    search = decodeURIComponent(search);
+  } catch {
+    // Search for the name as given when it isn't valid percent-encoding.
+  }
+  const { files } = await fetchMediaList(new URLSearchParams({ search, limit: '200' }));
+  return files.find((file) => file.url === url) || null;
+}
+
+/**
  * Splits a batch delete into the urls that were deleted and those that were
  * not. Per-file `results` decide. A response without them (a host app or proxy
  * that drops the body) counts as all deleted only when `deleted` covers every

@@ -8,11 +8,14 @@
 	// The media viewer's "Make photo set" panel: starts picking photos from the
 	// open video, then shows them to untick the duds before any are saved. The
 	// server keeps the set, so closing the panel or the page loses nothing.
+	// With `existingOnly` it shows the set that is there, and starts a run only
+	// when asked to: that would replace another video's finished set.
 
-	/** @type {{file: import('#lib/media-viewer.svelte.js').ViewerFile, close: () => void}} */
-	let { file, close } = $props();
+	/** @type {{file: import('#lib/media-viewer.svelte.js').ViewerFile, existingOnly?: boolean, close: () => void}} */
+	let { file, existingOnly = false, close } = $props();
 
 	const POLL_MS = 1000;
+	const GONE = 'This photo set is gone. It may have been saved, discarded or replaced, or the server restarted.';
 	/** @type {import('#lib/photo-set.js').PhotoSet | null} */
 	let set = $state(null);
 	/** @type {boolean[]} */
@@ -20,6 +23,7 @@
 	let busy = $state(false);
 	let message = $state('');
 	let failure = $state('');
+	let gone = $state(false);
 	let live = true;
 	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let timer;
@@ -34,24 +38,37 @@
 		else picked = (next?.photos || []).map(() => true);
 	}
 
+	/** Shows the set that is there, or says that there is none. */
+	async function showExisting() {
+		show((await getPhotoSet(file.url)).set);
+		gone = !set;
+		if (gone) failure = GONE;
+	}
+
 	async function poll() {
 		try {
-			show((await getPhotoSet(file.url)).set);
-			if (live && !set) failure = 'This photo set is gone. The server may have restarted.';
+			await showExisting();
 		} catch (error) {
 			if (live) failure = photoSetErrorText(error);
 		}
 	}
 
-	/** @param {boolean} resume Pick up a set that is already there. */
-	async function start(resume) {
+	// Picks up a set that is already there and otherwise makes one. A failed
+	// set counts as none.
+	async function resumeOrStart() {
+		const existing = (await getPhotoSet(file.url)).set;
+		show(existing && existing.state !== 'failed' ? existing : (await startPhotoSet(file.url)).set);
+	}
+
+	/** @param {() => Promise<void>} action */
+	async function load(action) {
 		busy = true;
 		failure = '';
 		message = '';
 		set = null;
+		gone = false;
 		try {
-			const existing = resume ? (await getPhotoSet(file.url)).set : null;
-			show(existing && existing.state !== 'failed' ? existing : (await startPhotoSet(file.url)).set);
+			await action();
 		} catch (error) {
 			if (live) failure = photoSetErrorText(error);
 		} finally {
@@ -93,7 +110,7 @@
 	}
 
 	onMount(() => {
-		void start(true);
+		void load(existingOnly ? showExisting : resumeOrStart);
 		return () => {
 			live = false;
 			clearTimeout(timer);
@@ -130,6 +147,6 @@
 		<p class="photo-set-note maintenance-error" role="alert">Could not make a photo set: {set.error}</p>
 	{/if}
 	{#if !busy && (failure || set?.state === 'failed') && set?.state !== 'ready'}
-		<button type="button" class="photo-set-secondary" onclick={() => start(false)}>Try again</button>
+		<button type="button" class="photo-set-secondary" onclick={() => load(existingOnly && !gone && set?.state !== 'failed' ? showExisting : resumeOrStart)}>{gone ? 'Make a new set' : 'Try again'}</button>
 	{/if}
 </section>

@@ -63,6 +63,8 @@
 	let momentOpen = $state(false);
 	// The "Make photo set" panel shares that slot and closes the same way.
 	let photoSetOpen = $state(false);
+	// Opened by the page to show a set, not by the user to make one.
+	let photoSetExisting = $state(false);
 	// Per-open state.
 	let metaOpen = $state(false);
 	let deleteInFlight = $state(false);
@@ -80,7 +82,7 @@
 		speed = 1;
 		zoomMessage = '';
 		momentOpen = false;
-		photoSetOpen = Boolean(viewer.options.photoSet);
+		photoSetOpen = photoSetExisting = Boolean(viewer.options.photoSet);
 	});
 	$effect(() => {
 		void viewer.session;
@@ -194,6 +196,7 @@
 
 	function togglePhotoSet() {
 		photoSetOpen = !photoSetOpen;
+		photoSetExisting = false;
 		if (photoSetOpen) metaOpen = momentOpen = false;
 	}
 
@@ -450,16 +453,18 @@
 		{#key itemKey}<div class="lightbox-meta lightbox-moment"><MomentCapture {file} getVideo={() => stage?.querySelector('video')} /></div>{/key}
 	{/if}
 	{#if file && isVideo && photoSetOpen}
-		{#key itemKey}<div class="lightbox-meta lightbox-photo-set"><PhotoSetPanel {file} close={() => (photoSetOpen = false)} /></div>{/key}
+		{#key itemKey}<div class="lightbox-meta lightbox-photo-set"><PhotoSetPanel {file} existingOnly={photoSetExisting} close={() => (photoSetOpen = false)} /></div>{/key}
 	{/if}
 	<div class="lightbox-meta" hidden={!metaOpen}>
 		{#if file && metaOpen}
-			<MediaMeta file={metaFile} />
+			{#if file.detailsMissing}<p>Details could not be loaded.</p>{:else}<MediaMeta file={metaFile} />{/if}
 			{#if file.sourceUrl}<a class="lightbox-meta-source" href={file.sourceUrl} target="_blank" rel="noopener noreferrer">View on TikTok ↗</a>{/if}
-			<section class="lightbox-meta-provenance">
-				<div class="lightbox-meta-heading">Import details</div>
-				{#each provenanceRows(file) as row (row)}<div>{row}</div>{/each}
-			</section>
+			{#if !file.detailsMissing}
+				<section class="lightbox-meta-provenance">
+					<div class="lightbox-meta-heading">Import details</div>
+					{#each provenanceRows(file) as row (row)}<div>{row}</div>{/each}
+				</section>
+			{/if}
 			<div class="lightbox-meta-faces">
 				{#if faces?.key === itemKey && faces.persons.length}
 					<div class="lightbox-meta-heading">People in this file</div>
