@@ -42,6 +42,7 @@ const { runMutationRaceScenarios } = require('./e2e-mutation-races');
 const { runSimilarScenarios } = require('./e2e-similar');
 const { runTextMatchScenarios } = require('./e2e-text-match');
 const { runMomentAlbumScenarios } = require('./e2e-moment-albums');
+const { runPhotoSetScenarios } = require('./e2e-photo-set');
 const { runSoundScenarios } = require('./e2e-sound');
 const { runFilterPillScenarios } = require('./e2e-filter-pills');
 const { runUrlFilterScenarios } = require('./e2e-url-filters');
@@ -530,6 +531,7 @@ const SCENARIOS = [
   area('similar', runSimilarScenarios),
   area('text-match', runTextMatchScenarios),
   area('moment-albums', runMomentAlbumScenarios),
+  area('photo-set', runPhotoSetScenarios),
   area('sound', runSoundScenarios),
   area('filter-pills', runFilterPillScenarios),
   area('url-filters', runUrlFilterScenarios),

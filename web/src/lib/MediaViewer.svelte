@@ -5,6 +5,7 @@
 	import MediaMeta from '#lib/MediaMeta.svelte';
 	import VideoTimeline from '#lib/VideoTimeline.svelte';
 	import MomentCapture from '#lib/MomentCapture.svelte';
+	import PhotoSetPanel from '#lib/PhotoSetPanel.svelte';
 	import { videoRange } from '#lib/video-range.js';
 	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
 
@@ -59,6 +60,8 @@
 	// every item change. It shares the info panel's slot: opening one closes
 	// the other.
 	let momentOpen = $state(false);
+	// The "Make photo set" panel shares that slot and closes the same way.
+	let photoSetOpen = $state(false);
 	// Per-open state.
 	let metaOpen = $state(false);
 	let deleteInFlight = $state(false);
@@ -75,6 +78,7 @@
 		speed = 1;
 		zoomMessage = '';
 		momentOpen = false;
+		photoSetOpen = false;
 	});
 	$effect(() => {
 		void viewer.session;
@@ -178,12 +182,17 @@
 
 	function toggleMeta() {
 		metaOpen = !metaOpen;
-		if (metaOpen) momentOpen = false;
+		if (metaOpen) momentOpen = photoSetOpen = false;
 	}
 
 	function toggleMoment() {
 		momentOpen = !momentOpen;
-		if (momentOpen) metaOpen = false;
+		if (momentOpen) metaOpen = photoSetOpen = false;
+	}
+
+	function togglePhotoSet() {
+		photoSetOpen = !photoSetOpen;
+		if (photoSetOpen) metaOpen = momentOpen = false;
 	}
 
 	function cycleSpeed() {
@@ -209,7 +218,7 @@
 	});
 
 	/** @type {Record<string, string>} */
-	const METHODS = { upload: 'Upload', download: 'Download', filesystem: 'Filesystem discovery' };
+	const METHODS = { upload: 'Upload', download: 'Download', filesystem: 'Filesystem discovery', 'photo-set': 'Photo set from a video' };
 	/** @param {import('#lib/media-viewer.svelte.js').ViewerFile} item */
 	function provenanceRows(item) {
 		/** @type {Partial<import('#lib/rollcall-api.js').MediaProvenance>} */
@@ -374,7 +383,8 @@
 	aria-label="Media viewer"
 	tabindex="-1"
 	hidden={!file}
-	class:has-meta={metaOpen || momentOpen}
+	class:has-meta={metaOpen || momentOpen || photoSetOpen}
+	class:has-photo-set={photoSetOpen}
 	bind:this={root}
 	onclick={(event) => { if (event.target === root || event.target === stage) closeViewer(); }}
 >
@@ -384,9 +394,9 @@
 			{#key itemKey}
 				{#if isVideo}
 					<!-- svelte-ignore a11y_media_has_caption -->
-					<video class="lightbox-media" src={file.url} poster={file.coverUrl || undefined} controls playsinline use:playback={file} onended={() => navigate(1)}></video>
+					<video class="lightbox-media" src={file.url} poster={file.coverUrl || undefined} controls playsinline use:playback={file} onended={() => { if (!photoSetOpen) navigate(1); }}></video>
 					{#key mediaRevision}
-						<VideoTimeline url={file.url} getVideo={() => stage.querySelector('video')} capture={() => { metaOpen = false; momentOpen = true; }} />
+						<VideoTimeline url={file.url} getVideo={() => stage.querySelector('video')} capture={() => { metaOpen = photoSetOpen = false; momentOpen = true; }} />
 					{/key}
 				{:else}
 					<img class="lightbox-media" src={file.url} alt={file.url} style:width={zoom === 1 ? null : `${zoom * 100}%`} />
@@ -411,6 +421,7 @@
 			<a class="lightbox-action-btn lightbox-more-like-this" href={`/similar?url=${encodeURIComponent(file.url)}`} aria-label="More like this" title="More like this" onclick={closeViewer}>≈</a>
 			{#if file.music?.id}<a class="lightbox-action-btn lightbox-same-sound" href={`/sound?url=${encodeURIComponent(file.url)}`} aria-label="Same sound" title={`Same sound: ${file.music.title || 'unknown title'}`} onclick={closeViewer}>♫</a>{/if}
 			{#if isVideo}<button type="button" class="lightbox-action-btn lightbox-moment-toggle" aria-pressed={momentOpen} aria-label={momentOpen ? 'Close moment panel' : 'Save a moment'} title="Save a moment" onclick={toggleMoment}>✂</button>{/if}
+			{#if isVideo}<button type="button" class="lightbox-action-btn lightbox-photo-set-toggle" aria-pressed={photoSetOpen} aria-label={photoSetOpen ? 'Close photo set' : 'Make photo set'} title="Make photo set" onclick={togglePhotoSet}>▦</button>{/if}
 			{#if reverseSearch && file.type === 'image'}<button type="button" class="lightbox-action-btn lightbox-reverse-search" aria-label="Find similar images" title="Find similar images" onclick={searchSimilar}>⌕</button>{/if}
 			{#if telegramReady}<button type="button" class="lightbox-action-btn lightbox-telegram" aria-label="Send to Telegram" title="Send to Telegram" disabled={telegramBusy} onclick={sendCurrentToTelegram}>✈</button>{/if}
 			{#if deleteOptions}<button type="button" class="lightbox-action-btn lightbox-delete is-danger" aria-label="Delete media" title="Delete media" disabled={deleteInFlight} onclick={deleteCurrent}>⌫</button>{/if}
@@ -428,6 +439,9 @@
 	{#if telegramStatus}<p class="lightbox-telegram-status" role="status">{telegramStatus}</p>{/if}
 	{#if file && isVideo && momentOpen}
 		{#key itemKey}<div class="lightbox-meta lightbox-moment"><MomentCapture {file} getVideo={() => stage?.querySelector('video')} /></div>{/key}
+	{/if}
+	{#if file && isVideo && photoSetOpen}
+		{#key itemKey}<div class="lightbox-meta lightbox-photo-set"><PhotoSetPanel {file} close={() => (photoSetOpen = false)} /></div>{/key}
 	{/if}
 	<div class="lightbox-meta" hidden={!metaOpen}>
 		{#if file && metaOpen}
