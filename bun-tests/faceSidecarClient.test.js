@@ -92,6 +92,50 @@ describe('faceSidecarClient under bun:test', () => {
     expect(result.clusters[0].centroid).toBeInstanceOf(Float32Array);
   });
 
+  test('sends faces for clustering as packed 32-bit floats', async () => {
+    globalThis.fetch.mockResolvedValue(jsonResponse({ clusters: [], noise: [0, 1] }));
+
+    await client.clusterFaces(
+      [
+        { embedding: new Float32Array(embedding(0.1)), qualityScore: 0.8 },
+        { embedding: embedding(0.2) },
+      ],
+      { url: 'http://faces.local/', eps: 0.98, minPoints: 3 },
+    );
+
+    const [url, init] = globalThis.fetch.mock.calls[0];
+    expect(url).toBe(
+      'http://faces.local/cluster-packed?dim=512&eps=0.98&min_points=3&quality_weighted_centroid=true',
+    );
+    expect(init.headers).toEqual({ 'Content-Type': 'application/octet-stream' });
+    const view = new DataView(init.body.buffer, init.body.byteOffset, init.body.byteLength);
+    expect(view.byteLength).toBe(2 * 513 * 4);
+    const at = (index) => view.getFloat32(index * 4, true);
+    expect([at(0), at(511), at(512), at(1023)]).toEqual([0.1, 0.1, 0.2, 0.2].map(Math.fround));
+    // A face without a quality score counts half.
+    expect([at(1024), at(1025)]).toEqual([0.8, 0.5].map(Math.fround));
+  });
+
+  test('sends JSON to a sidecar that does not know the packed form', async () => {
+    globalThis.fetch
+      .mockResolvedValueOnce(jsonResponse({ detail: 'Not Found' }, false, 404))
+      .mockResolvedValueOnce(jsonResponse({ clusters: [], noise: [0] }));
+
+    const result = await client.clusterFaces([{ embedding: embedding(0.1), qualityScore: 0.8 }], {
+      url: 'http://faces.local/',
+      eps: 0.98,
+    });
+
+    expect(result).toMatchObject({ ok: true, noise: [0] });
+    const [url, init] = globalThis.fetch.mock.calls[1];
+    expect(url).toBe('http://faces.local/cluster');
+    expect(JSON.parse(init.body)).toMatchObject({
+      faces: [{ embedding: embedding(0.1), quality_score: 0.8 }],
+      eps: 0.98,
+      quality_weighted_centroid: true,
+    });
+  });
+
   test('rejects cluster responses that do not cover every input face', async () => {
     globalThis.fetch.mockResolvedValue(
       jsonResponse({

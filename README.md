@@ -2,7 +2,7 @@
 
 Face detection, embedding, and person-clustering — every file that comes in gets checked against who's already known, clustering recurring faces into a roster of people instead of a pile of loose media. Host apps can embed it as a library, or run it as its own standalone server.
 
-This package does **not** run face detection itself. It talks HTTP to an externally managed ArcFace sidecar using the `tgdl-faces` contract (`GET /health`, `POST /detect`, `POST /cluster` — InsightFace `buffalo_l`, 512-dim embeddings). Bring your own sidecar; this library only consumes one.
+This package does **not** run face detection itself. It talks HTTP to an externally managed ArcFace sidecar using the `tgdl-faces` contract (`GET /health`, `POST /detect`, `POST /cluster-packed` or, on an older sidecar, `POST /cluster` — InsightFace `buffalo_l`, 512-dim embeddings). Bring your own sidecar; this library only consumes one.
 
 ## Documentation
 
@@ -123,7 +123,7 @@ The example includes the required callbacks and optional crop/thumbnail paths. `
 | `ROLLCALL_MEDIA_DIR`             | falls back to `ROLLCALL_DATA_DIR` | Where `/media-files/<rel>` URLs resolve on disk. Setting it is also what enables the standalone server's face API, UI and `/tiktok/download`                                                                               |
 | `ROLLCALL_SIDECAR_URL`           | `http://127.0.0.1:8011`           | tgdl-faces sidecar base URL                                                                                                                                                                                                |
 | `ROLLCALL_SIDECAR_TIMEOUT_MS`    | `60000`                           | Per-request timeout to the sidecar                                                                                                                                                                                         |
-| `ROLLCALL_CLUSTER_TIMEOUT_MS`    | `300000`                          | Timeout for the `/cluster` call                                                                                                                                                                                            |
+| `ROLLCALL_CLUSTER_TIMEOUT_MS`    | `300000`                          | Timeout for grouping all faces                                                                                                                                                                                             |
 | `ROLLCALL_CLUSTER_EPSILON`       | `0.98`                            | DBSCAN eps for person clustering                                                                                                                                                                                           |
 | `ROLLCALL_CLUSTER_MIN_POINTS`    | `2`                               | DBSCAN min points                                                                                                                                                                                                          |
 | `ROLLCALL_PRIMARY_PATH_MODE`     | `false`                           | Send file paths instead of base64 to `/detect` (only if sidecar shares your filesystem)                                                                                                                                    |
