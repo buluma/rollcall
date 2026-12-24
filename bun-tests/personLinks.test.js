@@ -559,6 +559,18 @@ describe('files from a known account', () => {
     expect(byName('@new').mediaUrls.sort()).toEqual(['b.jpg', 'c.jpg', 'd.jpg'].map(url));
   });
 
+  test('go to the Vault with a person who is in it, unless they were taken out', () => {
+    withAccount({ mergedHandleAliases: ['@ana.old'] });
+    vaultStore.setPersonMembership('ana', 'Ana', [{ storageName: 'a.jpg' }], true, ['@ana']);
+    indexer.linkAccountMedia('@ana.old', [url('b.jpg')]);
+    expect(vaultStore.isVaulted('b.jpg')).toBe(true);
+
+    vaultStore.releaseFiles(['b.jpg']);
+    indexer.linkAccountMedia('@ana.old', [url('b.jpg'), url('c.jpg')]);
+    expect(vaultStore.isVaulted('b.jpg')).toBe(false);
+    expect(vaultStore.isVaulted('c.jpg')).toBe(true);
+  });
+
   test('change nothing when they are missing, already there, or the index needs a rebuild', () => {
     withAccount();
     expect(indexer.linkAccountMedia('@ana', [url('a.jpg')]).linked).toEqual([]);
