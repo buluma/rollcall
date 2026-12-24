@@ -35,6 +35,8 @@ services:
       ROLLCALL_TELEGRAM_API_ID: ${ROLLCALL_TELEGRAM_API_ID:-}
       ROLLCALL_TELEGRAM_API_HASH: ${ROLLCALL_TELEGRAM_API_HASH:-}
       ROLLCALL_TELEGRAM_DESTINATION: ${ROLLCALL_TELEGRAM_DESTINATION:-}
+      # ntfy topic for media integrity alerts; unset sends none.
+      ROLLCALL_NTFY_URL: ${ROLLCALL_NTFY_URL:-}
     volumes:
       # Host ./data holds rollcall.sqlite, .rollcall/, .media-thumbs/
       # and media/ in this layout (see ROLLCALL_DATA_DIR/ROLLCALL_MEDIA_DIR in
