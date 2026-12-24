@@ -1016,6 +1016,35 @@ button:disabled {
   color: var(--favorite-on-dark);
 }
 
+/* Says what is in the Vault, in the corner opposite the favorite star. Smaller
+   than the star because it is not a button. */
+.vault-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.vault-badge svg {
+  width: 16px;
+  height: 16px;
+}
+
+.person-card > .vault-badge {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+}
+
 .person-card img {
   width: 100%;
   aspect-ratio: 1;

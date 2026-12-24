@@ -22,7 +22,14 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
       },
     );
     let ids = Array.from({ length: 130 }, (_, i) => `p${String(130 - i).padStart(3, '0')}`);
-    const person = (id) => ({ id, name: `Person ${id.slice(1)}`, count: 3, confidence: 0.9 });
+    const vaultShare = { p130: 'all', p129: 'some' };
+    const person = (id) => ({
+      id,
+      name: `Person ${id.slice(1)}`,
+      count: 3,
+      confidence: 0.9,
+      vaultShare: vaultShare[id],
+    });
     await page.route(/\/api\/media\/persons\?/, (route) => {
       const params = new URL(route.request().url()).searchParams;
       if (params.get('search') === 'unmatched')
@@ -39,6 +46,7 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
     const files = ['/media-files/a.jpg', '/media-files/b.jpg'].map((url) => ({
       url,
       type: 'image',
+      ...(url.endsWith('b.jpg') ? { vaultId: 'vault_b' } : {}),
     }));
     await page.route(/\/api\/media\/persons\/p001(\?|$)/, async (route) => {
       if (route.request().method() === 'PATCH') {
@@ -75,6 +83,15 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
     // Infinite scroll: reaching the bottom loads the next page by itself.
     await page.goto(`${baseUrl}/`);
     await page.locator('.persons-grid .person-card').first().waitFor();
+
+    // People with Vault files carry a badge that says whether all of them are.
+    const cardBadge = (index) =>
+      page.locator('.persons-grid .person-card').nth(index).locator('.vault-badge');
+    assert.equal(await cardBadge(0).getAttribute('title'), 'Only in the Vault');
+    assert.equal((await cardBadge(0).innerText()).trim(), '');
+    assert.equal(await cardBadge(1).getAttribute('title'), 'Some files are in the Vault');
+    assert.equal((await cardBadge(1).innerText()).trim(), 'Some');
+    assert.equal(await cardBadge(2).count(), 0);
     assert.equal(await page.locator('.persons-grid .person-card').count(), 60);
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.waitForFunction(
@@ -168,6 +185,12 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
 
     // Person page: bulk favorite reports the file that failed.
     await page.goto(`${baseUrl}/person/p001`);
+    // Only the file that is in the Vault is marked.
+    const fileBadge = (name) =>
+      page.locator(`#person-media-grid .media-card[data-url$="${name}"] .vault-badge`);
+    await fileBadge('b.jpg').waitFor();
+    assert.equal(await fileBadge('b.jpg').getAttribute('title'), 'In the Vault');
+    assert.equal(await fileBadge('a.jpg').count(), 0);
     await page.getByRole('button', { name: 'Select', exact: true }).click();
     await page.locator('#person-select-all').click();
     await page.getByRole('button', { name: '★ Favorite' }).click();

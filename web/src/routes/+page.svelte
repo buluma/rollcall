@@ -4,6 +4,7 @@
 	import { getContext, onMount, tick } from 'svelte';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import PersonPicker from '#lib/PersonPicker.svelte';
+	import VaultBadge from '#lib/VaultBadge.svelte';
 	import { exactPerson, personLabel } from '#lib/person-picker.js';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, PEOPLE_PILLS, resetPill } from '#lib/filter-pills.js';
@@ -27,6 +28,7 @@
 	 * @property {number} [confidence]
 	 * @property {string} [faceUrl]
 	 * @property {boolean} [favorite]
+	 * @property {'all' | 'some'} [vaultShare] How much of their media is in the Vault; absent while it is locked.
 	 */
 	/** @typedef {{id: string, name?: string, faceUrl?: string | null, count?: number}} PersonName */
 	/** @typedef {{search: string, hideSingles: boolean, favoritesOnly: boolean, sort: string, date: string}} PeopleFilters */
@@ -686,6 +688,7 @@
 							<a class="person-card-image-link" href={personDetailHref(person.slug || person.id)} aria-label={`View all media for ${personName(person)}`}>
 								<img src={person.faceUrl || '/favicon.svg'} alt={personName(person)} loading="lazy" />
 							</a>
+							{#if person.vaultShare}<VaultBadge of={person.vaultShare} />{/if}
 							<button
 								type="button"
 								class="person-fav-btn"

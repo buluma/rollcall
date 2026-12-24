@@ -98,6 +98,17 @@ describe('vaultStore retention', () => {
     vaultStore.releaseFiles(['a.jpg']);
     expect(vaultStore.onlyVaultMedia()(urls)).toBe(false);
   });
+
+  it('says whether all, some or none of a file set is in the Vault', () => {
+    const urls = ['/media-files/a.jpg', '/media-files/b%20c.jpg'];
+    expect(vaultStore.vaultShare()(urls)).toBeNull();
+    vaultStore.createItem({ storageName: 'b c.jpg', type: 'image' });
+    expect(vaultStore.vaultShare()(urls)).toBe('some');
+    vaultStore.createItem({ storageName: 'a.jpg', type: 'image' });
+    expect(vaultStore.vaultShare()(urls)).toBe('all');
+    expect(vaultStore.vaultShare()([])).toBeNull();
+    expect(vaultStore.vaultShare()()).toBeNull();
+  });
 });
 
 describe('Vault membership', () => {

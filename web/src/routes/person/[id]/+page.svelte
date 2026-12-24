@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import PersonPicker from '#lib/PersonPicker.svelte';
+	import VaultBadge from '#lib/VaultBadge.svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import {
 		ApiError,
@@ -1239,6 +1240,7 @@
 									</div>
 								</div>
 								<div class="media-card-actions">
+									{#if file.vaultId}<VaultBadge of="file" />{/if}
 									<button class="fav-btn" type="button" aria-label={favoriteUrls.includes(file.url) ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={favoriteUrls.includes(file.url)} onclick={() => void toggleFavorite(file.url)}>{favoriteUrls.includes(file.url) ? '★' : '☆'}</button>
 								</div>
 								<div class="media-card-meta">
