@@ -71,6 +71,10 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
       - run: bun run lint
       - run: bun run format:check
+      # Tests that read real videos skip themselves without it, which also
+      # drops lib/photoSetPicker.js below the coverage threshold.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
       - name: Bun suite, Express/Bun parity and coverage
         run: bun run test
 
