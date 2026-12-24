@@ -36,6 +36,7 @@ const { runSmartSearchScenarios } = require('./e2e-smart-search');
 const { runPaletteScenarios } = require('./e2e-palette');
 const { runMigrationGapScenarios } = require('./e2e-migration-gaps');
 const { runVaultExitScenarios } = require('./e2e-vault-exit');
+const { runPersonFromVaultScenarios } = require('./e2e-person-from-vault');
 const { runAuthShellScenarios } = require('./e2e-auth-shell');
 const { runReviewPolishScenarios } = require('./e2e-review-polish');
 const { runMutationRaceScenarios } = require('./e2e-mutation-races');
@@ -538,6 +539,7 @@ const SCENARIOS = [
   area('palette', runPaletteScenarios),
   area('migration-gaps', runMigrationGapScenarios),
   area('vault-exit', runVaultExitScenarios),
+  area('person-from-vault', runPersonFromVaultScenarios),
   {
     name: 'auth-shell',
     browser: true,

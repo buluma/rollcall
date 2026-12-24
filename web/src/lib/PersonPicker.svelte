@@ -20,6 +20,7 @@
 	 *   id?: string,
 	 *   class?: string,
 	 *   value?: string | undefined,
+	 *   allowNew?: boolean,
 	 *   onpick: (person: PickerPerson) => void,
 	 *   onnomatch?: () => void
 	 * }}
@@ -36,6 +37,8 @@
 		class: inputClass = '',
 		// No fallback: callers bind per-row drafts that start undefined.
 		value = $bindable(),
+		// Keep a typed name that matches nobody, for callers that can create one.
+		allowNew = false,
 		onpick,
 		onnomatch = undefined
 	} = $props();
@@ -132,7 +135,7 @@
 			const person = open ? rows[active] : undefined;
 			if (person) pick(person);
 			else if (query) {
-				value = '';
+				if (!allowNew) value = '';
 				hide();
 				onnomatch?.();
 			}

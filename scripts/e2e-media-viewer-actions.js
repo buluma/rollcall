@@ -81,7 +81,7 @@ async function runMediaViewerActionScenarios(browser, signIn, baseUrl) {
     );
     await panel.getByText('Method: Download').waitFor();
     await panel.getByText('Source account: @alice').waitFor();
-    await panel.getByText('Faces in this file').waitFor();
+    await panel.getByText('People in this file').waitFor();
     assert.equal(faceLookups, 1);
     assert.equal(
       await viewer.getByRole('button', { name: 'Hide details' }).getAttribute('aria-pressed'),
