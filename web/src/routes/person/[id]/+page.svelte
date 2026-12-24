@@ -1365,8 +1365,9 @@
 	}
 
 	@media (max-width: 768px) {
+		/* The left inset clears the floating sidebar toggle. */
 		.person-detail-header {
-			padding: 12px 16px;
+			padding: 12px 16px 12px 64px;
 		}
 	}
 </style>

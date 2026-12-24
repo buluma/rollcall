@@ -1709,12 +1709,6 @@
 		width: 100%;
 	}
 
-	.library-primary-toolbar .search-input {
-		flex: 1;
-		max-width: 560px;
-		min-width: 160px;
-	}
-
 	.library-virtual-grid {
 		display: flex;
 		flex-direction: column;

@@ -4060,17 +4060,8 @@ a.moment-album-card {
   .workspace-heading h1 {
     font-size: 22px;
   }
-  .library-primary-toolbar {
-    align-items: stretch;
-  }
   .library-primary-toolbar .search-input {
-    width: 100%;
     max-width: none;
-    flex-basis: 100%;
-  }
-  .library-primary-toolbar .tab-toolbar-right {
-    width: 100%;
-    justify-content: flex-end;
   }
   .control-panel-content {
     align-items: stretch;
@@ -4211,9 +4202,8 @@ a.moment-album-card {
   margin-top: 28px;
 }
 @media (max-width: 768px) {
-  .people-toolbar > input {
+  .people-toolbar > #search {
     max-width: none;
-    flex-basis: 100%;
   }
   .people-toolbar .people-filters {
     margin-left: 0;
