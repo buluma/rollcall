@@ -170,6 +170,34 @@ describe('scoreLook', () => {
   });
 });
 
+describe('rankLooks', () => {
+  test('puts the longest-held look first and its best shot in front', () => {
+    const shots = [
+      { sec: 0, sharpness: 1, embedding: [1, 0] },
+      { sec: 1, sharpness: 1, embedding: [0, 1] },
+      { sec: 2, sharpness: 1.2, embedding: [0, 1] },
+    ];
+
+    const looks = picker.rankLooks(shots);
+
+    expect(looks.map((look) => look.map((shot) => shot.sec))).toEqual([[2, 1], [0]]);
+  });
+});
+
+describe('shortlistShots', () => {
+  test('takes distinct shots first, then fills up with the next best', () => {
+    const A = '0000000000000000';
+    const B = 'ffffffff00000000';
+    const look = [A, A, A, B].map((hash, sec) => ({ sec, hash }));
+
+    const secs = (size) => picker.shortlistShots([look], size).map((shot) => shot.sec);
+
+    expect(secs(2)).toEqual([0, 3]);
+    expect(secs(3)).toEqual([0, 3, 1]);
+    expect(secs(9)).toEqual([0, 3, 1, 2]);
+  });
+});
+
 describe('selectPhotos', () => {
   const shot = (sec, hash) => ({ sec, hash });
   const A = '0000000000000000';
@@ -185,8 +213,8 @@ describe('selectPhotos', () => {
     expect(picks.map((pick) => pick.sec)).toEqual([1, 9]);
   });
 
-  test('starts with the longest-held look when there is no room for all', () => {
-    const picks = picker.selectPhotos([[shot(1, A)], [shot(5, B), shot(6, C)]], {
+  test('starts with the first look when there is no room for all', () => {
+    const picks = picker.selectPhotos([[shot(5, B), shot(6, C)], [shot(1, A)]], {
       count: 1,
       minDistance: 6,
     });
@@ -316,6 +344,112 @@ describe('pickPhotos', () => {
       expect(some.photos.every((photo) => photo.sec < 3)).toBe(true);
       expect(none.withPerson).toBe(0);
       expect(none.photos).toHaveLength(2);
+    },
+    FFMPEG_TEST_TIMEOUT_MS,
+  );
+
+  // Twelve seconds of a counter on the two scenes, with a keyframe every half second.
+  function writeKeyframes(file, gop = 5) {
+    execFileSync('ffmpeg', [
+      ...['-loglevel', 'error', '-y', '-f', 'lavfi'],
+      ...['-i', 'testsrc=duration=12:size=320x240:rate=10'],
+      ...['-vf', "hue=h='if(lt(t,8),0,180)':s=1", '-pix_fmt', 'yuv420p'],
+      ...['-c:v', 'libx264', '-g', String(gop), '-keyint_min', String(gop), '-sc_threshold', '0'],
+      file,
+    ]);
+  }
+
+  videoTest(
+    'reads only the most promising moments closely when few photos are wanted',
+    async () => {
+      const video = path.join(dir, 'keyframes.mp4');
+      writeKeyframes(video);
+      const progress = [];
+
+      const result = await picker.pickPhotos(video, path.join(dir, 'keyframes'), {
+        count: 2,
+        minDistance: 0,
+        sidecar: sidecar(),
+        onProgress: (step) => progress.push(step),
+      });
+
+      expect(result).toMatchObject({ candidates: 24, withPerson: 24 });
+      expect(result.photos).toHaveLength(2);
+      expect(progress).toHaveLength(24 + 10);
+      expect(progress.at(-1)).toEqual({ done: 34, total: 34 });
+    },
+    FFMPEG_TEST_TIMEOUT_MS,
+  );
+
+  // The close look must land on the moment whose keyframe was chosen.
+  videoTest(
+    'closely reads the moments where the keyframes show a person',
+    async () => {
+      const video = path.join(dir, 'chosen.mp4');
+      writeKeyframes(video);
+      let calls = 0;
+      // Keyframes 13 to 18 are the seconds from 6 to 9.
+      const detectObjects = async () => {
+        calls++;
+        return { ok: true, objects: calls > 24 || (calls > 12 && calls <= 18) ? [person] : [] };
+      };
+
+      const result = await picker.pickPhotos(video, path.join(dir, 'chosen'), {
+        count: 2,
+        minDistance: 0,
+        sidecar: sidecar({ detectObjects }),
+      });
+
+      expect(result.withPerson).toBe(6);
+      expect(calls).toBe(24 + 6);
+      for (const { sec } of result.photos) {
+        expect(sec).toBeGreaterThanOrEqual(6);
+        expect(sec).toBeLessThan(9.5);
+      }
+    },
+    FFMPEG_TEST_TIMEOUT_MS,
+  );
+
+  videoTest(
+    'keeps a keyframe that shows a face when the sharper frames next to it do not',
+    async () => {
+      const video = path.join(dir, 'glance.mp4');
+      writeKeyframes(video);
+      const face = { x: 100, y: 60, w: 100, h: 120, score: 0.9 };
+      let calls = 0;
+      // Only the 24 keyframes, which are checked first, show a face.
+      const detectFaces = async () => {
+        const faces = ++calls <= 24 ? [face] : [];
+        return { ok: true, faces, body: { faces } };
+      };
+
+      const result = await picker.pickPhotos(video, path.join(dir, 'glance'), {
+        count: 2,
+        minDistance: 0,
+        sidecar: sidecar({ detectFaces }),
+      });
+
+      expect(calls).toBeGreaterThan(24);
+      expect(result.photos.map((photo) => photo.hasFace)).toEqual([true, true]);
+    },
+    FFMPEG_TEST_TIMEOUT_MS,
+  );
+
+  videoTest(
+    'reads every moment closely when the video has too few keyframes',
+    async () => {
+      const video = path.join(dir, 'sparse.mp4');
+      writeKeyframes(video, 60);
+      const progress = [];
+
+      const result = await picker.pickPhotos(video, path.join(dir, 'sparse'), {
+        count: 2,
+        sidecar: sidecar(),
+        onProgress: (step) => progress.push(step),
+      });
+
+      expect(result.candidates).toBe(24);
+      expect(progress.at(-1)).toEqual({ done: 24, total: 24 });
     },
     FFMPEG_TEST_TIMEOUT_MS,
   );
