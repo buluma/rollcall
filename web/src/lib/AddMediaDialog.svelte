@@ -44,10 +44,23 @@
 		}
 	}
 	function watchIndex() { clearTimeout(indexTimer); scanBusy = true; scanStatus = 'Indexing…'; void pollIndex(); }
+	// A file the Library already had is moved to the Vault rather than saved
+	// again (RC-126). Say so, or it seems to vanish from the Library.
+	/** @param {{total: number, uploaded?: {movedFromLibrary?: boolean}[]}} result */
+	function uploadSummary(result) {
+		/** @param {number} n */
+		const count = (n) => `${n} file${n === 1 ? '' : 's'}`;
+		const moved = (result.uploaded || []).filter((file) => file.movedFromLibrary).length;
+		const saved = result.total - moved;
+		const parts = [];
+		if (saved || !moved) parts.push(`${count(saved)} uploaded and saved.`);
+		if (moved) parts.push(`${count(moved)} ${moved === 1 ? 'was' : 'were'} already in the Library and moved to the Vault.`);
+		return { message: parts.join(' '), onlyMoved: moved > 0 && !saved };
+	}
 	async function upload() {
 		const files = Array.from(uploadInput?.files || []); if (!files.length) { uploadStatus = 'Choose at least one image or video first.'; return; }
 		uploadBusy = true; uploadStatus = `Uploading ${files.length} file${files.length === 1 ? '' : 's'}…`;
-		try { const body = new FormData(); for (const file of files) body.append('files', file, file.name); /** @type {{total: number}} */ const result = await requestJson('/api/media/upload', { method: 'POST', body }); const saved = `${result.total} file${result.total === 1 ? '' : 's'} uploaded and saved.`; uploadStatus = `${saved} Queued for face detection.`; /** @type {HTMLInputElement} */ (uploadInput).value = ''; changed(); uploadStatus = await indexingNote(saved); watchIndex(); }
+		try { const body = new FormData(); for (const file of files) body.append('files', file, file.name); const { message: saved, onlyMoved } = uploadSummary(await requestJson('/api/media/upload', { method: 'POST', body })); uploadStatus = onlyMoved ? saved : `${saved} Queued for face detection.`; /** @type {HTMLInputElement} */ (uploadInput).value = ''; changed(); if (onlyMoved) return; uploadStatus = await indexingNote(saved); watchIndex(); }
 		catch (err) { uploadStatus = `Upload failed: ${errorText(err)}`; } finally { uploadBusy = false; }
 	}
 	async function download() {

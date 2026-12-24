@@ -7,9 +7,10 @@ async function runAddMediaScenarios(browser, signIn, baseUrl) {
     await signIn(context);
     const page = await context.newPage();
     let uploaded = 0;
+    let uploadResult = { total: 1 };
     await page.route('**/api/media/upload', (route) => {
       uploaded++;
-      return route.fulfill({ json: { total: 1 } });
+      return route.fulfill({ json: uploadResult });
     });
     await page.route('**/api/media/index-status', (route) =>
       route.fulfill({ json: { running: false, sidecar: 'ok' } }),
@@ -26,6 +27,26 @@ async function runAddMediaScenarios(browser, signIn, baseUrl) {
     await dialog.getByRole('button', { name: 'Upload files' }).click();
     await dialog.getByText('1 file uploaded and saved. Queued for face detection.').waitFor();
     assert.equal(uploaded, 1);
+    // A Library file leaves the Library when a copy of it is uploaded, so the dialog says so.
+    const uploadAgain = async (result, message) => {
+      uploadResult = result;
+      await dialog.getByLabel('Images and videos to upload').setInputFiles({
+        name: 'photo.jpg',
+        mimeType: 'image/jpeg',
+        buffer: Buffer.from('fixture'),
+      });
+      await dialog.getByRole('button', { name: 'Upload files' }).click();
+      await dialog.getByText(message, { exact: true }).waitFor();
+    };
+    const moved = { duplicate: true, movedFromLibrary: true };
+    await uploadAgain(
+      { total: 1, uploaded: [moved] },
+      '1 file was already in the Library and moved to the Vault.',
+    );
+    await uploadAgain(
+      { total: 3, uploaded: [moved, {}, moved] },
+      '1 file uploaded and saved. 2 files were already in the Library and moved to the Vault. Queued for face detection.',
+    );
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     assert.equal(await add.evaluate((node) => node === node.ownerDocument.activeElement), true);
