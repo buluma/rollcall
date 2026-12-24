@@ -60,7 +60,7 @@ Open a video and choose **▦ Make photo set**. Rollcall looks through the video
 
 Up to 10 sets are held at once, counting the ones you have not saved or discarded yet. They are only in the server's memory, so a restart loses them, including the queue.
 
-Saved photos are ordinary media files next to the video, with the video's date and account, so they appear under the same person. Photos from a Vault video go to the Vault. If the video has no known account, photos without a visible face are not linked to anyone.
+Saved photos are ordinary media files next to the video, with the video's date and account, so they appear under the same person once they are scanned, whether or not a face is visible. An account that has no person yet gets one. To take a Vault photo off a person it shows no face of, open it, choose **ⓘ** and use **Remove … from this file**. Photos from a Vault video go to the Vault. If the video has no known account, photos without a visible face are not linked to anyone.
 
 A short clip gives about one photo per two seconds, and any video at most 20. Up to 120 moments are checked, so a long recording can have good moments that are missed. Closed eyes are not detected.
 
