@@ -79,8 +79,20 @@ async function runPersonMergeScenarios(browser, signIn, baseUrl, webUrl) {
     assert.equal(await suggestion.locator('img').getAttribute('src'), '/favicon.svg');
     await mergeInput.press('Enter');
     await dialog.getByRole('heading', { name: 'Keep: Bob' }).waitFor();
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    // Text typed right after cancelling stays: the browser sends the dialog's
+    // close event later, and clearing the input then would wipe it.
+    await page.evaluate(() => {
+      const button = [...document.querySelectorAll('dialog.merge-preview button')];
+      button.find((item) => item.textContent.trim() === 'Cancel').click();
+      const input = document.querySelector(
+        'input[aria-label="Merge this person into another person"]',
+      );
+      input.value = 'typed';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     await dialog.waitFor({ state: 'hidden' });
+    await page.waitForTimeout(250);
+    assert.equal(await mergeInput.inputValue(), 'typed');
 
     // Typing narrows the list, and Escape closes only the list.
     await mergeInput.fill('Ali');
@@ -113,12 +125,16 @@ async function runPersonMergeScenarios(browser, signIn, baseUrl, webUrl) {
     // Cancel merges nothing and clears the input.
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await dialog.waitFor({ state: 'hidden' });
-    // The dialog's close event, which clears the input, is dispatched async.
-    await page.waitForFunction(
-      () =>
-        document.querySelector('input[aria-label="Merge this person into another person"]')
-          ?.value === '',
-    );
+    assert.equal(await mergeInput.inputValue(), '');
+    assert.equal(merges.length, 0);
+
+    // Escape does the same.
+    await mergeInput.fill('Bob');
+    await mergeInput.press('Enter');
+    await dialog.getByRole('heading', { name: 'Keep: Bob' }).waitFor();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await mergeInput.inputValue(), '');
     assert.equal(merges.length, 0);
 
     // Confirm merges into the chosen person and opens them.
