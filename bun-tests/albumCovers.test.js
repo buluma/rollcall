@@ -1,18 +1,27 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import process from 'node:process';
 import sharp from 'sharp';
 import { createRequire } from 'node:module';
 import { execFileSync, spawnSync } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
+// Measured sizes are stored in the database, so keep it out of ./data.
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'album-covers-data-'));
+process.env.ROLLCALL_DATA_DIR = dataDir;
 const { albumFaceMetadata, visibleFaces } = require('../lib/albumCovers');
 const thumbnailer = require('../lib/thumbnailer');
 const videoTest =
   spawnSync('ffmpeg', ['-version']).status === 0 && spawnSync('ffprobe', ['-version']).status === 0
     ? test
     : test.skip;
+
+afterAll(() => {
+  require('../lib/sqliteStore').close();
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
 
 describe('album face metadata', () => {
   let root;

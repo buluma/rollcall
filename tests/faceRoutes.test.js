@@ -878,6 +878,56 @@ describe('GET /api/media/tags', () => {
     }
   });
 
+  test('reuses the tag list only while the files, the Vault and the database are unchanged', async () => {
+    const vaultStore = require('../lib/vaultStore');
+    const sqliteStore = require('../lib/sqliteStore');
+    const vaulted = new Set();
+    const decorate = jest
+      .spyOn(vaultStore, 'decorate')
+      .mockImplementation((files) =>
+        files.map((file) => (vaulted.has(file.url) ? { ...file, vaultId: 'v1' } : file)),
+      );
+    const files = [
+      { url: '/media-files/a.jpg', type: 'image', size: 1, description: '#reuse' },
+      { url: '/media-files/b.jpg', type: 'image', size: 2, description: '#reuse' },
+    ];
+    const getAlbumFaces = jest.fn(() => ({}));
+    try {
+      const app = buildApp(jest.fn(), {
+        mediaDataDir: tmpDir,
+        scanMediaDir: (dir, base, out) => out.push(...files.map((file) => ({ ...file }))),
+        getAlbumFaces,
+      });
+      const list = async () => (await request(app).get('/api/media/tags')).body.tags;
+      const first = await list();
+      expect(first).toMatchObject([{ tag: '#reuse', count: 2 }]);
+      expect(await list()).toEqual(first);
+      expect(getAlbumFaces).toHaveBeenCalledTimes(1);
+
+      // A file added outside Rollcall does not change the database.
+      files.push({ url: '/media-files/c.jpg', type: 'image', size: 3, description: '#reuse' });
+      expect(await list()).toMatchObject([{ count: 3 }]);
+      files[2].description = '#other';
+      expect(await list()).toMatchObject([
+        { tag: '#reuse', count: 2 },
+        { tag: '#other', count: 1 },
+      ]);
+      vaulted.add('/media-files/a.jpg');
+      expect(await list()).toMatchObject([
+        { tag: '#other', count: 1 },
+        { tag: '#reuse', count: 1, coverUrl: '/media-files/b.jpg' },
+      ]);
+      expect(getAlbumFaces).toHaveBeenCalledTimes(4);
+
+      sqliteStore.set('tag-list-reuse-test', 1);
+      await list();
+      expect(getAlbumFaces).toHaveBeenCalledTimes(5);
+    } finally {
+      sqliteStore.remove('tag-list-reuse-test');
+      decorate.mockRestore();
+    }
+  });
+
   test('leaves vaulted files out of counts and covers', async () => {
     const vaultStore = require('../lib/vaultStore');
     const decorate = jest
