@@ -1,5 +1,5 @@
-/* global AbortController */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+/* global AbortController, Bun, Response, URL */
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -497,6 +497,53 @@ describe('pickPhotos', () => {
       ).rejects.toThrow('aborted');
       expect(seen).toEqual([1, 2]);
       expect(fs.existsSync(outDir)).toBe(false);
+    },
+    FFMPEG_TEST_TIMEOUT_MS,
+  );
+
+  // Nothing is passed in here, as on the server: the settings alone decide.
+  videoTest(
+    'picks photos through the backup sidecar while the main one is away',
+    async () => {
+      const video = path.join(dir, 'backup.mp4');
+      writeTwoScenes(video);
+      const paths = new Set();
+      const backup = Bun.serve({
+        port: 0,
+        fetch: (req) => {
+          const { pathname } = new URL(req.url);
+          paths.add(pathname);
+          return Response.json({
+            ok: true,
+            faces: [],
+            objects: [person],
+            embedding: Array.from({ length: 512 }, () => 1),
+          });
+        },
+      });
+      const away = Bun.serve({ port: 0, fetch: () => new Response() });
+      const warn = spyOn(require('../lib/logger'), 'warn').mockImplementation(() => {});
+      const config = require('../lib/config');
+      const { ROLLCALL_SIDECAR_URL, ROLLCALL_PHOTO_BACKUP_URL } = config;
+      config.ROLLCALL_SIDECAR_URL = `http://127.0.0.1:${away.port}`;
+      config.ROLLCALL_PHOTO_BACKUP_URL = `http://127.0.0.1:${backup.port}`;
+      away.stop(true);
+      try {
+        const result = await picker.pickPhotos(video, path.join(dir, 'backup'), { count: 1 });
+
+        expect(result.photos).toHaveLength(1);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect([...paths].sort()).toEqual([
+          '/detect',
+          '/detect-objects',
+          '/embed-image',
+          '/health',
+        ]);
+      } finally {
+        Object.assign(config, { ROLLCALL_SIDECAR_URL, ROLLCALL_PHOTO_BACKUP_URL });
+        warn.mockRestore();
+        backup.stop(true);
+      }
     },
     FFMPEG_TEST_TIMEOUT_MS,
   );
