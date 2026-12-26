@@ -161,6 +161,67 @@ describe('createPhotoSidecar', () => {
   });
 });
 
+// Photos can have a machine of their own, so that indexing never competes with them.
+describe('with its own sidecar for photos', () => {
+  const PHOTOS = 'http://photos:8011';
+  // Here the backup is the sidecar that everything else uses.
+  const machines = (photos, backup, photosHealth = { ok: true }) => {
+    const calls = [];
+    const reply = (method, table) => (input, opts) => {
+      calls.push([method, opts?.url, opts?.pathMode]);
+      return Promise.resolve(table[opts?.url](method));
+    };
+    const answers = { [PHOTOS]: photos, [BACKUP]: backup };
+    return {
+      calls,
+      health: (opts) => {
+        calls.push(['health', opts?.url]);
+        return Promise.resolve(opts?.url === PHOTOS ? photosHealth : { ok: true });
+      },
+      detectObjects: reply('detectObjects', answers),
+      detectFaces: reply('detectFaces', answers),
+      embedImage: reply('embedImage', answers),
+    };
+  };
+
+  test('is used for every call, and never sent a file path', async () => {
+    const client = machines(works, fails);
+    const sidecar = createPhotoSidecar({ client, url: PHOTOS, backupUrl: BACKUP, logger });
+
+    await sidecar.detectObjects('frame');
+    await sidecar.detectFaces('frame.jpg');
+
+    expect(client.calls).toEqual([
+      ['health', PHOTOS],
+      ['detectObjects', PHOTOS, false],
+      ['detectFaces', PHOTOS, false],
+    ]);
+    expect(warnings).toEqual([]);
+  });
+
+  test('gives way to the backup when it is away', async () => {
+    const client = machines(fails, works, noAnswer);
+    const sidecar = createPhotoSidecar({ client, url: PHOTOS, backupUrl: BACKUP, logger });
+
+    expect(await sidecar.embedImage('person')).toMatchObject({ ok: true });
+
+    expect(client.calls).toEqual([
+      ['health', PHOTOS],
+      ['health', BACKUP],
+      ['embedImage', BACKUP, false],
+    ]);
+  });
+
+  test('works without a backup, and then reports its own error', async () => {
+    const client = machines(fails, works);
+    const sidecar = createPhotoSidecar({ client, url: PHOTOS, backupUrl: '', logger });
+
+    expect(await sidecar.detectObjects('frame')).toEqual(noAnswer);
+    expect(client.calls).toEqual([['detectObjects', PHOTOS, false]]);
+    expect(warnings).toEqual([]);
+  });
+});
+
 // Over real sockets, through the real client.
 describe('with the real client', () => {
   let main;

@@ -26,7 +26,9 @@ services:
       # host (see ~/Library/LaunchAgents/com.buluma.tgdl-faces.plist) —
       # override via .env if the sidecar lives elsewhere.
       ROLLCALL_SIDECAR_URL: ${ROLLCALL_SIDECAR_URL:-http://host.docker.internal:8011}
-      # Used for picking photos from videos while the sidecar above is away; unset for none.
+      # Picks photos from videos instead of the sidecar above; unset to use the one above.
+      ROLLCALL_PHOTO_SIDECAR_URL: ${ROLLCALL_PHOTO_SIDECAR_URL:-}
+      # Picks photos while the first choice for them is away; unset for none.
       ROLLCALL_PHOTO_BACKUP_URL: ${ROLLCALL_PHOTO_BACKUP_URL:-}
       # Raise this when grouping a large library takes close to 5 minutes.
       ROLLCALL_CLUSTER_TIMEOUT_MS: ${ROLLCALL_CLUSTER_TIMEOUT_MS:-300000}
