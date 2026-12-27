@@ -73,6 +73,14 @@ async function runOverviewScenarios(browser, signIn, baseUrl) {
     await page.getByLabel('Filter slideshow by media type').selectOption('video');
     await page.locator('#overview-video').waitFor();
     assert.equal(await page.locator('#overview-counter').textContent(), '1 / 1');
+    // Number keys jump by tenths of the clip. The fixture has no playable video.
+    await page.locator('#overview-video').evaluate((video) => {
+      Object.defineProperty(video, 'duration', { value: 60 });
+      Object.defineProperty(video, 'currentTime', { value: 0, writable: true });
+      document.activeElement?.blur();
+    });
+    await page.keyboard.press('5');
+    assert.equal(await page.locator('#overview-video').evaluate((video) => video.currentTime), 30);
     await page.getByLabel('Filter slideshow by media type').selectOption('');
     await page.getByLabel('Favorites only').check();
     assert.equal(await page.locator('#overview-counter').textContent(), '1 / 1');

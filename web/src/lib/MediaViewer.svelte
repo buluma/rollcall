@@ -8,6 +8,7 @@
 	import PhotoSetPanel from '#lib/PhotoSetPanel.svelte';
 	import AddPerson from '#lib/AddPerson.svelte';
 	import { videoRange } from '#lib/video-range.js';
+	import { seekByDigit } from '#lib/video-seek-keys.js';
 	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
 
 	// Full-screen media viewer ported from public/lightbox.js. It keeps that
@@ -320,6 +321,11 @@
 		}
 		// Typing in the moment panel's fields must not page, play or favorite.
 		const typing = /** @type {Element | null} */ (event.target)?.closest?.('input, textarea, select');
+		// The seek bar is an input too, but takes no digits, so they still work after dragging it.
+		if ((!typing || typing.matches('.timeline input[type="range"]')) && seekByDigit(event, stage?.querySelector('video'))) {
+			event.preventDefault();
+			return;
+		}
 		if (typing && event.key !== 'Tab') return;
 		if (event.key === 'ArrowLeft' || event.key === 'p') {
 			navigate(-1);

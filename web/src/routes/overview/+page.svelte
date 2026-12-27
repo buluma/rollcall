@@ -3,6 +3,7 @@
 	import { ApiError, fetchMediaList, getAuthStatus, getStoredToken, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
 	import MediaMeta from '#lib/MediaMeta.svelte';
 	import { hasMediaMeta } from '#lib/media-format.js';
+	import { seekByDigit } from '#lib/video-seek-keys.js';
 
 	/** @typedef {import('#lib/rollcall-api.js').MediaFile} SlideshowFile */
 
@@ -151,6 +152,7 @@
 		else if (event.key === ' ' || event.key === 'k') { event.preventDefault(); togglePause(); }
 		else if (event.key === 'm') toggleMute();
 		else if (event.key === 's') toggleShuffle();
+		else if (current?.type === 'video' && seekByDigit(event, video)) event.preventDefault();
 	}
 	onMount(() => {
 		mounted = true; readPreferences();
