@@ -87,7 +87,13 @@ async function runMediaViewerScenarios(browser, signIn, baseUrl) {
     // The download name is the decoded file name.
     assert.equal(await download.getAttribute('download'), 'second shot.jpg');
     await page.keyboard.press('p');
+    assert.equal(await counter.textContent(), '2 / 3');
+    // On a video the arrows belong to the clip, even before it can seek.
     await page.keyboard.press('ArrowLeft');
+    assert.equal(await counter.textContent(), '2 / 3');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await counter.textContent(), '2 / 3');
+    await page.keyboard.press('p');
     assert.equal(await counter.textContent(), '1 / 3');
 
     // Tab stays inside the viewer.
@@ -217,6 +223,11 @@ async function runMediaViewerScenarios(browser, signIn, baseUrl) {
     // Number keys jump by tenths of the clip, also while the seek bar has focus.
     const lastSeek = () => rangePage.evaluate(() => window.__range.seeks.at(-1));
     await rangePage.keyboard.press('5');
+    assert.equal(await lastSeek(), 30);
+    // Arrow keys step 5 seconds.
+    await rangePage.keyboard.press('ArrowRight');
+    assert.equal(await lastSeek(), 35);
+    await rangePage.keyboard.press('ArrowLeft');
     assert.equal(await lastSeek(), 30);
     await rangePage.locator('.lightbox').getByLabel('Seek video').focus();
     await rangePage.keyboard.press('9');
