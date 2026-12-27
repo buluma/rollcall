@@ -213,6 +213,26 @@ async function runMediaViewerScenarios(browser, signIn, baseUrl) {
       video.dispatchEvent(new Event('timeupdate'));
     });
     assert.equal(await rangePage.evaluate(() => window.__range.pauses), pausesBeforeEnd + 1);
+
+    // Number keys jump by tenths of the clip, also while the seek bar has focus.
+    const lastSeek = () => rangePage.evaluate(() => window.__range.seeks.at(-1));
+    await rangePage.keyboard.press('5');
+    assert.equal(await lastSeek(), 30);
+    await rangePage.locator('.lightbox').getByLabel('Seek video').focus();
+    await rangePage.keyboard.press('9');
+    assert.equal(await lastSeek(), 54);
+    await rangePage.keyboard.press('0');
+    assert.equal(await lastSeek(), 0);
+    // Digits typed into a text field are text.
+    await rangePage.evaluate(() => {
+      const input = document.createElement('input');
+      input.id = 'digit-field';
+      document.querySelector('.lightbox').append(input);
+      input.focus();
+    });
+    await rangePage.keyboard.press('7');
+    assert.equal(await rangePage.locator('#digit-field').inputValue(), '7');
+    assert.equal(await lastSeek(), 0);
   } finally {
     await context.close();
   }
