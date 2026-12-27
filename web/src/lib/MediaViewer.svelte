@@ -8,7 +8,7 @@
 	import PhotoSetPanel from '#lib/PhotoSetPanel.svelte';
 	import AddPerson from '#lib/AddPerson.svelte';
 	import { videoRange } from '#lib/video-range.js';
-	import { seekByDigit } from '#lib/video-seek-keys.js';
+	import { seekByArrow, seekByDigit } from '#lib/video-seek-keys.js';
 	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
 
 	// Full-screen media viewer ported from public/lightbox.js. It keeps that
@@ -327,6 +327,13 @@
 			return;
 		}
 		if (typing && event.key !== 'Tab') return;
+		// On a video the arrows seek and never change media, even before it has
+		// loaded enough to seek; p and n still do.
+		if (isVideo && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+			// Stops a focused video's own controls from seeking a second time.
+			if (seekByArrow(event, stage?.querySelector('video'))) event.preventDefault();
+			return;
+		}
 		if (event.key === 'ArrowLeft' || event.key === 'p') {
 			navigate(-1);
 			return;
