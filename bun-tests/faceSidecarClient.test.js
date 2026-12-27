@@ -156,6 +156,18 @@ describe('faceSidecarClient under bun:test', () => {
     expect(result.error).toBe('cluster_coverage_mismatch');
   });
 
+  test('detectFaces asks for embeddings unless told not to', async () => {
+    globalThis.fetch.mockImplementation(async () => jsonResponse({ faces: [] }));
+
+    await client.detectFaces(tempFile, { url: 'http://faces.local' });
+    await client.detectFaces(tempFile, { url: 'http://faces.local', embed: false });
+    await client.detectFaces(tempFile, { url: 'http://faces.local', embed: false, pathMode: true });
+
+    const bodies = globalThis.fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(bodies.map((body) => body.embed)).toEqual([undefined, false, false]);
+    expect(bodies[2].path).toBe(tempFile);
+  });
+
   test('embedImage sends the bytes as base64 and returns a Float32Array', async () => {
     globalThis.fetch.mockResolvedValue(jsonResponse({ embedding: embedding(0.3), dim: 512 }));
 

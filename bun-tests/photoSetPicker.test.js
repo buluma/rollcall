@@ -299,7 +299,9 @@ describe('pickPhotos', () => {
           [170, 150],
         ],
       };
-      const detectFaces = async (file) => {
+      const detectFaces = async (file, opts) => {
+        // Making embeddings is most of a slow sidecar's work, and nothing here uses them.
+        expect(opts).toEqual({ embed: false });
         const { channels } = await sharp(file).stats();
         const faces = channels[2].mean > channels[0].mean ? [] : [face];
         return { ok: true, faces, body: { faces } };
