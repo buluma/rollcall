@@ -371,6 +371,8 @@ describe('a busy sidecar', () => {
     server = serve({
       port: 0,
       fetch: async (req) => {
+        // Port scanners on a developer's machine may send a GET.
+        if (req.method !== 'POST') return new Response();
         bodies.push(await req.text());
         return (answers.length > 1 ? answers.shift() : answers[0])();
       },
