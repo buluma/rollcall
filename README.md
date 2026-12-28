@@ -233,6 +233,8 @@ The Library shows only unvaulted media, while the dedicated Vault section shows 
 
 The Search page's "Seen on screen" tiles come from `GET /api/media/screen-labels` (`?vault=vaulted` or `vault=unvaulted` to look in one place): site addresses, @handles and a fixed list of app names that OCR read in at least three files, each with its `count` and up to three `covers`. A cropped or misread site address counts towards the common one it resembles, which is a guess. `media-list?label=` lists the files behind a label. While the Vault is locked, its files add no labels, counts or covers. A handle seen on screen is never used to decide who a file's author is.
 
+The Slideshow reads `GET /api/media/slideshow`, which lists every playable file newest first with only its `url`, `type` and `person` (the author's handle, else their name), unpaged. Captions come from `GET /api/media/media-details?url=…`, which takes the `url` parameter up to 20 times and returns each file's stored metadata without scanning the media directory. While the Vault is locked, both leave its files out.
+
 `lib/tiktokClient.js` and `lib/tiktokProfileScraper.js` (and the `/tiktok/resolve` / `/tiktok/profile` routes built on them) never write to disk, they only resolve URLs. `lib/tiktokDownload.js` and `/tiktok/download` are the one exception: they deliberately do download and save into `ROLLCALL_MEDIA_DIR`, see "Face-indexing API" below.
 
 ### Face-indexing API

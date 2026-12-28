@@ -2793,3 +2793,150 @@ describe('Integrity checks', () => {
     expect(reconcileLibrary).not.toHaveBeenCalled();
   });
 });
+
+describe('Slideshow list and captions', () => {
+  let tmpDir;
+  let decorate;
+  let getSharedMediaMeta;
+  let freshFaceRoutes;
+  const locked = { vaultConfigured: true, vaultSessionSecret: 'test-secret' };
+  const FILES = [
+    {
+      url: '/media-files/a.mp4',
+      type: 'video',
+      size: 10,
+      createdAt: 1700000000,
+      author: { name: 'Alice A', handle: '@alice', avatarUrl: '/x.jpg' },
+      description: 'Walk #beach',
+    },
+    { url: '/media-files/b.jpg', type: 'image', author: { name: 'Bob', handle: null } },
+    { url: '/media-files/sub/secret.jpg', type: 'image', author: { handle: '@hidden' } },
+    { url: '/media-files/plain.jpg', type: 'image' },
+  ];
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-slideshow-'));
+    // Required together, as in the /similar suite: the spies must land on the
+    // stores the routes use.
+    ({ createFaceRoutes: freshFaceRoutes } = require('../lib/faceRoutes'));
+    const vaultStore = require('../lib/vaultStore');
+    // Matched by decoded path, as the real decorate() does.
+    decorate = jest
+      .spyOn(vaultStore, 'decorate')
+      .mockImplementation((files) =>
+        files.map((file) =>
+          vaultStore.relFromUrl(file.url) === 'sub/secret.jpg' ? { ...file, vaultId: 'v' } : file,
+        ),
+      );
+    getSharedMediaMeta = jest
+      .spyOn(require('../lib/mediaMeta'), 'getSharedMediaMeta')
+      .mockReturnValue({
+        'a.mp4': { author: 'Alice A', authorHandle: '@alice', description: 'Walk #beach' },
+        'two words.jpg': { description: 'Spaced' },
+        'sub/secret.jpg': { description: 'Vault only' },
+      });
+  });
+  afterEach(() => {
+    decorate.mockRestore();
+    getSharedMediaMeta.mockRestore();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  function slideshowApp(extra = {}) {
+    const deps = {
+      mediaDataDir: tmpDir,
+      scanMediaDir: jest.fn((dir, base, out) => {
+        out.push(...FILES);
+      }),
+      mediaExts: new Map([
+        ['.jpg', 'image'],
+        ['.mp4', 'video'],
+      ]),
+      ...extra,
+    };
+    return { app: buildApp(jest.fn(), deps, freshFaceRoutes), scan: deps.scanMediaDir };
+  }
+  const details = (app, ...urls) =>
+    request(app).get(
+      `/api/media/media-details?${urls.map((url) => `url=${encodeURIComponent(url)}`).join('&')}`,
+    );
+
+  test('lists the whole library from one scan, with only what the filters need', async () => {
+    const { app, scan } = slideshowApp();
+    const res = await request(app).get('/api/media/slideshow');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      files: [
+        { url: '/media-files/a.mp4', type: 'video', person: '@alice' },
+        { url: '/media-files/b.jpg', type: 'image', person: 'Bob' },
+        { url: '/media-files/sub/secret.jpg', type: 'image', person: '@hidden' },
+        { url: '/media-files/plain.jpg', type: 'image' },
+      ],
+    });
+    expect(scan).toHaveBeenCalledTimes(1);
+  });
+
+  test('is not cut off at the media-list page size', async () => {
+    const { app } = slideshowApp({
+      scanMediaDir: (dir, base, out) => {
+        for (let i = 0; i < 450; i++) out.push({ url: `/media-files/${i}.jpg`, type: 'image' });
+      },
+    });
+    expect((await request(app).get('/api/media/slideshow')).body.files).toHaveLength(450);
+  });
+
+  test('a locked Vault keeps its files and people out of the list', async () => {
+    const res = await request(slideshowApp(locked).app).get('/api/media/slideshow');
+    expect(res.body.files).toHaveLength(3);
+    expect(JSON.stringify(res.body)).not.toMatch(/secret|hidden/);
+  });
+
+  test('an unreadable media directory is an error, not an empty slideshow', async () => {
+    const { app } = slideshowApp({ mediaDataDir: path.join(tmpDir, 'gone') });
+    expect((await request(app).get('/api/media/slideshow')).status).toBe(500);
+  });
+
+  test('media-details returns captions for the given files without scanning', async () => {
+    const { app, scan } = slideshowApp();
+    const res = await details(
+      app,
+      '/media-files/a.mp4',
+      '/media-files/two%20words.jpg',
+      '/media-files/plain.jpg',
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.files).toEqual([
+      {
+        url: '/media-files/a.mp4',
+        type: 'video',
+        author: { name: 'Alice A', handle: '@alice', avatarUrl: null },
+        description: 'Walk #beach',
+      },
+      { url: '/media-files/two%20words.jpg', type: 'image', description: 'Spaced' },
+      { url: '/media-files/plain.jpg', type: 'image' },
+    ]);
+    expect(scan).not.toHaveBeenCalled();
+  });
+
+  test('media-details leaves out Vault files while it is locked, however the url is written', async () => {
+    const urls = [
+      '/media-files/sub/secret.jpg',
+      '/media-files/sub%2Fsecret.jpg',
+      '/media-files/s%75b/secret.jpg',
+      '/media-files/./sub/secret.jpg',
+    ];
+    const res = await details(slideshowApp(locked).app, ...urls);
+    expect(res.status).toBe(200);
+    expect(res.body.files).toEqual([]);
+    const open = await details(slideshowApp().app, urls[0]);
+    expect(open.body.files[0].description).toBe('Vault only');
+  });
+
+  test('media-details needs 1 to 20 urls', async () => {
+    const { app } = slideshowApp();
+    expect((await request(app).get('/api/media/media-details')).status).toBe(400);
+    const many = Array.from({ length: 21 }, (_, i) => `/media-files/${i}.jpg`);
+    expect((await details(app, ...many)).status).toBe(400);
+    expect((await details(app, ...many.slice(1))).status).toBe(200);
+  });
+});
