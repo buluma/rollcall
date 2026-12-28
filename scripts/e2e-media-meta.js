@@ -1,6 +1,7 @@
 'use strict';
 /* global document */
 const assert = require('assert');
+const { mockSlideshow } = require('./e2e-overview');
 
 // The Slideshow's caption is the SvelteKit media metadata component, not the
 // legacy renderMediaCardMeta, so the page no longer loads the legacy scripts.
@@ -25,9 +26,7 @@ async function runMediaMetaScenarios(browser, signIn, baseUrl) {
       },
       { url: '/media-files/second.jpg', type: 'image' },
     ];
-    await page.route('**/api/media/media-list?*', (route) =>
-      route.fulfill({ json: { files, total: files.length } }),
-    );
+    await mockSlideshow(page, files);
     await page.route('**/api/media/favorites', (route) =>
       route.fulfill({ json: { favorites: [] } }),
     );

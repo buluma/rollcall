@@ -221,6 +221,25 @@ export function fetchMediaList(params) {
 }
 
 /**
+ * Every file the Slideshow can play, newest first.
+ * @returns {Promise<{files: import('./slideshow.js').Slide[]}>}
+ */
+export function fetchSlideshow() {
+  return requestJson('/api/media/slideshow');
+}
+
+/**
+ * Captions for up to 20 files. Files in a locked Vault are left out.
+ * @param {string[]} urls
+ * @returns {Promise<{files: MediaFile[]}>}
+ */
+export function fetchMediaDetails(urls) {
+  return requestJson(
+    `/api/media/media-details?${new URLSearchParams(urls.map((url) => ['url', url]))}`,
+  );
+}
+
+/**
  * One file's full record, for a page that only has its url. The media list
  * matches part of a name in any folder, hence the check on the url.
  * @param {string} url

@@ -1,26 +1,35 @@
 <script>
-	import { onMount, tick } from 'svelte';
-	import { ApiError, fetchMediaList, getAuthStatus, getStoredToken, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
+	import { onMount, tick, untrack } from 'svelte';
+	import { ApiError, fetchMediaDetails, fetchSlideshow, getAuthStatus, getStoredToken, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
 	import MediaMeta from '#lib/MediaMeta.svelte';
 	import { hasMediaMeta } from '#lib/media-format.js';
+	import { slideImageUrl, upcomingSlides } from '#lib/slideshow.js';
 	import { seekByDigit } from '#lib/video-seek-keys.js';
 
-	/** @typedef {import('#lib/rollcall-api.js').MediaFile} SlideshowFile */
+	/** @typedef {import('#lib/slideshow.js').Slide} SlideshowFile */
+	/** @typedef {import('#lib/rollcall-api.js').MediaFile} MediaFile */
 
-	const PAGE_SIZE = 200, VIDEO_TIMEOUT = 15000, INTERVALS = [3000, 5000, 8000, 12000];
+	// Slides loaded before they are shown: the pictures of the next two, and
+	// captions a little further ahead because they are cheap.
+	const IMAGES_AHEAD = 2, CAPTIONS_AHEAD = 5;
+	const VIDEO_TIMEOUT = 15000, INTERVALS = [3000, 5000, 8000, 12000];
 	const BROWSE_KEY = 'rollcall-browse-context-v1';
 	let auth = $state({ loading: true, configured: false, authenticated: false });
 	let authRequired = $state(false), authError = $state(''), authBusy = $state(false), password = $state(''), token = $state('');
+	// Raw state: these hold the whole library and are only ever replaced.
 	/** @type {SlideshowFile[]} */
-	let allMedia = $state([]);
-	/** @type {string[]} */
-	let favorites = $state([]);
+	let allMedia = $state.raw([]);
+	/** @type {Set<string>} */
+	let favorites = $state.raw(new Set());
 	/** @type {SlideshowFile[]} */
-	let media = $state([]);
+	let media = $state.raw([]);
+	/** @type {Record<string, MediaFile>} */
+	let captions = $state.raw({});
 	let index = $state(0);
 	let person = $state(''), type = $state(''), favoritesOnly = $state(false);
 	let muted = $state(true), shuffled = $state(false), interval = $state(5000), paused = $state(false), fullscreen = $state(false);
 	let loading = $state(false), error = $state(''), current = $derived(media[index] || null);
+	let caption = $derived(current ? captions[current.url] : undefined);
 	let personOptions = $derived([...new Set(allMedia.map(personLabel))].sort((a, b) => a.localeCompare(b)));
 	/** @type {HTMLElement | undefined} */
 	let player = $state();
@@ -28,10 +37,14 @@
 	let video = $state();
 	/** @type {ReturnType<typeof setTimeout> | null | undefined} */
 	let displayTimer;
+	/** @type {Set<string>} */
+	let captionsRequested = new Set();
+	/** Kept so the browser holds on to them until their slide. @type {HTMLImageElement[]} */
+	let preloaded = [];
 	let requestId = 0, itemRevision = 0, mounted = false, pausedForVisibility = false;
 
 	/** @param {SlideshowFile} file */
-	function personLabel(file) { return file.author?.handle || file.author?.name || 'Unknown'; }
+	function personLabel(file) { return file.person || 'Unknown'; }
 	/** @param {string} url */
 	function filename(url) { const name = url.split('/').pop() || url; try { return decodeURIComponent(name); } catch { return name; } }
 	function readPreferences() {
@@ -66,9 +79,12 @@
 		for (let i = result.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [result[i], result[j]] = [result[j], result[i]]; }
 		return result;
 	}
+	function matchingMedia() {
+		return allMedia.filter((file) => (!person || personLabel(file) === person) && (!type || file.type === type) && (!favoritesOnly || favorites.has(file.url)));
+	}
 	function applyFilters() {
 		const currentUrl = current?.url;
-		const filtered = allMedia.filter((file) => (!person || personLabel(file) === person) && (!type || file.type === type) && (!favoritesOnly || favorites.includes(file.url)));
+		const filtered = matchingMedia();
 		media = shuffled ? shuffle(filtered) : filtered;
 		const retained = media.findIndex((file) => file.url === currentUrl);
 		index = retained < 0 ? 0 : retained;
@@ -82,24 +98,43 @@
 	async function loadMedia() {
 		const id = ++requestId; loading = true; error = '';
 		try {
-			const [favoriteData, files] = await Promise.all([/** @type {Promise<{favorites?: string[]}>} */ (requestJson('/api/media/favorites')), (async () => {
-				/** @type {SlideshowFile[]} */
-				const result = []; let offset = 0;
-				for (;;) {
-					const data = await fetchMediaList(`limit=${PAGE_SIZE}&offset=${offset}`);
-					if (id !== requestId) return [];
-					const page = data.files || []; result.push(...page); offset += page.length;
-					if (!page.length || offset >= (typeof data.total === 'number' ? data.total : offset)) break;
-				}
-				return result;
-			})()]);
+			const [favoriteData, { files }] = await Promise.all([/** @type {Promise<{favorites?: string[]}>} */ (requestJson('/api/media/favorites')), fetchSlideshow()]);
 			if (id !== requestId) return;
-			favorites = favoriteData.favorites || []; allMedia = files;
+			favorites = new Set(favoriteData.favorites); allMedia = files;
 			if (person && !allMedia.some((file) => personLabel(file) === person)) person = '';
 			applyFilters();
 		} catch (err) { if (id === requestId) handleError(err); }
 		finally { if (id === requestId) loading = false; }
 	}
+	/** @param {SlideshowFile[]} slides */
+	function preloadImages(slides) {
+		preloaded = slides.filter((file) => file.type === 'image').map((file) => {
+			const src = slideImageUrl(file);
+			const kept = preloaded.find((image) => image.getAttribute('src') === src);
+			if (kept) return kept;
+			const image = new Image(); image.src = src; return image;
+		});
+	}
+	/** @param {SlideshowFile[]} slides */
+	async function loadCaptions(slides) {
+		const requested = captionsRequested;
+		const urls = slides.map((file) => file.url).filter((url) => !requested.has(url));
+		if (!urls.length) return;
+		for (const url of urls) requested.add(url);
+		try {
+			const { files } = await fetchMediaDetails(urls);
+			// Locking the Vault starts a new set, so a late answer can't bring captions back.
+			if (requested === captionsRequested) captions = { ...captions, ...Object.fromEntries(files.map((file) => [file.url, file])) };
+		} catch {
+			// The slide plays without its caption; the next slide change asks again.
+			for (const url of urls) requested.delete(url);
+		}
+	}
+	$effect(() => {
+		if (!current) return;
+		const slides = [current, ...upcomingSlides(media, index, CAPTIONS_AHEAD)];
+		untrack(() => { preloadImages(slides.slice(1, 1 + IMAGES_AHEAD)); void loadCaptions(slides); });
+	});
 	async function initialize() {
 		const saved = getStoredToken(); if (saved) setStoredToken(saved);
 		try { auth = { loading: false, ...(await getAuthStatus()) }; authRequired = Boolean(auth.configured && !auth.authenticated); if (!authRequired) await loadMedia(); }
@@ -136,7 +171,7 @@
 	function toggleMute() { muted = !muted; if (video) video.muted = muted; savePreference('overview-muted', muted); }
 	function toggleShuffle() {
 		const url = current?.url; shuffled = !shuffled; savePreference('overview-shuffled', shuffled);
-		const filtered = allMedia.filter((file) => (!person || personLabel(file) === person) && (!type || file.type === type) && (!favoritesOnly || favorites.includes(file.url)));
+		const filtered = matchingMedia();
 		media = shuffled ? shuffle(filtered) : filtered; index = Math.max(0, media.findIndex((file) => file.url === url));
 	}
 	function changeFilters() { saveFilters(); applyFilters(); }
@@ -161,7 +196,7 @@
 			if (document.hidden && !paused) { pausedForVisibility = true; paused = true; clearTimer(); video?.pause(); }
 			else if (!document.hidden && pausedForVisibility) { pausedForVisibility = false; paused = false; if (current?.type === 'video') video?.play().catch(() => {}); scheduleAdvance(); }
 		};
-		const locked = () => { requestId++; clearTimer(); video?.pause(); allMedia = []; media = []; index = 0; void loadMedia(); };
+		const locked = () => { requestId++; clearTimer(); video?.pause(); allMedia = []; media = []; index = 0; captions = {}; captionsRequested = new Set(); preloaded = []; void loadMedia(); };
 		document.addEventListener('fullscreenchange', fullscreenChanged); document.addEventListener('visibilitychange', visibilityChanged); document.addEventListener('keydown', handleKey); window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', loadMedia);
 		void initialize();
 		return () => { mounted = false; requestId++; itemRevision++; clearTimer(); video?.pause(); document.removeEventListener('fullscreenchange', fullscreenChanged); document.removeEventListener('visibilitychange', visibilityChanged); document.removeEventListener('keydown', handleKey); window.removeEventListener('rollcall-vault-locked', locked); window.removeEventListener('rollcall-media-changed', loadMedia); saveFilters(); };
@@ -181,8 +216,8 @@
 		<div class="overview-filters" aria-label="Slideshow filters"><select id="overview-person-filter" aria-label="Filter slideshow by person" value={person} onchange={(event) => { person = event.currentTarget.value; changeFilters(); }}><option value="">All people</option>{#each personOptions as label (label)}<option value={label}>{label}</option>{/each}</select><select id="overview-type-filter" aria-label="Filter slideshow by media type" value={type} onchange={(event) => { type = event.currentTarget.value; changeFilters(); }}><option value="">Photos and videos</option><option value="image">Photos</option><option value="video">Videos</option></select><label class="checkbox-label"><input id="overview-favorites-filter" type="checkbox" checked={favoritesOnly} onchange={(event) => { favoritesOnly = event.currentTarget.checked; changeFilters(); }} /> Favorites only</label></div>
 		{#if error}<p role="alert">Could not load media: {error}</p>{/if}{#if loading}<p role="status">Loading slideshow…</p>{/if}
 		<div class="overview-player" id="overview-player" bind:this={player}><div class="overview-media-container media-viewer-stage" id="overview-media-container">
-			{#if current?.type === 'video'}<video id="overview-video" src={current.url} muted={muted} playsinline bind:this={video} onended={() => { if (!paused) advance(1); }}></video>{:else if current}<img id="overview-image" src={current.url.replace(/^\/media-files\//, '/api/media/thumb/')} alt={filename(current.url)} />{/if}
-			{#if current && hasMediaMeta(current)}<div id="overview-caption" class="overview-caption media-viewer-meta"><MediaMeta file={current} /></div>{/if}
+			{#if current?.type === 'video'}<video id="overview-video" src={current.url} muted={muted} playsinline bind:this={video} onended={() => { if (!paused) advance(1); }}></video>{:else if current}<img id="overview-image" src={slideImageUrl(current)} alt={filename(current.url)} />{/if}
+			{#if caption && hasMediaMeta(caption)}<div id="overview-caption" class="overview-caption media-viewer-meta"><MediaMeta file={caption} /></div>{/if}
 			<button id="overview-prev" type="button" class="overview-nav overview-prev-btn" aria-label="Previous" onclick={() => advance(-1)}>
 				{@render icon('M15 5l-7 7 7 7')}
 				<span class="control-tip" role="tooltip">Previous slide</span>

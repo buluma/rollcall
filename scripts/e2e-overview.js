@@ -3,6 +3,29 @@
 
 const assert = require('node:assert/strict');
 
+// Serves `files` (full media records) as the Slideshow's list and captions.
+// Returns the urls whose captions were asked for.
+async function mockSlideshow(page, files) {
+  const captioned = [];
+  await page.route('**/api/media/slideshow', (route) =>
+    route.fulfill({
+      json: {
+        files: files.map(({ url, type, author }) => ({
+          url,
+          type,
+          person: author?.handle || author?.name,
+        })),
+      },
+    }),
+  );
+  await page.route('**/api/media/media-details?*', (route) => {
+    const urls = new URL(route.request().url()).searchParams.getAll('url');
+    captioned.push(...urls);
+    return route.fulfill({ json: { files: files.filter(({ url }) => urls.includes(url)) } });
+  });
+  return captioned;
+}
+
 async function runOverviewScenarios(browser, signIn, baseUrl) {
   const context = await browser.newContext();
   try {
@@ -13,9 +36,9 @@ async function runOverviewScenarios(browser, signIn, baseUrl) {
       { url: '/media-files/second.jpg', type: 'image', author: { handle: '@bob' } },
       { url: '/media-files/clip.mp4', type: 'video', author: { handle: '@bob' } },
     ];
-    await page.route('**/api/media/media-list?*', (route) =>
-      route.fulfill({ json: { files, total: files.length } }),
-    );
+    const captioned = await mockSlideshow(page, files);
+    const requested = [];
+    page.on('request', (request) => requested.push(new URL(request.url()).pathname));
     await page.route('**/api/media/favorites', (route) =>
       route.fulfill({ json: { favorites: [files[1].url] } }),
     );
@@ -24,6 +47,15 @@ async function runOverviewScenarios(browser, signIn, baseUrl) {
     await page.locator('#overview-image').waitFor();
     await page.locator('#overview-caption').getByText('@alice').waitFor();
     assert.equal(await page.locator('#overview-counter').textContent(), '1 / 3');
+    // One list request, not a walk through media-list, and the next picture
+    // and captions are fetched while the first slide is still up.
+    assert.equal(requested.filter((path) => path === '/api/media/slideshow').length, 1);
+    assert.equal(requested.includes('/api/media/media-list'), false);
+    assert.equal(requested.includes('/api/media/thumb/second.jpg'), true);
+    assert.deepEqual(
+      captioned,
+      files.map(({ url }) => url),
+    );
     files.push({ url: '/media-files/new.jpg', type: 'image', author: { handle: '@new' } });
     await page.evaluate(() => window.dispatchEvent(new Event('rollcall-media-changed')));
     await page.waitForFunction(() =>
@@ -95,4 +127,4 @@ async function runOverviewScenarios(browser, signIn, baseUrl) {
   }
 }
 
-module.exports = { runOverviewScenarios };
+module.exports = { mockSlideshow, runOverviewScenarios };
