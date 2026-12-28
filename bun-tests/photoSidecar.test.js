@@ -124,6 +124,18 @@ describe('createPhotoSidecar', () => {
     expect(warnings[0]).toContain('timeout');
   });
 
+  test('moves to the backup when the main sidecar cannot load its model', async () => {
+    const client = fakeClient({
+      main: () => ({ ok: false, error: 'detection_not_ready', status: 503 }),
+      backup: works,
+    });
+    const sidecar = createPhotoSidecar({ client, backupUrl: BACKUP, logger });
+
+    expect(await sidecar.detectObjects('one')).toMatchObject({ ok: true });
+    expect(client.used()).toEqual(['health:main', 'detectObjects:main', 'detectObjects:backup']);
+    expect(warnings[0]).toContain('detection_not_ready');
+  });
+
   // The backup would refuse a bad picture just the same.
   test('an error the main sidecar answers with is not retried', async () => {
     const refused = { ok: false, error: 'image_decode_failed', status: 415 };

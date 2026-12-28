@@ -416,6 +416,28 @@ describe('buildIndex retries a file after a transient detection failure', () => 
     ]);
   });
 
+  // RC-147: 503 is about the service, not the file. A face model that failed
+  // to load used to get every new file recorded as scanned without faces.
+  test('a file is tried again when the face model could not be loaded', async () => {
+    const detectFaces = jest
+      .fn()
+      .mockResolvedValue({ ok: false, error: 'model_not_ready', status: 503 });
+    jest.doMock('../lib/faceSidecarClient', () => ({
+      health: jest.fn().mockResolvedValue({ ok: true }),
+      detectFaces,
+    }));
+    fs.writeFileSync(path.join(mediaDir, 'new.jpg'), 'bytes');
+    const files = [{ url: '/media-files/new.jpg', type: 'image' }];
+    const faceIndexer = require('../lib/faceIndexer');
+
+    expect(await faceIndexer.buildIndex(files)).toMatchObject({ retryable: true });
+    expect(faceIndexer.getFaceCoverage().indexed).toEqual([]);
+
+    detectFaces.mockResolvedValue({ ok: true, faces: [] });
+    await faceIndexer.buildIndex(files);
+    expect(faceIndexer.getFaceCoverage().indexed).toEqual(['/media-files/new.jpg']);
+  });
+
   // A file listed in allMediaFiles but missing on disk at the moment
   // indexFile() gets to it (write still in flight, deleted between the
   // scan's file list being built and this file's turn) used to be
