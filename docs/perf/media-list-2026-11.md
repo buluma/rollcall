@@ -40,3 +40,24 @@ Measured on Heimdal on 2026-11-26 with the same setup as above (a fresh SQLite s
 | Client median, final pair              | 193–206 ms | 155–160 ms |
 
 That is about 38 ms (~22%) per request. The walk is now about two thirds of the server time, so an inventory cache (above) is the remaining lever; the cheaper wins are taken.
+
+## Remembering unchanged folders (RC-134)
+
+Measured on Heimdal on 2026-12-28 with 28,728 files in 51 folders: the routes from `createFaceRoutes()` in a throwaway container, with the previous night's database, a read-only media mount, no network and no Vault password set. Old and new code ran in turn three times, each with 8 measured requests per route after three warm-ups. The table shows the range of the three run averages, through receiving the response body.
+
+By then the library had tripled and the walk was back to about two thirds of each request (324 ms of about 500 ms), nearly all of it one `stat` per file. `listMediaDir()` now remembers each folder's files and checks only the folder's own timestamps, which takes about 0.2 ms for all 51. Adding, removing or renaming a file changes its folder's timestamp, so those show up on the next request with no invalidation after deletes, uploads or downloads, which the inventory proposal above would have needed. Metadata and Vault state are still read for every request.
+
+| Route                          |     Before |      After |
+| ------------------------------ | ---------: | ---------: |
+| `media-list?limit=60`          | 455–456 ms | 130–137 ms |
+| `slideshow`                    | 488–497 ms | 141–151 ms |
+| `tags`                         | 471–524 ms | 130–134 ms |
+| `media-list` with search, sort | 528–561 ms | 192–209 ms |
+
+Limits:
+
+- A folder is remembered only once it and its files have been unchanged for 2 seconds, and for at most a minute. The minute covers files overwritten in place, which do not change their folder.
+- A changed folder is read again in full. On Heimdal 26,816 of the files are in the top folder, so the first request after a download or import there still costs the full walk.
+- Indexing, reconciliation, duplicate checks and the backfills still use `scanMediaDir()`, because they act on files that are missing.
+
+What remains is about 70 ms merging metadata and about 50 ms looking up Vault membership per request.

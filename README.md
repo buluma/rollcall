@@ -261,7 +261,7 @@ It also has a "paste a TikTok link" bar wired to `/tiktok/download`: submitting 
 
 The Add media dialog also supports direct browser uploads. Uploads are checked against their file contents (Sharp for images and container signatures for videos), assigned opaque collision-safe storage names, hashed for deduplication, and indexed asynchronously. Uploading remains successful when the face sidecar is unavailable; the vault record reports `queued`, `indexing`, `indexed`, or `failed` separately from the upload itself.
 
-`lib/mediaScanner.js` is a minimal image/video directory walker for this standalone mode — host apps that embed `createFaceRoutes()` directly typically already have their own scanner and should keep using that instead.
+`lib/mediaScanner.js` is a minimal image/video directory walker for this standalone mode — host apps that embed `createFaceRoutes()` directly typically already have their own scanner and should keep using that instead. Its `listMediaDir()` gives the same answer for pages that only show the library, but re-reads only the folders that changed; pass it as the optional `listMediaDir` next to `scanMediaDir`. New, removed and renamed files show up at once, while a file overwritten in place can show its old size and date for up to a minute. Indexing, reconciliation and duplicate checks always use the full `scanMediaDir()`.
 
 ### Maintenance scripts
 

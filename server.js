@@ -22,7 +22,7 @@ const { expressJson, sendResult } = require('./lib/httpTransport');
 const mediaMeta = require('./lib/mediaMeta');
 const vaultStore = require('./lib/vaultStore');
 const { createHttpAuth } = require('./lib/httpAuth');
-const { scanMediaDir, MEDIA_EXTS } = require('./lib/mediaScanner');
+const { scanMediaDir, listMediaDir, MEDIA_EXTS } = require('./lib/mediaScanner');
 const logger = require('./lib/logger');
 const sqliteStore = require('./lib/sqliteStore');
 const path = require('path');
@@ -324,6 +324,7 @@ function faceRouteOptions() {
   return {
     mediaDataDir: ROLLCALL_MEDIA_DIR,
     scanMediaDir,
+    listMediaDir,
     mediaExts: MEDIA_EXTS,
     facesDir: faceIndexer.FACES_DIR,
     mediaThumbsDir: mediaMeta.THUMBS_DIR,
@@ -420,7 +421,7 @@ function getSidebarCounts() {
   );
   const files = [];
   fs.accessSync(ROLLCALL_MEDIA_DIR, fs.constants.R_OK);
-  const scanComplete = scanMediaDir(ROLLCALL_MEDIA_DIR, ROLLCALL_MEDIA_DIR, files);
+  const scanComplete = listMediaDir(ROLLCALL_MEDIA_DIR, ROLLCALL_MEDIA_DIR, files);
   // Public aggregate covers only unvaulted Library media; never reveal Vault counts.
   const inbox = vaultStore
     .decorate(files)
