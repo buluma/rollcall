@@ -139,6 +139,19 @@ async function runReviewPolishScenarios(browser, signIn, baseUrl) {
     assert.equal(await rename.inputValue(), '');
     assert.equal(renames.length, 1);
 
+    // RC-168: an empty queue says so only when everyone was compared.
+    let capped = true;
+    await page.route('**/api/media/duplicate-persons', (route) =>
+      route.fulfill({ json: { suggestions: [], capped } }),
+    );
+    await page.goto(`${baseUrl}/review?queue=matches`);
+    await page.getByText('There are too many people to compare them all here.').waitFor();
+    assert.equal(await page.getByText('No possible matches need review.').count(), 0);
+    capped = false;
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await page.getByText('No possible matches need review.').waitFor();
+    await page.unroute('**/api/media/duplicate-persons');
+
     // Possible matches: a cancelled preview's late response must not rewrite
     // the newer preview, so Confirm merges exactly what the dialog shows.
     await page.route('**/api/media/duplicate-persons', (route) =>

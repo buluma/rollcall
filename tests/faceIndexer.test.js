@@ -3987,8 +3987,80 @@ describe('getDuplicatePersonSuggestions', () => {
     }
   });
 
+  // RC-168: the old limit of 500 left a library of 1,293 people with an
+  // always-empty review queue.
+  test('still finds the matches in a library of well over 1,000 people', () => {
+    const persons = Array.from({ length: 1500 }, (_, i) => ({
+      id: `p${i}`,
+      name: `Person ${i}`,
+      faceCount: 1,
+      centroid: vec(i),
+    }));
+    persons.push({ id: 'twin', name: 'Twin', faceCount: 1, centroid: vec(700.1) });
+    writeIndex(persons);
+
+    const faceIndexer = require('../lib/faceIndexer');
+    const { suggestions, capped } = faceIndexer.getDuplicatePersonSuggestions();
+    expect(capped).toBe(false);
+    expect(suggestions.map(({ personA, personB }) => [personA.id, personB.id])).toEqual([
+      ['p700', 'twin'],
+    ]);
+  });
+
+  // Later calls only compare the people who changed.
+  test('follows people who move, appear and disappear after the first call', () => {
+    const person = (id, x) => ({ id, name: id, faceCount: 1, centroid: vec(x) });
+    writeIndex([person('a', 0), person('b', 0.1), person('c', 5), person('d', 9)]);
+    const faceIndexer = require('../lib/faceIndexer');
+    const store = require('../lib/sqliteStore');
+    const pairs = () =>
+      faceIndexer
+        .getDuplicatePersonSuggestions()
+        .suggestions.map(({ personA, personB }) => `${personA.id}-${personB.id}`)
+        .sort();
+    const move = (id, x) =>
+      store.updateFaceIndexEntity('persons', id, (entry) => {
+        entry.centroid = vec(x);
+      });
+    expect(pairs()).toEqual(['a-b']);
+
+    move('c', 9.1);
+    expect(pairs()).toEqual(['a-b', 'c-d']);
+    move('b', 20);
+    expect(pairs()).toEqual(['c-d']);
+    move('b', 9.05);
+    expect(pairs()).toEqual(['b-c', 'b-d', 'c-d']);
+    store.removeFaceIndexEntity('persons', 'c');
+    expect(pairs()).toEqual(['b-d']);
+    // A new name shows without the pair being compared again.
+    faceIndexer.renamePerson('d', 'Dora');
+    expect(faceIndexer.getDuplicatePersonSuggestions().suggestions[0].personB.name).toBe('Dora');
+  });
+
+  test('leaves out hidden people before taking the closest 15', () => {
+    // 20 lookalikes, closer to each other than the visible pair.
+    const persons = Array.from({ length: 20 }, (_, i) => ({
+      id: `hidden${i}`,
+      name: `Hidden ${i}`,
+      faceCount: 1,
+      centroid: vec(i * 0.001),
+    }));
+    persons.push(
+      { id: 'p1', name: 'Alice', faceCount: 1, centroid: vec(50) },
+      { id: 'p2', name: 'Alice again', faceCount: 1, centroid: vec(50.2) },
+    );
+    writeIndex(persons);
+
+    const faceIndexer = require('../lib/faceIndexer');
+    const hidden = new Set(persons.slice(0, 20).map(({ id }) => id));
+    const { suggestions } = faceIndexer.getDuplicatePersonSuggestions({ hidden });
+    expect(suggestions.map(({ personA, personB }) => [personA.id, personB.id])).toEqual([
+      ['p1', 'p2'],
+    ]);
+  });
+
   test('reports capped:true and no suggestions past the person-count safety net', () => {
-    const persons = Array.from({ length: 501 }, (_, i) => ({
+    const persons = Array.from({ length: 5001 }, (_, i) => ({
       id: `p${i}`,
       name: `Person ${i}`,
       faceCount: 1,
@@ -4101,13 +4173,13 @@ describe('getMergeSuggestions', () => {
     expect(faceIndexer.getMergeSuggestions('p0', { limit: 2 })).toHaveLength(2);
   });
 
-  // getDuplicatePersonSuggestions gives up past 500 people because it
+  // getDuplicatePersonSuggestions gives up past 5,000 people because it
   // compares every pair; one person against the rest stays cheap.
   test('still works for libraries past the duplicate scan cap', () => {
     writeIndex([
       { id: 'p0', name: 'Origin', faceCount: 1, centroid: vec(0) },
       { id: 'twin', name: 'Twin', faceCount: 1, centroid: vec(0.05) },
-      ...Array.from({ length: 600 }, (_, i) => ({
+      ...Array.from({ length: 5000 }, (_, i) => ({
         id: `far${i}`,
         name: `Far ${i}`,
         faceCount: 1,
