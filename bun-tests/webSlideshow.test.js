@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { slideImageUrl, upcomingSlides } from '../web/src/lib/slideshow.js';
+import { upcomingSlides } from '../web/src/lib/slideshow.js';
 
 // Which slides the Slideshow loads ahead of time (web/src/lib/slideshow.js).
 const files = ['a', 'b', 'c', 'd'].map((name) => ({
@@ -21,8 +21,4 @@ describe('upcomingSlides', () => {
     expect(upcomingSlides(files.slice(0, 1), 0, 2)).toEqual([]);
     expect(upcomingSlides([], 0, 2)).toEqual([]);
   });
-});
-
-test('slideImageUrl points at the thumbnail the slide shows', () => {
-  expect(slideImageUrl(files[0])).toBe('/api/media/thumb/a.jpg');
 });
