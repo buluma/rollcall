@@ -61,3 +61,21 @@ Limits:
 - Indexing, reconciliation, duplicate checks and the backfills still use `scanMediaDir()`, because they act on files that are missing.
 
 What remains is about 70 ms merging metadata and about 50 ms looking up Vault membership per request.
+
+## Reusing the finished list (RC-167)
+
+Measured on Heimdal on 2026-12-28 with the same setup (28,778 files), RC-134 and RC-167 code in turn three times.
+
+- `listMediaDir()` keeps its finished list, metadata included, and hands it out again while every folder is still remembered and `sqliteStore.changeToken()` has not moved. The files are frozen because calls share them. On the live server the database changed 3 times in 50 seconds, so most requests in a burst reuse the list.
+- `vaultStore.relFromUrl()` skips decoding for paths with nothing to decode, which was 28,725 of 28,772 files. This helps every Vault lookup, not only lists.
+
+Vault membership is still looked up, and whether the Vault is unlocked still checked, on every request.
+
+| Route                          |     RC-134 |   RC-167 | RC-167, database changed before each request |
+| ------------------------------ | ---------: | -------: | -------------------------------------------: |
+| `media-list?limit=60`          | 128–139 ms | 31–46 ms |                                       236 ms |
+| `slideshow`                    | 153–185 ms | 41–56 ms |                                       265 ms |
+| `tags`                         | 137–171 ms | 31–38 ms |                                       369 ms |
+| `media-list` with search, sort | 198–252 ms | 97–98 ms |                                       308 ms |
+
+The last column is about what RC-134 takes in the same case (250, 267, 391 and 364 ms). About 100 ms of it is reading the metadata row again, which any database write causes.
