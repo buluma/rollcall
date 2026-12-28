@@ -1499,10 +1499,8 @@ describe("rebuildPersons defaults a new person's name to the TikTok handle their
     // nohandle.jpg: no sourceHandle (e.g. a file dropped into
     // ROLLCALL_MEDIA_DIR directly, not downloaded via /tiktok/download) ->
     // still resolved by clustering, falls back to Person N as before.
-    // partialA.jpg (handled) + partialB.jpg (no handle) land in the same
-    // cluster -> partialA peels off to its own @carol person regardless of
-    // cluster membership; partialB is left as a handle-less singleton,
-    // resolved by clustering same as nohandle.jpg.
+    // partialA.jpg (handled) -> its own @carol person; partialB.jpg (no
+    // handle) is resolved by clustering same as nohandle.jpg.
     fs.writeFileSync(path.join(mediaDir, 'single.jpg'), 'bytes');
     fs.writeFileSync(path.join(mediaDir, 'multiA.jpg'), 'bytes');
     fs.writeFileSync(path.join(mediaDir, 'multiB.jpg'), 'bytes');
@@ -1554,21 +1552,22 @@ describe("rebuildPersons defaults a new person's name to the TikTok handle their
           },
         ],
       })),
-      // Cluster order tracks detection order (single, multiA, multiB,
-      // nohandle, partialA, partialB) -> face indices 0-5. Group
-      // multiA+multiB (1,2) for the mixed-handle case and
-      // partialA+partialB (4,5) for the handle+no-handle case; single
-      // (0) and nohandle (3) each get their own single-face cluster.
-      clusterFaces: jest.fn(async (faces) => ({
-        ok: true,
-        clusters: [
-          { memberIdxs: [0], faceCount: 1, centroid: null },
-          { memberIdxs: [1, 2], faceCount: 2, centroid: null },
-          { memberIdxs: [3], faceCount: 1, centroid: null },
-          { memberIdxs: [4, 5], faceCount: 2, centroid: null },
-        ].filter((c) => c.memberIdxs.every((i) => i < faces.length)),
-        noise: [],
-      })),
+      // Accounts and faces without a handle are clustered apart. Every
+      // account's face lands in one cluster (the mixed-handle case); each
+      // face without a handle is on its own.
+      clusterFaces: jest.fn(async (faces) => {
+        const all = faces.map((_face, idx) => idx);
+        const groups = faces[0].sourceHandle ? [all] : all.map((idx) => [idx]);
+        return {
+          ok: true,
+          clusters: groups.map((memberIdxs) => ({
+            memberIdxs,
+            faceCount: memberIdxs.length,
+            centroid: null,
+          })),
+          noise: [],
+        };
+      }),
     }));
 
     const faceIndexer = require('../lib/faceIndexer');
@@ -1598,8 +1597,6 @@ describe("rebuildPersons defaults a new person's name to the TikTok handle their
     expect(byMediaUrl('/media-files/nohandle.jpg').name).toMatch(/^Person \d+$/);
     expect(byMediaUrl('/media-files/nohandle.jpg').sourceHandles).toEqual([]);
 
-    // partialA (handled) peels off to its own @carol person even though it
-    // shared a DBSCAN cluster with the handle-less partialB.
     expect(byMediaUrl('/media-files/partialA.jpg').name).toBe('@carol');
     expect(byMediaUrl('/media-files/partialA.jpg').sourceHandles).toEqual(['@carol']);
     expect(byMediaUrl('/media-files/partialA.jpg').id).not.toBe(
@@ -1607,64 +1604,6 @@ describe("rebuildPersons defaults a new person's name to the TikTok handle their
     );
     expect(byMediaUrl('/media-files/partialB.jpg').name).toMatch(/^Person \d+$/);
     expect(byMediaUrl('/media-files/partialB.jpg').sourceHandles).toEqual([]);
-  });
-
-  test("a partially-handled DBSCAN cluster's leftover person gets aggregates from the surviving faces, not the raw cluster", async () => {
-    // Regression: cluster.faceCount/cluster.centroid describe DBSCAN's
-    // *unfiltered* membership (both faces below). Once dave.jpg (handled)
-    // is peeled off to its own @dave person, the handle-less leftover
-    // person's faceCount/centroid must come from stranger.jpg alone — using
-    // the raw cluster values would report an inflated count (2 instead of
-    // 1) and a centroid still blended with a face that no longer belongs
-    // to this person at all.
-    fs.writeFileSync(path.join(mediaDir, 'dave.jpg'), 'bytes');
-    fs.writeFileSync(path.join(mediaDir, 'stranger.jpg'), 'bytes');
-
-    const files = [
-      { url: '/media-files/dave.jpg', type: 'image', sourceHandle: '@dave' },
-      { url: '/media-files/stranger.jpg', type: 'image' }, // no handle
-    ];
-
-    jest.doMock('../lib/faceSidecarClient', () => ({
-      health: jest.fn().mockResolvedValue({ ok: true }),
-      detectFaces: jest.fn(async (absPath) => ({
-        ok: true,
-        faces: [
-          {
-            x: 0,
-            y: 0,
-            w: 10,
-            h: 10,
-            score: 0.9,
-            embedding: new Array(512).fill(absPath.endsWith('dave.jpg') ? 0.1 : 0.3),
-          },
-        ],
-      })),
-      // face 0 = dave.jpg, face 1 = stranger.jpg — DBSCAN put them in the
-      // SAME cluster (simulating them looking alike), with faceCount/
-      // centroid describing both faces together.
-      clusterFaces: jest.fn(async (faces) => ({
-        ok: true,
-        clusters: [{ memberIdxs: [0, 1], faceCount: 2, centroid: new Array(512).fill(0.9) }].filter(
-          (c) => c.memberIdxs.every((i) => i < faces.length),
-        ),
-        noise: [],
-      })),
-    }));
-
-    const faceIndexer = require('../lib/faceIndexer');
-    await faceIndexer.buildIndex(files);
-
-    const persons = faceIndexer.getPersons();
-    const dave = persons.find((p) => p.mediaUrls.includes('/media-files/dave.jpg'));
-    const stranger = persons.find((p) => p.mediaUrls.includes('/media-files/stranger.jpg'));
-
-    expect(dave.id).not.toBe(stranger.id);
-    expect(dave.name).toBe('@dave');
-    // The bug: without filtering, this would be 2 (the raw cluster's
-    // faceCount) instead of 1 (stranger.jpg's own single face).
-    expect(stranger.count).toBe(1);
-    expect(stranger.name).toMatch(/^Person \d+$/);
   });
 
   test("a handle owner's identity survives a foreign-handle face being manually pinned onto them", async () => {
@@ -4223,5 +4162,188 @@ describe('getMergeSuggestions', () => {
     const faceIndexer = require('../lib/faceIndexer');
     expect(faceIndexer.getMergeSuggestions('missing')).toEqual([]);
     expect(faceIndexer.getMergeSuggestions('p1')).toEqual([]);
+  });
+});
+
+// RC-149: clustering says who someone is only for faces without a handle, so
+// a rebuild compares those, plus the accounts whose cover has to be picked
+// again. Everything used to be compared with everything on each new file.
+describe('rebuildPersons clusters only the faces that need it', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+
+  let dataDir;
+  let origEnv;
+  let clusterFaces;
+  let rebuildPersons;
+
+  beforeEach(() => {
+    origEnv = { ...process.env };
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-cluster-'));
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    process.env.ROLLCALL_CLUSTER_EPSILON = '1';
+    jest.resetModules();
+    // Groups faces whose first numbers are within 0.5 of the group's first.
+    clusterFaces = jest.fn(async (faces) => {
+      const groups = [];
+      faces.forEach((face, idx) => {
+        const near = (group) => Math.abs(faces[group[0]].embedding[0] - face.embedding[0]) <= 0.5;
+        const group = groups.find(near);
+        if (group) group.push(idx);
+        else groups.push([idx]);
+      });
+      groups.sort((a, b) => b.length - a.length);
+      return {
+        ok: true,
+        clusters: groups
+          .filter((group) => group.length > 1)
+          .map((memberIdxs) => ({
+            memberIdxs,
+            faceCount: memberIdxs.length,
+            centroid: vec(
+              memberIdxs.reduce((sum, i) => sum + faces[i].embedding[0], 0) / memberIdxs.length,
+            ),
+          })),
+        noise: groups.filter((group) => group.length === 1).flat(),
+      };
+    });
+    jest.doMock('../lib/faceSidecarClient', () => ({ clusterFaces }));
+    const faceIndexer = require('../lib/faceIndexer');
+    rebuildPersons = faceIndexer._private.rebuildPersons;
+    fs.mkdirSync(faceIndexer.FACES_DIR, { recursive: true });
+    cropOf = (name) => path.join(faceIndexer.FACES_DIR, name);
+  });
+  afterEach(() => {
+    process.env = origEnv;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    jest.resetModules();
+  });
+
+  let cropOf;
+  const vec = (x) => [x, ...new Array(511).fill(0)];
+  function face(id, x, extra = {}) {
+    fs.writeFileSync(cropOf(`${id}.jpg`), id);
+    return {
+      id,
+      embedding: vec(x),
+      mediaUrl: `/media-files/${id}.jpg`,
+      cropUrl: `/api/media/face/${id}.jpg`,
+      qualityScore: 0.5,
+      personId: null,
+      pinnedPersonId: null,
+      ...extra,
+    };
+  }
+  async function rebuild(faces, persons = []) {
+    const index = { faces: faces.map((item) => ({ ...item })), persons: [...persons] };
+    clusterFaces.mockClear();
+    expect(await rebuildPersons(index, { persons })).toMatchObject({ ok: true });
+    return index;
+  }
+  const sent = () => clusterFaces.mock.calls.map(([faces]) => faces.map(({ id }) => id));
+  const cover = (person) => fs.readFileSync(cropOf(`${person.id}.jpg`), 'utf8');
+
+  test('accounts are clustered once, then only when their faces change', async () => {
+    const faces = [
+      face('a1', 1, { sourceHandle: '@a' }),
+      face('a2', 1.1, { sourceHandle: '@a' }),
+      face('b1', 5, { sourceHandle: '@b' }),
+      face('x1', 9),
+    ];
+    const first = await rebuild(faces);
+    expect(sent()).toEqual([['x1'], ['a1', 'a2', 'b1']]);
+
+    const second = await rebuild(first.faces, first.persons);
+    expect(sent()).toEqual([['x1']]);
+    expect(second.persons).toEqual(first.persons);
+
+    const third = await rebuild(
+      [...second.faces, face('b2', 5.1, { sourceHandle: '@b' })],
+      second.persons,
+    );
+    expect(sent()).toEqual([['x1'], ['b1', 'b2']]);
+    expect(third.persons.find((person) => person.identityHandle === '@b').faceCount).toBe(2);
+  });
+
+  test('an account keeps the cover of its most common face', async () => {
+    // One great picture of a bystander must not beat the owner's own face.
+    const { faces, persons } = await rebuild([
+      face('owner1', 1, { sourceHandle: '@a' }),
+      face('owner2', 1.1, { sourceHandle: '@a', qualityScore: 0.6 }),
+      face('bystander', 7, { sourceHandle: '@a', qualityScore: 0.99 }),
+    ]);
+    expect(cover(persons[0])).toBe('owner2');
+    const again = await rebuild(faces, persons);
+    expect(cover(again.persons[0])).toBe('owner2');
+    expect(clusterFaces).not.toHaveBeenCalled();
+  });
+
+  test('a missing cover, a new account and a removed face are clustered again', async () => {
+    const { faces, persons } = await rebuild([
+      face('a1', 1, { sourceHandle: '@a' }),
+      face('a2', 1.1, { sourceHandle: '@a' }),
+      face('a3', 1.2, { sourceHandle: '@a' }),
+    ]);
+    await rebuild(faces.slice(1), persons);
+    expect(sent()).toEqual([['a2', 'a3']]);
+    fs.rmSync(cropOf(`${persons[0].id}.jpg`));
+    const healed = await rebuild(faces, persons);
+    expect(sent()).toEqual([['a1', 'a2', 'a3']]);
+    expect(fs.existsSync(cropOf(`${healed.persons[0].id}.jpg`))).toBe(true);
+  });
+
+  test('faces of an account never join faces without a handle into one person', async () => {
+    const { persons } = await rebuild([
+      face('x1', 1),
+      face('link', 1.4, { sourceHandle: '@a' }),
+      face('x2', 1.8),
+    ]);
+    expect(persons.map(({ mediaUrls }) => mediaUrls.length)).toEqual([1, 1, 1]);
+  });
+
+  // `mixed` was merged by hand from faces that look nothing alike, so their
+  // centroid is close to everybody's.
+  const personRecord = (id, x, extra = {}) => ({
+    id,
+    name: id,
+    nameSource: 'custom',
+    centroid: vec(x),
+    faceCount: 1,
+    mediaUrls: [],
+    faceUrl: `/api/media/face/${id}.jpg`,
+    ...extra,
+  });
+
+  test('faces stay with their person when another is nearer', async () => {
+    const { faces } = await rebuild(
+      [face('m1', 2, { personId: 'mine' }), face('m2', 2.1, { personId: 'mine' })],
+      [personRecord('mixed', 2.05), personRecord('mine', 2.6)],
+    );
+    expect(faces.map(({ personId }) => personId)).toEqual(['mine', 'mine']);
+  });
+
+  test('a part that splits off becomes someone new, not the next nearest person', async () => {
+    const { faces, persons } = await rebuild(
+      [
+        ...['p1', 'p2', 'p3'].map((id, i) => face(id, 2 + i / 100, { personId: 'mine' })),
+        face('q1', 2.8, { personId: 'mine' }),
+        face('q2', 2.81, { personId: 'mine' }),
+      ],
+      [personRecord('mine', 2.3), personRecord('mixed', 2.9)],
+    );
+    expect(faces.slice(0, 3).map(({ personId }) => personId)).toEqual(['mine', 'mine', 'mine']);
+    const split = persons.find(({ id }) => id === faces[3].personId);
+    expect(faces[4].personId).toBe(split.id);
+    expect(['mine', 'mixed']).not.toContain(split.id);
+    expect(split.name).toMatch(/^Person \d+$/);
+  });
+
+  test('new faces still go to the nearest person', async () => {
+    const { faces } = await rebuild(
+      [face('n1', 2), face('n2', 2.1)],
+      [personRecord('far', 2.9), personRecord('near', 2.2)],
+    );
+    expect(faces.map(({ personId }) => personId)).toEqual(['near', 'near']);
   });
 });
