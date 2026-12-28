@@ -3,6 +3,12 @@
 
 const assert = require('node:assert/strict');
 
+// A 1 × 1 picture.
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
 // Serves `files` (full media records) as the Slideshow's list and captions.
 // Returns the urls whose captions were asked for.
 async function mockSlideshow(page, files) {
@@ -37,6 +43,14 @@ async function runOverviewScenarios(browser, signIn, baseUrl) {
       { url: '/media-files/clip.mp4', type: 'video', author: { handle: '@bob' } },
     ];
     const captioned = await mockSlideshow(page, files);
+    // Real pictures with the live server's cache header.
+    await page.route('**/media-files/*.jpg', (route) =>
+      route.fulfill({
+        body: PNG,
+        contentType: 'image/png',
+        headers: { 'Cache-Control': 'public, max-age=0' },
+      }),
+    );
     const requested = [];
     page.on('request', (request) => requested.push(new URL(request.url()).pathname));
     await page.route('**/api/media/favorites', (route) =>
@@ -51,7 +65,16 @@ async function runOverviewScenarios(browser, signIn, baseUrl) {
     // and captions are fetched while the first slide is still up.
     assert.equal(requested.filter((path) => path === '/api/media/slideshow').length, 1);
     assert.equal(requested.includes('/api/media/media-list'), false);
-    assert.equal(requested.includes('/api/media/thumb/second.jpg'), true);
+    // Photos are the originals: thumbnails are cropped square (RC-133).
+    assert.equal(
+      await page.locator('#overview-image').getAttribute('src'),
+      '/media-files/first.jpg',
+    );
+    assert.equal(requested.includes('/media-files/second.jpg'), true);
+    assert.equal(
+      requested.some((path) => path.startsWith('/api/media/thumb/')),
+      false,
+    );
     assert.deepEqual(
       captioned,
       files.map(({ url }) => url),
@@ -83,6 +106,12 @@ async function runOverviewScenarios(browser, signIn, baseUrl) {
     );
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     assert.equal(await page.locator('#overview-counter').textContent(), '2 / 3');
+    // The slide uses the picture loaded ahead of it instead of asking again.
+    await page.waitForFunction(() => {
+      const image = document.querySelector('#overview-image');
+      return image?.getAttribute('src') === '/media-files/second.jpg' && image.naturalWidth > 0;
+    });
+    assert.equal(requested.filter((path) => path === '/media-files/second.jpg').length, 1);
     const play = page.locator('#overview-play-btn');
     await play.press('Space');
     await play.getByText('Play', { exact: true }).waitFor();
@@ -95,6 +124,27 @@ async function runOverviewScenarios(browser, signIn, baseUrl) {
     await fullscreen.press('Enter');
     await page.getByRole('button', { name: 'Exit fullscreen' }).waitFor();
     assert.equal(await page.evaluate(() => document.fullscreenElement?.id), 'overview-player');
+    // Fullscreen uses the whole screen, with the controls still on it.
+    const layout = await page.evaluate(() => {
+      const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+      const stage = rect('#overview-media-container');
+      const image = rect('#overview-image');
+      const controls = rect('.overview-controls');
+      return {
+        stageFillsWidth: Math.round(stage.width) === window.innerWidth,
+        stageMeetsControls: stage.top === 0 && controls.top - stage.bottom <= 16,
+        imageFillsStage: image.width === stage.width && image.height === stage.height,
+        controlsOnScreen: controls.bottom <= window.innerHeight,
+        controlsAtBottom: window.innerHeight - controls.bottom <= 16,
+      };
+    });
+    assert.deepEqual(layout, {
+      stageFillsWidth: true,
+      stageMeetsControls: true,
+      imageFillsStage: true,
+      controlsOnScreen: true,
+      controlsAtBottom: true,
+    });
     await fullscreen.press('Space');
     await page.getByRole('button', { name: 'Enter fullscreen' }).waitFor();
     await page.getByLabel('Slideshow interval per image').selectOption('8000');

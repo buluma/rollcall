@@ -3487,6 +3487,22 @@ a.moment-album-card {
   object-fit: contain;
   transition: opacity 500ms ease;
 }
+/* Fullscreen gives the stage everything but the controls row, and scales the
+   slide up to it. Direct children only: the caption's avatar is an img too. */
+.overview-player:fullscreen {
+  padding-bottom: 16px;
+  box-sizing: border-box;
+}
+.overview-player:fullscreen .overview-media-container {
+  flex: 1;
+  min-height: 0;
+  max-width: none;
+  border-radius: 0;
+}
+.overview-player:fullscreen .overview-media-container > :is(img, video) {
+  width: 100%;
+  height: 100%;
+}
 
 /* Overview auto-advances on its own timer (see plans/overview-media-
    player.md) — a repeating fade the viewer never asked to look away from

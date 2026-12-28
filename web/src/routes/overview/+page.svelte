@@ -3,7 +3,7 @@
 	import { ApiError, fetchMediaDetails, fetchSlideshow, getAuthStatus, getStoredToken, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
 	import MediaMeta from '#lib/MediaMeta.svelte';
 	import { hasMediaMeta } from '#lib/media-format.js';
-	import { slideImageUrl, upcomingSlides } from '#lib/slideshow.js';
+	import { upcomingSlides } from '#lib/slideshow.js';
 	import { seekByDigit } from '#lib/video-seek-keys.js';
 
 	/** @typedef {import('#lib/slideshow.js').Slide} SlideshowFile */
@@ -109,10 +109,9 @@
 	/** @param {SlideshowFile[]} slides */
 	function preloadImages(slides) {
 		preloaded = slides.filter((file) => file.type === 'image').map((file) => {
-			const src = slideImageUrl(file);
-			const kept = preloaded.find((image) => image.getAttribute('src') === src);
+			const kept = preloaded.find((image) => image.getAttribute('src') === file.url);
 			if (kept) return kept;
-			const image = new Image(); image.src = src; return image;
+			const image = new Image(); image.src = file.url; return image;
 		});
 	}
 	/** @param {SlideshowFile[]} slides */
@@ -216,7 +215,7 @@
 		<div class="overview-filters" aria-label="Slideshow filters"><select id="overview-person-filter" aria-label="Filter slideshow by person" value={person} onchange={(event) => { person = event.currentTarget.value; changeFilters(); }}><option value="">All people</option>{#each personOptions as label (label)}<option value={label}>{label}</option>{/each}</select><select id="overview-type-filter" aria-label="Filter slideshow by media type" value={type} onchange={(event) => { type = event.currentTarget.value; changeFilters(); }}><option value="">Photos and videos</option><option value="image">Photos</option><option value="video">Videos</option></select><label class="checkbox-label"><input id="overview-favorites-filter" type="checkbox" checked={favoritesOnly} onchange={(event) => { favoritesOnly = event.currentTarget.checked; changeFilters(); }} /> Favorites only</label></div>
 		{#if error}<p role="alert">Could not load media: {error}</p>{/if}{#if loading}<p role="status">Loading slideshow…</p>{/if}
 		<div class="overview-player" id="overview-player" bind:this={player}><div class="overview-media-container media-viewer-stage" id="overview-media-container">
-			{#if current?.type === 'video'}<video id="overview-video" src={current.url} muted={muted} playsinline bind:this={video} onended={() => { if (!paused) advance(1); }}></video>{:else if current}<img id="overview-image" src={slideImageUrl(current)} alt={filename(current.url)} />{/if}
+			{#if current?.type === 'video'}<video id="overview-video" src={current.url} muted={muted} playsinline bind:this={video} onended={() => { if (!paused) advance(1); }}></video>{:else if current}<!-- The original: thumbnails are cropped to a small square. --><img id="overview-image" src={current.url} alt={filename(current.url)} />{/if}
 			{#if caption && hasMediaMeta(caption)}<div id="overview-caption" class="overview-caption media-viewer-meta"><MediaMeta file={caption} /></div>{/if}
 			<button id="overview-prev" type="button" class="overview-nav overview-prev-btn" aria-label="Previous" onclick={() => advance(-1)}>
 				{@render icon('M15 5l-7 7 7 7')}

@@ -23,8 +23,3 @@ export function upcomingSlides(slides, index, count) {
   const length = Math.max(0, Math.min(count, slides.length - 1));
   return Array.from({ length }, (_, i) => slides[(index + 1 + i) % slides.length]);
 }
-
-/** @param {{url: string}} slide */
-export function slideImageUrl(slide) {
-  return slide.url.replace(/^\/media-files\//, '/api/media/thumb/');
-}
