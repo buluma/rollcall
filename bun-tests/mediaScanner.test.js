@@ -296,11 +296,13 @@ describe('mediaScanner.scanMediaDir', () => {
     });
 
     test('metadata changes show at once, and callers cannot change what is remembered', () => {
-      const [first] = list().results;
-      first.url = 'changed';
+      const { results: before } = list();
+      expect(() => (before[0].url = 'changed')).toThrow(TypeError);
+      expect(() => (before[0].provenance.method = 'changed')).toThrow(TypeError);
+      before.length = 0;
       require('../lib/mediaMeta').setMediaMeta('top.jpg', { description: 'new caption' });
       const { results } = list();
-      expect(results.map((file) => file.url)).not.toContain('changed');
+      expect(results).toHaveLength(3);
       expect(results.find((file) => file.url.endsWith('top.jpg')).description).toBe('new caption');
     });
   });
