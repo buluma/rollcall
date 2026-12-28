@@ -3828,13 +3828,7 @@ describe('getDuplicatePersonSuggestions', () => {
     jest.resetModules();
   });
 
-  // Real centroids are 512-dim (buffalo_l/ArcFace) — loadIndex() treats any
-  // other `dim` as a legacy/mismatched index and discards persons into
-  // legacyPersons instead of loading them, so tests need the real width
-  // even though only the first component varies here.
-  function vec(x) {
-    return [x, ...new Array(511).fill(0)];
-  }
+  const vec = require('./helpers/faceVector').faceVector;
 
   function writeIndex(persons) {
     fs.writeFileSync(
@@ -3895,26 +3889,38 @@ describe('getDuplicatePersonSuggestions', () => {
     expect(suggestions).toHaveLength(0);
   });
 
-  test('only suggests matches at or above 72% confidence', () => {
-    process.env.ROLLCALL_CLUSTER_EPSILON = '1.05';
+  test('only suggests matches at or above 54% confidence', () => {
+    process.env.ROLLCALL_CLUSTER_EPSILON = '0.6';
     writeIndex([
-      // distance 0.588 => exactly 72% confidence at epsilon 1.05
-      { id: 'p72a', name: '72 A', faceCount: 2, centroid: vec(0) },
-      { id: 'p72b', name: '72 B', faceCount: 2, centroid: vec(0.588) },
-      // Kept far from the first pair; distance 0.609 => 71% confidence.
-      { id: 'p71a', name: '71 A', faceCount: 2, centroid: vec(10) },
-      { id: 'p71b', name: '71 B', faceCount: 2, centroid: vec(10.609) },
+      { id: 'in1', name: 'In 1', faceCount: 2, centroid: vec(0) },
+      { id: 'in2', name: 'In 2', faceCount: 2, centroid: vec(0.55) }, // 54.2%
+      { id: 'out1', name: 'Out 1', faceCount: 2, centroid: vec(10) },
+      { id: 'out2', name: 'Out 2', faceCount: 2, centroid: vec(10.56) }, // 53.3%
     ]);
 
     const faceIndexer = require('../lib/faceIndexer');
     const { suggestions } = faceIndexer.getDuplicatePersonSuggestions();
 
     expect(suggestions).toHaveLength(1);
-    expect(suggestions[0]).toMatchObject({
-      personA: { id: 'p72a' },
-      personB: { id: 'p72b' },
-    });
-    expect(suggestions[0].confidence).toBeCloseTo(0.72, 6);
+    expect(suggestions[0]).toMatchObject({ personA: { id: 'in1' }, personB: { id: 'in2' } });
+    expect(suggestions[0].confidence).toBeCloseTo(1 - 0.55 / 1.2, 6);
+  });
+
+  // RC-150: the average of very different faces is short, and as stored it is
+  // close to everybody's. That filled the queue with false matches.
+  test('does not match people only because their faces vary a lot', () => {
+    // The average of 12 different looks.
+    const blend = (start) => {
+      const looks = Array.from({ length: 12 }, (_, i) => vec(start + 2 * i));
+      return looks[0].map((_, k) => looks.reduce((sum, look) => sum + look[k], 0) / 12);
+    };
+    writeIndex([
+      { id: 'mixed', name: 'Merged by hand', faceCount: 12, centroid: blend(0) },
+      { id: 'varied', name: '@varied', faceCount: 12, centroid: blend(100) },
+    ]);
+    const faceIndexer = require('../lib/faceIndexer');
+    expect(faceIndexer.getDuplicatePersonSuggestions().suggestions).toEqual([]);
+    expect(faceIndexer.getMergeSuggestions('mixed')).toEqual([]);
   });
 
   test('skips persons with no centroid (singleton clusters that never got one)', () => {
@@ -4020,19 +4026,27 @@ describe('getDuplicatePersonSuggestions', () => {
     ]);
   });
 
-  test('reports capped:true and no suggestions past the person-count safety net', () => {
+  // One person against the rest stays cheap, so getMergeSuggestions() has no
+  // limit. The people are handed over directly: storing 5,000 takes seconds.
+  test('past 5,000 people it reports capped:true, and only merge suggestions still work', () => {
     const persons = Array.from({ length: 5001 }, (_, i) => ({
       id: `p${i}`,
       name: `Person ${i}`,
       faceCount: 1,
       centroid: vec(i),
     }));
-    writeIndex(persons);
-
+    persons[5000].centroid = vec(0.05);
+    writeIndex(persons.slice(0, 2));
     const faceIndexer = require('../lib/faceIndexer');
+    faceIndexer.getPersons(); // imports the file
+    const store = require('../lib/sqliteStore');
+    const stored = store.readFaceIndex(['persons']);
+    jest.spyOn(store, 'readFaceIndex').mockReturnValue({ ...stored, persons });
+
     const { suggestions, capped } = faceIndexer.getDuplicatePersonSuggestions();
     expect(capped).toBe(true);
     expect(suggestions).toHaveLength(0);
+    expect(faceIndexer.getMergeSuggestions('p0').map(({ id }) => id)).toEqual(['p5000']);
   });
 });
 
@@ -4058,10 +4072,7 @@ describe('getMergeSuggestions', () => {
     jest.resetModules();
   });
 
-  // See getDuplicatePersonSuggestions' tests: centroids must be 512-dim.
-  function vec(x) {
-    return [x, ...new Array(511).fill(0)];
-  }
+  const vec = require('./helpers/faceVector').faceVector;
 
   function writeIndex(persons) {
     fs.writeFileSync(
@@ -4083,8 +4094,8 @@ describe('getMergeSuggestions', () => {
       { id: 'p1', name: 'Alice', faceCount: 3, faceUrl: '/a.jpg', centroid: vec(0) },
       { id: 'p2', name: '@alice_far', faceCount: 2, faceUrl: '/b.jpg', centroid: vec(0.3) },
       { id: 'p3', name: '@alice_near', faceCount: 4, faceUrl: '/c.jpg', centroid: vec(0.1) },
-      // Under 72% confidence (distance 0.609), like the duplicate queue.
-      { id: 'p4', name: 'Weak', faceCount: 1, centroid: vec(-0.609) },
+      // Under 54% confidence, like the duplicate queue.
+      { id: 'p4', name: 'Weak', faceCount: 1, centroid: vec(1) },
       { id: 'p5', name: 'No centroid', faceCount: 1, centroid: null },
     ]);
 
@@ -4134,25 +4145,6 @@ describe('getMergeSuggestions', () => {
     expect(faceIndexer.getMergeSuggestions('p0', { limit: 2 })).toHaveLength(2);
   });
 
-  // getDuplicatePersonSuggestions gives up past 5,000 people because it
-  // compares every pair; one person against the rest stays cheap.
-  test('still works for libraries past the duplicate scan cap', () => {
-    writeIndex([
-      { id: 'p0', name: 'Origin', faceCount: 1, centroid: vec(0) },
-      { id: 'twin', name: 'Twin', faceCount: 1, centroid: vec(0.05) },
-      ...Array.from({ length: 5000 }, (_, i) => ({
-        id: `far${i}`,
-        name: `Far ${i}`,
-        faceCount: 1,
-        centroid: vec(100 + i),
-      })),
-    ]);
-
-    const faceIndexer = require('../lib/faceIndexer');
-    expect(faceIndexer.getDuplicatePersonSuggestions().capped).toBe(true);
-    expect(faceIndexer.getMergeSuggestions('p0').map(({ id }) => id)).toEqual(['twin']);
-  });
-
   test('returns nothing for an unknown person or one with no centroid', () => {
     writeIndex([
       { id: 'p1', name: 'Alice', faceCount: 1, centroid: null },
@@ -4184,11 +4176,11 @@ describe('rebuildPersons clusters only the faces that need it', () => {
     process.env.ROLLCALL_DATA_DIR = dataDir;
     process.env.ROLLCALL_CLUSTER_EPSILON = '1';
     jest.resetModules();
-    // Groups faces whose first numbers are within 0.5 of the group's first.
+    // Groups faces within 0.5 of the group's first.
     clusterFaces = jest.fn(async (faces) => {
       const groups = [];
       faces.forEach((face, idx) => {
-        const near = (group) => Math.abs(faces[group[0]].embedding[0] - face.embedding[0]) <= 0.5;
+        const near = (group) => distance(faces[group[0]].embedding, face.embedding) <= 0.5;
         const group = groups.find(near);
         if (group) group.push(idx);
         else groups.push([idx]);
@@ -4201,9 +4193,7 @@ describe('rebuildPersons clusters only the faces that need it', () => {
           .map((memberIdxs) => ({
             memberIdxs,
             faceCount: memberIdxs.length,
-            centroid: vec(
-              memberIdxs.reduce((sum, i) => sum + faces[i].embedding[0], 0) / memberIdxs.length,
-            ),
+            centroid: average(memberIdxs.map((i) => faces[i].embedding)),
           })),
         noise: groups.filter((group) => group.length === 1).flat(),
       };
@@ -4221,7 +4211,10 @@ describe('rebuildPersons clusters only the faces that need it', () => {
   });
 
   let cropOf;
-  const vec = (x) => [x, ...new Array(511).fill(0)];
+  const vec = require('./helpers/faceVector').faceVector;
+  const distance = (a, b) => Math.hypot(...a.map((value, i) => value - b[i]));
+  const average = (vectors) =>
+    vectors[0].map((_, i) => vectors.reduce((sum, vector) => sum + vector[i], 0) / vectors.length);
   function face(id, x, extra = {}) {
     fs.writeFileSync(cropOf(`${id}.jpg`), id);
     return {
@@ -4296,14 +4289,12 @@ describe('rebuildPersons clusters only the faces that need it', () => {
   test('faces of an account never join faces without a handle into one person', async () => {
     const { persons } = await rebuild([
       face('x1', 1),
-      face('link', 1.4, { sourceHandle: '@a' }),
-      face('x2', 1.8),
+      face('link', 1.3, { sourceHandle: '@a' }),
+      face('x2', 1.6),
     ]);
     expect(persons.map(({ mediaUrls }) => mediaUrls.length)).toEqual([1, 1, 1]);
   });
 
-  // `mixed` was merged by hand from faces that look nothing alike, so their
-  // centroid is close to everybody's.
   const personRecord = (id, x, extra = {}) => ({
     id,
     name: id,
@@ -4318,7 +4309,7 @@ describe('rebuildPersons clusters only the faces that need it', () => {
   test('faces stay with their person when another is nearer', async () => {
     const { faces } = await rebuild(
       [face('m1', 2, { personId: 'mine' }), face('m2', 2.1, { personId: 'mine' })],
-      [personRecord('mixed', 2.05), personRecord('mine', 2.6)],
+      [personRecord('nearer', 2.05), personRecord('mine', 2.6)],
     );
     expect(faces.map(({ personId }) => personId)).toEqual(['mine', 'mine']);
   });
@@ -4327,23 +4318,35 @@ describe('rebuildPersons clusters only the faces that need it', () => {
     const { faces, persons } = await rebuild(
       [
         ...['p1', 'p2', 'p3'].map((id, i) => face(id, 2 + i / 100, { personId: 'mine' })),
-        face('q1', 2.8, { personId: 'mine' }),
-        face('q2', 2.81, { personId: 'mine' }),
+        face('q1', 2.55, { personId: 'mine' }),
+        face('q2', 2.56, { personId: 'mine' }),
       ],
-      [personRecord('mine', 2.3), personRecord('mixed', 2.9)],
+      [personRecord('mine', 2.3), personRecord('nearer', 2.65)],
     );
     expect(faces.slice(0, 3).map(({ personId }) => personId)).toEqual(['mine', 'mine', 'mine']);
     const split = persons.find(({ id }) => id === faces[3].personId);
     expect(faces[4].personId).toBe(split.id);
-    expect(['mine', 'mixed']).not.toContain(split.id);
+    expect(['mine', 'nearer']).not.toContain(split.id);
     expect(split.name).toMatch(/^Person \d+$/);
   });
 
   test('new faces still go to the nearest person', async () => {
     const { faces } = await rebuild(
       [face('n1', 2), face('n2', 2.1)],
-      [personRecord('far', 2.9), personRecord('near', 2.2)],
+      [personRecord('far', 2.65), personRecord('near', 2.2)],
     );
     expect(faces.map(({ personId }) => personId)).toEqual(['near', 'near']);
+  });
+
+  // RC-150: as stored, the average of very different faces is within the
+  // epsilon of any stranger.
+  test('a stranger does not join someone whose faces look nothing alike', async () => {
+    const looks = Array.from({ length: 30 }, (_, i) => vec(2 * i));
+    const { faces } = await rebuild(
+      [face('n1', 200), face('n2', 200.49)],
+      [{ ...personRecord('mixed', 0), centroid: average(looks), faceCount: 30 }],
+    );
+    expect(faces[0].personId).toBe(faces[1].personId);
+    expect(faces[0].personId).not.toBe('mixed');
   });
 });
