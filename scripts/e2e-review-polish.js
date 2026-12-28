@@ -167,6 +167,24 @@ async function runReviewPolishScenarios(browser, signIn, baseUrl) {
         },
       }),
     );
+    // Each match shows faces for and against it, in the list and the preview.
+    const crop = (id) => ({ id, cropUrl: `/api/media/face/${id}.jpg` });
+    const sides = {
+      pa: { matching: 2, compared: 3, unlike: [crop('a3')] },
+      pb: { matching: 2, compared: 2, unlike: [] },
+    };
+    let compareStatus = 200;
+    await page.route(/\/api\/media\/persons\/p[ab]\/compare\/p[ab]$/, (route) => {
+      const [a, , b] = new URL(route.request().url()).pathname.split('/').slice(-3);
+      return route.fulfill({
+        status: compareStatus,
+        json: {
+          alike: [{ a: crop(`${a}1`), b: crop(`${b}1`) }],
+          a: sides[a],
+          b: sides[b],
+        },
+      });
+    });
     const people = { pa: { id: 'pa', name: 'Alice' }, pb: { id: 'pb', name: 'Bob' } };
     const merges = [];
     let previewGets = 0;
@@ -203,8 +221,21 @@ async function runReviewPolishScenarios(browser, signIn, baseUrl) {
       }
       await page.waitForTimeout(300);
     };
+    compareStatus = 500;
     await page.goto(`${baseUrl}/review?queue=matches`);
+    await page.getByText('Could not compare their faces.').waitFor();
+    compareStatus = 200;
+    await page.reload();
+    await page.getByText('1 of 3 compared faces of Alice has no match').waitFor();
+    await page.getByText('All 2 compared faces of Bob have a match').waitFor();
+    const crops = (root) =>
+      root
+        .locator('.match-evidence img')
+        .evaluateAll((images) => images.map((image) => image.getAttribute('src').split('/').pop()));
+    assert.deepEqual(await crops(page), ['pa1.jpg', 'pb1.jpg', 'a3.jpg']);
     await previewOutOfOrder();
+    await dialog.getByText('1 of 3 compared faces of Alice has no match').waitFor();
+    assert.deepEqual(await crops(dialog), ['pb1.jpg', 'pa1.jpg', 'a3.jpg']);
     assert.deepEqual(await dialog.locator('h3').allTextContents(), [
       'Keep: Bob',
       'Merge into target: Alice',
