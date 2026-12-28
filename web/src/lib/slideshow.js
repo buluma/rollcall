@@ -8,6 +8,7 @@
  * @property {string} url
  * @property {'image' | 'video'} type
  * @property {string} [person] The author's handle, else their name.
+ * @property {boolean} [vaulted] Set for files in the Vault, listed only while it is unlocked.
  */
 
 /**

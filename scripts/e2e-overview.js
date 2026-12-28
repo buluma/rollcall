@@ -10,17 +10,22 @@ const PNG = Buffer.from(
 );
 
 // Serves `files` (full media records) as the Slideshow's list and captions.
+// Files with a `vaultId` are left out while `vault.locked` is set.
 // Returns the urls whose captions were asked for.
-async function mockSlideshow(page, files) {
+async function mockSlideshow(page, files, vault = { locked: false }) {
   const captioned = [];
   await page.route('**/api/media/slideshow', (route) =>
     route.fulfill({
       json: {
-        files: files.map(({ url, type, author }) => ({
-          url,
-          type,
-          person: author?.handle || author?.name,
-        })),
+        files: files
+          .filter(({ vaultId }) => !(vaultId && vault.locked))
+          .map(({ url, type, author, vaultId }) => ({
+            url,
+            type,
+            person: author?.handle || author?.name,
+            vaulted: vaultId ? true : undefined,
+          })),
+        vaultLocked: vault.locked,
       },
     }),
   );
@@ -172,9 +177,96 @@ async function runOverviewScenarios(browser, signIn, baseUrl) {
     await page.reload();
     assert.equal(await page.getByLabel('Slideshow interval per image').inputValue(), '8000');
     assert.equal(await page.getByLabel('Favorites only').isChecked(), true);
+    await page.close();
+    await runVaultFilter(context, baseUrl);
   } finally {
     await context.close();
   }
+}
+
+// RC-135: play the Library, the Vault or both.
+async function runVaultFilter(context, baseUrl) {
+  const page = await context.newPage();
+  const image = (name, handle, vaultId) => ({
+    url: `/media-files/${name}.jpg`,
+    type: 'image',
+    author: { handle },
+    vaultId,
+  });
+  const files = [
+    image('open-1', '@alice'),
+    image('secret-1', '@alice', 'v1'),
+    image('open-2', '@bob'),
+    image('secret-2', '@bob', 'v2'),
+    { ...image('secret-3', '@bob', 'v3'), url: '/media-files/secret-3.mp4', type: 'video' },
+  ];
+  const vault = { locked: false };
+  await mockSlideshow(page, files, vault);
+  await page.route('**/api/media/favorites', (route) =>
+    route.fulfill({
+      json: { favorites: ['/media-files/open-1.jpg', '/media-files/secret-2.jpg'] },
+    }),
+  );
+  await page.route('**/media-files/*.jpg', (route) =>
+    route.fulfill({ body: PNG, contentType: 'image/png' }),
+  );
+  const counter = (text) =>
+    page.waitForFunction(
+      (expected) => document.querySelector('#overview-counter')?.textContent === expected,
+      text,
+    );
+  await page.goto(`${baseUrl}/overview`);
+  await counter('1 / 5');
+  await page.locator('#overview-play-btn').click();
+  const place = page.getByLabel('Filter slideshow by Library or Vault');
+  assert.equal(await place.inputValue(), '');
+
+  await place.selectOption('unvaulted');
+  await counter('1 / 2');
+  await place.selectOption('vaulted');
+  await counter('1 / 3');
+  // Together with every other filter, and shuffled.
+  await page.getByLabel('Filter slideshow by person').selectOption('@bob');
+  await counter('1 / 2');
+  await page.getByLabel('Filter slideshow by media type').selectOption('image');
+  await counter('1 / 1');
+  assert.equal(
+    await page.locator('#overview-image').getAttribute('src'),
+    '/media-files/secret-2.jpg',
+  );
+  await page.getByLabel('Favorites only').check();
+  await counter('1 / 1');
+  await page.getByLabel('Filter slideshow by person').selectOption('');
+  await page.getByLabel('Filter slideshow by media type').selectOption('');
+  await page.getByLabel('Favorites only').uncheck();
+  await page.getByRole('button', { name: 'Shuffle' }).click();
+  // The current slide keeps playing, wherever the shuffle put it.
+  assert.match(await page.locator('#overview-counter').textContent(), /^[123] \/ 3$/);
+  await page.getByRole('button', { name: 'Shuffle' }).click();
+
+  // Locking mid-slideshow takes the Vault's files away and says why.
+  vault.locked = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
+  await counter('0 / 0');
+  const reason = page.locator('#overview-empty-state');
+  await reason.getByText('The Vault is locked').waitFor();
+  assert.equal(await reason.getByRole('link').getAttribute('href'), '/vault');
+  assert.equal(await page.locator('#overview-image').count(), 0);
+
+  // The choice is remembered, and still explained after a reload.
+  await page.reload();
+  await reason.getByText('The Vault is locked').waitFor();
+  assert.equal(await place.inputValue(), 'vaulted');
+  await place.selectOption('');
+  await counter('1 / 2');
+  // Unlocked but nothing matches: the usual message, not the lock.
+  vault.locked = false;
+  files.splice(0, files.length, image('open-1', '@alice'));
+  await page.reload();
+  await counter('1 / 1');
+  await place.selectOption('vaulted');
+  await page.getByText('No media matches the selected slideshow filters.').waitFor();
+  await page.close();
 }
 
 module.exports = { mockSlideshow, runOverviewScenarios };
