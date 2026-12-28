@@ -7,6 +7,7 @@ import process from 'node:process';
 import sharp from 'sharp';
 
 const require = createRequire(import.meta.url);
+const { faceVector: vector } = require('../tests/helpers/faceVector');
 const originalDataDir = process.env.ROLLCALL_DATA_DIR;
 const originalMediaDir = process.env.ROLLCALL_MEDIA_DIR;
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-bun-indexer-'));
@@ -227,24 +228,24 @@ describe('faceIndexer under bun:test', () => {
     expect(indexer.getDuplicatePersonSuggestions().suggestions).toEqual([]);
   });
 
-  it('applies the 72 percent confidence floor', () => {
+  it('applies the 54 percent confidence floor', () => {
     const config = require('../lib/config');
     const originalEpsilon = config.ROLLCALL_CLUSTER_EPSILON;
-    config.ROLLCALL_CLUSTER_EPSILON = 1.05;
+    config.ROLLCALL_CLUSTER_EPSILON = 0.6;
     try {
       const indexer = loadIndexFixture([
-        { id: 'p72a', name: '72 A', faceCount: 2, centroid: vector(0) },
-        { id: 'p72b', name: '72 B', faceCount: 2, centroid: vector(0.588) },
-        { id: 'p71a', name: '71 A', faceCount: 2, centroid: vector(10) },
-        { id: 'p71b', name: '71 B', faceCount: 2, centroid: vector(10.609) },
+        { id: 'in1', name: 'In 1', faceCount: 2, centroid: vector(0) },
+        { id: 'in2', name: 'In 2', faceCount: 2, centroid: vector(0.55) },
+        { id: 'out1', name: 'Out 1', faceCount: 2, centroid: vector(10) },
+        { id: 'out2', name: 'Out 2', faceCount: 2, centroid: vector(10.56) },
       ]);
 
       const { suggestions } = indexer.getDuplicatePersonSuggestions();
 
       expect(suggestions.map((pair) => [pair.personA.id, pair.personB.id])).toEqual([
-        ['p72a', 'p72b'],
+        ['in1', 'in2'],
       ]);
-      expect(suggestions[0].confidence).toBeCloseTo(0.72, 5);
+      expect(suggestions[0].confidence).toBeCloseTo(1 - 0.55 / 1.2, 5);
     } finally {
       config.ROLLCALL_CLUSTER_EPSILON = originalEpsilon;
     }
@@ -409,10 +410,6 @@ describe('faceIndexer under bun:test', () => {
     expect(indexer.unpinFace('face1')).toBe(false);
   });
 });
-
-function vector(first) {
-  return [first, ...new Array(511).fill(0)];
-}
 
 function loadIndexFixture(persons) {
   require('../lib/sqliteStore').remove('face-index');
