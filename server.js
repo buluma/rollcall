@@ -339,6 +339,7 @@ function faceRouteOptions() {
     getOperationHistory: faceIndexer.getOperationHistory,
     getDuplicatePersonSuggestions: faceIndexer.getDuplicatePersonSuggestions,
     getMergeSuggestions: faceIndexer.getMergeSuggestions,
+    getMatchEvidence: faceIndexer.getMatchEvidence,
     dismissDuplicatePersonSuggestion: faceIndexer.dismissDuplicatePersonSuggestion,
     renamePerson: faceIndexer.renamePerson,
     createPerson: faceIndexer.createPerson,

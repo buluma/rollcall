@@ -1,4 +1,5 @@
 <script>
+	import MatchEvidence from '#lib/MatchEvidence.svelte';
 	import { requestJson } from '#lib/rollcall-api.js';
 
 	// Shows the target's and every source person's faces and what a merge will
@@ -131,6 +132,7 @@
 				</section>
 			{/each}
 		</div>
+		{#if plan.sources.length === 1}<MatchEvidence personA={target} personB={plan.sources[0]} />{/if}
 		<p>
 			{plan.sources.length} source {plan.sources.length === 1 ? 'person' : 'people'} will be removed. {label(target)} will keep its name and identity, receive their faces ({(target.faces?.length || 0) + sourceFaces} total), and combine media links without deleting files. Favorites carry over; the cover may change unless pinned. This cannot be undone.
 		</p>

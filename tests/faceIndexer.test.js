@@ -4050,6 +4050,162 @@ describe('getDuplicatePersonSuggestions', () => {
   });
 });
 
+describe('getMatchEvidence', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+
+  let dataDir;
+  let origEnv;
+
+  beforeEach(() => {
+    origEnv = { ...process.env };
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-evidence-'));
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    jest.resetModules();
+  });
+
+  afterEach(() => {
+    process.env = origEnv;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    jest.resetModules();
+  });
+
+  const vec = require('./helpers/faceVector').faceVector;
+
+  // Faces as [id, vector, quality, file]; each is in its own file by default.
+  function writePeople(people) {
+    const faces = Object.entries(people).flatMap(([personId, list]) =>
+      list.map(([id, x, qualityScore = 0.8, file = id]) => ({
+        id,
+        personId,
+        qualityScore,
+        mediaUrl: `/media-files/${file}.jpg`,
+        cropUrl: id === 'no_crop' ? null : `/api/media/face/${id}.jpg`,
+        embedding: vec(x),
+      })),
+    );
+    fs.writeFileSync(
+      path.join(dataDir, 'rollcall-index.json'),
+      JSON.stringify({
+        version: 2,
+        model: 'buffalo_l',
+        dim: 512,
+        indexed: [],
+        indexedUrls: [],
+        faces,
+        persons: Object.keys(people).map((id) => ({ id, name: id, centroid: vec(0) })),
+      }),
+    );
+    return require('../lib/faceIndexer');
+  }
+  const pairIds = ({ alike }) => alike.map(({ a, b }) => `${a.id}:${b.id}`);
+
+  test('pairs the most alike faces, each face once, and counts the faces that match', () => {
+    const { getMatchEvidence } = writePeople({
+      a: [
+        ['a1', 5],
+        ['a2', 5.3],
+        ['a3', 9],
+      ],
+      b: [
+        ['b1', 5.05],
+        ['b2', 5.6],
+      ],
+    });
+
+    const evidence = getMatchEvidence('a', 'b');
+
+    // a1 is also near b2, but both of them already have a closer partner.
+    expect(pairIds(evidence)).toEqual(['a1:b1', 'a2:b2']);
+    expect(evidence.alike[0].a).toEqual({ id: 'a1', cropUrl: '/api/media/face/a1.jpg' });
+    expect(evidence.a).toEqual({
+      matching: 2,
+      compared: 3,
+      unlike: [{ id: 'a3', cropUrl: '/api/media/face/a3.jpg' }],
+    });
+    expect(evidence.b).toEqual({ matching: 2, compared: 2, unlike: [] });
+  });
+
+  test('shows the clearest faces of each person when none are alike', () => {
+    const { getMatchEvidence } = writePeople({
+      a: [
+        ['blurry', 1, 0.2],
+        ['clear', 2, 0.9],
+        ['fair', 3, 0.5],
+        ['good', 4, 0.7],
+      ],
+      b: [['only', 20]],
+    });
+
+    const evidence = getMatchEvidence('a', 'b');
+
+    expect(evidence.alike).toEqual([]);
+    expect(evidence.a.matching).toBe(0);
+    expect(evidence.a.unlike.map(({ id }) => id)).toEqual(['clear', 'good', 'fair']);
+    expect(evidence.b).toMatchObject({ matching: 0, compared: 1, unlike: [{ id: 'only' }] });
+  });
+
+  test('takes one face from each file, so frames of one video are not three examples', () => {
+    const { getMatchEvidence } = writePeople({
+      a: [
+        ['a1', 5, 0.8, 'video'],
+        ['a2', 5.01, 0.8, 'video'],
+        ['a3', 5.2, 0.8, 'photo'],
+        ['a4', 8, 0.8, 'other'],
+        ['a5', 8.1, 0.8, 'other'],
+      ],
+      b: [
+        ['b1', 5],
+        ['b2', 5.01],
+        ['b3', 5.02],
+      ],
+    });
+
+    const evidence = getMatchEvidence('a', 'b');
+
+    expect(evidence.alike.map(({ a }) => a.id)).toEqual(['a1', 'a3']);
+    expect(evidence.a.unlike).toHaveLength(1);
+  });
+
+  test('leaves out faces from hidden files and faces without a crop', () => {
+    const { getMatchEvidence } = writePeople({
+      a: [
+        ['secret', 5],
+        ['no_crop', 5],
+        ['open', 5.4],
+      ],
+      b: [['b1', 5]],
+    });
+
+    const hiddenFile = (url) => url === '/media-files/secret.jpg';
+    const evidence = getMatchEvidence('a', 'b', { hiddenFile });
+
+    expect(pairIds(evidence)).toEqual(['open:b1']);
+    expect(evidence.a.compared).toBe(1);
+    expect(JSON.stringify(evidence)).not.toContain('secret');
+  });
+
+  test('compares only the clearest faces of someone with very many', () => {
+    const { getMatchEvidence } = writePeople({
+      a: Array.from({ length: 160 }, (_, i) => [`a${i}`, 5, i < 10 ? 0.1 : 0.9]),
+      b: [['b1', 5]],
+    });
+
+    expect(getMatchEvidence('a', 'b').a).toMatchObject({ matching: 150, compared: 150 });
+  });
+
+  test('has nothing to show for a person without faces', () => {
+    const { getMatchEvidence } = writePeople({ a: [], b: [['b1', 5]] });
+
+    expect(getMatchEvidence('a', 'b')).toEqual({
+      alike: [],
+      a: { matching: 0, compared: 0, unlike: [] },
+      b: { matching: 0, compared: 1, unlike: [] },
+    });
+  });
+});
+
 describe('getMergeSuggestions', () => {
   const fs = require('fs');
   const os = require('os');

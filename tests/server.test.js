@@ -1629,6 +1629,20 @@ describe('standalone server', () => {
       'pVaultCover',
     ]);
 
+    // Compared faces too: none from Vault files, and nobody hidden, while locked.
+    const compare = (client, a, b) => client.get(`/api/media/persons/${a}/compare/${b}`);
+    const lockedCompare = await compare(locked, 'pMixed', 'pVaultCover');
+    expect(lockedCompare.body.alike.map(({ a, b }) => [a.id, b.id])).toEqual([
+      ['face_mixed_public', 'face_cover_public'],
+    ]);
+    expect(lockedCompare.body.a.compared).toBe(1);
+    expect(JSON.stringify(lockedCompare.body)).not.toContain('private');
+    expect((await compare(agent, 'pMixed', 'pVaultCover')).body.a.compared).toBe(2);
+    expect((await compare(locked, 'pMixed', 'pHidden')).status).toBe(404);
+    expect((await compare(locked, 'pHidden', 'pMixed')).status).toBe(404);
+    expect((await compare(agent, 'pHidden', 'pMixed')).status).toBe(200);
+    expect((await compare(agent, 'pMixed', 'pMixed')).status).toBe(400);
+
     // A cover matching none of the person's crops can't be traced, so it stays hidden.
     fs.writeFileSync(path.join(cropsDir, 'pMixed.jpg'), 'stale cover');
     expect((await locked.get('/api/media/face/pMixed.jpg')).status).toBe(403);
