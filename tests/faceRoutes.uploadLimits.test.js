@@ -102,4 +102,29 @@ describe('POST /upload size limits', () => {
     expect(res.status).toBe(413);
     expect(storedFiles()).toEqual([]);
   });
+
+  // Formidable deletes its own files just after reporting the refusal, while
+  // the route deletes the folder they are in. When they collide, Bun's rm can
+  // report success with the folder still there.
+  describe('when removing the upload folder reports success but leaves it', () => {
+    it('tries again before answering', async () => {
+      const rm = jest.spyOn(fs.promises, 'rm').mockImplementationOnce(async () => {});
+      const res = await upload([GIB + 1]);
+
+      expect(res.status).toBe(413);
+      expect(rm.mock.calls.length).toBe(2);
+      expect(fs.readdirSync(mediaDir)).toEqual([]);
+    });
+
+    it('gives up with an error when the folder never goes', async () => {
+      const logger = require('../lib/logger');
+      const logged = jest.spyOn(logger, 'error').mockImplementation(() => {});
+      jest.spyOn(fs.promises, 'rm').mockImplementation(async () => {});
+      const res = await upload([GIB + 1]);
+
+      expect(res.status).toBe(500);
+      expect(res.body.error).toBe('upload temporary files could not be removed');
+      expect(logged.mock.calls.length).toBe(1);
+    });
+  });
 });
