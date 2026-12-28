@@ -36,6 +36,28 @@ describe('faceSidecarClient under bun:test', () => {
     if (tempFile && fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
   });
 
+  test('parses ordered CLIP batch results and validates result count', async () => {
+    globalThis.fetch
+      .mockResolvedValueOnce(
+        jsonResponse({
+          results: [{ embedding: embedding(0.1) }, { error: 'image_decode_failed' }],
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ results: [] }));
+    const inputs = [Buffer.from('a'), Buffer.from('b')];
+    const result = await client.embedImages(inputs, { url: 'http://faces.local' });
+    expect(result.results[0].embedding).toBeInstanceOf(Float32Array);
+    expect(result.results[1]).toEqual({ ok: false, error: 'image_decode_failed' });
+    expect(globalThis.fetch.mock.calls[0][0]).toBe('http://faces.local/embed-image/batch');
+    expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body)).toEqual({
+      images_b64: ['YQ==', 'Yg=='],
+    });
+    expect(await client.embedImages(inputs, { url: 'http://faces.local' })).toEqual({
+      ok: false,
+      error: 'bad_embedding_batch',
+    });
+  });
+
   test('normalizes sidecar URLs', () => {
     expect(client.normalizeUrl('http://127.0.0.1:8011///')).toBe('http://127.0.0.1:8011');
   });
