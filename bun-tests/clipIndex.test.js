@@ -87,6 +87,64 @@ describe('clipIndex', () => {
     expect(store.rows.size).toBe(3);
   });
 
+  test('opt-in batches store ordered successes and keep failed files pending', async () => {
+    sidecar.embedImages = mock(async () => ({
+      ok: true,
+      results: [
+        { ok: true, embedding: vec(2) },
+        { ok: false, error: 'image_decode_failed' },
+        { ok: true, embedding: vec(0) },
+      ],
+    }));
+    const clip = index();
+    const result = await clip.backfill(files, { batchSize: 3, pauseMs: 0 });
+    expect(result).toEqual({
+      embedded: 2,
+      failed: 1,
+      stoppedEarly: false,
+      lastError: 'image_decode_failed',
+    });
+    expect(sidecar.embedImages.mock.calls[0][0].map((buffer) => buffer.toString())).toEqual([
+      'a.jpg',
+      'b.mp4',
+      'c.jpg',
+    ]);
+    expect(sidecar.embedImage).not.toHaveBeenCalled();
+    expect(clip.vectorFor(files[0].url)).toEqual(vec(2));
+    expect(clip.vectorFor(files[1].url)).toBeNull();
+    expect(clip.vectorFor(files[2].url)).toEqual(vec(0));
+  });
+
+  test('an older sidecar falls back to singles for the rest of the round', async () => {
+    sidecar.embedImages = mock(async () => ({ ok: false, status: 404, error: 'http_404' }));
+    const more = [...files, { url: '/media-files/d.jpg', type: 'image' }];
+    fs.writeFileSync(path.join(dir, 'd.jpg'), 'd');
+    sidecar.embedImage.mockResolvedValue({ ok: true, embedding: vec(0) });
+    const clip = index();
+    expect(await clip.backfill(more, { batchSize: 2, pauseMs: 0 })).toEqual({
+      embedded: 4,
+      failed: 0,
+      stoppedEarly: false,
+    });
+    expect(sidecar.embedImages).toHaveBeenCalledTimes(1);
+    expect(sidecar.embedImage).toHaveBeenCalledTimes(4);
+  });
+
+  test('a batch-wide sidecar failure consumes the current failure budget', async () => {
+    sidecar.embedImages = mock(async () => ({ ok: false, status: 503, error: 'sidecar_busy' }));
+    const clip = index();
+    expect(
+      await clip.backfill(files, {
+        batchSize: 8,
+        maxConsecutiveFailures: 2,
+        pauseMs: 0,
+      }),
+    ).toEqual({ embedded: 0, failed: 2, stoppedEarly: true, lastError: 'sidecar_busy' });
+    expect(sidecar.embedImages.mock.calls[0][0]).toHaveLength(2);
+    expect(sidecar.embedImage).not.toHaveBeenCalled();
+    expect(clip.pendingFiles(files)).toEqual(files);
+  });
+
   test('vectors survive a new index instance (they live in the store)', async () => {
     await index().backfill(files, { pauseMs: 0 });
     sidecar.embedImage.mockClear();

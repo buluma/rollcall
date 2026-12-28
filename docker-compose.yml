@@ -32,6 +32,8 @@ services:
       ROLLCALL_PHOTO_BACKUP_URL: ${ROLLCALL_PHOTO_BACKUP_URL:-}
       # Raise this when grouping a large library takes close to 5 minutes.
       ROLLCALL_CLUSTER_TIMEOUT_MS: ${ROLLCALL_CLUSTER_TIMEOUT_MS:-300000}
+      # Pictures sent to the sidecar's CLIP model at a time, 1 to 8.
+      ROLLCALL_CLIP_BATCH_SIZE: ${ROLLCALL_CLIP_BATCH_SIZE:-1}
       TIKWM_API_KEY: ${TIKWM_API_KEY:-}
       TIKWM_FOLLOWING_USERNAME: ${TIKWM_FOLLOWING_USERNAME:-shadowwalker652}
       TIKTOK_FOLLOWING_EXPORT: ${TIKTOK_FOLLOWING_EXPORT:-}
