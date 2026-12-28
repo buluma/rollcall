@@ -415,7 +415,7 @@ function getSidebarCounts() {
   const unknown = unknownPersons.length;
   const qualityReview = unknownPersons.filter((person) => !person.qualityReviewedAt).length;
   const duplicateSuggestions = (
-    faceIndexer.getDuplicatePersonSuggestions().suggestions || []
+    faceIndexer.getDuplicatePersonSuggestions({ hidden: vaultedPeople }).suggestions || []
   ).filter(
     ({ personA, personB }) => !vaultedPeople.has(personA.id) && !vaultedPeople.has(personB.id),
   );
