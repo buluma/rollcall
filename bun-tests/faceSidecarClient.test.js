@@ -350,3 +350,63 @@ test('a silent /cluster call may outlast the idle limit of Bun, but not its own 
     await server.stop(true);
   }
 }, 30_000);
+
+// RC-137: a sidecar with no free slot answers 503 sidecar_busy. That says
+// nothing about the file, so it must never look like a rejection: the indexer
+// records a rejected file as done and does not try it again.
+describe('a busy sidecar', () => {
+  let server;
+  let answers;
+  let bodies;
+
+  const busy = () =>
+    Response.json(
+      { error: 'inference capacity is busy, retry later', code: 'sidecar_busy' },
+      { status: 503, headers: { 'Retry-After': '1' } },
+    );
+  const url = () => `http://127.0.0.1:${server.port}`;
+
+  beforeEach(() => {
+    bodies = [];
+    server = serve({
+      port: 0,
+      fetch: async (req) => {
+        bodies.push(await req.text());
+        return (answers.length > 1 ? answers.shift() : answers[0])();
+      },
+    });
+  });
+  afterEach(() => server.stop(true));
+
+  test('is asked again after the wait it names, with the same request', async () => {
+    answers = [busy, busy, () => Response.json({ embedding: embedding(), dim: 512 })];
+    const started = Date.now();
+
+    const result = await client.embedImage(Buffer.from('jpeg'), { url: url() });
+
+    expect(result.ok).toBe(true);
+    expect(bodies).toHaveLength(3);
+    expect(new Set(bodies).size).toBe(1);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1900);
+  });
+
+  test('is given up on after the timeout, like one that never answered', async () => {
+    answers = [busy];
+
+    const result = await client.embedImage(Buffer.from('jpeg'), { url: url(), timeoutMs: 1500 });
+
+    expect(result).toEqual({ ok: false, error: 'sidecar_busy' });
+    expect(bodies).toHaveLength(2);
+  });
+
+  test('is told apart from other errors, which are not retried', async () => {
+    answers = [
+      () => Response.json({ error: 'no model', code: 'tagger_not_ready' }, { status: 503 }),
+    ];
+
+    const result = await client.embedImage(Buffer.from('jpeg'), { url: url() });
+
+    expect(result).toMatchObject({ ok: false, error: 'tagger_not_ready', status: 503 });
+    expect(bodies).toHaveLength(1);
+  });
+});

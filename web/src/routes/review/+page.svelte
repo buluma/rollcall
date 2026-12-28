@@ -26,6 +26,7 @@
 	let people = $state([]);
 	/** @type {DuplicateMatch[]} */
 	let matches = $state([]);
+	let matchesCapped = $state(false);
 	/** @type {PersonName[]} */
 	let names = $state([]);
 	/** @type {InboxFile[]} */
@@ -111,7 +112,7 @@
 	}
 	async function loadMatches() {
 		const id = ++requestId; loading = true; error = '';
-		try { /** @type {{suggestions?: DuplicateMatch[]}} */ const data = await requestJson('/api/media/duplicate-persons'); if (id === requestId) matches = data.suggestions || []; }
+		try { /** @type {{suggestions?: DuplicateMatch[], capped?: boolean}} */ const data = await requestJson('/api/media/duplicate-persons'); if (id === requestId) { matches = data.suggestions || []; matchesCapped = Boolean(data.capped); } }
 		catch (err) { if (id === requestId) apiError(err); }
 		finally { if (id === requestId) loading = false; }
 	}
@@ -314,7 +315,7 @@
 			{#if people.length < total}<button class="load-more" disabled={loading || busy} onclick={() => loadUnknown(false)}>Load more unknown people</button>{/if}
 		{:else if queue === 'matches'}
 			<section class="review-header"><div><h2>Possible matches</h2><p>Compare people before merging them.</p></div><button disabled={busy} onclick={loadMatches}>Refresh</button></section>
-			{#if !loading && !matches.length}<p class="empty-state">No possible matches need review.</p>{/if}
+			{#if !loading && !matches.length}<p class="empty-state">{matchesCapped ? 'There are too many people to compare them all here. Open a person and use Merge into to see who looks like them.' : 'No possible matches need review.'}</p>{/if}
 			{#each matches as match (`${match.personA.id}:${match.personB.id}`)}<div class="duplicate-suggestion-row">{#if match.personA.faceUrl}<img src={match.personA.faceUrl} alt="" />{/if}{#if match.personB.faceUrl}<img src={match.personB.faceUrl} alt="" />{/if}<span>{match.personA.name} ↔ {match.personB.name}</span><span>{Math.round(match.confidence * 100)}% match · {match.personA.faceCount} vs {match.personB.faceCount} faces</span><button disabled={busy} onclick={() => previewMerge([match.personB.id], match.personA.id)}>Keep {match.personA.name}</button><button disabled={busy} onclick={() => previewMerge([match.personA.id], match.personB.id)}>Keep {match.personB.name}</button><button disabled={busy} onclick={() => dismissMatch(match)}>Keep separate</button></div>{/each}
 		{:else}
 			<section class="toolbar"><h2 bind:this={inboxHeading} tabindex="-1">New media inbox</h2><select aria-label="Inbox media scope" value={inboxScope} onchange={(event) => { inboxScope = event.currentTarget.value; changeInboxView(); }}><option value="unvaulted">Library</option><option value="vaulted">Vault</option></select><select aria-label="Inbox review status" value={inboxFilter} onchange={(event) => { inboxFilter = event.currentTarget.value; changeInboxView(); }}><option value="unreviewed">Unreviewed</option><option value="reviewed">Reviewed</option><option value="all">All arrivals</option></select><button disabled={loading || busy} onclick={() => loadInbox()}>Refresh</button><button disabled={loading || busy || !eligibleUrls.length} onclick={() => reviewInbox(eligibleUrls, true, true)}>Mark {inboxItemCount(eligibleUrls.length, inboxScope)} reviewed</button></section>

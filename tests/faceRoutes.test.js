@@ -456,6 +456,23 @@ describe('GET /api/media/duplicate-persons', () => {
     expect(getDuplicatePersonSuggestions).toHaveBeenCalledTimes(1);
   });
 
+  test('says which people are hidden, so they cannot crowd out visible matches', async () => {
+    const { createFaceRoutes: freshFaceRoutes } = require('../lib/faceRoutes');
+    const vaultStore = require('../lib/vaultStore');
+    const listPeople = jest
+      .spyOn(vaultStore, 'listPeople')
+      .mockReturnValue([{ id: 'vaulted', name: 'V' }]);
+    const getDuplicatePersonSuggestions = jest.fn(() => ({ suggestions: [], capped: false }));
+    try {
+      const app = buildApp(jest.fn(), { getDuplicatePersonSuggestions }, freshFaceRoutes);
+      await request(app).get('/api/media/duplicate-persons');
+      const [{ hidden }] = getDuplicatePersonSuggestions.mock.calls[0];
+      expect([...hidden]).toEqual(['vaulted']);
+    } finally {
+      listPeople.mockRestore();
+    }
+  });
+
   test('500s if getDuplicatePersonSuggestions throws', async () => {
     const app = buildApp(jest.fn(), {
       getDuplicatePersonSuggestions: () => {
