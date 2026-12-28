@@ -2869,9 +2869,10 @@ describe('Slideshow list and captions', () => {
       files: [
         { url: '/media-files/a.mp4', type: 'video', person: '@alice' },
         { url: '/media-files/b.jpg', type: 'image', person: 'Bob' },
-        { url: '/media-files/sub/secret.jpg', type: 'image', person: '@hidden' },
+        { url: '/media-files/sub/secret.jpg', type: 'image', person: '@hidden', vaulted: true },
         { url: '/media-files/plain.jpg', type: 'image' },
       ],
+      vaultLocked: false,
     });
     expect(scan).toHaveBeenCalledTimes(1);
   });
@@ -2888,7 +2889,9 @@ describe('Slideshow list and captions', () => {
   test('a locked Vault keeps its files and people out of the list', async () => {
     const res = await request(slideshowApp(locked).app).get('/api/media/slideshow');
     expect(res.body.files).toHaveLength(3);
-    expect(JSON.stringify(res.body)).not.toMatch(/secret|hidden/);
+    expect(JSON.stringify(res.body)).not.toMatch(/secret|hidden|vaulted/);
+    // So the page can say why a Vault-only slideshow is empty.
+    expect(res.body.vaultLocked).toBe(true);
   });
 
   test('an unreadable media directory is an error, not an empty slideshow', async () => {

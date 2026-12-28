@@ -222,7 +222,7 @@ export function fetchMediaList(params) {
 
 /**
  * Every file the Slideshow can play, newest first.
- * @returns {Promise<{files: import('./slideshow.js').Slide[]}>}
+ * @returns {Promise<{files: import('./slideshow.js').Slide[], vaultLocked: boolean}>}
  */
 export function fetchSlideshow() {
   return requestJson('/api/media/slideshow');

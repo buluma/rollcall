@@ -27,6 +27,8 @@
 	let captions = $state.raw({});
 	let index = $state(0);
 	let person = $state(''), type = $state(''), favoritesOnly = $state(false);
+	/** Which files play: '' for both, 'unvaulted' for the Library or 'vaulted' for the Vault. */
+	let place = $state(''), vaultLocked = $state(false);
 	let muted = $state(true), shuffled = $state(false), interval = $state(5000), paused = $state(false), fullscreen = $state(false);
 	let loading = $state(false), error = $state(''), current = $derived(media[index] || null);
 	let caption = $derived(current ? captions[current.url] : undefined);
@@ -58,6 +60,7 @@
 				person = typeof saved.overviewPersonFilter === 'string' ? saved.overviewPersonFilter : '';
 				type = ['image', 'video'].includes(saved.overviewTypeFilter) ? saved.overviewTypeFilter : '';
 				favoritesOnly = Boolean(saved.overviewFavoritesOnly);
+				place = ['unvaulted', 'vaulted'].includes(saved.overviewVaultFilter) ? saved.overviewVaultFilter : '';
 			}
 		} catch { /* Storage is optional. */ }
 	}
@@ -65,7 +68,7 @@
 		try {
 			const saved = JSON.parse(sessionStorage.getItem(BROWSE_KEY) || '{}');
 			const previous = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
-			sessionStorage.setItem(BROWSE_KEY, JSON.stringify({ ...previous, activeTab: 'overview', overviewPersonFilter: person || null, overviewTypeFilter: type || null, overviewFavoritesOnly: favoritesOnly, scrollY: window.scrollY || 0 }));
+			sessionStorage.setItem(BROWSE_KEY, JSON.stringify({ ...previous, activeTab: 'overview', overviewPersonFilter: person || null, overviewTypeFilter: type || null, overviewFavoritesOnly: favoritesOnly, overviewVaultFilter: place || null, scrollY: window.scrollY || 0 }));
 		} catch { /* Storage is optional. */ }
 	}
 	/** @param {string} key @param {unknown} value */
@@ -80,7 +83,7 @@
 		return result;
 	}
 	function matchingMedia() {
-		return allMedia.filter((file) => (!person || personLabel(file) === person) && (!type || file.type === type) && (!favoritesOnly || favorites.has(file.url)));
+		return allMedia.filter((file) => (!person || personLabel(file) === person) && (!type || file.type === type) && (!favoritesOnly || favorites.has(file.url)) && (!place || Boolean(file.vaulted) === (place === 'vaulted')));
 	}
 	function applyFilters() {
 		const currentUrl = current?.url;
@@ -98,9 +101,9 @@
 	async function loadMedia() {
 		const id = ++requestId; loading = true; error = '';
 		try {
-			const [favoriteData, { files }] = await Promise.all([/** @type {Promise<{favorites?: string[]}>} */ (requestJson('/api/media/favorites')), fetchSlideshow()]);
+			const [favoriteData, list] = await Promise.all([/** @type {Promise<{favorites?: string[]}>} */ (requestJson('/api/media/favorites')), fetchSlideshow()]);
 			if (id !== requestId) return;
-			favorites = new Set(favoriteData.favorites); allMedia = files;
+			favorites = new Set(favoriteData.favorites); allMedia = list.files; vaultLocked = list.vaultLocked;
 			if (person && !allMedia.some((file) => personLabel(file) === person)) person = '';
 			applyFilters();
 		} catch (err) { if (id === requestId) handleError(err); }
@@ -212,7 +215,7 @@
 	{:else if authRequired}<section class="auth-panel"><h1>Sign in to view Slideshow</h1><form onsubmit={signIn}>{#if auth.configured}<label for="overview-password">App password</label><input id="overview-password" type="password" bind:value={password} required />{:else}<label for="overview-token">API token</label><input id="overview-token" type="password" bind:value={token} required />{/if}{#if authError}<p role="alert">{authError}</p>{/if}<button disabled={authBusy}>Sign in</button></form></section>
 	{:else}
 		<p class="overview-intro">A hands-off slideshow of your whole library — pause, skip, or shuffle using the controls below.</p>
-		<div class="overview-filters" aria-label="Slideshow filters"><select id="overview-person-filter" aria-label="Filter slideshow by person" value={person} onchange={(event) => { person = event.currentTarget.value; changeFilters(); }}><option value="">All people</option>{#each personOptions as label (label)}<option value={label}>{label}</option>{/each}</select><select id="overview-type-filter" aria-label="Filter slideshow by media type" value={type} onchange={(event) => { type = event.currentTarget.value; changeFilters(); }}><option value="">Photos and videos</option><option value="image">Photos</option><option value="video">Videos</option></select><label class="checkbox-label"><input id="overview-favorites-filter" type="checkbox" checked={favoritesOnly} onchange={(event) => { favoritesOnly = event.currentTarget.checked; changeFilters(); }} /> Favorites only</label></div>
+		<div class="overview-filters" aria-label="Slideshow filters"><select id="overview-person-filter" aria-label="Filter slideshow by person" value={person} onchange={(event) => { person = event.currentTarget.value; changeFilters(); }}><option value="">All people</option>{#each personOptions as label (label)}<option value={label}>{label}</option>{/each}</select><select id="overview-type-filter" aria-label="Filter slideshow by media type" value={type} onchange={(event) => { type = event.currentTarget.value; changeFilters(); }}><option value="">Photos and videos</option><option value="image">Photos</option><option value="video">Videos</option></select><select id="overview-vault-filter" aria-label="Filter slideshow by Library or Vault" value={place} onchange={(event) => { place = event.currentTarget.value; changeFilters(); }}><option value="">Library and Vault</option><option value="unvaulted">Library</option><option value="vaulted">Vault</option></select><label class="checkbox-label"><input id="overview-favorites-filter" type="checkbox" checked={favoritesOnly} onchange={(event) => { favoritesOnly = event.currentTarget.checked; changeFilters(); }} /> Favorites only</label></div>
 		{#if error}<p role="alert">Could not load media: {error}</p>{/if}{#if loading}<p role="status">Loading slideshow…</p>{/if}
 		<div class="overview-player" id="overview-player" bind:this={player}><div class="overview-media-container media-viewer-stage" id="overview-media-container">
 			{#if current?.type === 'video'}<video id="overview-video" src={current.url} muted={muted} playsinline bind:this={video} onended={() => { if (!paused) advance(1); }}></video>{:else if current}<!-- The original: thumbnails are cropped to a small square. --><img id="overview-image" src={current.url} alt={filename(current.url)} />{/if}
@@ -245,7 +248,7 @@
 				<span class="control-tip" role="tooltip">{fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}</span>
 			</button>
 			<label class="overview-interval-label">Interval <select id="overview-interval" aria-label="Slideshow interval per image" value={interval} onchange={(event) => { const value = Number(event.currentTarget.value); if (INTERVALS.includes(value)) { interval = value; savePreference('overview-interval-ms', value); } }}>{#each INTERVALS as value (value)}<option value={value}>{value / 1000}s</option>{/each}</select></label><span id="overview-counter">{media.length ? index + 1 : 0} / {media.length}</span></div></div>
-		{#if !loading && !media.length && !error}<p id="overview-empty-state" class="empty-state">{allMedia.length ? 'No media matches the selected slideshow filters.' : 'No media to play yet — add media to your library.'}</p>{/if}
+		{#if !loading && !media.length && !error}<p id="overview-empty-state" class="empty-state">{#if place === 'vaulted' && vaultLocked}The Vault is locked, so its files can't play. <a href="/vault">Unlock the Vault</a>{:else}{allMedia.length ? 'No media matches the selected slideshow filters.' : 'No media to play yet — add media to your library.'}{/if}</p>{/if}
 	{/if}
 </main>
 <style>
