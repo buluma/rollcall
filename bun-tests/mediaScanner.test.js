@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { MEDIA_EXTS } from '../lib/mediaScanner.js';
 let scanMediaDir;
+let listMediaDir;
 
 const require = createRequire(import.meta.url);
 
@@ -28,7 +29,7 @@ describe('mediaScanner.scanMediaDir', () => {
       '../lib/config',
     ])
       delete require.cache[require.resolve(modulePath)];
-    ({ scanMediaDir } = require('../lib/mediaScanner'));
+    ({ scanMediaDir, listMediaDir } = require('../lib/mediaScanner'));
   });
 
   afterEach(() => {
@@ -148,6 +149,160 @@ describe('mediaScanner.scanMediaDir', () => {
     const results = [];
     expect(scanMediaDir(path.join(dir, 'missing'), path.join(dir, 'missing'), results)).toBe(false);
     expect(results).toEqual([]);
+  });
+
+  // RC-134: listMediaDir() answers like scanMediaDir() but only re-reads
+  // folders that changed.
+  describe('listMediaDir', () => {
+    const MINUTE = 60;
+    let readdir;
+    let clock;
+
+    beforeEach(() => {
+      fs.mkdirSync(path.join(dir, 'sub'));
+      fs.mkdirSync(path.join(dir, 'sub', 'deep'));
+      touch('top.jpg', ago(5));
+      touch('sub/one.mp4', ago(3));
+      touch('sub/deep/two words.png', ago(4));
+      settle();
+      readdir = spyOn(fs, 'readdirSync');
+      clock = null;
+    });
+    afterEach(() => {
+      readdir.mockRestore();
+      clock?.mockRestore();
+    });
+
+    const ago = (minutes) => Date.now() / 1000 - minutes * MINUTE;
+    // A folder touched a moment ago is never remembered, so age them all.
+    function settle() {
+      for (const name of ['', 'sub', 'sub/deep']) {
+        fs.utimesSync(path.join(dir, name), ago(10), ago(10));
+      }
+    }
+    function list() {
+      const results = [];
+      const complete = listMediaDir(dir, dir, results);
+      return { complete, results, urls: results.map((file) => file.url) };
+    }
+    function scan() {
+      const results = [];
+      scanMediaDir(dir, dir, results);
+      return results;
+    }
+    // The folders read by `run`, relative to the media directory.
+    function foldersRead(run) {
+      readdir.mockClear();
+      run();
+      return readdir.mock.calls.map(([target]) => path.relative(dir, target)).sort();
+    }
+
+    test('lists what a scan does, in the same order, without reading settled folders again', () => {
+      const expected = scan();
+      expect(list()).toMatchObject({ complete: true, results: expected });
+      expect(foldersRead(list)).toEqual([]);
+      expect(list()).toMatchObject({ complete: true, results: expected });
+      expect(foldersRead(scan)).toEqual(['', 'sub', 'sub/deep']);
+    });
+
+    test('shows an added, removed, renamed or replaced file at once', () => {
+      list();
+      touch('sub/new.jpg', ago(1));
+      expect(foldersRead(list)).toEqual(['sub']);
+      expect(list().urls[0]).toBe('/media-files/sub/new.jpg');
+
+      settle();
+      list();
+      fs.rmSync(path.join(dir, 'sub/new.jpg'));
+      expect(list().urls).not.toContain('/media-files/sub/new.jpg');
+
+      settle();
+      list();
+      fs.renameSync(path.join(dir, 'top.jpg'), path.join(dir, 'moved.jpg'));
+      expect(list().urls).toContain('/media-files/moved.jpg');
+      expect(list().urls).not.toContain('/media-files/top.jpg');
+
+      settle();
+      list();
+      const replacement = path.join(dataDir, 'replacement');
+      fs.writeFileSync(replacement, 'a longer body');
+      fs.renameSync(replacement, path.join(dir, 'moved.jpg'));
+      expect(list().results.find((file) => file.url.endsWith('moved.jpg')).size).toBe(13);
+    });
+
+    test('follows folders that appear and disappear', () => {
+      list();
+      fs.mkdirSync(path.join(dir, 'later'));
+      touch('later/three.jpg', ago(1));
+      expect(list().urls).toContain('/media-files/later/three.jpg');
+      fs.rmSync(path.join(dir, 'sub'), { recursive: true });
+      expect(list().urls).toEqual(['/media-files/later/three.jpg', '/media-files/top.jpg']);
+    });
+
+    test('keeps reading a folder until it and its files stop changing', () => {
+      list();
+      // Still being copied in: the folder changed when the file was created,
+      // but later writes to it only change the file.
+      fs.writeFileSync(path.join(dir, 'copying.mp4'), 'part');
+      fs.utimesSync(dir, ago(10), ago(10));
+      expect(list().results.find((file) => file.url.endsWith('copying.mp4')).size).toBe(4);
+      fs.appendFileSync(path.join(dir, 'copying.mp4'), ' and the rest');
+      expect(list().results.find((file) => file.url.endsWith('copying.mp4')).size).toBe(17);
+    });
+
+    test('a folder dated in the future is still remembered', () => {
+      fs.utimesSync(dir, ago(-60), ago(-60));
+      list();
+      expect(foldersRead(list)).toEqual([]);
+    });
+
+    test('reads everything again after a minute, for files overwritten in place', () => {
+      list();
+      fs.writeFileSync(path.join(dir, 'top.jpg'), 'edited in place');
+      fs.utimesSync(path.join(dir, 'top.jpg'), ago(5), ago(5));
+      const start = Date.now();
+      clock = spyOn(Date, 'now').mockImplementation(() => start + 61_000);
+      expect(foldersRead(list)).toEqual(['', 'sub', 'sub/deep']);
+      expect(list().results.find((file) => file.url.endsWith('top.jpg')).size).toBe(15);
+    });
+
+    test('does not remember a folder it could not read in full', () => {
+      const real = fs.statSync;
+      const broken = path.join(dir, 'sub', 'one.mp4');
+      const stat = spyOn(fs, 'statSync').mockImplementation((target, ...rest) => {
+        if (target === broken) throw Object.assign(new Error('EIO'), { code: 'EIO' });
+        return real(target, ...rest);
+      });
+      try {
+        expect(list()).toMatchObject({ complete: false });
+        expect(list()).toMatchObject({ complete: false });
+      } finally {
+        stat.mockRestore();
+      }
+      expect(list()).toMatchObject({ complete: true });
+      expect(list().urls).toContain('/media-files/sub/one.mp4');
+    });
+
+    test('reports a media root that went away, even right after listing it', () => {
+      list();
+      const away = `${dir}-away`;
+      fs.renameSync(dir, away);
+      try {
+        expect(list()).toEqual({ complete: false, results: [], urls: [] });
+      } finally {
+        fs.renameSync(away, dir);
+      }
+      expect(list().urls).toHaveLength(3);
+    });
+
+    test('metadata changes show at once, and callers cannot change what is remembered', () => {
+      const [first] = list().results;
+      first.url = 'changed';
+      require('../lib/mediaMeta').setMediaMeta('top.jpg', { description: 'new caption' });
+      const { results } = list();
+      expect(results.map((file) => file.url)).not.toContain('changed');
+      expect(results.find((file) => file.url.endsWith('top.jpg')).description).toBe('new caption');
+    });
   });
 
   test('MEDIA_EXTS maps every supported extension to image or video', () => {

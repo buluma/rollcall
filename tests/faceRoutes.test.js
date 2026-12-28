@@ -2940,3 +2940,53 @@ describe('Slideshow list and captions', () => {
     expect((await details(app, ...many.slice(1))).status).toBe(200);
   });
 });
+
+// RC-134: pages that only show the library may use remembered folders;
+// anything that acts on a missing file must walk the disk.
+describe('listMediaDir', () => {
+  let tmpDir;
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-list-'));
+  });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const push = (dir, base, out) => {
+    out.push({ url: '/media-files/a.jpg', type: 'image', description: '#a' });
+    return true;
+  };
+  function listApp() {
+    const scanMediaDir = jest.fn(push);
+    const listMediaDir = jest.fn(push);
+    const app = buildApp(jest.fn().mockResolvedValue({ ok: true }), {
+      mediaDataDir: tmpDir,
+      scanMediaDir,
+      listMediaDir,
+      ocrText: () => '',
+      reconcileLibrary: () => ({ missing: [] }),
+    });
+    return { app, scanMediaDir, listMediaDir };
+  }
+
+  test.each([
+    'media-list',
+    'slideshow',
+    'tags',
+    'screen-labels',
+    'sound?url=%2Fmedia-files%2Fa.jpg',
+  ])('GET /%s lists instead of scanning', async (route) => {
+    const { app, scanMediaDir, listMediaDir } = listApp();
+    expect((await request(app).get(`/api/media/${route}`)).status).toBe(200);
+    expect(listMediaDir).toHaveBeenCalledTimes(1);
+    expect(scanMediaDir).not.toHaveBeenCalled();
+  });
+
+  test('indexing and reconciliation still scan the disk', async () => {
+    const { app, scanMediaDir, listMediaDir } = listApp();
+    expect((await request(app).post('/api/media/index-faces')).status).toBe(200);
+    expect((await request(app).get('/api/media/reconciliation')).status).toBe(200);
+    expect(scanMediaDir).toHaveBeenCalledTimes(2);
+    expect(listMediaDir).not.toHaveBeenCalled();
+  });
+});

@@ -38,7 +38,7 @@ describe('GET /api/sidebar-counts', () => {
     now = Date.now();
     jest.spyOn(Date, 'now').mockImplementation(() => now);
     // server.js takes its reference on require, so spy first.
-    scan = jest.spyOn(require('../lib/mediaScanner'), 'scanMediaDir');
+    scan = jest.spyOn(require('../lib/mediaScanner'), 'listMediaDir');
     const request = require('./helpers/nativeFetchRequest');
     const app = require('../server').createApp();
     counts = async () => {
