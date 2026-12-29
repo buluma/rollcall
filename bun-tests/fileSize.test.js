@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { hasSize, sizePreset, sortBySize } from '../web/src/lib/file-size.js';
+import { savedSizes } from '../web/src/lib/search-filters.js';
 
 const MB = 1024 * 1024;
 const file = (url, size, post = url) => ({ url, size, post });
@@ -50,4 +51,12 @@ test('sorts posts by the size of all their files, which stay together in their o
   const post = (item) => item.post;
   expect(urls(sortBySize(files, 'size-desc', post))).toBe('set1 set2 set3 single small lost');
   expect(urls(sortBySize(files, 'size-asc', post))).toBe('small single set1 set2 set3 lost');
+});
+
+test('reads saved sizes, turning a range the right way round and dropping what is no size', () => {
+  expect(savedSizes({ minMb: 5, maxMb: 20 })).toEqual({ minMb: 5, maxMb: 20 });
+  expect(savedSizes({ minMb: 20, maxMb: 5 })).toEqual({ minMb: 5, maxMb: 20 });
+  expect(savedSizes({ minMb: 0 })).toEqual({ minMb: 0, maxMb: null });
+  expect(savedSizes({ minMb: '5', maxMb: -1 })).toEqual({ minMb: null, maxMb: null });
+  expect(savedSizes({ minMb: NaN, maxMb: Infinity })).toEqual({ minMb: null, maxMb: null });
 });

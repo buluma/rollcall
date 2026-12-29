@@ -1,7 +1,7 @@
 <script>
 	import MediaMeta from '#lib/MediaMeta.svelte';
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
-	import { hasMediaMeta } from '#lib/media-format.js';
+	import { formatBytes, hasMediaMeta } from '#lib/media-format.js';
 	import { hoverPlay } from '#lib/hover-play.js';
 
 	// A media grid card, ported from legacy common.js buildMediaCard with the
@@ -15,9 +15,10 @@
 	 *   onOpen?: ((file: MediaFile) => unknown) | null,
 	 *   favorite?: {isFavorite: (file: MediaFile) => boolean, onToggle: (file: MediaFile) => unknown} | null,
 	 *   onTagClick?: ((tag: string) => unknown) | null,
+	 *   showsSize?: boolean,
 	 * }}
 	 */
-	let { file, onOpen = null, favorite = null, onTagClick = null } = $props();
+	let { file, onOpen = null, favorite = null, onTagClick = null, showsSize = false } = $props();
 
 	let favoriteBusy = $state(false);
 	let favoriteTick = $state(0);
@@ -84,6 +85,7 @@
 			<button type="button" class="fav-btn" aria-pressed={isFavorite} aria-label={isFavorite ? 'Remove from favorites' : 'Add to favorites'} title={isFavorite ? 'Remove from favorites' : 'Add to favorites'} disabled={favoriteBusy} onclick={toggleFavorite}>{isFavorite ? '★' : '☆'}</button>
 		{/if}
 	</div>
+	{#if showsSize && file.size !== undefined}<div class="media-card-meta media-card-size">{formatBytes(file.size)}</div>{/if}
 	{#if hasMediaMeta(file)}
 		<div class="media-card-meta"><MediaMeta {file} {onTagClick} /></div>
 	{:else}

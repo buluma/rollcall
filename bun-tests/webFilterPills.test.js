@@ -17,6 +17,8 @@ describe('filter-pills', () => {
       tag: '#food',
       type: 'video',
       coverage: 'no-faces',
+      minMb: 10,
+      maxMb: 50,
       sort: 'date-asc',
     };
     expect(activePills(filters, LIBRARY_PILLS)).toEqual([
@@ -25,6 +27,8 @@ describe('filter-pills', () => {
       { key: 'tag', label: 'Tag: #food' },
       { key: 'type', label: 'Type: Videos' },
       { key: 'coverage', label: 'Faces: No faces' },
+      { key: 'minMb', label: 'Above 10 MB' },
+      { key: 'maxMb', label: 'Below 50 MB' },
     ]);
   });
 
@@ -62,13 +66,14 @@ describe('filter-pills', () => {
   test('Favorites names the person and source', () => {
     expect(
       activePills(
-        { type: 'image', person: '@chef', source: 'tiktok.com', date: '' },
+        { type: 'image', person: '@chef', source: 'tiktok.com', minMb: 0, maxMb: null, date: '' },
         FAVORITES_PILLS,
       ),
     ).toEqual([
       { key: 'type', label: 'Type: Photos' },
       { key: 'person', label: 'Person: @chef' },
       { key: 'source', label: 'Source: tiktok.com' },
+      { key: 'minMb', label: 'Above 0 MB' },
     ]);
   });
 

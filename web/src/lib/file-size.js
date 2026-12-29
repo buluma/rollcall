@@ -3,8 +3,6 @@
 // can load it.
 import { rangeParams, SIZE_PRESETS } from './search-filters.js';
 
-/** @typedef {(typeof SIZE_PRESETS)[number]} SizePreset */
-
 /** The size choice with this label, or the one that filters nothing. @param {unknown} label */
 export function sizePreset(label) {
   return SIZE_PRESETS.find((preset) => preset.label === label) || SIZE_PRESETS[0];
@@ -14,10 +12,10 @@ const ANY_RANGE = { minMb: null, maxMb: null, minSec: null, maxSec: null, from: 
 
 /**
  * Whether a file is in the range, with the same edges as a search.
- * @param {{size?: number}} file @param {SizePreset} preset
+ * @param {{size?: number}} file @param {import('./search-filters.js').SizeRange} range
  */
-export function hasSize({ size }, preset) {
-  const { minSize, maxSize } = rangeParams({ ...ANY_RANGE, ...preset });
+export function hasSize({ size }, { minMb, maxMb }) {
+  const { minSize, maxSize } = rangeParams({ ...ANY_RANGE, minMb, maxMb });
   if (minSize === undefined && maxSize === undefined) return true;
   return size !== undefined && size >= (minSize ?? 0) && size < (maxSize ?? Infinity);
 }

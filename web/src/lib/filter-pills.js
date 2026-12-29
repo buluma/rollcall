@@ -33,6 +33,12 @@ const DATE = { key: 'date', empty: '', label: (value) => `Date: ${named(DATE_LAB
 const TYPE = { key: 'type', empty: null, label: (value) => `Type: ${named(TYPE_LABELS, value)}` };
 
 /** @type {PillDef[]} */
+export const SIZE_PILLS = [
+  { key: 'minMb', empty: null, label: (value) => `Above ${value} MB` },
+  { key: 'maxMb', empty: null, label: (value) => `Below ${value} MB` },
+];
+
+/** @type {PillDef[]} */
 export const LIBRARY_PILLS = [
   {
     key: 'search',
@@ -44,6 +50,7 @@ export const LIBRARY_PILLS = [
   { key: 'tag', empty: null, label: (value) => `Tag: ${value}` },
   TYPE,
   { key: 'coverage', empty: null, label: (value) => `Faces: ${named(COVERAGE_LABELS, value)}` },
+  ...SIZE_PILLS,
 ];
 
 /** @type {PillDef[]} The Library's filters plus the Search page's own (RC-122). */
@@ -55,8 +62,6 @@ export const SEARCH_PILLS = [
   },
   ...LIBRARY_PILLS,
   { key: 'label', empty: null, label: (value) => `On screen: ${value}` },
-  { key: 'minMb', empty: null, label: (value) => `Above ${value} MB` },
-  { key: 'maxMb', empty: null, label: (value) => `Below ${value} MB` },
   { key: 'minSec', empty: null, label: (value) => `Longer than ${formatTimestamp(value)}` },
   { key: 'maxSec', empty: null, label: (value) => `Shorter than ${formatTimestamp(value)}` },
   { key: 'from', empty: '', label: (value) => `From ${value}` },
@@ -81,6 +86,7 @@ export const FAVORITES_PILLS = [
   TYPE,
   { key: 'person', empty: null, label: (value) => `Person: ${value}` },
   { key: 'source', empty: null, label: (value) => `Source: ${value}` },
+  ...SIZE_PILLS,
   DATE,
 ];
 

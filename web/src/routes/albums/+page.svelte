@@ -10,7 +10,10 @@
 		requestJson,
 		setStoredToken
 	} from '#lib/rollcall-api.js';
+	import { activePills, SIZE_PILLS } from '#lib/filter-pills.js';
 	import MomentAlbumsSection from '#lib/MomentAlbumsSection.svelte';
+	import { formatBytes } from '#lib/media-format.js';
+	import { savedSizes } from '#lib/search-filters.js';
 
 	/**
 	 * @typedef {object} AlbumFilters
@@ -21,6 +24,8 @@
 	 * @property {string | null} [date]
 	 * @property {string | null} [vault]
 	 * @property {string | null} [sort]
+	 * @property {number | null} [minMb]
+	 * @property {number | null} [maxMb]
 	 */
 	/** @typedef {{id: string, name: string, filters?: AlbumFilters}} SmartAlbum */
 	/** @typedef {{x: number, y: number, w: number, h: number}} CoverFace */
@@ -31,12 +36,13 @@
 	 * @property {number} [count]
 	 * @property {boolean} [generic]
 	 * @property {number} [recentOrder]
+	 * @property {number} [totalSize]
 	 * @property {string} coverUrl
 	 * @property {number | null} [coverFrame]
 	 * @property {CoverFace[]} [coverFaces]
 	 * @property {CoverSize | null} [coverSize]
 	 */
-	/** @typedef {{collections?: SmartAlbum[], counts?: Record<string, number>, recentOrders?: Record<string, number>}} CollectionsResponse */
+	/** @typedef {{collections?: SmartAlbum[], counts?: Record<string, number>, recentOrders?: Record<string, number>, sizes?: Record<string, number>}} CollectionsResponse */
 
 	const PAGE_SIZE = 10;
 	const DATE_OPTIONS = [
@@ -53,7 +59,9 @@
 		coverage: '',
 		date: '',
 		vault: 'unvaulted',
-		sort: 'date-desc'
+		sort: 'date-desc',
+		minMb: null,
+		maxMb: null
 	};
 
 	/** @type {{loading: boolean, configured: boolean, authenticated: boolean, via: 'token' | 'session' | null, required?: boolean}} */
@@ -72,6 +80,8 @@
 	let collectionCounts = $state({});
 	/** @type {Record<string, number>} */
 	let recentOrders = $state({});
+	/** @type {Record<string, number>} */
+	let collectionSizes = $state({});
 	/** @type {TagAlbum[]} */
 	let tags = $state([]);
 	let collectionError = $state('');
@@ -113,6 +123,7 @@
 			if (sortBy === 'recent') {
 				return (recentOrders[a.id] ?? Infinity) - (recentOrders[b.id] ?? Infinity) || a.name.localeCompare(b.name);
 			}
+			if (sortBy === 'size') return (collectionSizes[b.id] ?? -1) - (collectionSizes[a.id] ?? -1) || a.name.localeCompare(b.name);
 			return (collectionCounts[b.id] ?? -1) - (collectionCounts[a.id] ?? -1) || a.name.localeCompare(b.name);
 		});
 		return result;
@@ -125,6 +136,7 @@
 			if (sortBy === 'recent') {
 				return (a.recentOrder ?? Infinity) - (b.recentOrder ?? Infinity) || a.tag.localeCompare(b.tag);
 			}
+			if (sortBy === 'size') return (b.totalSize ?? -1) - (a.totalSize ?? -1) || a.tag.localeCompare(b.tag);
 			return Number(b.count || 0) - Number(a.count || 0) || a.tag.localeCompare(b.tag);
 		});
 		return result;
@@ -149,8 +161,13 @@
 		if (filters.date) {
 			parts.push(/** @type {Record<string, string>} */ ({ today: 'Today', week: 'Last 7 days', month: 'Last 30 days', older: 'Older' })[filters.date]);
 		}
+		parts.push(...activePills(filters, SIZE_PILLS).map(({ label }) => label));
 		return parts.join(' · ') || 'All visible media';
 	}
+
+	// Shown while it is what the albums are sorted by.
+	/** @param {number | null | undefined} size */
+	const totalSize = (size) => (sortBy === 'size' && size != null ? ` · ${formatBytes(size)}` : '');
 
 	/** @param {string} fileUrl */
 	function gridThumbUrl(fileUrl) {
@@ -251,10 +268,12 @@
 			collections = data.collections || [];
 			collectionCounts = data.counts || {};
 			recentOrders = data.recentOrders || {};
+			collectionSizes = data.sizes || {};
 		} else {
 			collections = [];
 			collectionCounts = {};
 			recentOrders = {};
+			collectionSizes = {};
 			collectionError = collectionResult.reason?.message || 'Could not load smart albums.';
 		}
 		if (tagResult.status === 'fulfilled') tags = tagResult.value?.tags || [];
@@ -337,10 +356,10 @@
 		event.preventDefault();
 		const name = formName.trim();
 		if (!name) return;
-		const filters = { ...formFilters };
+		const filters = { ...formFilters, ...savedSizes(formFilters) };
 		const tag = filters.tag?.trim();
 		filters.tag = tag ? (tag.startsWith('#') ? tag : `#${tag}`) : null;
-		for (const key of /** @type {(keyof AlbumFilters)[]} */ (Object.keys(filters))) if (filters[key] === '') filters[key] = null;
+		for (const key of /** @type {(keyof AlbumFilters)[]} */ (Object.keys(filters))) if (/** @type {unknown} */ (filters[key]) === '') filters[key] = null;
 		const id = editingAlbumId;
 		formSaving = true;
 		formError = '';
@@ -497,6 +516,7 @@
 				<select id="album-sort" bind:value={sortBy} onchange={resetLimits}>
 					<option value="count">Most items</option>
 					<option value="recent">Recently updated</option>
+					<option value="size">Largest in total</option>
 					<option value="name">Name</option>
 				</select>
 			</label>
@@ -536,6 +556,12 @@
 								{#each DATE_OPTIONS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
 							</select>
 						</label>
+						<label for="smart-album-min-size">Above (MB)
+							<input id="smart-album-min-size" type="number" min="0" step="any" placeholder="Any size" bind:value={formFilters.minMb} />
+						</label>
+						<label for="smart-album-max-size">Below (MB)
+							<input id="smart-album-max-size" type="number" min="0" step="any" placeholder="Any size" bind:value={formFilters.maxMb} />
+						</label>
 						<label for="smart-album-vault">Location
 							<select id="smart-album-vault" bind:value={formFilters.vault}>
 								<option value="unvaulted">Library</option><option value="vaulted">Vault</option>
@@ -543,7 +569,7 @@
 						</label>
 						<label for="smart-album-sort">Sort
 							<select id="smart-album-sort" bind:value={formFilters.sort}>
-								<option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="name">Filename A–Z</option>
+								<option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="name">Filename A–Z</option><option value="size-desc">Largest first</option><option value="size-asc">Smallest first</option>
 							</select>
 						</label>
 					</div>
@@ -567,7 +593,7 @@
 							<button class="smart-album-open" type="button" aria-label="Open {collection.name}" onclick={() => openCollection(collection)}>
 								<h3 title={collection.name}>{collection.name}</h3>
 								<p class="smart-album-criteria">{albumCriteria(collection.filters || {})}</p>
-								<p class="smart-album-count">{collectionCounts[collection.id] == null ? 'Unlock Vault to see items' : `${collectionCounts[collection.id]} item${collectionCounts[collection.id] === 1 ? '' : 's'}`}</p>
+								<p class="smart-album-count">{collectionCounts[collection.id] == null ? 'Unlock Vault to see items' : `${collectionCounts[collection.id]} item${collectionCounts[collection.id] === 1 ? '' : 's'}${totalSize(collectionSizes[collection.id])}`}</p>
 							</button>
 							<div class="smart-album-card-actions">
 								<button type="button" class="secondary" onclick={() => editAlbum(collection)}>Edit</button>
@@ -605,7 +631,7 @@
 										</div>
 									{/if}
 									<h3>{item.tag}</h3>
-									<p>{item.count} item{item.count === 1 ? '' : 's'}</p>
+									<p>{item.count} item{item.count === 1 ? '' : 's'}{totalSize(item.totalSize)}</p>
 								</button>
 								<button class="album-cover-change secondary" type="button" aria-label="Change cover for {item.tag}" onclick={() => openCoverPicker(item.tag)}>Change cover</button>
 							</div>
@@ -631,7 +657,7 @@
 											</div>
 										{/if}
 										<h3>{item.tag}</h3>
-										<p>{item.count} item{item.count === 1 ? '' : 's'}</p>
+										<p>{item.count} item{item.count === 1 ? '' : 's'}{totalSize(item.totalSize)}</p>
 									</button>
 									<button class="album-cover-change secondary" type="button" aria-label="Change cover for {item.tag}" onclick={() => openCoverPicker(item.tag)}>Change cover</button>
 								</div>

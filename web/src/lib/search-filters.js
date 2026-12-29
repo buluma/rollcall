@@ -42,6 +42,31 @@ export function activePreset(presets, filters) {
   );
 }
 
+/** Whether a value is a size or length that can be filtered by. @param {unknown} value */
+const isAmount = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
+/**
+ * The size range in saved filters; what is missing or invalid is not a limit.
+ * @param {{minMb?: unknown, maxMb?: unknown}} saved @returns {SizeRange}
+ */
+export function savedSizes({ minMb, maxMb }) {
+  return orderedSizes({
+    minMb: isAmount(minMb) ? /** @type {number} */ (minMb) : null,
+    maxMb: isAmount(maxMb) ? /** @type {number} */ (maxMb) : null,
+  });
+}
+
+/**
+ * A range typed the wrong way round is turned the right way, as it could never
+ * match anything.
+ * @param {SizeRange} range @returns {SizeRange}
+ */
+export function orderedSizes({ minMb, maxMb }) {
+  return minMb !== null && maxMb !== null && minMb > maxMb
+    ? { minMb: maxMb, maxMb: minMb }
+    : { minMb, maxMb };
+}
+
 /**
  * Seconds from "1:30" or "1:02:03", or from a plain number of minutes. Null
  * when it is neither.
