@@ -6,7 +6,7 @@
 
 	/** @type {TrashItem[]} */
 	let items = $state.raw([]);
-	let keepDays = $state(7), size = $state(0);
+	let keepDays = $state(7), size = $state(0), autoDelete = $state(false);
 	/** @type {string[]} */
 	let selected = $state([]);
 	let loading = $state(true), locked = $state(false), busy = $state('');
@@ -35,9 +35,9 @@
 		const id = ++requestId;
 		loading = true; error = '';
 		try {
-			const trash = /** @type {{items: TrashItem[], size: number, keepDays: number}} */ (await requestJson('/api/media/vault/trash'));
+			const trash = /** @type {{items: TrashItem[], size: number, keepDays: number, autoDelete: boolean}} */ (await requestJson('/api/media/vault/trash'));
 			if (id !== requestId) return;
-			({ items, size, keepDays } = trash);
+			({ items, size, keepDays, autoDelete } = trash);
 			selected = selected.filter((item) => items.some((entry) => entry.id === item));
 			locked = false;
 		} catch (err) { if (id === requestId) showError(err); }
@@ -84,7 +84,7 @@
 	{#if locked}
 		<p role="status">The Vault is locked. <a href="/vault">Unlock it</a>, then open the trash again.</p>
 	{:else}
-		<p class="about">Deleted Vault files can be restored for {keepDays} days. After that they are deleted for good at the next cleanup. Only Vault files come here: deleting a Library file is permanent.</p>
+		<p class="about">Deleted Vault files can be restored for {keepDays} days. {autoDelete ? 'After that, Rollcall deletes them for good within about a day.' : 'After that they stay until you or a cleanup job deletes them for good; Rollcall does not do that by itself.'} Only Vault files come here: deleting a Library file is permanent.</p>
 		{#if error}<p role="alert">{error}</p>{/if}
 		{#if message}<p role="status">{message}</p>{/if}
 		{#if failures.length}

@@ -20,13 +20,19 @@ Stop the writer before taking a filesystem-level backup, or use SQLite's backup 
 
 Vault uploads are private API resources: `/api/media/*` and `/media-files/*` require a valid token or browser session when app authentication is configured. Do not expose `ROLLCALL_MEDIA_DIR` through another unauthenticated static server. The vault's current soft-delete behavior keeps a recovery copy in `.vault-trash/`; include it in backups and remove it only under an explicit retention policy.
 
-Deleted Vault files are kept for `ROLLCALL_VAULT_TRASH_DAYS` (7 by default), which the Vault trash page also shows. Rollcall never empties the trash by itself; **Empty trash** and **Delete permanently** on that page do it by hand. To review what is older without changing anything, run this from the same environment as Rollcall:
+Deleted Vault files are kept for `ROLLCALL_VAULT_TRASH_DAYS` (7 by default), which the Vault trash page also shows. By default Rollcall never empties the trash by itself; **Empty trash** and **Delete permanently** on that page do it by hand.
+
+Set `ROLLCALL_VAULT_TRASH_CLEANUP=true` to let the running server delete older files for good, without a restart or a pause. It checks one minute after it starts and then every hour. A file found past its keep time waits 12 more hours, so it is gone within about a day, also when Rollcall restarts in between or was off for a while. The wait is there for a wrong system clock: one that is set right within 12 hours deletes nothing, but one that stays wrong for longer cannot be told from the real time. The cleanup keeps files whose recorded deletion time makes no sense (in the future, before the upload, or in another unit) and records whose recovery copy is missing; both can be removed on the Vault trash page. It does not run when `ROLLCALL_VAULT_TRASH_DAYS` is not a whole number of days above zero, and logs a warning at startup instead.
+
+Each run that deletes something logs one line with the number of files and their size. A file that cannot be removed stays in the trash with its record and is tried again about every 12 hours, while the others still go. With `ROLLCALL_NTFY_URL` set, a run that fails sends one alert per problem, without file names.
+
+Trash files are in no backup unless you back up `.vault-trash/` yourself, so review the first run before switching the cleanup on, and remove any scheduled job that runs the script below afterwards. To review what is older without changing anything, run this from the same environment as Rollcall:
 
 ```bash
 bun scripts/prune-vault-trash.js
 ```
 
-After confirming the report and taking a backup, add `--apply` to permanently remove eligible recovery copies and their metadata. Items whose recovery copy is missing are reported and retained; they can be removed on the Vault trash page. Pass `--older-than-days` only to use another age for one run, since the page keeps promising the configured one.
+After confirming the report and taking a backup, add `--apply` to permanently remove eligible recovery copies and their metadata. Items whose recovery copy is missing are reported and retained; they can be removed on the Vault trash page, like files whose deletion time makes no sense. The script exits with status 1 when a file could not be deleted. Pass `--older-than-days` only to use another age for one run, since the page keeps promising the configured one.
 
 For quick Vault deletes, keep `ROLLCALL_DATA_DIR` and `ROLLCALL_MEDIA_DIR` on the same disk (and in one container mount): deleting and restoring then only renames a file, however large it is. Otherwise Rollcall copies it, and answers nothing else until the copy is done.
 
