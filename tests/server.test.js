@@ -2166,6 +2166,96 @@ describe('standalone server', () => {
         }
       });
 
+      describe('scene pictures', () => {
+        let sceneIndex;
+        beforeEach(() => {
+          const actual = jest.requireActual('../lib/sceneIndex');
+          sceneIndex = {
+            hasRows: jest.fn(() => false),
+            prune: jest.fn(() => 0),
+            backfill: jest.fn(async () => ({ processed: 0, failed: 0, stoppedEarly: false })),
+            status: jest.fn(() => ({ checked: 0, total: 0, pictures: 0 })),
+          };
+          jest.doMock('../lib/sceneIndex', () => ({
+            ...actual,
+            createSceneIndex: () => sceneIndex,
+          }));
+          process.env.ROLLCALL_CLIP_SEARCH = 'false';
+        });
+        afterEach(() => {
+          delete process.env.ROLLCALL_SCENE_SEARCH;
+        });
+        const roundOptions = () => sceneIndex.backfill.mock.calls.at(-1)[1];
+
+        it.each([undefined, 'off', 'search'])(
+          'with %p only rows of deleted files are cleaned up',
+          async (mode) => {
+            if (mode) process.env.ROLLCALL_SCENE_SEARCH = mode;
+            const logger = require('../lib/logger');
+            const warn = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+            const { startBackgroundIndexing } = require('../server');
+            startBackgroundIndexing();
+            await advanceTimersByTimeAsync(60_000);
+            expect(sceneIndex.prune).not.toHaveBeenCalled();
+            expect(sceneIndex.backfill).not.toHaveBeenCalled();
+            expect(warn.mock.calls.some(([line]) => line.includes('not available yet'))).toBe(
+              mode === 'search',
+            );
+
+            sceneIndex.hasRows.mockReturnValue(true);
+            startBackgroundIndexing();
+            await advanceTimersByTimeAsync(60_000);
+            await settle();
+            expect(sceneIndex.prune).toHaveBeenCalledTimes(1);
+            expect(roundOptions().enabled).toBe(false);
+            warn.mockRestore();
+          },
+        );
+
+        it('store waits for face indexing, photo sets, imports and similar-shots scans', async () => {
+          process.env.ROLLCALL_SCENE_SEARCH = 'store';
+          const finish = {};
+          const job = (name) => jest.fn(() => new Promise((resolve) => (finish[name] = resolve)));
+          jest.doMock('../lib/photoSetPicker', () => ({ pickPhotos: job('photos') }));
+          jest.doMock('../lib/similarShots', () => ({
+            scan: job('scan'),
+            loadReport: () => null,
+          }));
+          fs.writeFileSync(path.join(mediaDir, 'a.jpg'), 'a');
+          const request = require('./helpers/nativeFetchRequest');
+          const faceIndexer = require('../lib/faceIndexer');
+          const { createApp, faceRouteOptions, startBackgroundIndexing } = require('../server');
+          startBackgroundIndexing();
+          await advanceTimersByTimeAsync(60_000);
+          await settle();
+          const { enabled, isBusy, isReady } = roundOptions();
+          expect(enabled).toBe(true);
+          expect(isBusy()).toBe(false);
+          // The photo has no vector yet.
+          expect(isReady([{ url: '/media-files/a.jpg', type: 'image' }])).toBe(false);
+          expect(isReady([])).toBe(true);
+
+          faceIndexer.getStatus.mockReturnValue({ running: true });
+          expect(isBusy()).toBe(true);
+          faceIndexer.getStatus.mockReturnValue({ running: false });
+          expect(isBusy()).toBe(false);
+
+          // Photo sets and imports both pick photos.
+          const photos = faceRouteOptions().pickPhotos('a.mp4', 'out');
+          expect(isBusy()).toBe(true);
+          finish.photos({ photos: [] });
+          await photos;
+          expect(isBusy()).toBe(false);
+
+          const started = await request(createApp()).post('/api/media/similar-shots/scan').send({});
+          expect(started.status).toBe(202);
+          expect(isBusy()).toBe(true);
+          finish.scan({ groups: [] });
+          await settle();
+          expect(isBusy()).toBe(false);
+        });
+      });
+
       it('clears download work dirs a restart left in the media dir', () => {
         process.env.ROLLCALL_CLIP_SEARCH = 'false';
         const tiktokDownload = require('../lib/tiktokDownload');

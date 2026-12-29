@@ -87,6 +87,24 @@ describe('clipIndex', () => {
     expect(store.rows.size).toBe(3);
   });
 
+  test('is caught up once every file is embedded or set aside as broken', async () => {
+    const clip = index();
+    expect(clip.isCaughtUp(files)).toBe(false);
+    expect(clip.isEmbedding()).toBe(false);
+    sidecar.embedImage.mockImplementation(async (buf) => {
+      expect(clip.isEmbedding()).toBe(true);
+      return buf.toString() === 'b.mp4'
+        ? { ok: false, error: 'image_decode_failed' }
+        : { ok: true, embedding: vec(0) };
+    });
+
+    await clip.backfill(files, { pauseMs: 0 });
+    expect(clip.isEmbedding()).toBe(false);
+    expect(clip.isCaughtUp(files)).toBe(false);
+    for (let round = 0; round < 2; round++) await clip.backfill(files, { pauseMs: 0 });
+    expect(clip.isCaughtUp(files)).toBe(true);
+  });
+
   test('opt-in batches store ordered successes and keep failed files pending', async () => {
     sidecar.embedImages = mock(async () => ({
       ok: true,
