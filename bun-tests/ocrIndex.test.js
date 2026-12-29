@@ -175,6 +175,25 @@ describe('ocrIndex', () => {
     expect(ocr.pendingFiles(files)).toHaveLength(3);
   });
 
+  test('files the sidecar keeps failing on go last, and are read once it can', async () => {
+    const working = sidecar.ocrImage.getMockImplementation();
+    sidecar.ocrImage.mockImplementation(async (buf) =>
+      buf.toString() === 'sign.jpg'
+        ? { ok: false, error: 'vision_ocr_failed', status: 500 }
+        : working(buf),
+    );
+    const ocr = index();
+    const round = () => ocr.backfill(files, { pauseMs: 0, maxConsecutiveFailures: 1 });
+    // The first file ends the round before the others get a turn.
+    expect(await round()).toMatchObject({ processed: 0, failed: 1, remaining: 3 });
+    expect(await round()).toMatchObject({ processed: 2, failed: 1, remaining: 1 });
+    expect(await round()).toMatchObject({ processed: 0, failed: 1, remaining: 1 });
+
+    sidecar.ocrImage.mockImplementation(working);
+    expect(await round()).toMatchObject({ processed: 1, failed: 0, remaining: 0 });
+    expect(ocr.textFor('/media-files/sign.jpg')).toBe('WELCOME TO LAKE ELLIS');
+  });
+
   test('a sidecar failure is still reported when a local failure comes after it', async () => {
     sidecar.ocrImage.mockResolvedValue({ ok: false, error: 'vision_ocr_not_ready', status: 503 });
     readFrames.mockImplementation(async (absPath) => {
