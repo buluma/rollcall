@@ -108,6 +108,7 @@
 	let tagFilter = $state(null);
 	let tagsExpanded = $state(false);
 	let facesExpanded = $state(false);
+	let openFacesOnLoad = false;
 	let focusedFaceIndex = $state(0);
 	let selectMode = $state(false);
 	let mediaSort = $state('date-desc');
@@ -197,6 +198,7 @@
 		profile = null;
 		pageError = '';
 		facesExpanded = false;
+		openFacesOnLoad = window.location.hash === '#person-face-review';
 		focusedFaceIndex = 0;
 		pendingRejectIds = [];
 		editingName = false;
@@ -859,6 +861,13 @@
 
 	/** @param {string} id */
 	function toggleFaceSelection(id) { pendingRejectIds = pendingRejectIds.includes(id) ? pendingRejectIds.filter((item) => item !== id) : [...pendingRejectIds, id]; }
+	// Links from Review open the faces with the page.
+	$effect(() => {
+		if (!person || !openFacesOnLoad) return;
+		openFacesOnLoad = false;
+		facesExpanded = true;
+		void focusFace(0);
+	});
 	function toggleFaceReview() {
 		facesExpanded = !facesExpanded;
 		if (facesExpanded) void focusFace(0);
