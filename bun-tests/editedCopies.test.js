@@ -22,7 +22,13 @@ const { getOrCreateThumb } = require('../lib/thumbnailer');
 const { createFaceRoutes } = require('../lib/faceRoutes');
 const { MEDIA_EXTS } = require('../lib/mediaScanner');
 const vaultStore = require('../lib/vaultStore');
-const { findCandidates, joinEditedCopies, VECTOR_LENGTH } = require('../lib/editedCopyMatch');
+const {
+  findCandidates,
+  joinEditedCopies,
+  verifyPairs,
+  PREVIEW_SIZE,
+  VECTOR_LENGTH,
+} = require('../lib/editedCopyMatch');
 
 const media = path.join(root, 'media');
 const thumbsDir = path.join(root, 'thumbs');
@@ -306,6 +312,35 @@ describe('candidates and groups', () => {
     const pairs = findCandidates(all, mixed);
     expect(pairs.length).toBeGreaterThan(0);
     for (let i = 0; i < pairs.length; i += 2) expect(mixed[pairs[i]]).toBe(mixed[pairs[i + 1]]);
+  });
+
+  // Called directly: coverage does not see what the scan runs in its worker.
+  test('only pairs that show the same picture are kept', async () => {
+    const size = PREVIEW_SIZE * PREVIEW_SIZE;
+    const pictures = [
+      original,
+      await crop(0.75).jpeg().toBuffer(),
+      await sharp(original).flop().jpeg().toBuffer(),
+      await crop(0.85).flop().jpeg().toBuffer(),
+      await draw(shapes(2)),
+    ];
+    // One more than there are pictures: an unreadable one stays blank.
+    const previews = new Uint8Array((pictures.length + 1) * size);
+    for (const [i, picture] of pictures.entries()) {
+      const square = await sharp(picture).resize(480, 480, { fit: 'cover' }).toBuffer();
+      const pixels = await sharp(square)
+        .greyscale()
+        .resize(PREVIEW_SIZE, PREVIEW_SIZE)
+        .raw()
+        .toBuffer();
+      previews.set(pixels, i * size);
+    }
+    const pairs = Int32Array.from([0, 1, 0, 2, 0, 3, 0, 4, 0, 5]);
+    expect(verifyPairs(previews, pairs)).toEqual([
+      { a: 0, b: 1, mirrored: false },
+      { a: 0, b: 2, mirrored: true },
+      { a: 0, b: 3, mirrored: true },
+    ]);
   });
 
   test('matches of matches do not chain into one group', () => {
