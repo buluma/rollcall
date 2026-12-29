@@ -31,10 +31,13 @@ const thumbnailer = require('./lib/thumbnailer');
 const { fillVideoDurations } = require('./lib/videoDurations');
 const { pickPhotos } = require('./lib/photoSetPicker');
 const { scoreImage } = require('./lib/imageQuality');
+const similarShots = require('./lib/similarShots');
+const { createForegroundWork } = require('./lib/foregroundWork');
 const { createClipIndex, runBackfillRound } = require('./lib/clipIndex');
 const telegramUpload = require('./lib/telegramUpload');
 const { createTelegramAutoSend } = require('./lib/telegramAutoSend');
 const { createOcrIndex, createOcrStatus, OCR_ROUND_OPTIONS } = require('./lib/ocrIndex');
+const { createSceneIndex, sceneMode, SCENE_ROUND_OPTIONS } = require('./lib/sceneIndex');
 
 const PORT = Number(process.env.PORT || 8012);
 const ROLLCALL_MEDIA_DIR = process.env.ROLLCALL_MEDIA_DIR || null;
@@ -224,6 +227,13 @@ const clipIndex = ROLLCALL_MEDIA_DIR
     })
   : null;
 
+// Pictures of other scenes in long videos (RC-163), stored for a later search.
+const sceneIndex = clipIndex
+  ? createSceneIndex({ resolvePath: mediaPath, thumbnailVectorFor: clipIndex.vectorFor })
+  : null;
+// Photo sets, photo imports and similar-shots scans.
+const foregroundWork = createForegroundWork();
+
 // Searchable on-screen text (RC-45): Apple Vision OCR on the sidecar.
 const ocrIndex = ROLLCALL_MEDIA_DIR ? createOcrIndex({ resolvePath: mediaPath }) : null;
 const ocrEnabled = Boolean(ocrIndex) && process.env.ROLLCALL_OCR_SEARCH !== 'false';
@@ -239,7 +249,7 @@ const integrity = ROLLCALL_MEDIA_DIR
 
 const BACKFILL_FIRST_RUN_MS = 60_000;
 const BACKFILL_INTERVAL_MS = 10 * 60_000;
-// CLIP and OCR rounds in progress; scheduled integrity checks wait for them.
+// CLIP, OCR and scene rounds in progress; scheduled integrity checks wait for them.
 let activeBackfillRounds = 0;
 
 // Keeps an index in step with the media dir: new downloads are processed
@@ -345,6 +355,27 @@ function startBackgroundIndexing() {
       });
   if (clipIndex && process.env.ROLLCALL_CLIP_SEARCH !== 'false') scheduleBackfill(clipIndex, {});
   if (ocrEnabled) scheduleBackfill(ocrIndex, OCR_ROUND_OPTIONS, ocrStatus);
+  if (sceneIndex) startSceneBackfill();
+}
+
+function startSceneBackfill() {
+  const enabled = sceneMode(process.env.ROLLCALL_SCENE_SEARCH, logger) === 'store';
+  if (enabled && process.env.ROLLCALL_CLIP_SEARCH === 'false')
+    logger.warn(
+      'ROLLCALL_SCENE_SEARCH=store waits for thumbnail vectors, which ROLLCALL_CLIP_SEARCH=false stops',
+    );
+  // Rows stored earlier are still cleaned up when it is off.
+  if (!enabled && !sceneIndex.hasRows()) return;
+  scheduleBackfill(sceneIndex, {
+    ...SCENE_ROUND_OPTIONS,
+    enabled,
+    isReady: clipIndex.isCaughtUp,
+    isBusy: () =>
+      faceIndexer.getStatus().running ||
+      draining ||
+      foregroundWork.isActive() ||
+      clipIndex.isEmbedding(),
+  });
 }
 
 function faceRouteOptions() {
@@ -399,8 +430,9 @@ function faceRouteOptions() {
     updateSavedCollection: faceIndexer.updateSavedCollection,
     deleteSavedCollection: faceIndexer.deleteSavedCollection,
     momentAlbums: sqliteStore.momentAlbums,
-    pickPhotos,
+    pickPhotos: foregroundWork.track(pickPhotos),
     scoreImage,
+    scanSimilarShots: foregroundWork.track(similarShots.scan),
     onInboxReviewed: () => {
       cachedSidebarCounts = null;
     },
