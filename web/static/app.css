@@ -1489,7 +1489,7 @@ button:disabled {
   color: var(--muted);
 }
 
-/* Where a Library search's text was seen on screen (RC-73). */
+/* Where a Library search's text (RC-73) or scene (RC-163) was seen. */
 .media-text-match {
   display: flex;
   align-items: center;

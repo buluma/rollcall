@@ -228,10 +228,22 @@ const clipIndex = ROLLCALL_MEDIA_DIR
     })
   : null;
 
-// Pictures of other scenes in long videos (RC-163), stored for a later search.
+// Pictures of other scenes in long videos (RC-163), for smart search.
+const sceneSearch = clipIndex ? sceneMode(process.env.ROLLCALL_SCENE_SEARCH, logger) : 'off';
 const sceneIndex = clipIndex
-  ? createSceneIndex({ resolvePath: mediaPath, thumbnailVectorFor: clipIndex.vectorFor })
+  ? createSceneIndex({
+      resolvePath: mediaPath,
+      thumbnailVectorFor: clipIndex.vectorFor,
+      isThumbnailFresh: clipIndex.isFresh,
+      keepVectors: sceneSearch === 'search',
+    })
   : null;
+const smartSearch = (text, files, { scenes } = {}) =>
+  clipIndex.search(
+    text,
+    files,
+    scenes && sceneSearch === 'search' ? { withScenes: sceneIndex.withScenes } : {},
+  );
 // Photo sets, photo imports and similar-shots scans.
 const foregroundWork = createForegroundWork();
 // Uploads being stored and duplicate scans.
@@ -424,13 +436,15 @@ function startBackgroundIndexing() {
 }
 
 function startSceneBackfill() {
-  const enabled = sceneMode(process.env.ROLLCALL_SCENE_SEARCH, logger) === 'store';
+  const enabled = sceneSearch !== 'off';
   if (enabled && process.env.ROLLCALL_CLIP_SEARCH === 'false')
     logger.warn(
-      'ROLLCALL_SCENE_SEARCH=store waits for thumbnail vectors, which ROLLCALL_CLIP_SEARCH=false stops',
+      'ROLLCALL_SCENE_SEARCH waits for thumbnail vectors, which ROLLCALL_CLIP_SEARCH=false stops',
     );
   // Rows stored earlier are still cleaned up when it is off.
-  if (!enabled && !sceneIndex.hasRows()) return;
+  // Reads the stored rows now, so that no search has to wait for that.
+  const hasRows = sceneIndex.hasRows();
+  if (!enabled && !hasRows) return;
   scheduleBackfill(sceneIndex, {
     ...SCENE_ROUND_OPTIONS,
     enabled,
@@ -505,7 +519,7 @@ function faceRouteOptions() {
     },
     vaultConfigured: VAULT_CONFIGURED,
     vaultSessionSecret: VAULT_SESSION_SECRET,
-    clipSearch: clipIndex ? clipIndex.search : undefined,
+    clipSearch: clipIndex ? smartSearch : undefined,
     clipStatus: clipIndex ? clipIndex.status : undefined,
     clipVectorFor: clipIndex ? clipIndex.vectorFor : undefined,
     clipSimilar: clipIndex ? clipIndex.similar : undefined,

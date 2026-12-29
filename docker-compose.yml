@@ -34,7 +34,7 @@ services:
       ROLLCALL_CLUSTER_TIMEOUT_MS: ${ROLLCALL_CLUSTER_TIMEOUT_MS:-300000}
       # Pictures sent to the sidecar's CLIP model at a time, 1 to 8.
       ROLLCALL_CLIP_BATCH_SIZE: ${ROLLCALL_CLIP_BATCH_SIZE:-1}
-      # store keeps extra search pictures of long videos; off adds none.
+      # Extra pictures of long videos: off, store (prepare them) or search (use them).
       ROLLCALL_SCENE_SEARCH: ${ROLLCALL_SCENE_SEARCH:-off}
       ROLLCALL_VAULT_TRASH_DAYS: ${ROLLCALL_VAULT_TRASH_DAYS:-7}
       # true deletes Vault files for good once they are older than that.

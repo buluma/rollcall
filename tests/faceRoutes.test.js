@@ -2258,7 +2258,7 @@ describe('GET /api/media/media-list ?smart=1 (CLIP search)', () => {
     );
 
     expect(res.status).toBe(200);
-    expect(clipSearch).toHaveBeenCalledWith('red dress', expect.any(Array));
+    expect(clipSearch).toHaveBeenCalledWith('red dress', expect.any(Array), { scenes: true });
     // "red dress" matches no caption, but the visual ranking still finds it.
     expect(res.body.files.map((f) => f.url)).toEqual([
       '/media-files/secret.jpg',

@@ -159,11 +159,15 @@ Search filters by video length. TikTok reports it for downloads; the standalone 
 
 ## Extra search pictures of long videos
 
-Smart search looks at one thumbnail per video. With `ROLLCALL_SCENE_SEARCH=store`, Rollcall also prepares up to 8 pictures of other scenes for each video over 60 seconds, or 12 above 10 minutes. It stores each picture's CLIP vector and time in the `clip-scenes` namespace, never the picture itself. **Search does not use them yet**, so results stay the same.
+Smart search looks at one thumbnail per video. With `ROLLCALL_SCENE_SEARCH=store`, Rollcall also prepares up to 8 pictures of other scenes for each video over 60 seconds, or 12 above 10 minutes. It stores each picture's CLIP vector and time in the `clip-scenes` namespace, never the picture itself. Search results stay the same.
+
+With `ROLLCALL_SCENE_SEARCH=search`, Rollcall prepares the pictures in the same way and smart search uses them. A video then ranks by its thumbnail or by its best extra picture minus 0.01, whichever is higher; without the 0.01, long videos would crowd out other files. Such a result has a time button that opens the video at that scene. In every other search and on every other page nothing changes. The vectors are kept in memory, about 35 MB at the most.
+
+To compare one search with and without the pictures, open it in the Library, Vault or Search page and add `&scenes=0` to the address, for example `/library?search=red+dress&smart=1&scenes=0`. It stays in the address while you search on that page; remove it to use the pictures again. The API takes the same parameter: `/api/media/media-list?smart=1&search=red+dress&scenes=0`.
 
 The work runs in rounds of up to 8 minutes, every 10 minutes, one video at a time at low priority. A round starts only when every thumbnail has its vector, so `ROLLCALL_CLIP_SEARCH` must stay on. It stops for face indexing, photo sets, photo imports and similar-shots scans, and it stops when the sidecar does not answer. Finished videos are kept, so a restart loses at most the video being read. A video that cannot be read three times is left alone until it changes or Rollcall restarts. Each round that did something logs one line that starts with `scene pictures:`.
 
-Set it to `off` and recreate the `indexer` container to stop. The rows stay, and those of deleted files are still removed. Before going back to a version without this setting for good, stop Rollcall and remove the rows, because that version does not clean them up: `DELETE FROM json_store WHERE namespace = 'clip-scenes'`.
+After changing the setting, recreate the `indexer` container. `store` gives the old search results back and keeps preparing pictures; `off` stops that too. The rows stay, and those of deleted files are still removed. Before going back to a version without this setting for good, stop Rollcall and remove the rows, because that version does not clean them up: `DELETE FROM json_store WHERE namespace = 'clip-scenes'`.
 
 ## Media integrity checks
 
