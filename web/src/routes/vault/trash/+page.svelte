@@ -6,7 +6,7 @@
 
 	/** @type {TrashItem[]} */
 	let items = $state.raw([]);
-	let keepDays = $state(30), size = $state(0);
+	let keepDays = $state(7), size = $state(0);
 	/** @type {string[]} */
 	let selected = $state([]);
 	let loading = $state(true), locked = $state(false), busy = $state('');
@@ -43,13 +43,18 @@
 		} catch (err) { if (id === requestId) showError(err); }
 		finally { if (id === requestId) loading = false; }
 	}
+	/** @param {TrashItem[]} files */
+	function remove(files) {
+		const total = formatBytes(files.reduce((sum, file) => sum + (file.available ? file.size : 0), 0));
+		if (window.confirm(`Delete ${files.length === 1 ? `"${files[0].name}"` : plural(files.length)} (${total}) for good? This cannot be undone.`)) void run('delete', files);
+	}
+	// Deletes what is listed, so a file trashed since then is kept.
+	function empty() {
+		if (window.confirm(`Empty the trash? This deletes ${plural(items.length)} (${formatBytes(size)}) for good and cannot be undone.`)) void run('delete', items);
+	}
 	/** @param {'restore' | 'delete'} action @param {TrashItem[]} files */
 	async function run(action, files) {
 		if (!files.length || busy) return;
-		if (action === 'delete') {
-			const total = files.reduce((sum, file) => sum + (file.available ? file.size : 0), 0);
-			if (!window.confirm(`Delete ${files.length === 1 ? `"${files[0].name}"` : plural(files.length)} (${formatBytes(total)}) for good? This cannot be undone.`)) return;
-		}
 		busy = action; error = ''; message = ''; failures = [];
 		const id = requestId;
 		try {
@@ -90,7 +95,8 @@
 				<label><input type="checkbox" checked={selected.length === items.length} disabled={Boolean(busy)} onchange={(event) => (selected = event.currentTarget.checked ? items.map(({ id }) => id) : [])} /> Select all</label>
 				<span role="status">{selected.length ? `${selected.length} of ${plural(items.length)} selected` : `${plural(items.length)} · ${formatBytes(size)}`}</span>
 				<button type="button" disabled={Boolean(busy) || !restorable.length} onclick={() => run('restore', restorable)}>{busy === 'restore' ? 'Restoring…' : 'Restore selected'}</button>
-				<button type="button" class="danger" disabled={Boolean(busy) || !chosen.length} onclick={() => run('delete', chosen)}>{busy === 'delete' ? 'Deleting…' : 'Delete selected for good'}</button>
+				<button type="button" class="danger" disabled={Boolean(busy) || !chosen.length} onclick={() => remove(chosen)}>{busy === 'delete' ? 'Deleting…' : 'Delete selected for good'}</button>
+				<button type="button" class="danger empty" disabled={Boolean(busy)} onclick={empty}>Empty trash</button>
 			</div>
 			<ul class="trash-grid" aria-label="Deleted Vault files">
 				{#each items as item (item.id)}
@@ -103,7 +109,10 @@
 							<strong>{item.name}</strong>
 						</label>
 						<p>{item.type === 'video' ? 'Video' : 'Photo'} · {formatBytes(item.size)}<br />Deleted {day(item.deletedAt)}<br />{item.available ? `Kept until ${day(item.expiresAt)}` : 'Its recovery copy is missing, so it cannot be restored'}</p>
-						{#if item.available}<button type="button" class="secondary" disabled={Boolean(busy)} aria-label={`Restore ${item.name}`} onclick={() => run('restore', [item])}>Restore</button>{/if}
+						<div class="item-actions">
+							{#if item.available}<button type="button" class="secondary" disabled={Boolean(busy)} aria-label={`Restore ${item.name}`} onclick={() => run('restore', [item])}>Restore</button>{/if}
+							<button type="button" class="danger" disabled={Boolean(busy)} aria-label={`Delete ${item.name} permanently`} onclick={() => remove([item])}>Delete permanently</button>
+						</div>
 					</li>
 				{/each}
 			</ul>
@@ -114,7 +123,7 @@
 
 <style>
 	.back, main a { color:var(--accent); }
-	.about { max-width:80ch; color:var(--muted); font-size:12px; line-height:1.6; }
+	.about { color:var(--muted); font-size:12px; line-height:1.6; }
 	.trash-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin:16px 0; font-size:12px; }
 	.trash-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:14px; margin:0; padding:0; list-style:none; }
 	.trash-grid li { display:flex; flex-direction:column; gap:6px; padding:10px; border:1px solid var(--border); border-radius:10px; background:var(--card-bg); }
@@ -123,5 +132,6 @@
 	.picture input { position:absolute; top:8px; left:8px; width:18px; height:18px; }
 	.trash-grid strong { display:block; font-size:12px; overflow-wrap:anywhere; }
 	.trash-grid p { margin:0; color:var(--muted); font-size:11px; line-height:1.6; }
-	.trash-grid button { margin-top:auto; }
+	.item-actions { display:flex; flex-direction:column; gap:6px; margin-top:auto; }
+	.empty { margin-left:auto; }
 </style>

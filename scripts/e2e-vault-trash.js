@@ -17,7 +17,7 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
       type: 'image',
       size,
       deletedAt,
-      expiresAt: deletedAt + 30 * day,
+      expiresAt: deletedAt + 7 * day,
       available,
     });
     let items = [
@@ -44,7 +44,7 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
     const size = () => items.reduce((sum, item) => sum + (item.available ? item.size : 0), 0);
     await page.route(/\/api\/media\/vault\/trash(\?.*)?$/, (route) => {
       if (locked) return route.fulfill({ status: 403, json: { error: 'Vault locked' } });
-      const summary = { total: items.length, size: size(), keepDays: 30 };
+      const summary = { total: items.length, size: size(), keepDays: 7 };
       const all = !route.request().url().includes('summary');
       return route.fulfill({ json: all ? { items, ...summary } : summary });
     });
@@ -99,15 +99,18 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
     await page.locator('.sidebar-item[href="/vault"][aria-current="page"]').waitFor();
 
     await page.getByText('4 files · 4.0 KB').waitFor();
-    await page.getByText('can be restored for 30 days', { exact: false }).waitFor();
+    await page.getByText('can be restored for 7 days', { exact: false }).waitFor();
     const card = (name) =>
       page.locator('.trash-grid li').filter({ has: page.getByText(name, { exact: true }) });
     await card('one.jpg').getByText('Kept until', { exact: false }).waitFor();
-    assert.match(await card('one.jpg').innerText(), /2\.0 KB[^]*Deleted .*20.*[^]*Kept until .*19/);
+    assert.match(await card('one.jpg').innerText(), /2\.0 KB[^]*Deleted .*20.*[^]*Kept until .*27/);
     assert.equal(await card('one.jpg').locator('img').count(), 1);
     await card('two.jpg').getByText('No picture').waitFor();
     await card('gone.jpg').getByText('Its recovery copy is missing', { exact: false }).waitFor();
-    assert.equal(await card('gone.jpg').getByRole('button').count(), 0);
+    // Nothing to restore, but its record can still be removed.
+    assert.deepEqual(await card('gone.jpg').getByRole('button').allInnerTexts(), [
+      'Delete permanently',
+    ]);
 
     // Restoring: one that fails stays, says why, and stays selected.
     await page.getByRole('checkbox', { name: 'Select one.jpg' }).check();
@@ -132,6 +135,31 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
     await page.getByText('Deleted 2 files for good.').waitFor();
     assert.deepEqual(requests.pop(), ['delete', ['v2', 'v4']]);
     await page.getByText('1 file · 1.0 KB').waitFor();
+
+    // One file can be deleted from its own card, and the rest all at once.
+    items = [trashed('v5', 'five.jpg', 1024), trashed('v6', 'six.jpg', 2048), ...items];
+    await page.reload();
+    await page.getByText('3 files · 4.0 KB').waitFor();
+    await page.getByRole('button', { name: 'Delete five.jpg permanently' }).click();
+    await page.getByText('Deleted 1 file for good.').waitFor();
+    assert.equal(questions.pop(), 'Delete "five.jpg" (1.0 KB) for good? This cannot be undone.');
+    assert.deepEqual(requests.pop(), ['delete', ['v5']]);
+    accept = false;
+    const empty = page.getByRole('button', { name: 'Empty trash' });
+    await empty.click();
+    assert.equal(
+      questions.pop(),
+      'Empty the trash? This deletes 2 files (3.0 KB) for good and cannot be undone.',
+    );
+    assert.equal(requests.length, 0);
+    accept = true;
+    await empty.click();
+    await page.getByText('The trash is empty.').waitFor();
+    assert.deepEqual(requests.pop(), ['delete', ['v6', 'v3']]);
+    assert.equal(await empty.count(), 0);
+    items = [trashed('v3', 'three.jpg', 1024)];
+    await page.reload();
+    await page.getByText('three.jpg').waitFor();
 
     // Locking in another part of the app clears the page at once.
     locked = true;

@@ -5,7 +5,7 @@
 //   node scripts/prune-vault-trash.js
 // Then apply the reviewed result:
 //   node scripts/prune-vault-trash.js --apply
-// Files are kept for ROLLCALL_VAULT_TRASH_DAYS (30), which is also what the
+// Files are kept for ROLLCALL_VAULT_TRASH_DAYS (7), which is also what the
 // Vault trash page promises. --older-than-days overrides it for one run.
 
 const config = require('../lib/config');

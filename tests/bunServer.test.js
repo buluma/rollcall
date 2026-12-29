@@ -55,6 +55,8 @@ describe('Bun standalone HTTP contract', () => {
         ROLLCALL_MEDIA_DIR: media,
         ROLLCALL_DATA_DIR: data,
         ROLLCALL_OCR_SEARCH: 'true',
+        ROLLCALL_VAULT_TRASH_DAYS: '',
+        ROLLCALL_VAULT_PASSWORD_HASH: '',
         ROLLCALL_SIDECAR_URL: 'http://127.0.0.1:9',
         INDEXER_AUTH_TOKEN: 'bun-contract-token',
         ROLLCALL_AUTH_PASSWORD_HASH: PASSWORD_HASH,
@@ -145,7 +147,37 @@ describe('Bun standalone HTTP contract', () => {
         body: form,
       });
       expect(uploaded.status).toBe(201);
-      expect((await uploaded.json()).uploaded).toHaveLength(1);
+      const [{ url }] = (await uploaded.json()).uploaded;
+
+      // The Vault trash, with a real file: this router and response object are
+      // not Express's, and the page failed on them alone (RC-169).
+      const trash = `${base}/api/media/vault/trash`;
+      const send = async (method, target, body) =>
+        (
+          await fetch(target, {
+            method,
+            headers: { ...headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+        ).json();
+      const listTrash = async () => (await fetch(trash, { headers })).json();
+      expect(await listTrash()).toEqual({ items: [], total: 0, size: 0, keepDays: 7 });
+      await send('DELETE', `${base}/api/media/media`, { url });
+      const { items } = await listTrash();
+      expect(items).toHaveLength(1);
+      const ids = [items[0].id];
+      const picture = await fetch(`${trash}/${ids[0]}/thumb`, { headers });
+      expect(picture.status).toBe(200);
+      expect(picture.headers.get('content-type')).toBe('image/jpeg');
+      expect(picture.headers.get('cache-control')).toBe('private, no-store');
+      expect([...new Uint8Array(await picture.arrayBuffer())].slice(0, 2)).toEqual([0xff, 0xd8]);
+      expect((await fetch(`${trash}/unknown/thumb`, { headers })).status).toBe(404);
+      expect(await send('POST', `${trash}/restore`, { ids })).toEqual({ done: ids, failed: [] });
+      expect(fs.readdirSync(media)).toHaveLength(1);
+      await send('DELETE', `${base}/api/media/media`, { url });
+      expect(await send('POST', `${trash}/delete`, { ids })).toEqual({ done: ids, failed: [] });
+      expect((await listTrash()).total).toBe(0);
+      expect(fs.readdirSync(media)).toHaveLength(0);
 
       const tooMany = new FormData();
       for (let index = 0; index < 51; index++) {
@@ -157,7 +189,7 @@ describe('Bun standalone HTTP contract', () => {
         body: tooMany,
       });
       expect(rejected.status).toBe(400);
-      expect(fs.readdirSync(media)).toHaveLength(1);
+      expect(fs.readdirSync(media)).toHaveLength(0);
     } finally {
       child.kill('SIGTERM');
       fs.rmSync(root, { recursive: true, force: true });
