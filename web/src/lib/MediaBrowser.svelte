@@ -1450,7 +1450,6 @@
 			/>
 			<button id="smart-search-toggle" class="select-toggle" class:active={filters.smart} type="button" aria-pressed={filters.smart} title="Search by what is in the picture instead of captions and names" onclick={toggleSmartSearch}>Smart</button>
 			<div class="tab-toolbar-right">
-				{#if isVault && !vaultLocked}<a class="vault-trash-link" href="/vault/trash">Trash{trashCount ? ` (${trashCount})` : ''}</a>{/if}
 				{#if filters.vault === 'vaulted' && vaultUnlocked}<button id="vault-lock-btn" type="button" onclick={lockVault}>Lock Vault</button>{/if}
 				<button id="media-select-toggle" class:active={selectMode} class="select-toggle" type="button" aria-pressed={selectMode} onclick={() => setSelectMode(!selectMode)}>{selectMode ? 'Cancel' : 'Select'}</button>
 			</div>
@@ -1522,6 +1521,7 @@
 		{#if smartStatus}<p id="smart-search-status" class="coverage" role="status">{smartStatus}</p>{/if}
 		{#if isSearch && !filters.vault && vaultConfigured && !vaultUnlocked}<p id="search-vault-note" class="coverage" role="status">The Vault is locked, so its files are left out. Choose Vault to unlock it.</p>{/if}
 		<p id="media-type-summary" class="vault-summary" aria-live="polite">{typeSummary}</p>
+		{#if isVault && !vaultLocked}<p class="vault-trash-link"><a href="/vault/trash">Trash{trashCount ? ` (${trashCount})` : ''}</a></p>{/if}
 
 		{#if isSearch && !vaultLocked}<ScreenLabels labels={screenLabels} active={filters.label} onpick={pickLabel} onresize={() => void tick().then(syncViewport)} />{/if}
 
@@ -1636,7 +1636,8 @@
 <style>
 	.vault-lock-panel { position: static; display: flex; justify-content: center; padding: 32px 0; }
 	.vault-lock-panel .vault-lock-box { padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-bg); }
-	.vault-trash-link { align-self:center; padding:0 6px; color:var(--text); font-size:12px; }
+	.vault-trash-link { margin:0 0 12px; font-size:12px; }
+	.vault-trash-link a { color:var(--text); }
 	.vault-leave { align-self: center; color: var(--text); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
 	.library-auth-panel {
 		max-width: 520px;
