@@ -16,6 +16,8 @@ const LIBRARY_DEFAULTS = {
   tag: null,
   type: null,
   coverage: null,
+  minMb: null,
+  maxMb: null,
   date: '',
   sort: 'date-desc',
 };
@@ -27,7 +29,15 @@ const PEOPLE_DEFAULTS = {
   sort: 'count',
   date: '',
 };
-const FAVORITES_DEFAULTS = { sort: 'date-desc', person: null, source: null, date: '', type: null };
+const FAVORITES_DEFAULTS = {
+  sort: 'date-desc',
+  person: null,
+  source: null,
+  minMb: null,
+  maxMb: null,
+  date: '',
+  type: null,
+};
 
 // Browse filters mirrored into the URL (RC-84).
 describe('url-filters', () => {
@@ -46,8 +56,10 @@ describe('url-filters', () => {
       tag: '#food',
       type: 'image',
       coverage: 'no-faces',
+      minMb: 0.5,
+      maxMb: 100,
       date: 'week',
-      sort: 'name',
+      sort: 'size-desc',
     };
     const params = new URLSearchParams(filtersToParams(filters, LIBRARY_URL_FILTERS).toString());
     expect(filtersFromParams(params, LIBRARY_URL_FILTERS)).toEqual(filters);
@@ -65,7 +77,7 @@ describe('url-filters', () => {
 
   test('invalid values are dropped back to their default', () => {
     const params = new URLSearchParams(
-      'type=gif&coverage=maybe&date=yesterday&sort=random&smart=yes&tag=&search=',
+      'type=gif&coverage=maybe&minMb=-1&maxMb=big&date=yesterday&sort=random&smart=yes&tag=&search=',
     );
     expect(filtersFromParams(params, LIBRARY_URL_FILTERS)).toEqual(LIBRARY_DEFAULTS);
     expect(
@@ -107,15 +119,17 @@ describe('url-filters', () => {
 
   test('Favorites round-trips person and source names', () => {
     const filters = {
-      sort: 'person',
+      sort: 'size-asc',
       person: '@amy & co',
       source: 'TikTok',
+      minMb: 10,
+      maxMb: null,
       date: 'older',
       type: 'video',
     };
     const params = new URLSearchParams(filtersToParams(filters, FAVORITES_URL_FILTERS).toString());
     expect(params.toString()).toBe(
-      'type=video&person=%40amy+%26+co&source=TikTok&date=older&sort=person',
+      'type=video&person=%40amy+%26+co&source=TikTok&minMb=10&date=older&sort=size-asc',
     );
     expect(filtersFromParams(params, FAVORITES_URL_FILTERS)).toEqual(filters);
   });

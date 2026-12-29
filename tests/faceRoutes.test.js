@@ -232,6 +232,43 @@ describe('saved collections routes', () => {
       fs.rmSync(mediaDataDir, { recursive: true, force: true });
     }
   });
+
+  test('counts albums with a size as the Library filters it', async () => {
+    const mediaDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-albums-'));
+    const MB = 1024 * 1024;
+    const album = (id, sizes) => ({ id, name: id, filters: { vault: 'unvaulted', ...sizes } });
+    try {
+      const app = buildApp(jest.fn(), {
+        mediaDataDir,
+        scanMediaDir: (dir, base, out) => {
+          for (const [name, size] of [
+            ['small', MB],
+            ['ten', 10 * MB],
+            ['big', 60 * MB],
+            ['unknown', undefined],
+          ])
+            out.push({ url: `/media-files/${name}.mp4`, type: 'video', size });
+        },
+        getSavedCollections: () => [
+          album('all', {}),
+          album('above', { minMb: 10 }),
+          album('below', { maxMb: 10 }),
+          album('between', { minMb: 0.5, maxMb: 50 }),
+        ],
+      });
+      const { counts, sizes } = (await request(app).get('/api/media/collections?withCounts=1'))
+        .body;
+      expect(counts).toEqual({ all: 4, above: 2, below: 1, between: 2 });
+      expect(sizes).toEqual({ all: 71 * MB, above: 70 * MB, below: MB, between: 11 * MB });
+      const list = async (query) =>
+        (await request(app).get(`/api/media/media-list?vault=unvaulted&${query}`)).body.total;
+      expect(await list(`minSize=${10 * MB}`)).toBe(counts.above);
+      expect(await list(`maxSize=${10 * MB}`)).toBe(counts.below);
+      expect(await list(`minSize=${MB / 2}&maxSize=${50 * MB}`)).toBe(counts.between);
+    } finally {
+      fs.rmSync(mediaDataDir, { recursive: true, force: true });
+    }
+  });
 });
 
 // Favorites routes
@@ -377,6 +414,19 @@ describe('GET /favorites/media returns favorite media', () => {
     expect(res.status).toBe(200);
     expect(res.body.media).toEqual([]);
     expect(getFavorites).toHaveBeenCalled();
+  });
+
+  test('gives the size of each file, and none for a missing one', async () => {
+    const mediaDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-favorites-'));
+    try {
+      fs.writeFileSync(path.join(mediaDataDir, 'a.jpg'), 'twelve bytes');
+      const getFavorites = () => ['/media-files/a.jpg', '/media-files/gone.jpg'];
+      const app = buildApp(jest.fn(), { mediaDataDir, getFavorites });
+      const { media } = (await request(app).get('/api/media/favorites/media')).body;
+      expect(media.map(({ size }) => size)).toEqual([12, undefined]);
+    } finally {
+      fs.rmSync(mediaDataDir, { recursive: true, force: true });
+    }
   });
 });
 

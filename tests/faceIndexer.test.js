@@ -92,6 +92,20 @@ describe('saved collections', () => {
     expect(indexer.deleteSavedCollection(collection.id)).toBe(true);
     expect(indexer.getSavedCollections()).toEqual([]);
   });
+
+  test('keeps sizes and sorting by size, and drops a size that is none', () => {
+    const indexer = require('../lib/faceIndexer');
+    const save = (filters) => indexer.saveCollection('Big ones', filters).filters;
+    expect(save({ minMb: 50, maxMb: null, sort: 'size-desc' })).toMatchObject({
+      minMb: 50,
+      sort: 'size-desc',
+    });
+    for (const minMb of [null, -1, '50', NaN]) expect(save({ minMb })).not.toHaveProperty('minMb');
+    const { id } = indexer.getSavedCollections()[0];
+    const edited = indexer.updateSavedCollection(id, 'Small ones', { maxMb: 0.5 });
+    expect(edited.filters.maxMb).toBe(0.5);
+    expect(edited.filters).not.toHaveProperty('minMb');
+  });
 });
 
 describe('saved collections during an index run', () => {

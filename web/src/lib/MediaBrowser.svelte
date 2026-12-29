@@ -9,9 +9,10 @@
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, LIBRARY_PILLS, resetPill, SEARCH_PILLS } from '#lib/filter-pills.js';
 	import SearchFilters from '#lib/SearchFilters.svelte';
+	import SizeFilter from '#lib/SizeFilter.svelte';
 	import ScreenLabels from '#lib/ScreenLabels.svelte';
 	import { deleteWarning } from '#lib/delete-warning.js';
-	import { rangeParams } from '#lib/search-filters.js';
+	import { rangeParams, savedSizes } from '#lib/search-filters.js';
 	import { coverageLine, quickPickTags, viewSummary } from '#lib/library-summary.js';
 	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
 	import {
@@ -50,9 +51,9 @@
 	 * @property {string} density
 	 * @property {string} vault '' (both, Search only), 'unvaulted' or 'vaulted'.
 	 * @property {boolean} smart
-	 * @property {string | null} label Search only, like the six below.
 	 * @property {number | null} minMb
 	 * @property {number | null} maxMb
+	 * @property {string | null} label Search only, like the four below.
 	 * @property {number | null} minSec
 	 * @property {number | null} maxSec
 	 * @property {string} from
@@ -66,6 +67,8 @@
 	/** @typedef {HeaderRow | CardsRow} VirtualRow */
 	/** @typedef {{y: number, height: number, gridTop: number}} Viewport */
 	/** @typedef {Record<string, number>} RowMeasurements */
+
+	const LIBRARY_SORTS = ['date-desc', 'date-asc', 'name', 'size-desc', 'size-asc'];
 
 	let { scope = 'library' } = $props();
 	let isVault = $derived(scope === 'vault');
@@ -328,6 +331,7 @@
 		};
 	}
 
+	let showsSize = $derived(isSearch || filters.sort.startsWith('size-') || filters.minMb !== null || filters.maxMb !== null);
 	// Smart results are in similarity order; date grouping would scatter them.
 	let effectiveView = $derived(smartActive ? 'grid' : filters.view);
 	let virtualRows = $derived.by(() => buildVirtualRows(mediaFiles, effectiveView, filters.sort, columns));
@@ -364,13 +368,12 @@
 			date: DATE_OPTIONS.some((item) => item.value === saved.mediaDateFilter)
 				? saved.mediaDateFilter : '',
 			view: ['date', 'grid'].includes(saved.mediaView) ? saved.mediaView : 'date',
-			sort: ['date-desc', 'date-asc', 'name'].includes(saved.mediaSort) ? saved.mediaSort : 'date-desc',
+			sort: LIBRARY_SORTS.includes(saved.mediaSort) ? saved.mediaSort : 'date-desc',
 			density: ['compact', 'standard', 'comfortable'].includes(saved.mediaDensity) ? saved.mediaDensity : 'standard',
 			vault: isVault ? 'vaulted' : 'unvaulted',
 			smart: saved.mediaSmartSearch === true,
+			...savedSizes({ minMb: saved.mediaMinMb, maxMb: saved.mediaMaxMb }),
 			label: null,
-			minMb: null,
-			maxMb: null,
 			minSec: null,
 			maxSec: null,
 			from: '',
@@ -395,6 +398,8 @@
 			mediaVaultFilter: filters.vault,
 			mediaTypeFilter: filters.type,
 			mediaDateFilter: filters.date,
+			mediaMinMb: filters.minMb,
+			mediaMaxMb: filters.maxMb,
 			mediaView: filters.view,
 			mediaSort: filters.sort,
 			mediaDensity: filters.density,
@@ -752,7 +757,7 @@
 				params.set('date', filters.date);
 				if (filters.date === 'today') params.set('dateOffset', String(new Date().getTimezoneOffset()));
 			}
-			if (isSearch) for (const [name, value] of Object.entries(rangeParams(filters))) params.set(name, String(value));
+			for (const [name, value] of Object.entries(rangeParams(filters))) params.set(name, String(value));
 			const result = await fetchMediaList(params);
 			if (requestId !== mediaRequestId) return;
 			const pageFiles = result.files || [];
@@ -922,6 +927,7 @@
 	/** @param {Partial<LibraryFilters>} patch */
 	function changeSearch(patch) {
 		filters = { ...filters, ...patch };
+		selectedCollectionId = '';
 		saveBrowseState();
 		void loadMedia(true);
 	}
@@ -983,6 +989,8 @@
 			coverage: filters.coverage,
 			vault: filters.vault,
 			type: filters.type,
+			minMb: filters.minMb,
+			maxMb: filters.maxMb,
 			sort: filters.sort,
 			date: filters.date
 		};
@@ -1036,7 +1044,8 @@
 			coverage: COVERAGE_OPTIONS.some((item) => item.value === saved.coverage && item.value) ? saved.coverage : null,
 			vault: ['vaulted', 'unvaulted'].includes(saved.vault) ? saved.vault : 'unvaulted',
 			type: TYPE_OPTIONS.some((item) => item.value === saved.type && item.value) ? saved.type : null,
-			sort: ['date-desc', 'date-asc', 'name'].includes(saved.sort) ? saved.sort : 'date-desc',
+			...savedSizes(collection.filters || {}),
+			sort: LIBRARY_SORTS.includes(saved.sort) ? saved.sort : 'date-desc',
 			date: DATE_OPTIONS.some((item) => item.value === saved.date) ? saved.date : ''
 		};
 		resetMeasurements();
@@ -1214,7 +1223,7 @@
 			// Keep the name as given when it isn't valid percent-encoding.
 		}
 		clearTimeout(searchTimer);
-		filters = { ...filters, search: name, tag: null, label: null, coverage: null, type: null, date: '' };
+		filters = { ...filters, search: name, tag: null, label: null, coverage: null, type: null, minMb: null, maxMb: null, date: '' };
 		saveBrowseState();
 		if (urlSyncReady) syncUrl();
 		return true;
@@ -1462,7 +1471,7 @@
 			<details class="control-panel" bind:open={displayPanelOpen} ontoggle={scheduleViewportSync}>
 				<summary aria-controls="library-panel-1">View</summary>
 			</details>
-			<!-- Collections cannot hold sizes and date ranges; a search is kept as a bookmark. -->
+			<!-- Collections cannot hold lengths and date ranges; a search is kept as a bookmark. -->
 			{#if !isSearch}<details class="control-panel" bind:open={collectionsPanelOpen} ontoggle={scheduleViewportSync}>
 				<summary aria-controls="library-panel-2">Collections</summary>
 			</details>{/if}
@@ -1470,13 +1479,14 @@
 				<label class="sr-only" for="media-sort">Sort library media</label>
 				<select id="media-sort" aria-label="Sort library media" value={filters.sort} onchange={(event) => changeDisplay('sort', event.currentTarget.value)}>
 					<option value="date-desc">Sort: newest first</option><option value="date-asc">Sort: oldest first</option><option value="name">Sort: filename A–Z</option>
-					{#if isSearch}<option value="size-desc">Sort: largest first</option><option value="size-asc">Sort: smallest first</option><option value="duration-desc">Sort: longest first</option><option value="duration-asc">Sort: shortest first</option>{/if}
+					<option value="size-desc">Sort: largest first</option><option value="size-asc">Sort: smallest first</option>
+					{#if isSearch}<option value="duration-desc">Sort: longest first</option><option value="duration-asc">Sort: shortest first</option>{/if}
 				</select>
 				<label class="sr-only" for="media-date-filter">Filter media by date</label>
 				<select id="media-date-filter" aria-label="Filter media by date" value={filters.date} onchange={(event) => changeFilter('date', event.currentTarget.value)}>
 					{#each DATE_OPTIONS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
 				</select>
-				{#if isSearch}<SearchFilters {filters} onchange={changeSearch} />{/if}
+				{#if isSearch}<SearchFilters {filters} onchange={changeSearch} />{:else}<SizeFilter range={filters} onchange={changeSearch} />{/if}
 				<div id="media-type-filter" class="tag-list-bar" aria-label="Filter by media type">
 					<span class="filter-group-label" aria-hidden="true">Type</span>
 					{#each TYPE_OPTIONS as option (option.value)}<button class="tag-chip" class:active={filters.type === (option.value || null)} type="button" aria-pressed={filters.type === (option.value || null)} onclick={() => changeFilter('type', option.value)}>{option.label}</button>{/each}
@@ -1605,7 +1615,7 @@
 										<button class="fav-btn" type="button" aria-label={favoriteUrls.includes(file.url) ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={favoriteUrls.includes(file.url)} onclick={() => void toggleFavorite(file.url)}>{favoriteUrls.includes(file.url) ? '★' : '☆'}</button>
 									</div>
 									<div class="media-card-meta">
-										<span>{file.type === 'video' ? 'Video' : 'Photo'} · {formatDate(file.createdAt)}{#if isSearch && file.size !== undefined}{` · ${formatBytes(file.size)}`}{/if}{#if isSearch && file.duration}{` · ${formatTimestamp(file.duration)}`}{/if}</span>
+										<span>{file.type === 'video' ? 'Video' : 'Photo'} · {formatDate(file.createdAt)}{#if showsSize && file.size !== undefined}{` · ${formatBytes(file.size)}`}{/if}{#if isSearch && file.duration}{` · ${formatTimestamp(file.duration)}`}{/if}</span>
 										{#if file.textMatch}
 											{@const at = file.type === 'video' ? formatTimestamp(file.textMatch.t) : null}
 											<div class="media-text-match"><span class="media-text-match-snippet" title={`On screen: ${file.textMatch.snippet}`}>“{file.textMatch.snippet}”</span>{#if at}<button class="media-text-match-jump" type="button" aria-label={`Play ${filename(file.url)} from ${at}, where this text appears`} onclick={() => void openMedia(file, file.textMatch?.t)}>▶ {at}</button>{/if}</div>

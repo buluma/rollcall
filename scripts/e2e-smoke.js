@@ -54,6 +54,7 @@ const { runPhotoSetScenarios } = require('./e2e-photo-set');
 const { runSoundScenarios } = require('./e2e-sound');
 const { runFilterPillScenarios } = require('./e2e-filter-pills');
 const { runUrlFilterScenarios } = require('./e2e-url-filters');
+const { runSizeFilterScenarios } = require('./e2e-size-filters');
 const { parseScenarioArgs, selectScenarios } = require('./e2e-scenario-select');
 
 const ROOT_DIR = path.join(__dirname, '..');
@@ -548,6 +549,7 @@ const SCENARIOS = [
   area('sound', runSoundScenarios),
   area('filter-pills', runFilterPillScenarios),
   area('url-filters', runUrlFilterScenarios),
+  area('size-filters', runSizeFilterScenarios),
   area('palette', runPaletteScenarios),
   area('migration-gaps', runMigrationGapScenarios),
   area('vault-exit', runVaultExitScenarios),

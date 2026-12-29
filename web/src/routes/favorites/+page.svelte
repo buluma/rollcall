@@ -5,6 +5,9 @@
 	import MediaCard from '#lib/MediaCard.svelte';
 	import { deleteWarning } from '#lib/delete-warning.js';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
+	import { hasSize, sortBySize } from '#lib/file-size.js';
+	import { savedSizes } from '#lib/search-filters.js';
+	import SizeFilter from '#lib/SizeFilter.svelte';
 	import { activePills, FAVORITES_PILLS, resetPill } from '#lib/filter-pills.js';
 	import { sourceLabel } from '#lib/library-summary.js';
 	import { filterParamsPresent, filtersFromParams, filtersToParams, FAVORITES_URL_FILTERS, urlWithFilters } from '#lib/url-filters.js';
@@ -38,10 +41,10 @@
 
 	/** @typedef {import('#lib/rollcall-api.js').MediaFile} MediaFile */
 	/** @typedef {{loading: boolean, configured: boolean, authenticated: boolean, required?: boolean, via: 'token' | 'session' | null}} AuthState */
-	/** @typedef {{sort: string, person: string | null, source: string | null, date: string, type: string | null}} FavoriteFilters */
+	/** @typedef {{sort: string, person: string | null, source: string | null, date: string, type: string | null, minMb: number | null, maxMb: number | null}} FavoriteFilters */
 	/**
 	 * Saved browse context, shared with other pages; each field is validated before use.
-	 * @typedef {{favSort?: string, favPersonFilter?: unknown, favSourceFilter?: unknown, favDateFilter?: string, favTypeFilter?: string, scrollY?: number} & Record<string, unknown>} BrowseState
+	 * @typedef {{favSort?: string, favPersonFilter?: unknown, favSourceFilter?: unknown, favDateFilter?: string, favTypeFilter?: string, favMinMb?: unknown, favMaxMb?: unknown, scrollY?: number} & Record<string, unknown>} BrowseState
 	 */
 	/** @param {unknown} error */
 	const errorText = (error) => /** @type {Error | null | undefined} */ (error)?.message;
@@ -61,7 +64,7 @@
 	let favoriteRequestId = 0;
 	let allFavoriteFiles = $state(/** @type {MediaFile[]} */ ([]));
 	let favoriteUrls = $state(/** @type {string[]} */ ([]));
-	let filters = $state(/** @type {FavoriteFilters} */ ({ sort: 'date-desc', person: null, source: null, date: '', type: null }));
+	let filters = $state(/** @type {FavoriteFilters} */ ({ sort: 'date-desc', person: null, source: null, date: '', type: null, minMb: null, maxMb: null }));
 
 	let favoriteFiles = $derived(allFavoriteFiles.filter((file) => favoriteUrls.includes(file.url)));
 	let personOptions = $derived(
@@ -70,13 +73,16 @@
 	let sourceOptions = $derived(
 		[...new Set(favoriteFiles.map(favoriteSourceLabel))].sort((a, b) => a.localeCompare(b))
 	);
+	const sortsBySize = $derived(filters.sort.startsWith('size-'));
+	const showsSize = $derived(sortsBySize || filters.minMb !== null || filters.maxMb !== null);
 	let visibleFiles = $derived.by(() => {
 		let files = favoriteFiles;
 		if (filters.type) files = files.filter((file) => file.type === filters.type);
 		if (filters.person) files = files.filter((file) => favoritePersonLabel(file) === filters.person);
 		if (filters.source) files = files.filter((file) => favoriteSourceLabel(file) === filters.source);
 		if (filters.date) files = files.filter(matchesDateFilter);
-		files = [...files];
+		files = files.filter((file) => hasSize(file, filters));
+		if (sortsBySize) return sortBySize(files, filters.sort, (file) => file.url);
 		if (filters.sort === 'date-asc') files.sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
 		else if (filters.sort === 'person') files.sort((a, b) => favoritePersonLabel(a).localeCompare(favoritePersonLabel(b)));
 		else files.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
@@ -124,11 +130,12 @@
 	/** @param {BrowseState} [saved] */
 	function restoreBrowseState(saved = readBrowseState()) {
 		filters = {
-			sort: ['date-desc', 'date-asc', 'person'].includes(/** @type {string} */ (saved.favSort)) ? /** @type {string} */ (saved.favSort) : 'date-desc',
+			sort: ['date-desc', 'date-asc', 'person', 'size-desc', 'size-asc'].includes(/** @type {string} */ (saved.favSort)) ? /** @type {string} */ (saved.favSort) : 'date-desc',
 			person: typeof saved.favPersonFilter === 'string' ? saved.favPersonFilter : null,
 			source: typeof saved.favSourceFilter === 'string' ? saved.favSourceFilter : null,
 			date: DATE_OPTIONS.some((item) => item.value === saved.favDateFilter) ? /** @type {string} */ (saved.favDateFilter) : '',
-			type: ['image', 'video'].includes(/** @type {string} */ (saved.favTypeFilter)) ? /** @type {string} */ (saved.favTypeFilter) : null
+			type: ['image', 'video'].includes(/** @type {string} */ (saved.favTypeFilter)) ? /** @type {string} */ (saved.favTypeFilter) : null,
+			...savedSizes({ minMb: saved.favMinMb, maxMb: saved.favMaxMb })
 		};
 	}
 
@@ -144,6 +151,8 @@
 					favSourceFilter: filters.source,
 					favDateFilter: filters.date,
 					favTypeFilter: filters.type,
+					favMinMb: filters.minMb,
+					favMaxMb: filters.maxMb,
 					scrollY: window.scrollY || 0
 				})
 			);
@@ -202,7 +211,13 @@
 		applyUrlFilters(to.url);
 	});
 
-	/** @param {keyof FavoriteFilters} key @param {string} value */
+	/** @param {import('#lib/search-filters.js').SizeRange} range */
+	function changeSize(range) {
+		filters = { ...filters, ...range };
+		saveBrowseState();
+	}
+
+	/** @param {Exclude<keyof FavoriteFilters, 'minMb' | 'maxMb'>} key @param {string} value */
 	function changeFilter(key, value) {
 		// sort and date are reset to the raw value on the next line.
 		/** @type {Record<string, string | null>} */ (filters)[key] = value || null;
@@ -211,7 +226,7 @@
 	}
 
 	function clearFilters() {
-		filters = { ...filters, person: null, source: null, date: '', type: null };
+		filters = { ...filters, person: null, source: null, date: '', type: null, minMb: null, maxMb: null };
 		saveBrowseState();
 	}
 
@@ -461,6 +476,8 @@
 					<option value="date-desc">Sort: newest first</option>
 					<option value="date-asc">Sort: oldest first</option>
 					<option value="person">Sort: person A-Z</option>
+					<option value="size-desc">Sort: largest first</option>
+					<option value="size-asc">Sort: smallest first</option>
 				</select>
 				<label class="sr-only" for="fav-person-filter">Filter favorites by person</label>
 				<select id="fav-person-filter" aria-label="Filter favorites by person" value={filters.person || ''} onchange={(event) => changeFilter('person', event.currentTarget.value)}>
@@ -485,6 +502,7 @@
 						<button class="tag-chip" class:active={filters.type === (option.value || null)} type="button" aria-pressed={filters.type === (option.value || null)} onclick={() => changeFilter('type', option.value)}>{option.label}</button>
 					{/each}
 				</div>
+				<SizeFilter range={filters} onchange={changeSize} />
 			</div>
 		</details>
 
@@ -512,6 +530,7 @@
 				{#each visibleFiles as file (file.url)}
 					<MediaCard
 						{file}
+						{showsSize}
 						onOpen={openMedia}
 						favorite={{ isFavorite: (item) => favoriteUrls.includes(item.url), onToggle: (item) => toggleFavorite(item.url) }}
 						onTagClick={(tag) => void openLibraryTag(tag)}

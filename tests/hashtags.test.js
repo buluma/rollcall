@@ -19,6 +19,25 @@ describe('canonicalTag', () => {
 });
 
 describe('collectTagCounts', () => {
+  test('adds up the known sizes of an album, once per file', () => {
+    const files = [
+      { url: 'a', description: '#beach #beach #sun', size: 10 },
+      { url: 'b', description: '#beach', size: 5 },
+      { url: 'c', description: '#beach' },
+      { url: 'd', description: '#lost' },
+      { url: 'e', description: '#empty', size: 0 },
+    ];
+    const totals = (options) =>
+      Object.fromEntries(collectTagCounts(files, options).map((t) => [t.tag, t.totalSize]));
+    expect(totals({ covers: true })).toEqual({
+      '#beach': 15,
+      '#sun': 10,
+      '#lost': undefined,
+      '#empty': 0,
+    });
+    expect(totals()['#beach']).toBeUndefined();
+  });
+
   test('merges variants and counts each file once', () => {
     const tags = collectTagCounts([
       { url: '/a', description: '#fyp' },

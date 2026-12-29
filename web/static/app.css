@@ -3994,7 +3994,7 @@ a.moment-album-card {
 .favorites-type-filter .tag-chip:not(.active):hover {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
-.favorites-type-filter .tag-chip {
+.favorites-toolbar .tag-chip {
   min-height: 24px;
   padding: 3px 8px;
   font-size: 10px;

@@ -105,8 +105,10 @@ export const LIBRARY_URL_FILTERS = [
   text('tag', null),
   choice('type', null, ['image', 'video']),
   choice('coverage', null, ['faces', 'no-faces', 'unscanned']),
+  amount('minMb'),
+  amount('maxMb'),
   choice('date', '', DATES),
-  choice('sort', 'date-desc', ['date-desc', 'date-asc', 'name']),
+  choice('sort', 'date-desc', ['date-desc', 'date-asc', 'name', 'size-desc', 'size-asc']),
 ];
 
 /** @type {UrlFilterDef[]} Search (MediaBrowser, RC-122). */
@@ -152,8 +154,10 @@ export const FAVORITES_URL_FILTERS = [
   choice('type', null, ['image', 'video']),
   text('person', null),
   text('source', null),
+  amount('minMb'),
+  amount('maxMb'),
   choice('date', '', DATES),
-  choice('sort', 'date-desc', ['date-desc', 'date-asc', 'person']),
+  choice('sort', 'date-desc', ['date-desc', 'date-asc', 'person', 'size-desc', 'size-asc']),
 ];
 
 /**
