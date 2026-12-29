@@ -2,6 +2,94 @@
 /* global window */
 const assert = require('assert');
 
+// Which photo of a similar-shots group to keep (RC-158): the suggestion, a tie,
+// a failure, the user's own choice, and nothing left once the Vault locks.
+async function checkKeeperSuggestions(context, baseUrl) {
+  const page = await context.newPage();
+  const urls = ['one', 'two', 'three'].map((name) => `/media-files/${name}.jpg`);
+  const group = {
+    files: [
+      ...urls.map((url) => ({ url, type: 'image', distance: 0 })),
+      { url: '/media-files/mirror.jpg', type: 'image', distance: 30, match: 'mirrored' },
+      { url: '/media-files/clip.mp4', type: 'video', distance: 1 },
+    ],
+    keeper: { url: urls[0], added: 1 },
+  };
+  const answers = [
+    { json: { state: 'comparing', done: 1, total: 3 } },
+    { json: { state: 'recommended', url: urls[1], reason: 'The other 2 photos are blurred.' } },
+    { json: { state: 'tie', tied: urls.slice(1), reason: 'The other photo is blurred.' } },
+    { status: 503, json: { error: 'The photos could not be compared: timeout' } },
+  ];
+  const posts = [];
+  await page.route('**/api/media/similar-shots**', (route) =>
+    route.fulfill({ json: { state: 'complete', offset: 0, groupCount: 1, groups: [group] } }),
+  );
+  await page.route('**/api/media/similar-shots/compare', (route) => {
+    assert.deepStrictEqual(route.request().postDataJSON(), { url: urls[0] });
+    return route.fulfill(answers.shift());
+  });
+  await page.route('**/api/media/similar-shots/keeper', (route) => {
+    const body = route.request().postDataJSON();
+    posts.push(body);
+    return route.fulfill({ json: { keeper: body.keep ? { url: body.url, added: 0 } : null } });
+  });
+  await page.goto(`${baseUrl}/maintenance`);
+  await page
+    .locator('summary')
+    .filter({ hasText: /^Similar shots$/ })
+    .click();
+  const shots = page.locator('.similar-shot-group .shot');
+  const status = page.locator('.similar-shot-group').getByRole('status');
+  const suggest = page.getByRole('button', { name: 'Suggest which to keep' });
+  await shots.nth(0).getByText('Your choice').waitFor();
+  await status.getByText('1 photo has joined the group since.').waitFor();
+  // Copies and videos can be opened, not kept.
+  for (const [index, buttons] of [2, 2, 2, 1, 1].entries())
+    assert.equal(await shots.nth(index).getByRole('button').count(), buttons);
+
+  await suggest.click();
+  await status.getByText('Suggested photo to keep: The other 2 photos are blurred.').waitFor();
+  await shots.nth(1).getByText('Suggested', { exact: true }).waitFor();
+  assert.equal(await shots.nth(0).getByText('Your choice').count(), 1, 'the choice still stands');
+
+  await suggest.click();
+  await status.getByText('2 photos are too close to call. The other photo is blurred.').waitFor();
+  assert.equal(await page.getByText('Too close to call', { exact: true }).count(), 2);
+  assert.equal(await page.getByText('Suggested', { exact: true }).count(), 0);
+
+  await suggest.click();
+  await status.getByText('The photos could not be compared: timeout').waitFor();
+  assert.equal(await page.getByText('Too close to call', { exact: true }).count(), 0);
+
+  await page.getByRole('button', { name: 'Keep three.jpg' }).click();
+  await shots.nth(2).getByText('Your choice').waitFor();
+  await page.getByRole('button', { name: 'Clear choice of three.jpg' }).click();
+  await page.getByRole('button', { name: 'Keep three.jpg' }).waitFor();
+  assert.equal(await page.getByText('Your choice').count(), 0);
+  assert.deepStrictEqual(posts, [
+    { url: urls[2], keep: true },
+    { url: urls[2], keep: false },
+  ]);
+
+  // An answer that arrives after the Vault locked must not show.
+  answers.push({ json: { state: 'comparing', done: 1, total: 3 } });
+  await page.route(
+    '**/api/media/similar-shots/compare',
+    async (route) => {
+      await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
+      await route.fulfill(answers[0]);
+    },
+    { times: 1 },
+  );
+  await suggest.click();
+  await page.locator('.similar-shot-group').waitFor({ state: 'detached' });
+  await page.waitForTimeout(200);
+  assert.equal(answers.length, 1, 'locking stops the comparison');
+  assert.equal(await page.getByText(/Comparing photos/).count(), 0);
+  await page.close();
+}
+
 async function runMaintenanceScenarios(browser, signIn, baseUrl) {
   const context = await browser.newContext();
   try {
@@ -142,6 +230,7 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     await similarShots.click();
     await similarResult.waitFor({ state: 'hidden' });
     await similarShots.click();
+    await checkKeeperSuggestions(context, baseUrl);
     const inspect = page.getByRole('button', { name: 'Inspect library' });
     const actions = page.locator('#reconcile-repair, #reconcile-index');
     assert.equal(await actions.count(), 0);
