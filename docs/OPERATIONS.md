@@ -20,7 +20,7 @@ Stop the writer before taking a filesystem-level backup, or use SQLite's backup 
 
 Vault uploads are private API resources: `/api/media/*` and `/media-files/*` require a valid token or browser session when app authentication is configured. Do not expose `ROLLCALL_MEDIA_DIR` through another unauthenticated static server. The vault's current soft-delete behavior keeps a recovery copy in `.vault-trash/`; include it in backups and remove it only under an explicit retention policy.
 
-Deleted Vault files are kept for `ROLLCALL_VAULT_TRASH_DAYS` (30 by default), which the Vault trash page also shows. Rollcall never empties the trash by itself. To review what is older without changing anything, run this from the same environment as Rollcall:
+Deleted Vault files are kept for `ROLLCALL_VAULT_TRASH_DAYS` (7 by default), which the Vault trash page also shows. Rollcall never empties the trash by itself; **Empty trash** and **Delete permanently** on that page do it by hand. To review what is older without changing anything, run this from the same environment as Rollcall:
 
 ```bash
 bun scripts/prune-vault-trash.js
