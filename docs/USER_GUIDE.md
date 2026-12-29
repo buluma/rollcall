@@ -24,6 +24,8 @@ The People and person pages show how many of a person's faces **look alike**: th
 
 Scans keep manual corrections: moved and split faces, faces you said belong, merges, rejected faces, chosen covers, names and pairs marked **Keep separate**. A new face that looks like two people you named, or two you kept separate, does not join them. After a merge, whoever was kept separate from either person stays separate from the merged one. Corrections also return when a file was missing during a scan or is restored from the Vault trash, as long as it has the same name. They are lost when a file is renamed outside Rollcall, and when a person's last file goes missing, because the person then leaves the index.
 
+**In the same photos and videos** on a person page lists who else has a face in this person's files, most files first. The number opens those files. It only says that both were found in them, not how people know each other. A file counts once however many frames show both, and files added by hand do not count, because they do not say whose face is where. An account collects every face in its own posts, so friends show up here once their faces are split off. While the Vault is locked, its files and the people found only there are left out.
+
 Rejecting a face removes that detection for good and does not teach Rollcall who it is not. When the face belongs to someone else, use **Move to…** instead, so it goes to the right person.
 
 Deleting a person leaves the source media in place, so a later rescan can recreate its cluster. Use **Mark reviewed** when the intent is to clear the review queue without changing face data.
