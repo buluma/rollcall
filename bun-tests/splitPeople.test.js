@@ -369,3 +369,70 @@ describe('"they belong here"', () => {
     expect(suggest('mix').kept).toEqual([]);
   });
 });
+
+// The share shown on the People and person pages (RC-170).
+describe('how many faces look alike', () => {
+  const share = (id) => listed(id).confidence;
+
+  test('counts the largest look, however much the others differ', async () => {
+    write({
+      acc: { handle: '@acc', faces: [...facesOf('own', 50, 5), ...facesOf('friend', 60, 2)] },
+      one: { faces: facesOf('one', 90, 1) },
+    });
+    await scan('post', [faceVector(50.02)], '@acc');
+    expect(share('acc')).toBeCloseTo(6 / 8);
+    // One face says nothing about looking alike, and the pages show a dash.
+    expect(share('one')).toBe(0);
+  });
+
+  test('is missing rather than wrong until faces are compared, then kept while they stay the same', async () => {
+    const stored = (id) => store.readFaceIndexEntity('persons', id).lookShare;
+    write({
+      old: { handle: '@old', faces: facesOf('old', 50, 3), confidence: 0.32 },
+      seen: { handle: '@seen', faces: facesOf('seen', 60, 3), lookShare: 0.123 },
+      grew: { handle: '@grew', faces: facesOf('grew', 70, 3), lookShare: 0.123 },
+    });
+    for (const id of ['old', 'seen', 'grew']) fs.writeFileSync(path.join(crops, `${id}.jpg`), id);
+    expect(share('old')).toBeNull();
+    await scan('post', [faceVector(70.1)], '@grew');
+    expect(['old', 'seen', 'grew'].map(stored)).toEqual([1, 0.123, 1]);
+    expect(share('old')).toBe(1);
+  });
+
+  test('a few faces without an account do not decide it for a merged person', () => {
+    write({
+      acc: { handle: '@acc', faces: facesOf('own', 50, 8) },
+      found: { faces: facesOf('found', 60, 2) },
+    });
+    indexer.mergePerson('found', 'acc');
+    expect(share('acc')).toBeCloseTo(8 / 10);
+  });
+
+  test('follows every change to the faces', () => {
+    write({
+      mix: { faces: [...facesOf('main', 50, 4), ...facesOf('ann', 60, 3)] },
+      bob: { faces: facesOf('bob', 80, 1) },
+    });
+    indexer.rejectFace('ann2');
+    expect(share('mix')).toBeCloseTo(4 / 6);
+    indexer.reassignFace('main3', 'bob');
+    expect(share('mix')).toBeCloseTo(3 / 5);
+    expect(share('bob')).toBeCloseTo(1 / 2);
+    indexer.keepFaces('mix', ['ann0', 'ann1']);
+    expect(share('mix')).toBe(1);
+    indexer.keepFaces('mix', ['ann0', 'ann1'], false);
+    expect(share('mix')).toBeCloseTo(3 / 5);
+    indexer.splitPerson('mix', ['ann0', 'ann1']);
+    expect(share('mix')).toBe(1);
+  });
+
+  test('uses only the clearest faces of someone with very many', () => {
+    write({
+      crowd: {
+        faces: [...facesOf('c', 50, 151), ...facesOf('blurry', 60, 40, { qualityScore: 0.2 })],
+      },
+    });
+    indexer.rejectFace('c0');
+    expect(share('crowd')).toBe(1);
+  });
+});

@@ -736,9 +736,9 @@
 							<div class="person-card-footer">
 								<div class="person-meta">
 									<span>{person.count} face{person.count === 1 ? '' : 's'}</span>
-									<span title="How closely this person's detected faces resemble each other, not how sure we are this is the right person.">
-										similarity {typeof person.confidence === 'number' && person.count > 1 ? `${Math.round(person.confidence * 100)}%` : '—'}
-									</span>
+									{#if typeof person.confidence === 'number' && person.count > 1}
+										<span title="The share of this person's faces that look like the largest group of them, not how sure we are this is the right person.">{Math.round(person.confidence * 100)}% look alike</span>
+									{/if}
 								</div>
 								<details class="person-actions-menu" use:positionCardMenu>
 									<summary aria-label={`More actions for ${personName(person)}`} title="More actions">⋯</summary>
