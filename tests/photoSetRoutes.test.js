@@ -547,11 +547,12 @@ describe('photo set routes', () => {
         req = req.field(field, value);
       return data ? req.attach('files', data, name) : req;
     };
-    const read = (id, server = api) => request(server).get(`/photo-sets/import/${id}`);
-    async function finished(id, server = api) {
+    const read = (id, server = api, kind = 'import') =>
+      request(server).get(`/photo-sets/${kind}/${id}`);
+    async function finished(id, server = api, kind = 'import') {
       let job;
       await until(async () => {
-        job = (await read(id, server)).body.import;
+        job = (await read(id, server, kind)).body.import;
         return job.state === 'done' || job.state === 'failed';
       });
       return job;
@@ -562,6 +563,21 @@ describe('photo set routes', () => {
         .filter((name) => name.startsWith('room-1'))
         .sort();
     const leftovers = () => fs.readdirSync(mediaDir).filter((name) => name.startsWith('.rollcall'));
+
+    test.each(['yes', 'no'])('exports the selected JPEGs with save=%s', async (save) => {
+      const response = await request(api)
+        .post('/photo-sets/export')
+        .field('count', '3')
+        .field('save', save)
+        .attach('files', MP4, 'room-1.mp4');
+      expect(response.status).toBe(202);
+      expect((await read(response.body.import.id)).status).toBe(404);
+      const job = await finished(response.body.import.id, api, 'export');
+      expect(job.images).toHaveLength(3);
+      expect(Buffer.from(job.images[0], 'base64').subarray(0, 2)).toEqual(Buffer.from([255, 216]));
+      expect(photos()).toHaveLength(save === 'yes' ? 3 : 0);
+      expect(leftovers()).toEqual([]);
+    });
 
     test('saves the photos to the Vault for the account and drops the video', async () => {
       const sent = await send({ handle: 'Demo.Room', sourceUrl: 'https://demo.invalid/room' });
