@@ -395,6 +395,8 @@ describe('Bun and Express standalone route contracts', () => {
       { path: '/api/media/media-faces?url=%2Fmedia-files%2Fcontract.jpg', token: true },
       { path: '/api/media/media-faces?url=a&url=b', token: true },
       { path: '/api/media/duplicate-persons', token: true },
+      { path: '/api/media/mixed-groups', token: true },
+      { path: '/api/media/mixed-groups?qualityReview=invalid', token: true },
       { path: '/api/media/persons?search=Contract&minCount=1&sort=latest', token: true },
       { path: '/api/media/persons?search=a&search=b', token: true },
       { path: '/api/media/persons?sort=invalid', token: true },

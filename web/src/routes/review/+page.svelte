@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import ProfileRecovery from '#lib/ProfileRecovery.svelte';
 	import MatchEvidence from '#lib/MatchEvidence.svelte';
+	import MixedGroup from '#lib/MixedGroup.svelte';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import PersonPicker from '#lib/PersonPicker.svelte';
 	import { exactPerson, personLabel } from '#lib/person-picker.js';
@@ -15,6 +16,7 @@
 	/** @typedef {{id: string, name?: string, faceUrl?: string | null, count?: number}} PersonName */
 	/** @typedef {{id: string, name: string, faceUrl?: string, faceCount: number}} MatchPerson */
 	/** @typedef {{personA: MatchPerson, personB: MatchPerson, confidence: number}} DuplicateMatch */
+	/** @typedef {import('svelte').ComponentProps<typeof MixedGroup>['group']} MixedGroupResult */
 	/** @typedef {import('#lib/rollcall-api.js').MediaFile} InboxFile */
 
 	const PAGE_SIZE = 60;
@@ -28,6 +30,9 @@
 	/** @type {DuplicateMatch[]} */
 	let matches = $state([]);
 	let matchesCapped = $state(false);
+	/** @type {MixedGroupResult[]} */
+	let mixedGroups = $state.raw([]);
+	let mixedTotal = $state(0);
 	/** @type {PersonName[]} */
 	let names = $state([]);
 	/** @type {InboxFile[]} */
@@ -50,7 +55,7 @@
 	// The view the open merge preview started from. The dialog is modal, so the
 	// view cannot change between preview and confirm.
 	let mergeOrigin = '';
-	// Shared by all three queue loaders; a mutation reloads its own queue only
+	// Shared by all queue loaders; a mutation reloads its own queue only
 	// while it is still showing, so it can't discard the active queue's response.
 	let requestId = 0;
 	// The person last picked in each "Merge into" field ('' is the bulk field).
@@ -117,6 +122,19 @@
 		catch (err) { if (id === requestId) apiError(err); }
 		finally { if (id === requestId) loading = false; }
 	}
+	async function loadMixed(reset = true) {
+		const id = ++requestId, offset = reset ? 0 : mixedGroups.length;
+		loading = true; error = '';
+		if (reset) { mixedGroups = []; mixedTotal = 0; }
+		try {
+			/** @type {{groups: MixedGroupResult[], total: number}} */
+			const data = await requestJson(`/api/media/mixed-groups?limit=${PAGE_SIZE}&offset=${offset}&qualityReview=${encodeURIComponent(statusFilter)}`);
+			if (id !== requestId) return;
+			const shown = new Set(mixedGroups.map(({ person }) => person.id));
+			mixedGroups = [...mixedGroups, ...data.groups.filter(({ person }) => !shown.has(person.id))]; mixedTotal = data.total;
+		} catch (err) { if (id === requestId) apiError(err); }
+		finally { if (id === requestId) loading = false; }
+	}
 	async function loadInbox(reset = true) {
 		try { localStorage.setItem('inboxScope', inboxScope); localStorage.setItem('inboxFilter', inboxFilter); } catch { /* Storage is optional. */ }
 		const id = ++requestId; loading = true; error = '';
@@ -138,6 +156,7 @@
 	async function refresh() {
 		if (queue === 'recovery') { requestId++; loading = false; return; }
 		if (queue === 'inbox') return loadInbox();
+		if (queue === 'mixed') return loadMixed();
 		await Promise.all([refreshNames(), queue === 'matches' ? loadMatches() : loadUnknown()]);
 	}
 	/** @param {string} next */
@@ -148,11 +167,27 @@
 		// its queue when returning from a person page or the People grid.
 		void goto(url, { replace: true, reset: false }); void refresh();
 	}
-	/** @param {ReviewPerson} person */
+	/** @param {{id: string, qualityReviewedAt?: number | null}} person */
 	async function markPerson(person) {
 		busy = true; error = '';
-		try { await requestJson(`/api/media/persons/${encodeURIComponent(person.id)}/quality-review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reviewed: !person.qualityReviewedAt }) }); window.dispatchEvent(new Event('inbox-reviewed')); if (queue === 'unknown') await loadUnknown(); }
-		catch (err) { apiError(err); } finally { busy = false; }
+		const reviewed = !person.qualityReviewedAt;
+		try {
+			await requestJson(`/api/media/persons/${encodeURIComponent(person.id)}/quality-review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reviewed }) });
+			window.dispatchEvent(new Event('inbox-reviewed'));
+			if (queue === 'unknown') await loadUnknown();
+			else if (queue === 'mixed') showMark(person.id, reviewed);
+		} catch (err) { apiError(err); } finally { busy = false; }
+	}
+	// Changes only the marked group, so the list keeps its place.
+	/** @param {string} id @param {boolean} reviewed */
+	function showMark(id, reviewed) {
+		if (statusFilter === 'all') {
+			mixedGroups = mixedGroups.map((group) => group.person.id === id ? { ...group, person: { ...group.person, qualityReviewedAt: reviewed ? Date.now() / 1000 : null } } : group);
+			return;
+		}
+		const left = mixedGroups.filter(({ person }) => person.id !== id);
+		mixedTotal -= mixedGroups.length - left.length;
+		mixedGroups = left;
 	}
 	/** @param {ReviewPerson} person */
 	async function renamePerson(person) {
@@ -272,8 +307,8 @@
 			if (savedFilter && ['unreviewed', 'reviewed', 'all'].includes(savedFilter)) inboxFilter = savedFilter;
 		} catch { /* Storage is optional. */ }
 		const requested = new URLSearchParams(window.location.search).get('queue');
-		if (requested && ['unknown', 'matches', 'inbox', 'recovery'].includes(requested)) queue = requested;
-		const locked = () => { if (inboxScope === 'vaulted') { requestId++; inbox = []; inboxTotal = 0; loading = false; error = 'Vault locked. Unlock it from Vault, then return to Inbox.'; } };
+		if (requested && ['unknown', 'mixed', 'matches', 'inbox', 'recovery'].includes(requested)) queue = requested;
+		const locked = () => { if (queue === 'mixed') void loadMixed(); if (inboxScope === 'vaulted') { requestId++; inbox = []; inboxTotal = 0; loading = false; error = 'Vault locked. Unlock it from Vault, then return to Inbox.'; } };
 		const mediaChanged = (/** @type {Event} */ event) => { if (!isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void refresh(); };
 		window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', mediaChanged); void initialize();
 		return () => { requestId++; window.removeEventListener('rollcall-vault-locked', locked); window.removeEventListener('rollcall-media-changed', mediaChanged); };
@@ -290,9 +325,9 @@
 			{#if authError}<p role="alert">{authError}</p>{/if}<button class="primary-action">Sign in</button>
 		</form></section>
 	{:else}
-		<header class="workspace-heading"><p>Review new media, unknown people, and possible matches.</p></header>
+		<header class="workspace-heading"><p>Review new media, unknown people, mixed groups, and possible matches.</p></header>
 		<nav class="review-tabs" aria-label="Review queues">
-			{#each [{id:'inbox',label:'New media'}, {id:'unknown',label:'Unknown people'}, {id:'matches',label:'Possible matches'}, {id:'recovery',label:'Profile recovery'}] as item (item.id)}<button type="button" aria-pressed={queue === item.id} onclick={() => selectQueue(item.id)}>{item.label}</button>{/each}
+			{#each [{id:'inbox',label:'New media'}, {id:'unknown',label:'Unknown people'}, {id:'mixed',label:'Mixed groups'}, {id:'matches',label:'Possible matches'}, {id:'recovery',label:'Profile recovery'}] as item (item.id)}<button type="button" aria-pressed={queue === item.id} onclick={() => selectQueue(item.id)}>{item.label}</button>{/each}
 		</nav>
 		{#if error}<p role="alert">{error}</p>{/if}{#if message}<p role="status">{message}</p>{/if}
 		{#if queue === 'recovery'}
@@ -314,6 +349,13 @@
 				<div class="review-card-actions"><button disabled={busy} onclick={() => markPerson(person)}>{person.qualityReviewedAt ? 'Mark unreviewed' : 'Mark reviewed'}</button><button class="danger" disabled={busy} onclick={() => deletePeople([person.id])}>Delete</button></div>
 			</article>{/each}</section>
 			{#if people.length < total}<button class="load-more" disabled={loading || busy} onclick={() => loadUnknown(false)}>Load more unknown people</button>{/if}
+		{:else if queue === 'mixed'}
+			<section class="review-header"><div class="review-header-text"><h2>Mixed groups</h2><p>People whose faces do not all look alike, the most doubtful first. An account collects every face in its own posts, so friends and strangers end up there too. Nothing changes until you move or reject a face.</p></div><div class="review-header-controls"><select aria-label="Mixed group review status" value={statusFilter} onchange={(event) => { statusFilter = event.currentTarget.value; void loadMixed(); }}><option value="unreviewed">Unreviewed groups</option><option value="reviewed">Reviewed groups</option><option value="all">All mixed groups</option></select><button type="button" class="secondary" disabled={busy || loading} onclick={() => loadMixed()}>Refresh</button></div></section>
+			{#if mixedGroups.length}<p class="review-count" role="status">{mixedTotal} mixed {mixedTotal === 1 ? 'group' : 'groups'}</p>
+			{:else if loading}<p role="status">Comparing faces. The first time after a restart takes a few seconds.</p>
+			{:else if !error}<p class="empty-state">No mixed groups match this review filter.</p>{/if}
+			{#each mixedGroups as group (group.person.id)}<MixedGroup {group} {busy} onmark={() => markPerson(group.person)} />{/each}
+			{#if mixedGroups.length < mixedTotal}<button class="load-more" disabled={loading || busy} onclick={() => loadMixed(false)}>Load more mixed groups</button>{/if}
 		{:else if queue === 'matches'}
 			<section class="review-header"><div><h2>Possible matches</h2><p>Compare people before merging them.</p></div><button disabled={busy} onclick={loadMatches}>Refresh</button></section>
 			{#if !loading && !matches.length}<p class="empty-state">{matchesCapped ? 'There are too many people to compare them all here. Open a person and use Merge into to see who looks like them.' : 'No possible matches need review.'}</p>{/if}
@@ -324,7 +366,7 @@
 			<section class="media-grid" aria-label="New media">{#each inbox as file (file.url)}<article class="media-card"><button class="media-thumb" onclick={() => openMedia(file)} aria-label={`Open ${file.url.split('/').pop()}`}>{#if file.type === 'video'}<video src={file.url} preload="metadata" muted playsinline></video>{:else}<img src={file.url.replace(/^\/media-files\//, '/api/media/thumb/')} alt="" loading="lazy" />{/if}</button><p>{file.provenance?.arrivalBasis === 'discovered' ? 'Discovered' : 'Arrived'} {new Date(/** @type {number} */ (file.provenance?.arrivedAt) * 1000).toLocaleDateString()}</p><button disabled={loading || busy} onclick={() => reviewInbox([file.url], !file.inboxReviewedAt)}>{file.inboxReviewedAt ? 'Mark unreviewed' : 'Mark reviewed'}</button></article>{/each}</section>
 			{#if inbox.length < inboxTotal}<button class="load-more" disabled={loading || busy} onclick={() => loadInbox(false)}>Load more arrivals</button>{/if}
 		{/if}
-		{#if loading}<p role="status">Loading…</p>{/if}
+		{#if loading && (queue !== 'mixed' || mixedGroups.length)}<p role="status">Loading…</p>{/if}
 		<MergePreviewDialog bind:this={mergePreview} onmerged={mergeCompleted} />
 	{/if}
 </main>

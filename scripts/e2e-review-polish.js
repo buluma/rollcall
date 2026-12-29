@@ -139,6 +139,94 @@ async function runReviewPolishScenarios(browser, signIn, baseUrl) {
     assert.equal(await rename.inputValue(), '');
     assert.equal(renames.length, 1);
 
+    // RC-151: mixed groups say why they are listed, and marking one reviewed
+    // removes only that one.
+    const face = (id) => ({ id, cropUrl: `/api/media/face/${id}.jpg` });
+    const mixed = [
+      {
+        person: { id: 'smoke-person', name: 'Smoke', qualityReviewedAt: null },
+        faces: 312,
+        compared: 150,
+        outside: 50,
+        unclear: 12,
+        main: { count: 100, examples: [face('m1'), face('m2')] },
+        others: [
+          { count: 28, example: face('o1') },
+          { count: 1, example: face('o2') },
+        ],
+      },
+      {
+        person: { id: 'four', name: 'Four', qualityReviewedAt: null },
+        faces: 4,
+        compared: 4,
+        outside: 3,
+        unclear: 0,
+        main: { count: 1, examples: [face('f1')] },
+        others: ['f2', 'f3', 'f4'].map((id) => ({ count: 1, example: face(id) })),
+      },
+    ];
+    let releaseMixed;
+    const mixedGate = new Promise((resolve) => (releaseMixed = resolve));
+    await page.route('**/api/media/mixed-groups?*', async (route) => {
+      await mixedGate;
+      const filter = new URL(route.request().url()).searchParams.get('qualityReview');
+      const groups = mixed.filter(
+        ({ person }) =>
+          filter === 'all' || Boolean(person.qualityReviewedAt) === (filter === 'reviewed'),
+      );
+      return route.fulfill({ json: { groups, total: groups.length, offset: 0, limit: 60 } });
+    });
+    const marks = [];
+    await page.route('**/api/media/persons/*/quality-review', (route) => {
+      const id = new URL(route.request().url()).pathname.split('/').at(-2);
+      const { reviewed } = route.request().postDataJSON();
+      marks.push([id, reviewed]);
+      mixed.find(({ person }) => person.id === id).person.qualityReviewedAt = reviewed ? 1 : null;
+      return route.fulfill({ json: { success: true, reviewed } });
+    });
+    await page.goto(`${baseUrl}/review`);
+    await page.getByRole('button', { name: 'Mixed groups', exact: true }).click();
+    await page.waitForURL((url) => url.searchParams.get('queue') === 'mixed');
+    await page.getByText('Comparing faces.', { exact: false }).waitFor();
+    releaseMixed();
+    await page.getByText('2 mixed groups').waitFor();
+    const smoke = page.getByRole('article', { name: 'Smoke' });
+    const four = page.getByRole('article', { name: 'Four' });
+    await smoke
+      .getByText(
+        '50 of 150 compared faces do not look like the largest group. 12 of the others are unclear pictures: small, turned away or barely detected. Only the clearest 150 of 312 faces were compared.',
+      )
+      .waitFor();
+    await smoke.getByText('Largest group · 100 faces').waitFor();
+    await smoke.getByText('Others · 21 more not shown').waitFor();
+    assert.deepEqual(await smoke.locator('figure').allTextContents(), ['28 faces', '']);
+    await four
+      .getByText('None of the 4 compared faces look alike. There are few faces to go by.')
+      .waitFor();
+    assert.equal(await four.locator('figure img').count(), 4);
+
+    await four.getByRole('button', { name: 'Mark reviewed' }).click();
+    await page.getByText('1 mixed group', { exact: true }).waitFor();
+    assert.equal(await four.count(), 0);
+    await page.getByRole('combobox', { name: 'Mixed group review status' }).selectOption('all');
+    await four.getByRole('button', { name: 'Mark unreviewed' }).click();
+    await four.getByRole('button', { name: 'Mark reviewed' }).waitFor();
+    assert.deepEqual(marks, [
+      ['four', true],
+      ['four', false],
+    ]);
+
+    // Its link opens the person with their faces showing.
+    await page.route(/\/api\/media\/persons\/smoke-person(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const person = await response.json();
+      return route.fulfill({ json: { ...person, faces: [face('m1'), face('o1')] } });
+    });
+    await smoke.getByRole('link', { name: 'Review faces of Smoke' }).click();
+    await page.getByRole('button', { name: 'Review faces (2)', expanded: true }).waitFor();
+    await page.locator('.face-review-card').first().waitFor();
+    await page.unroute('**/api/media/persons/*/quality-review');
+
     // RC-168: an empty queue says so only when everyone was compared.
     let capped = true;
     await page.route('**/api/media/duplicate-persons', (route) =>

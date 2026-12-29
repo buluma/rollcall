@@ -194,7 +194,7 @@ async function runSidebarScenarios(browser, signIn, baseUrl) {
     await page.getByRole('link', { name: 'Review queues', exact: true }).click();
     await page.waitForURL(/\/review/);
     await page.locator('.sidebar-item[href="/review"][aria-current="page"]').waitFor();
-    for (const name of ['New media', 'Unknown people', 'Possible matches']) {
+    for (const name of ['New media', 'Unknown people', 'Mixed groups', 'Possible matches']) {
       const tab = page.getByRole('button', { name, exact: true });
       await tab.click();
       const colors = await tab.evaluate((element) => {

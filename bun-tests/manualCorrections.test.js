@@ -216,6 +216,14 @@ const corrections = {
         expect(people().find(({ id }) => id === owner('a1')).qualityReviewedAt).toBeTruthy(),
     };
   },
+  'a reviewed account': () => {
+    expect(indexer.setPersonQualityReviewed(owner('c1'), true)).toBe(true);
+    return {
+      files: ['c2'],
+      holds: () =>
+        expect(people().find(({ id }) => id === owner('c1')).qualityReviewedAt).toBeTruthy(),
+    };
+  },
   'a file added by hand': () => {
     const ann = owner('a1');
     indexer.linkPersonMedia(ann, url('empty'));

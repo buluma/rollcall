@@ -1643,6 +1643,39 @@ describe('standalone server', () => {
     expect((await compare(agent, 'pHidden', 'pMixed')).status).toBe(200);
     expect((await compare(agent, 'pMixed', 'pMixed')).status).toBe(400);
 
+    // Mixed groups: a stranger seen only in Vault files is not counted while locked.
+    const store = require('../lib/sqliteStore');
+    const { faceVector } = require('./helpers/faceVector');
+    const strangers = ['one', 'two', 'three'].map((name, i) => ({
+      ...store.readFaceIndexEntity('faces', 'face_mixed_private'),
+      id: `face_private_${name}`,
+      cropUrl: `/api/media/face/face_private_${name}.jpg`,
+      embedding: faceVector(200 + 10 * i),
+    }));
+    const before = store.readFaceIndex(['faces']).faces;
+    store.patchFaceIndex({ faces: [...before, ...strangers] });
+    const mixed = (client, review = 'unreviewed') =>
+      client.get(`/api/media/mixed-groups?qualityReview=${review}`);
+    expect((await mixed(locked)).body).toEqual({ groups: [], total: 0, offset: 0, limit: 60 });
+    expect((await mixed(agent)).body.groups).toEqual([
+      expect.objectContaining({
+        person: expect.objectContaining({ id: 'pMixed', qualityReviewedAt: null }),
+        faces: 5,
+        outside: 3,
+      }),
+    ]);
+    expect((await mixed(agent, 'reviewed')).body.total).toBe(0);
+    expect((await mixed(agent, 'other')).status).toBe(400);
+
+    const review = await agent
+      .post('/api/media/persons/pMixed/quality-review')
+      .send({ reviewed: true });
+    expect(review.status).toBe(200);
+    expect((await mixed(agent)).body.total).toBe(0);
+    expect((await mixed(agent, 'reviewed')).body.total).toBe(1);
+    expect((await mixed(agent, 'all')).body.total).toBe(1);
+    store.patchFaceIndex({ faces: before });
+
     // A cover matching none of the person's crops can't be traced, so it stays hidden.
     fs.writeFileSync(path.join(cropsDir, 'pMixed.jpg'), 'stale cover');
     expect((await locked.get('/api/media/face/pMixed.jpg')).status).toBe(403);

@@ -4050,6 +4050,209 @@ describe('getDuplicatePersonSuggestions', () => {
   });
 });
 
+describe('getMixedGroups', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+
+  let dataDir;
+  let origEnv;
+
+  beforeEach(() => {
+    origEnv = { ...process.env };
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-fi-mixed-'));
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    jest.resetModules();
+  });
+
+  afterEach(() => {
+    process.env = origEnv;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    jest.resetModules();
+  });
+
+  const vec = require('./helpers/faceVector').faceVector;
+  // `count` faces of whoever `who` is, named after the person they are filed under.
+  const facesOf = (prefix, who, count, qualityScore = 0.9) =>
+    Array.from({ length: count }, (_, i) => [`${prefix}${i}`, who + i / 1000, qualityScore]);
+
+  // Faces as [id, vector, quality, file]; each is in its own file by default.
+  function writePeople(people) {
+    const faces = Object.entries(people).flatMap(([personId, list]) =>
+      list.map(([id, x, qualityScore = 0.9, file = id]) => ({
+        id,
+        personId,
+        qualityScore,
+        mediaUrl: `/media-files/${file}.jpg`,
+        cropUrl: `/api/media/face/${id}.jpg`,
+        embedding: x.length ? x : vec(x),
+      })),
+    );
+    fs.writeFileSync(
+      path.join(dataDir, 'rollcall-index.json'),
+      JSON.stringify({
+        version: 2,
+        model: 'buffalo_l',
+        dim: 512,
+        indexed: [],
+        indexedUrls: [],
+        faces,
+        persons: Object.entries(people).map(([id, list]) => ({
+          id,
+          name: id,
+          nameSource: 'custom',
+          centroid: vec(0),
+          faceCount: list.length,
+          mediaUrls: [
+            ...new Set(list.map(([face, , , file = face]) => `/media-files/${file}.jpg`)),
+          ],
+        })),
+      }),
+    );
+    const indexer = require('../lib/faceIndexer');
+    return {
+      ...indexer,
+      mixed: (options) => indexer.getMixedGroups(indexer.getPersons(), options),
+    };
+  }
+  const ids = (groups) => groups.map(({ personId }) => personId);
+
+  test('leaves out groups whose faces all look alike, and people with one face', async () => {
+    const { mixed } = writePeople({ same: facesOf('s', 50, 12), one: [['o', 70]], none: [] });
+
+    expect(await mixed()).toEqual([]);
+  });
+
+  test('shows the main group and an example of every other look', async () => {
+    const { mixed } = writePeople({
+      mix: [
+        ...facesOf('stranger', 90, 1, 0.5),
+        ...facesOf('friend', 70, 3),
+        ...facesOf('owner', 50, 6),
+      ],
+    });
+
+    const [group, ...rest] = await mixed();
+
+    expect(rest).toEqual([]);
+    expect(group).toMatchObject({
+      personId: 'mix',
+      faces: 10,
+      compared: 10,
+      outside: 4,
+      unclear: 1,
+      main: { count: 6 },
+    });
+    expect(group.main.examples.map(({ id }) => id)).toEqual(['owner0', 'owner1', 'owner2']);
+    expect(group.others).toEqual([
+      { count: 3, example: { id: 'friend0', cropUrl: '/api/media/face/friend0.jpg' } },
+      { count: 1, example: { id: 'stranger0', cropUrl: '/api/media/face/stranger0.jpg' } },
+    ]);
+  });
+
+  test('faces that change step by step are one look', async () => {
+    const turned = (angle) => {
+      const face = new Array(512).fill(0);
+      face[0] = Math.cos(angle);
+      face[1] = Math.sin(angle);
+      return face;
+    };
+    // The first and the last are 1.4 apart, more than two people often are.
+    const faces = [0, 0.4, 0.8, 1.2, 1.6].map((angle, i) => [`f${i}`, turned(angle)]);
+    const { mixed } = writePeople({ range: faces });
+
+    expect(await mixed()).toEqual([]);
+  });
+
+  test('ranks by how sure the difference is, so a tiny group does not outrank a big one', async () => {
+    const { mixed } = writePeople({
+      pair: [...facesOf('p', 50, 1), ...facesOf('q', 60, 1)],
+      few: [...facesOf('f', 50, 2), ...facesOf('g', 60, 1), ...facesOf('h', 70, 1)],
+      many: [...facesOf('m', 50, 20), ...facesOf('n', 60, 20)],
+      mostly: [...facesOf('x', 50, 38), ...facesOf('y', 60, 2)],
+    });
+
+    // Half of 4 is weaker evidence than half of 40. Two faces, or 2 strays
+    // among 40, are not enough to call a group mixed.
+    expect(ids(await mixed())).toEqual(['many', 'few']);
+  });
+
+  test('takes main examples from different files', async () => {
+    const { mixed } = writePeople({
+      mix: [
+        ['v1', 50, 0.95, 'video'],
+        ['v2', 50.01, 0.94, 'video'],
+        ['photo', 50.02, 0.93],
+        ...facesOf('other', 80, 3),
+      ],
+    });
+
+    const [{ main }] = await mixed();
+
+    expect(main.count).toBe(3);
+    expect(main.examples.map(({ id }) => id)).toEqual(['v1', 'photo']);
+  });
+
+  test('compares only the clearest faces of someone with very many', async () => {
+    const { mixed } = writePeople({
+      crowd: [...facesOf('c', 50, 100), ...facesOf('d', 60, 60), ...facesOf('blurry', 70, 20, 0.2)],
+    });
+
+    expect((await mixed())[0]).toMatchObject({
+      faces: 180,
+      compared: 150,
+      outside: 50,
+      unclear: 0,
+    });
+  });
+
+  test('does not use faces from hidden files, also after they were compared', async () => {
+    const { mixed } = writePeople({
+      mix: [...facesOf('open', 50, 5), ...facesOf('secret', 60, 5)],
+    });
+    const hiddenFile = (url) => url.includes('secret');
+
+    expect(ids(await mixed())).toEqual(['mix']);
+    expect(await mixed({ hiddenFile })).toEqual([]);
+    expect(ids(await mixed())).toEqual(['mix']);
+  });
+
+  test('notices a rejected face, a moved face and a merge', async () => {
+    const { mixed, rejectFace, reassignFace, mergePerson } = writePeople({
+      ann: [...facesOf('a', 50, 3), ...facesOf('b', 60, 2)],
+      bob: facesOf('c', 70, 3),
+    });
+    const outside = async () =>
+      Object.fromEntries((await mixed()).map((group) => [group.personId, group.outside]));
+    expect(await outside()).toEqual({ ann: 2 });
+
+    expect(rejectFace('b1')).toBe(true);
+    expect(await outside()).toEqual({});
+
+    expect(reassignFace('b0', 'bob')).toBeTruthy();
+    expect(reassignFace('a2', 'bob')).toBeTruthy();
+    expect(await outside()).toEqual({ bob: 2 });
+
+    expect(mergePerson('ann', 'bob')).toBeTruthy();
+    expect(await outside()).toEqual({ bob: 4 });
+  });
+
+  test('answers two requests at once, and does not stay broken after a failure', async () => {
+    const { mixed } = writePeople({ mix: [...facesOf('a', 50, 5), ...facesOf('b', 60, 5)] });
+    const store = require('../lib/sqliteStore');
+    const read = store.listFaceIdsByPerson;
+    store.listFaceIdsByPerson = () => {
+      throw new Error('disk');
+    };
+    await expect(mixed()).rejects.toThrow('disk');
+    store.listFaceIdsByPerson = read;
+
+    const [first, second] = await Promise.all([mixed(), mixed()]);
+    expect(ids(first)).toEqual(['mix']);
+    expect(second).toEqual(first);
+  });
+});
+
 describe('getMatchEvidence', () => {
   const fs = require('fs');
   const os = require('os');
