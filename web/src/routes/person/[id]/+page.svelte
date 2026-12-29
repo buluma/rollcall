@@ -1108,7 +1108,7 @@
 					<button class="rename-btn" type="button" title="Rename this person" aria-label="Rename this person" onclick={() => { renameDraft = /** @type {PersonDetail} */ (person).name || ''; editingName = !editingName; }}>&#9998;</button>
 					<span class="title-sep" aria-hidden="true">&middot;</span>
 					<span class="status-bar person-meta">
-						{person.count} detected face{person.count === 1 ? '' : 's'} · face similarity {typeof person.confidence === 'number' && person.count > 1 ? `${Math.round(person.confidence * 100)}%` : '—'} · {person.total} media file{person.total === 1 ? '' : 's'}{tagFilter ? ` matching ${tagFilter}` : ''}
+						{person.count} detected face{person.count === 1 ? '' : 's'}{typeof person.confidence === 'number' && person.count > 1 ? ` · ${Math.round(person.confidence * 100)}% look alike` : ''} · {person.total} media file{person.total === 1 ? '' : 's'}{tagFilter ? ` matching ${tagFilter}` : ''}
 					</span>
 					<div class="person-header-actions">
 						{#if person.faces?.length}
@@ -1289,7 +1289,7 @@
 			<section id="person-face-review" aria-label="Face review" hidden={!facesExpanded || !person.faces?.length}>
 				{#if facesExpanded && person.faces?.length}
 					<SplitSuggestions {person} people={otherPeople} onmoved={() => { void loadPerson(); void loadNames(); }} />
-					<p class="person-confidence-help">Face similarity measures how closely the detected faces match this group; it is not an identity verification.</p>
+					<p class="person-confidence-help">The share that look alike is measured on up to 150 of the clearest faces, against the largest group of them. It does not verify who this is.</p>
 					<div class="face-review-grid">
 						{#each person.faces as face, index (face.id)}
 							<article class="face-review-card" class:is-cover={Boolean(face.isCover)} class:keyboard-focused={focusedFaceIndex === index} tabindex="-1" onfocusin={() => (focusedFaceIndex = index)}>

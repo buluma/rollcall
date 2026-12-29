@@ -24,6 +24,8 @@ async function runSplitPeopleScenarios(browser, signIn, baseUrl) {
         json: {
           id: 'p1',
           name: 'Alice',
+          count: faces.length,
+          confidence: 4 / 9,
           ...(offset === 0 && { faces }),
           files: files.slice(offset, offset + Number(searchParams.get('limit'))),
           total: files.length,
@@ -77,6 +79,7 @@ async function runSplitPeopleScenarios(browser, signIn, baseUrl) {
     const ann = panel.getByRole('article', { name: 'Group of 3 faces' });
     const side = panel.getByRole('article', { name: 'Group of 2 faces' });
     await ann.getByText('3 faces in 3 files · looks like someone else').waitFor();
+    await page.getByText('9 detected faces · 44% look alike').waitFor();
     await ann.getByText('1.31 from the largest group', { exact: false }).waitFor();
     await ann.getByText('1 of these was moved or merged here by hand.', { exact: false }).waitFor();
     await side.getByText('may be the same person at another angle', { exact: false }).waitFor();
