@@ -115,6 +115,8 @@ Merges update only the two people and their faces. Their before/after snapshots 
 
 Similar shots compares fingerprints in a worker thread using a metric tree. Only changed fingerprints are checkpointed; the latest completed results persist across restarts. Results load in pages of 20 groups. Cancel stops between media files or terminates the comparison worker; extracting an in-flight video frame finishes before cancellation is observed.
 
+The same scan also suggests cropped, mirrored and visibly edited copies, which the fingerprint cannot see. Each file's stored smart-search (CLIP) vector proposes its closest few files of the same type, and only those pairs are aligned and compared, using the cached 480px thumbnails. Files without a stored vector are compared by fingerprint only, so run the scan again once smart search has indexed new media. Every result is a suggestion for review: exact duplicates are still decided by SHA-256 alone.
+
 Face clustering retries at most three times after concurrent edits. Further changes stop the scan without overwriting those edits and leave new detections eligible for the next run. The indexing status reports retry counts.
 
 Files whose indexing fails for a reason that may pass, such as an unreachable sidecar, are retried automatically: after one minute, then with doubling waits up to 30 minutes. This covers downloads, uploads, Vault restores and scans. The waiting list is kept in memory, so after a restart run **Scan & index media** to pick those files up.
