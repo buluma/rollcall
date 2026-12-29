@@ -104,6 +104,7 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
     await page.getByText('can be restored for 7 days', { exact: false }).waitFor();
     await page.getByText('Rollcall does not do that by itself', { exact: false }).waitFor();
     assert.equal(await page.getByText('photos from it', { exact: false }).count(), 0);
+    assert.equal(await page.getByText('here by itself', { exact: false }).count(), 0);
     const card = (name) =>
       page.locator('.trash-grid li').filter({ has: page.getByText(name, { exact: true }) });
     await card('one.jpg').getByText('Kept until', { exact: false }).waitFor();
@@ -161,19 +162,38 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
     await page.getByText('The trash is empty.').waitFor();
     assert.deepEqual(requests.pop(), ['delete', ['v6', 'v3']]);
     assert.equal(await empty.count(), 0);
-    items = [trashed('v3', 'three.jpg', 1024)];
+    // One that Rollcall removed by itself says why, and until what time it is kept.
+    items = [
+      trashed('v3', 'three.jpg', 1024),
+      {
+        ...trashed('v7', 'recording.mp4', 2048),
+        type: 'video',
+        expiresAt: deletedAt + day,
+        reason: 'recordings',
+      },
+    ];
     autoDelete = true;
     photos = 6;
     await page.reload();
     await page.getByText('Rollcall deletes them for good within', { exact: false }).waitFor();
     await page.getByText('saves up to 6 photos from it to the Vault', { exact: false }).waitFor();
     await page.getByText('three.jpg').waitFor();
+    await page.getByText('Rollcall moved 1 file here by itself', { exact: false }).waitFor();
+    assert.match(
+      await card('recording.mp4').innerText(),
+      /Removed by Rollcall to free up space .*20.*[^]*Kept until .*21.*\d:\d\d/,
+    );
+    assert.match(
+      await card('three.jpg').innerText(),
+      /^Deleted .*20.*\n+Kept until \D*27\D*2026$/m,
+    );
 
     // Locking in another part of the app clears the page at once.
     locked = true;
     await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
     await page.getByText('The Vault is locked.', { exact: false }).waitFor();
     assert.equal(await page.getByText('three.jpg').count(), 0);
+    assert.equal(await page.getByText('recording', { exact: false }).count(), 0);
     await page.reload();
     await page.getByText('The Vault is locked.', { exact: false }).waitFor();
     assert.equal(await page.locator('.trash-grid').count(), 0);

@@ -20,7 +20,7 @@ Stop the writer before taking a filesystem-level backup, or use SQLite's backup 
 
 Vault uploads are private API resources: `/api/media/*` and `/media-files/*` require a valid token or browser session when app authentication is configured. Do not expose `ROLLCALL_MEDIA_DIR` through another unauthenticated static server. The vault's current soft-delete behavior keeps a recovery copy in `.vault-trash/`; include it in backups and remove it only under an explicit retention policy.
 
-Deleted Vault files are kept for `ROLLCALL_VAULT_TRASH_DAYS` (7 by default), which the Vault trash page also shows. By default Rollcall never empties the trash by itself; **Empty trash** and **Delete permanently** on that page do it by hand.
+Deleted Vault files are kept for `ROLLCALL_VAULT_TRASH_DAYS` (7 by default), which the Vault trash page also shows. Recordings that Rollcall removes by itself are kept for 1 day (see below). By default Rollcall never empties the trash by itself; **Empty trash** and **Delete permanently** on that page do it by hand.
 
 Set `ROLLCALL_VAULT_TRASH_CLEANUP=true` to let the running server delete older files for good, without a restart or a pause. It checks one minute after it starts and then every hour. A file found past its keep time waits 12 more hours, so it is gone within about a day, also when Rollcall restarts in between or was off for a while. The wait is there for a wrong system clock: one that is set right within 12 hours deletes nothing, but one that stays wrong for longer cannot be told from the real time. The cleanup keeps files whose recorded deletion time makes no sense (in the future, before the upload, or in another unit) and records whose recovery copy is missing; both can be removed on the Vault trash page. It does not run when `ROLLCALL_VAULT_TRASH_DAYS` is not a whole number of days above zero, and logs a warning at startup instead.
 
@@ -30,13 +30,33 @@ Each run that deletes something logs one line with the number of files and their
 
 This setting and `ROLLCALL_VAULT_TRASH_CLEANUP` are independent. With only the photos on, Rollcall saves photos and deletes nothing. With both on, the cleanup (and `scripts/prune-vault-trash.js`, which must run with the same setting) keeps every video until its photos were saved, all turned out to be duplicates, or none were found. When the sidecar is away or saving fails, Rollcall tries again after 1 hour, then 2, 4 and so on up to a day. A video that cannot be read is tried 5 times and then stays until you restore it or delete it on the trash page; restoring and deleting it again starts over. With `ROLLCALL_NTFY_URL` set, one alert with only counts is sent once videos stay past their keep time for either reason. A value that is not a number saves no photos and keeps all videos, with a warning at startup. **Delete permanently** and **Empty trash** never wait and save no photos. The account of a video is kept with it when it is deleted, so photos of videos deleted by an older version have no account.
 
+### Old Hentai-Park recordings
+
+Hentai-Park sends its full recordings to the Vault, which can fill the disk within days. Set `ROLLCALL_VAULT_RECORDINGS_START_GB` and `ROLLCALL_VAULT_RECORDINGS_STOP_GB` (for example `100` and `90`) to have Rollcall remove the oldest ones. Once they take up more than the start mark, it moves the ones that were added to the Vault first to the trash, until they are at or below the stop mark. A GB is 1024³ bytes, as in the app. Both are unset by default, which is off. It also stays off, with a warning at startup, when only one is set, one is not a number above 0, the stop mark is not below the start mark, or `ROLLCALL_VAULT_TRASH_CLEANUP` or `ROLLCALL_VAULT_TRASH_PHOTOS` is off: without those it would only fill the trash, or delete videos without saving photos.
+
+**These videos are in no backup and are deleted for good.** See what would go before you switch it on. This changes nothing and prints totals only:
+
+```bash
+bun scripts/recording-cleanup-report.js --start-gb 100 --stop-gb 90
+```
+
+- **Which videos:** active Vault videos whose original name is exactly what Hentai-Park calls its uploads, `hp-<label>-<10 hex digits>-<4 digits>-<number>.<ext>`. Anything else is neither counted nor removed, also when its name starts with `hp-`. The report says how many of those there are.
+- **What stays:** favourites count towards the total but are never removed; Rollcall looks again right before every move. Being in an album does not protect a video. A restored video is left alone for 30 days: by then everything around it has been replaced several times, so there was time to make it a favourite, but a forgotten one does not take up space forever. A video with a photo set that waits to be saved is left alone until that is saved or discarded, and one without a usable date for good.
+- **In the trash:** they are kept for 1 day instead of `ROLLCALL_VAULT_TRASH_DAYS`, which the trash page, the cleanup and `scripts/prune-vault-trash.js` all go by. With the cleanup's 12 hour wait, a video can be restored for at least 36 hours and is gone after about 49, or later when its photos take longer. Files you delete by hand keep the normal time.
+- **Photos first:** their photos are saved right away, one video at a time behind photo sets, imports and exports, and none is deleted before that is done. When Hentai-Park already sent photos of a recording (`hp-<label>-<same 10 hex digits>.mp4`) and at least one is still in the Vault, its videos get no others. That goes for every trashed recording, also those deleted by hand.
+- **How it runs:** it checks one minute after a start and then every 10 minutes, and moves 5 videos at a time with a pause after each. It waits while a face scan, face grouping, upload, photo set, import, duplicate or similar shots scan, or media check runs, also between batches, and goes on at a later check. A restart in the middle does no harm: it goes on to the stop mark, and a video whose move was cut off is put back first. The disk space is free once the videos have left the trash.
+
+Every check that moved something logs one line with counts and sizes. With `ROLLCALL_NTFY_URL` set, it sends one alert per problem: when videos cannot be moved, when it stops with an error, and when what must stay is more than the stop mark by itself. In the last case new recordings are removed soon after they arrive, so remove some favourites or raise the marks. To switch it off, unset both marks and restart; what is in the trash by then still goes after its day, unless you restore it. If you switch off `ROLLCALL_VAULT_TRASH_PHOTOS` as well, those whose photos were not saved yet stay until you restore them or delete them on the trash page.
+
+### Cleaning up by hand
+
 Trash files are in no backup unless you back up `.vault-trash/` yourself, so review the first run before switching the cleanup on, and remove any scheduled job that runs the script below afterwards. To review what is older without changing anything, run this from the same environment as Rollcall:
 
 ```bash
 bun scripts/prune-vault-trash.js
 ```
 
-After confirming the report and taking a backup, add `--apply` to permanently remove eligible recovery copies and their metadata. Items whose recovery copy is missing are reported and retained; they can be removed on the Vault trash page, like files whose deletion time makes no sense. The script exits with status 1 when a file could not be deleted. Pass `--older-than-days` only to use another age for one run, since the page keeps promising the configured one.
+After confirming the report and taking a backup, add `--apply` to permanently remove eligible recovery copies and their metadata. Items whose recovery copy is missing are reported and retained; they can be removed on the Vault trash page, like files whose deletion time makes no sense. The script exits with status 1 when a file could not be deleted. Pass `--older-than-days` only to use another age for one run, since the page keeps promising the configured one. That age then also counts for recordings that Rollcall removed by itself.
 
 For quick Vault deletes, keep `ROLLCALL_DATA_DIR` and `ROLLCALL_MEDIA_DIR` on the same disk (and in one container mount): deleting and restoring then only renames a file, however large it is. Otherwise Rollcall copies it, and answers nothing else until the copy is done.
 

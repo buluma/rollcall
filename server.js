@@ -33,6 +33,7 @@ const { pickPhotos } = require('./lib/photoSetPicker');
 const { scoreImage } = require('./lib/imageQuality');
 const similarShots = require('./lib/similarShots');
 const { createForegroundWork } = require('./lib/foregroundWork');
+const { createMediaDeletion } = require('./lib/mediaDeletion');
 const { createClipIndex, runBackfillRound } = require('./lib/clipIndex');
 const telegramUpload = require('./lib/telegramUpload');
 const { createTelegramAutoSend } = require('./lib/telegramAutoSend');
@@ -233,6 +234,8 @@ const sceneIndex = clipIndex
   : null;
 // Photo sets, photo imports and similar-shots scans.
 const foregroundWork = createForegroundWork();
+// Uploads being stored and duplicate scans.
+const libraryJobs = createForegroundWork();
 
 // Photos from Vault videos that are about to leave the trash (RC-182). Not
 // tracked as foreground work, as nobody waits for them.
@@ -350,6 +353,38 @@ function scheduleTrashPhotos() {
   setInterval(() => trashPhotos.tick(), TRASH_CHECK_INTERVAL_MS).unref?.();
 }
 
+// Moves the oldest Hentai-Park recordings to the Vault trash when they take up
+// too much of the Vault (RC-183), only when the operator set both marks.
+function scheduleRecordingCleanup() {
+  const { cleanupMarks, createRecordingCleanup } = require('./lib/recordingCleanup');
+  const marks = cleanupMarks({
+    start: process.env.ROLLCALL_VAULT_RECORDINGS_START_GB,
+    stop: process.env.ROLLCALL_VAULT_RECORDINGS_STOP_GB,
+    hasTrashCleanup: config.VAULT_TRASH_CLEANUP,
+    hasTrashPhotos: Boolean(trashPhotos),
+  });
+  if (!marks) return;
+  const cleanup = createRecordingCleanup({
+    marks,
+    mediaDir: ROLLCALL_MEDIA_DIR,
+    deletion: createMediaDeletion(ROLLCALL_MEDIA_DIR, faceIndexer.deleteMediaFiles),
+    getFavorites: faceIndexer.getFavorites,
+    photos: trashPhotos,
+    isBusy: () =>
+      faceIndexer.getStatus().running ||
+      draining ||
+      foregroundWork.isActive() ||
+      libraryJobs.isActive() ||
+      integrity.status().running,
+    alert: require('./lib/integrityAlerts').createNtfySender(
+      process.env.ROLLCALL_NTFY_URL,
+      'Vault recordings alert',
+    ),
+  });
+  setTimeout(() => cleanup.tick(), BACKFILL_FIRST_RUN_MS).unref?.();
+  setInterval(() => cleanup.tick(), BACKFILL_INTERVAL_MS).unref?.();
+}
+
 // The CLIP and OCR loops run independently; each is switched off by its
 // env var.
 function startBackgroundIndexing() {
@@ -363,6 +398,7 @@ function startBackgroundIndexing() {
     scheduleVideoDurations();
     scheduleVaultTrashCleanup();
     scheduleTrashPhotos();
+    scheduleRecordingCleanup();
   }
   if (integrity)
     setInterval(() => {
@@ -463,6 +499,7 @@ function faceRouteOptions() {
     trashPhotos,
     scoreImage,
     scanSimilarShots: foregroundWork.track(similarShots.scan),
+    trackJob: libraryJobs.track,
     onInboxReviewed: () => {
       cachedSidebarCounts = null;
     },
