@@ -611,6 +611,24 @@ describe('media sorting', () => {
     ]);
   });
 
+  test('gives the size of each person file, and none for a missing one', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'with space.jpg'), 'twelve bytes');
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      getPersonWithFaces: () => ({
+        id: 'p1',
+        name: 'Alice',
+        mediaUrls: ['/media-files/with%20space.jpg', '/media-files/gone.jpg'],
+        faces: [],
+      }),
+    });
+    const { files } = (await request(app).get('/api/media/persons/p1?sort=name')).body;
+    expect(files.map(({ url, size }) => [url, size])).toEqual([
+      ['/media-files/gone.jpg', undefined],
+      ['/media-files/with%20space.jpg', 12],
+    ]);
+  });
+
   test('orders person media by post date, not mediaUrls order', async () => {
     const app = buildApp(jest.fn(), {
       mediaDataDir: tmpDir,

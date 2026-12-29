@@ -1120,7 +1120,7 @@ describe('standalone server', () => {
     };
 
     const person = await request(app).get('/api/media/persons/p1');
-    expect(person.body.files).toEqual([expectedFile]);
+    expect(person.body.files).toEqual([{ ...expectedFile, size: 'bytes'.length }]);
 
     const list = await request(app).get('/api/media/media-list');
     expect(list.body.files).toMatchObject([expectedFile]);
