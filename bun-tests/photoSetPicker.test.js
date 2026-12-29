@@ -456,6 +456,26 @@ describe('pickPhotos', () => {
     FFMPEG_TEST_TIMEOUT_MS,
   );
 
+  videoTest('tells a video that cannot be read from other failures', async () => {
+    const video = path.join(dir, 'broken.mp4');
+    fs.writeFileSync(video, 'not a video');
+    const failure = await picker
+      .pickPhotos(video, path.join(dir, 'broken'), { sidecar: sidecar() })
+      .catch((error) => error);
+    expect(failure.message).toStartWith('ffprobe failed: ');
+    expect(failure.unreadable).toBe(true);
+
+    // Without ffprobe nothing is known about the video.
+    const { PATH } = process.env;
+    process.env.PATH = dir;
+    const missing = await picker
+      .pickPhotos(video, path.join(dir, 'broken'), { sidecar: sidecar() })
+      .catch((error) => error);
+    process.env.PATH = PATH;
+    expect(missing.message).toStartWith('ffprobe failed: ');
+    expect(missing.unreadable).toBeUndefined();
+  });
+
   for (const [method, message] of [
     ['detectFaces', 'face detection failed: timeout'],
     ['detectObjects', 'person detection failed: timeout'],

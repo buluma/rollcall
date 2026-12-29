@@ -59,12 +59,12 @@ describe('Vault trash', () => {
     const { trashName } = require('../lib/sqliteStore').get('vault').items[id];
     fs.rmSync(path.join(dataDir, '.vault-trash', trashName));
   }
-  function add(name) {
+  function add(name, type = 'image') {
     fs.writeFileSync(path.join(mediaDir, name), image);
     return vaultStore.createItem({
       storageName: name,
       originalName: `my ${name}`,
-      type: 'image',
+      type,
       size: image.length,
       sha256: name,
     });
@@ -86,7 +86,13 @@ describe('Vault trash', () => {
     removeRecoveryCopy(b);
 
     const { items, ...rest } = await trash();
-    expect(rest).toEqual({ total: 2, size: image.length, keepDays: 10, autoDelete: false });
+    expect(rest).toEqual({
+      total: 2,
+      size: image.length,
+      keepDays: 10,
+      autoDelete: false,
+      photos: 0,
+    });
     const a = items.find(({ id }) => id === item.id);
     expect(a).toEqual({
       id: item.id,
@@ -245,6 +251,36 @@ describe('Vault trash', () => {
         const res = await agent.post(`/api/media/vault/trash/${action}`).send({ ids });
         expect(res.status).toBe(400);
       }
+  });
+
+  it('the cleanup script keeps videos whose photos are still to be saved', async () => {
+    const items = ['a.jpg', 'b.mp4', 'c.mp4'].map((name) =>
+      add(name, name.endsWith('.mp4') ? 'video' : 'image'),
+    );
+    await remove('a.jpg', 'b.mp4', 'c.mp4');
+    const store = require('../lib/sqliteStore');
+    const vault = store.get('vault');
+    for (const { id } of items) {
+      vault.items[id].deletedAt -= 11 * DAY;
+      vault.items[id].uploadedAt -= 12 * DAY;
+    }
+    store.set('vault', vault);
+    const [, , { id, deletedAt }] = items.map((item) => vault.items[item.id]);
+    vaultStore.setTrashPhotos({ id, deletedAt }, { done: true });
+
+    const run = (photos) =>
+      require('child_process')
+        .spawnSync(
+          process.execPath,
+          [path.join(__dirname, '../scripts/prune-vault-trash.js'), '--apply'],
+          { env: { ...process.env, ROLLCALL_VAULT_TRASH_PHOTOS: photos } },
+        )
+        .stdout.toString();
+    const output = run('6');
+    expect(output).toContain('Removed 2 recovery copy');
+    expect(output).toContain('Kept 1 video(s) because their photos are not saved yet.');
+    expect((await trash()).items.map((item) => item.id)).toEqual([items[1].id]);
+    expect(run('0')).toContain('Removed 1 recovery copy');
   });
 
   it('the cleanup script keeps files as long as the page says', async () => {

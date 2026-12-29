@@ -157,7 +157,8 @@ Standalone-server-only (`bun run start`, see below — ignored when a host app e
 | `ROLLCALL_TELEGRAM_DESTINATION` | `me`        | Where files go: `me` (Saved Messages), an `@username` or a numeric chat id                                                                                        |
 | `ROLLCALL_SCENE_SEARCH`         | `off`       | `store` keeps up to 12 extra search pictures of each video over 60 s in the background. Search does not use them yet. See [operations](docs/OPERATIONS.md)        |
 | `ROLLCALL_VAULT_TRASH_CLEANUP`  | `false`     | `true` deletes Vault files for good within about a day after `ROLLCALL_VAULT_TRASH_DAYS`. Needs `ROLLCALL_MEDIA_DIR`                                              |
-| `ROLLCALL_NTFY_URL`             | unset       | ntfy topic URL for alerts: a media integrity check found newly missing files or unreadable storage, or it or the Vault trash cleanup failed. Unset sends none     |
+| `ROLLCALL_VAULT_TRASH_PHOTOS`   | `0`         | Photos, up to 6, saved to the Vault from each Vault video on its last day in the trash; the cleanup waits for them. See [operations](docs/OPERATIONS.md)          |
+| `ROLLCALL_NTFY_URL`             | unset       | ntfy topic URL for alerts: a media check found missing files or unreadable storage, or it, the Vault trash cleanup or trash photos failed. Unset sends none       |
 
 ## Core modules
 

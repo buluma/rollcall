@@ -8,6 +8,8 @@
 // Files are kept for ROLLCALL_VAULT_TRASH_DAYS (7), which is also what the
 // Vault trash page promises. --older-than-days overrides it for one run.
 // Rollcall can also do this by itself: see ROLLCALL_VAULT_TRASH_CLEANUP.
+// With ROLLCALL_VAULT_TRASH_PHOTOS set, videos stay until Rollcall has saved
+// their photos.
 
 const config = require('../lib/config');
 const vaultStore = require('../lib/vaultStore');
@@ -30,6 +32,7 @@ const apply = process.argv.includes('--apply');
 const cutoffSeconds = Math.floor(Date.now() / 1000) - days * 24 * 60 * 60;
 const result = vaultStore.pruneDeleted({ cutoffSeconds, apply });
 const unavailable = result.candidates.filter((candidate) => !candidate.available);
+const waiting = result.candidates.filter((candidate) => candidate.available && candidate.waiting);
 
 console.log(
   `${apply ? 'Applied' : 'Dry run'}: ${result.candidates.length} deleted item(s) older than ${days} day(s).`,
@@ -40,6 +43,8 @@ if (unavailable.length) {
     `Skipped ${unavailable.length} item(s) because the recovery copy is missing; metadata was retained.`,
   );
 }
+if (waiting.length)
+  console.log(`Kept ${waiting.length} video(s) because their photos are not saved yet.`);
 if (result.failed.length) {
   // Without file names, as this output may end up in a log.
   const codes = new Set(result.failed.map(({ error }) => error.code || error.name));

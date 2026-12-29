@@ -167,6 +167,7 @@ describe('Bun standalone HTTP contract', () => {
         size: 0,
         keepDays: 7,
         autoDelete: false,
+        photos: 0,
       });
       await send('DELETE', `${base}/api/media/media`, { url });
       const { items } = await listTrash();

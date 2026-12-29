@@ -234,6 +234,23 @@ const sceneIndex = clipIndex
 // Photo sets, photo imports and similar-shots scans.
 const foregroundWork = createForegroundWork();
 
+// Photos from Vault videos that are about to leave the trash (RC-182). Not
+// tracked as foreground work, as nobody waits for them.
+const trashPhotos =
+  ROLLCALL_MEDIA_DIR && config.VAULT_TRASH_PHOTOS
+    ? require('./lib/trashPhotos').createTrashPhotos({
+        count: config.VAULT_TRASH_PHOTOS,
+        keepDays: config.VAULT_TRASH_DAYS,
+        mediaDir: ROLLCALL_MEDIA_DIR,
+        pickPhotos,
+        alert: require('./lib/integrityAlerts').createNtfySender(
+          process.env.ROLLCALL_NTFY_URL,
+          'Vault trash photos alert',
+        ),
+        isBusy: foregroundWork.isActive,
+      })
+    : null;
+
 // Searchable on-screen text (RC-45): Apple Vision OCR on the sidecar.
 const ocrIndex = ROLLCALL_MEDIA_DIR ? createOcrIndex({ resolvePath: mediaPath }) : null;
 const ocrEnabled = Boolean(ocrIndex) && process.env.ROLLCALL_OCR_SEARCH !== 'false';
@@ -322,6 +339,17 @@ function scheduleVaultTrashCleanup() {
   setInterval(() => cleanup.tick(), TRASH_CHECK_INTERVAL_MS).unref?.();
 }
 
+// Works without the cleanup too, as it only ever adds photos.
+function scheduleTrashPhotos() {
+  if (config.VAULT_TRASH_PHOTOS === null)
+    logger.warn(
+      'ROLLCALL_VAULT_TRASH_PHOTOS is not a number of photos, so none are saved and videos stay in the Vault trash.',
+    );
+  if (!trashPhotos) return;
+  setTimeout(() => trashPhotos.tick(), BACKFILL_FIRST_RUN_MS).unref?.();
+  setInterval(() => trashPhotos.tick(), TRASH_CHECK_INTERVAL_MS).unref?.();
+}
+
 // The CLIP and OCR loops run independently; each is switched off by its
 // env var.
 function startBackgroundIndexing() {
@@ -334,6 +362,7 @@ function startBackgroundIndexing() {
     }
     scheduleVideoDurations();
     scheduleVaultTrashCleanup();
+    scheduleTrashPhotos();
   }
   if (integrity)
     setInterval(() => {
@@ -431,6 +460,7 @@ function faceRouteOptions() {
     deleteSavedCollection: faceIndexer.deleteSavedCollection,
     momentAlbums: sqliteStore.momentAlbums,
     pickPhotos: foregroundWork.track(pickPhotos),
+    trashPhotos,
     scoreImage,
     scanSimilarShots: foregroundWork.track(similarShots.scan),
     onInboxReviewed: () => {

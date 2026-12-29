@@ -28,6 +28,7 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
     ];
     let locked = false;
     let autoDelete = false;
+    let photos = 0;
     await page.route('**/api/vault/status', (route) =>
       route.fulfill({ json: { configured: true, unlocked: !locked } }),
     );
@@ -45,7 +46,7 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
     const size = () => items.reduce((sum, item) => sum + (item.available ? item.size : 0), 0);
     await page.route(/\/api\/media\/vault\/trash(\?.*)?$/, (route) => {
       if (locked) return route.fulfill({ status: 403, json: { error: 'Vault locked' } });
-      const summary = { total: items.length, size: size(), keepDays: 7, autoDelete };
+      const summary = { total: items.length, size: size(), keepDays: 7, autoDelete, photos };
       const all = !route.request().url().includes('summary');
       return route.fulfill({ json: all ? { items, ...summary } : summary });
     });
@@ -102,6 +103,7 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
     await page.getByText('4 files · 4.0 KB').waitFor();
     await page.getByText('can be restored for 7 days', { exact: false }).waitFor();
     await page.getByText('Rollcall does not do that by itself', { exact: false }).waitFor();
+    assert.equal(await page.getByText('photos from it', { exact: false }).count(), 0);
     const card = (name) =>
       page.locator('.trash-grid li').filter({ has: page.getByText(name, { exact: true }) });
     await card('one.jpg').getByText('Kept until', { exact: false }).waitFor();
@@ -161,8 +163,10 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
     assert.equal(await empty.count(), 0);
     items = [trashed('v3', 'three.jpg', 1024)];
     autoDelete = true;
+    photos = 6;
     await page.reload();
     await page.getByText('Rollcall deletes them for good within', { exact: false }).waitFor();
+    await page.getByText('saves up to 6 photos from it to the Vault', { exact: false }).waitFor();
     await page.getByText('three.jpg').waitFor();
 
     // Locking in another part of the app clears the page at once.
