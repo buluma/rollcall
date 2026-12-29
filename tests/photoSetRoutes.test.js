@@ -61,38 +61,40 @@ describe('photo set routes', () => {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
+  function routeOptions(options = {}) {
+    return {
+      mediaDataDir: mediaDir,
+      scanMediaDir: () => {},
+      mediaExts: new Map([
+        ['.mp4', 'video'],
+        ['.jpg', 'image'],
+      ]),
+      facesBuildIndex,
+      facesStatus: () => ({ running: false, done: 0, total: 0, phase: 'idle', error: null }),
+      getPersons: () => [],
+      getFaceCoverage: () => ({ indexed: [], detected: [] }),
+      getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
+      renamePerson: () => true,
+      mergePerson: () => true,
+      deletePerson: () => true,
+      getPersonWithFaces: () => null,
+      rejectFace: () => true,
+      reassignFace: () => true,
+      unpinFace: () => true,
+      setFaceCover: () => ({ ok: true, cover: true }),
+      deleteMediaFile: () => ({ ok: true }),
+      linkPersonJid: () => true,
+      pickPhotos,
+      ...options,
+    };
+  }
+
   function app(options = {}) {
     const express = require('express');
     const { createFaceRoutes } = require('../lib/faceRoutes');
     const server = express();
     server.use(express.json());
-    server.use(
-      createFaceRoutes({
-        mediaDataDir: mediaDir,
-        scanMediaDir: () => {},
-        mediaExts: new Map([
-          ['.mp4', 'video'],
-          ['.jpg', 'image'],
-        ]),
-        facesBuildIndex,
-        facesStatus: () => ({ running: false, done: 0, total: 0, phase: 'idle', error: null }),
-        getPersons: () => [],
-        getFaceCoverage: () => ({ indexed: [], detected: [] }),
-        getDuplicatePersonSuggestions: () => ({ suggestions: [], capped: false }),
-        renamePerson: () => true,
-        mergePerson: () => true,
-        deletePerson: () => true,
-        getPersonWithFaces: () => null,
-        rejectFace: () => true,
-        reassignFace: () => true,
-        unpinFace: () => true,
-        setFaceCover: () => ({ ok: true, cover: true }),
-        deleteMediaFile: () => ({ ok: true }),
-        linkPersonJid: () => true,
-        pickPhotos,
-        ...options,
-      }),
-    );
+    server.use(createFaceRoutes(routeOptions(options)));
     return server;
   }
 
@@ -547,11 +549,12 @@ describe('photo set routes', () => {
         req = req.field(field, value);
       return data ? req.attach('files', data, name) : req;
     };
-    const read = (id, server = api) => request(server).get(`/photo-sets/import/${id}`);
-    async function finished(id, server = api) {
+    const read = (id, server = api, kind = 'import') =>
+      request(server).get(`/photo-sets/${kind}/${id}`);
+    async function finished(id, server = api, kind = 'import') {
       let job;
       await until(async () => {
-        job = (await read(id, server)).body.import;
+        job = (await read(id, server, kind)).body.import;
         return job.state === 'done' || job.state === 'failed';
       });
       return job;
@@ -562,6 +565,62 @@ describe('photo set routes', () => {
         .filter((name) => name.startsWith('room-1'))
         .sort();
     const leftovers = () => fs.readdirSync(mediaDir).filter((name) => name.startsWith('.rollcall'));
+
+    test.each(['yes', 'no'])('exports the selected JPEGs with save=%s', async (save) => {
+      const response = await request(api)
+        .post('/photo-sets/export')
+        .field('count', '3')
+        .field('save', save)
+        .attach('files', MP4, 'room-1.mp4');
+      expect(response.status).toBe(202);
+      expect((await read(response.body.import.id)).status).toBe(404);
+      const job = await finished(response.body.import.id, api, 'export');
+      expect(job.images).toHaveLength(3);
+      expect(Buffer.from(job.images[0], 'base64').subarray(0, 2)).toEqual(Buffer.from([255, 216]));
+      expect(photos()).toHaveLength(save === 'yes' ? 3 : 0);
+      expect(leftovers()).toEqual([]);
+    });
+
+    // The live server uses this router, not Express.
+    test('imports and exports work on the Bun router too', async () => {
+      const { createBunRouter, staticDirectory } = require('../lib/bunRouter');
+      const { createFaceRoutes } = require('../lib/faceRoutes');
+      const router = createFaceRoutes(
+        routeOptions({ routerFactory: createBunRouter, staticFactory: staticDirectory }),
+      );
+      const dispatch = (target, init) =>
+        router.dispatch(new Request(`http://localhost/photo-sets/${target}`, init));
+      async function finish(kind, fields) {
+        const form = new FormData();
+        for (const [name, value] of Object.entries(fields)) form.append(name, value);
+        form.append('files', new File([MP4], 'room-1.mp4', { type: 'video/mp4' }));
+        const upload = new Request('http://localhost', { method: 'POST', body: form });
+        const type = upload.headers.get('content-type');
+        const body = await upload.arrayBuffer();
+        // A real upload states its size, and the upload parser needs it.
+        const headers = { 'Content-Type': type, 'Content-Length': String(body.byteLength) };
+        const sent = await dispatch(kind, { method: 'POST', headers, body });
+        expect(sent.status).toBe(202);
+        const { id } = (await sent.json()).import;
+        let job;
+        await until(async () => {
+          const response = await dispatch(`${kind}/${id}`);
+          expect(response.status).toBe(200);
+          job = (await response.json()).import;
+          return job.state !== 'queued' && job.state !== 'running';
+        });
+        const other = kind === 'import' ? 'export' : 'import';
+        expect((await dispatch(`${other}/${id}`)).status).toBe(404);
+        return job;
+      }
+
+      const imported = await finish('import', { count: '2' });
+      expect(imported).toMatchObject({ state: 'done', saved: 3 });
+      expect(imported.images).toBeUndefined();
+      const exported = await finish('export', { count: '3', save: 'no' });
+      expect(exported).toMatchObject({ state: 'done', saved: 0 });
+      expect(exported.images).toHaveLength(3);
+    });
 
     test('saves the photos to the Vault for the account and drops the video', async () => {
       const sent = await send({ handle: 'Demo.Room', sourceUrl: 'https://demo.invalid/room' });
