@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
@@ -122,6 +123,121 @@ function useOneClusterPerFace() {
     noise: [],
   }));
 }
+
+describe('face crops of photos with an EXIF rotation tag (RC-176)', () => {
+  const WIDTH = 200;
+  const HEIGHT = 120;
+  // Where the sidecar finds the face: it turns a picture upright before looking.
+  const FACE = { x: 120, y: 40, w: 40, h: 40 };
+  // What the padding of 0.4 on each side makes of it.
+  const REGION = { left: 104, top: 24, width: 72, height: 72 };
+  // The upright position of a stored pixel, for each tag value in the EXIF standard.
+  const UPRIGHT = {
+    1: (x, y) => [x, y],
+    2: (x, y) => [WIDTH - 1 - x, y],
+    3: (x, y) => [WIDTH - 1 - x, HEIGHT - 1 - y],
+    4: (x, y) => [x, HEIGHT - 1 - y],
+    5: (x, y) => [y, x],
+    6: (x, y) => [WIDTH - 1 - y, x],
+    7: (x, y) => [WIDTH - 1 - y, HEIGHT - 1 - x],
+    8: (x, y) => [y, HEIGHT - 1 - x],
+  };
+
+  const COLOURS = {
+    grey: [128, 128, 128],
+    red: [255, 0, 0],
+    green: [0, 255, 0],
+    blue: [0, 0, 255],
+    yellow: [255, 255, 0],
+  };
+
+  // Grey, with a face of four colours, so that a turned or mirrored crop shows.
+  function colourAt(x, y) {
+    const right = x - FACE.x;
+    const down = y - FACE.y;
+    if (right < 0 || down < 0 || right >= FACE.w || down >= FACE.h) return COLOURS.grey;
+    if (down < FACE.h / 2) return right < FACE.w / 2 ? COLOURS.red : COLOURS.green;
+    return right < FACE.w / 2 ? COLOURS.blue : COLOURS.yellow;
+  }
+
+  // Written by hand, because sharp refuses to write the invalid value 0.
+  function addTag(jpeg, orientation) {
+    const exif = Buffer.from(
+      `ffe100224578696600004d4d002a0000000800010112000300000001000${orientation}000000000000`,
+      'hex',
+    );
+    return Buffer.concat([jpeg.subarray(0, 2), exif, jpeg.subarray(2)]);
+  }
+
+  async function makePhoto(orientation) {
+    const toUpright = UPRIGHT[orientation || 1];
+    const isSideways = orientation >= 5;
+    const width = isSideways ? HEIGHT : WIDTH;
+    const height = isSideways ? WIDTH : HEIGHT;
+    const pixels = Buffer.alloc(width * height * 3);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) pixels.set(colourAt(...toUpright(x, y)), (y * width + x) * 3);
+    const jpeg = await sharp(pixels, { raw: { width, height, channels: 3 } })
+      .jpeg({ quality: 100, chromaSubsampling: '4:4:4' })
+      .toBuffer();
+    return orientation === null ? jpeg : addTag(jpeg, orientation);
+  }
+
+  async function cropFaceOf(photo) {
+    fs.writeFileSync(path.join(dataDir, 'photo.jpg'), photo);
+    sidecar.detectFaces.mockImplementation(async () => ({
+      ok: true,
+      faces: [{ ...FACE, score: 0.9, embedding: new Array(512).fill(0.1) }],
+    }));
+    await indexer.buildIndex([{ url: '/media-files/photo.jpg', type: 'image' }]);
+    const [face] = require('../lib/sqliteStore').readFaceIndex(['faces']).faces;
+    expect(face).toMatchObject(FACE);
+    return fs.readFileSync(path.join(dataDir, '.rollcall', path.basename(face.cropUrl)));
+  }
+
+  for (const orientation of [null, 0, 1, 2, 3, 4, 5, 6, 7, 8]) {
+    it(`cuts out the face upright with ${orientation === null ? 'no tag' : `tag ${orientation}`}`, async () => {
+      const photo = await makePhoto(orientation);
+      // sharp reports the invalid value 0 as 1, which is upright.
+      const reported = orientation === null ? undefined : orientation || 1;
+      expect((await sharp(photo).metadata()).orientation).toBe(reported);
+
+      const { data, info } = await sharp(await cropFaceOf(photo))
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+
+      expect([info.width, info.height]).toEqual([320, 320]);
+      for (const [x, y, colour] of [
+        [20, 20, 'grey'],
+        [116, 116, 'red'],
+        [204, 116, 'green'],
+        [116, 204, 'blue'],
+        [204, 204, 'yellow'],
+      ]) {
+        const at = (y * info.width + x) * info.channels;
+        // Rounded to none, half or full, since a JPEG is never exact.
+        const pixel = [...data.subarray(at, at + 3)].map((value) => Math.round(value / 127.5));
+        expect({ x, y, pixel }).toEqual({
+          x,
+          y,
+          pixel: COLOURS[colour].map((v) => Math.round(v / 127.5)),
+        });
+      }
+    });
+  }
+
+  for (const orientation of [null, 0, 1]) {
+    it(`does not change a single byte of a crop with ${orientation === null ? 'no tag' : `tag ${orientation}`}`, async () => {
+      const photo = await makePhoto(orientation);
+      const unturned = await sharp(photo)
+        .extract(REGION)
+        .resize(320, 320, { fit: 'cover' })
+        .jpeg({ quality: 85 })
+        .toBuffer();
+      expect((await cropFaceOf(photo)).equals(unturned)).toBe(true);
+    });
+  }
+});
 
 describe('faceIndexer CommonJS module mocks under bun:test', () => {
   it('uses a module mock for sidecar calls while indexing a real image', async () => {
