@@ -406,6 +406,8 @@ describe('Bun and Express standalone route contracts', () => {
       { path: '/api/media/persons/missing-person/merge-suggestions', token: true },
       { path: '/api/media/persons/contract-person/compare/missing-person', token: true },
       { path: '/api/media/persons/contract-person/split-suggestions', token: true },
+      { path: '/api/media/persons/contract-person/seen-with', token: true },
+      { path: '/api/media/persons/missing-person/seen-with', token: true },
       { path: '/api/media/persons/missing-person/split-suggestions', token: true },
       { path: '/api/media/face-coverage', token: true },
       { path: '/api/media/index-status', token: true },

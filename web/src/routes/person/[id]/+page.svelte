@@ -6,6 +6,7 @@
 	import PersonPicker from '#lib/PersonPicker.svelte';
 	import { deleteWarning } from '#lib/delete-warning.js';
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
+	import SeenTogether from '#lib/SeenTogether.svelte';
 	import SplitSuggestions from '#lib/SplitSuggestions.svelte';
 	import VaultBadge from '#lib/VaultBadge.svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
@@ -1212,6 +1213,8 @@
 					{/if}
 				</div>
 			{/if}
+
+			<SeenTogether {person} />
 
 			{#if tagFilter}
 				<div class="tag-filter-bar"><span>Filtering by {tagFilter}</span><button type="button" onclick={() => setTagFilter(null)}>Clear</button></div>

@@ -1674,6 +1674,30 @@ describe('standalone server', () => {
     expect((await mixed(agent)).body.total).toBe(0);
     expect((await mixed(agent, 'reviewed')).body.total).toBe(1);
     expect((await mixed(agent, 'all')).body.total).toBe(1);
+    // Seen together: only in visible files, and only with visible people.
+    const seenWith = (client, id) => client.get(`/api/media/persons/${id}/seen-with`);
+    const lockedTogether = (await seenWith(locked, 'pMixed')).body;
+    expect(lockedTogether).toEqual({
+      total: 1,
+      people: [
+        {
+          id: 'pVaultCover',
+          name: 'Person 3',
+          faceUrl: null,
+          count: 1,
+          files: [expect.objectContaining({ url: publicUrl, type: 'image' })],
+        },
+      ],
+    });
+    const together = (await seenWith(agent, 'pMixed')).body.people;
+    expect(together.map(({ id, count }) => [id, count])).toEqual([
+      ['pVaultCover', 2],
+      ['pHidden', 1],
+    ]);
+    expect(together[1].files[0].vaultId).toBeTruthy();
+    expect((await seenWith(locked, 'pHidden')).status).toBe(403);
+    expect((await seenWith(locked, 'nobody')).status).toBe(404);
+
     // Splitting: a Vault look is neither suggested nor movable while locked.
     const twins = ['twin1', 'twin2'].map((id) => ({
       ...strangers[0],

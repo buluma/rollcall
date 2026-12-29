@@ -341,6 +341,7 @@ function faceRouteOptions() {
     getMergeSuggestions: faceIndexer.getMergeSuggestions,
     getMatchEvidence: faceIndexer.getMatchEvidence,
     getMixedGroups: faceIndexer.getMixedGroups,
+    getSeenTogether: faceIndexer.getSeenTogether,
     getSplitSuggestions: faceIndexer.getSplitSuggestions,
     keepFaces: faceIndexer.keepFaces,
     splitPerson: faceIndexer.splitPerson,
