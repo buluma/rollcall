@@ -2166,6 +2166,49 @@ describe('standalone server', () => {
         }
       });
 
+      it('saves photos from trashed videos only with a number of photos set', async () => {
+        process.env.ROLLCALL_CLIP_SEARCH = 'false';
+        const trashPhotos = { tick: jest.fn(), attach: jest.fn(), next: jest.fn(), run: jest.fn() };
+        const createTrashPhotos = jest.fn(() => trashPhotos);
+        jest.doMock('../lib/trashPhotos', () => ({ createTrashPhotos }));
+        const config = require('../lib/config');
+        const before = config.VAULT_TRASH_PHOTOS;
+        const warn = jest.spyOn(require('../lib/logger'), 'warn').mockImplementation(() => {});
+        const warned = () =>
+          warn.mock.calls.some(([line]) => line.startsWith('ROLLCALL_VAULT_TRASH_PHOTOS is not'));
+        const start = async (photos) => {
+          config.VAULT_TRASH_PHOTOS = photos;
+          delete require.cache[require.resolve('../server')];
+          const server = require('../server');
+          server.startBackgroundIndexing();
+          await advanceTimersByTimeAsync(60_000);
+          return server.faceRouteOptions().trashPhotos;
+        };
+        try {
+          expect(await start(0)).toBe(null);
+          expect(warned()).toBe(false);
+          expect(await start(null)).toBe(null);
+          expect(warned()).toBe(true);
+          expect(createTrashPhotos).not.toHaveBeenCalled();
+
+          // The cleanup is off here: the photos do not depend on it.
+          expect(config.VAULT_TRASH_CLEANUP).toBe(false);
+          expect(await start(4)).toBe(trashPhotos);
+          expect(createTrashPhotos.mock.calls[0][0]).toMatchObject({
+            count: 4,
+            keepDays: config.VAULT_TRASH_DAYS,
+            mediaDir,
+            alert: null,
+          });
+          expect(trashPhotos.tick).toHaveBeenCalledTimes(1);
+          await advanceTimersByTimeAsync(2 * 60 * 60_000);
+          expect(trashPhotos.tick).toHaveBeenCalledTimes(3);
+        } finally {
+          config.VAULT_TRASH_PHOTOS = before;
+          warn.mockRestore();
+        }
+      });
+
       describe('scene pictures', () => {
         let sceneIndex;
         beforeEach(() => {

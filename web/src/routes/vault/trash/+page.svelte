@@ -6,7 +6,7 @@
 
 	/** @type {TrashItem[]} */
 	let items = $state.raw([]);
-	let keepDays = $state(7), size = $state(0), autoDelete = $state(false);
+	let keepDays = $state(7), size = $state(0), autoDelete = $state(false), photos = $state(0);
 	/** @type {string[]} */
 	let selected = $state([]);
 	let loading = $state(true), locked = $state(false), busy = $state('');
@@ -35,9 +35,9 @@
 		const id = ++requestId;
 		loading = true; error = '';
 		try {
-			const trash = /** @type {{items: TrashItem[], size: number, keepDays: number, autoDelete: boolean}} */ (await requestJson('/api/media/vault/trash'));
+			const trash = /** @type {{items: TrashItem[], size: number, keepDays: number, autoDelete: boolean, photos: number}} */ (await requestJson('/api/media/vault/trash'));
 			if (id !== requestId) return;
-			({ items, size, keepDays, autoDelete } = trash);
+			({ items, size, keepDays, autoDelete, photos } = trash);
 			selected = selected.filter((item) => items.some((entry) => entry.id === item));
 			locked = false;
 		} catch (err) { if (id === requestId) showError(err); }
@@ -84,7 +84,7 @@
 	{#if locked}
 		<p role="status">The Vault is locked. <a href="/vault">Unlock it</a>, then open the trash again.</p>
 	{:else}
-		<p class="about">Deleted Vault files can be restored for {keepDays} days. {autoDelete ? 'After that, Rollcall deletes them for good within about a day.' : 'After that they stay until you or a cleanup job deletes them for good; Rollcall does not do that by itself.'} Only Vault files come here: deleting a Library file is permanent.</p>
+		<p class="about">Deleted Vault files can be restored for {keepDays} days. {autoDelete ? 'After that, Rollcall deletes them for good within about a day.' : 'After that they stay until you or a cleanup job deletes them for good; Rollcall does not do that by itself.'}{photos ? ` On a video's last day here, Rollcall first saves up to ${photos === 1 ? '1 photo' : `${photos} photos`} from it to the Vault, leaving out pictures you already have. If that does not work, the video stays. Deleting a video by hand saves no photos.` : ''} Only Vault files come here: deleting a Library file is permanent.</p>
 		{#if error}<p role="alert">{error}</p>{/if}
 		{#if message}<p role="status">{message}</p>{/if}
 		{#if failures.length}
