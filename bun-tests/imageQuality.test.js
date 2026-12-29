@@ -206,6 +206,15 @@ describe('sharpness', () => {
     expect(scores[0] - scores[3]).toBeGreaterThan(0.25);
   });
 
+  // Above the scale's top, all finely detailed photos would score the same.
+  test('a finely detailed picture still ranks above a slightly softer copy', async () => {
+    const crisp = (await score(scene())).sharpness;
+    const softer = (await score(scene().blur(0.8))).sharpness;
+
+    expect(crisp.score).toBeLessThan(1);
+    expect(softer.score).toBeLessThan(crisp.score);
+  });
+
   test('exposure does not change it', async () => {
     const normal = await score(scene());
     const dark = await score(scene().linear(0.5, 0));
