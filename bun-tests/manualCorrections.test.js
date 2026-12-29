@@ -385,7 +385,7 @@ test('a file restored from the Vault trash keeps its corrections', async () => {
 
   const trashed = vaultStore.prepareDelete(root, url('pair'));
   indexer.deleteMediaFile(url('pair'));
-  vaultStore.completeDelete(trashed);
+  vaultStore.completeDeletes([trashed]);
   expect(faceIn('pair')).toBeUndefined();
 
   vaultStore.restore(root, trashed.item.id);

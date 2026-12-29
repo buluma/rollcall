@@ -195,6 +195,31 @@ describe('Vault trash', () => {
     expect((await trash()).total).toBe(0);
   });
 
+  it('reads and writes the Vault as often for many files as for two', async () => {
+    const store = require('../lib/sqliteStore');
+    const names = Array.from({ length: 10 }, (_, i) => `f${i}.jpg`);
+    names.forEach(add);
+    const count = async (...files) => {
+      const calls = { importJson: 0, set: 0 };
+      const originals = { importJson: store.importJson, set: store.set };
+      for (const method of Object.keys(calls))
+        store[method] = (namespace, ...args) => {
+          if (namespace === 'vault') calls[method]++;
+          return originals[method](namespace, ...args);
+        };
+      try {
+        expect((await remove(...files)).body.trashed).toBe(files.length);
+      } finally {
+        Object.assign(store, originals);
+      }
+      return calls;
+    };
+    const two = await count(...names.slice(0, 2));
+    expect(two.set).toBeGreaterThan(0);
+    expect(await count(...names.slice(2))).toEqual(two);
+    expect((await trash()).total).toBe(10);
+  });
+
   it('refuses requests without a list of files', async () => {
     for (const action of ['restore', 'delete'])
       for (const ids of [undefined, [], 'a', [1], ['']]) {
