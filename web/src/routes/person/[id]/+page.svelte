@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import PersonPicker from '#lib/PersonPicker.svelte';
+	import { deleteWarning } from '#lib/delete-warning.js';
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
 	import SplitSuggestions from '#lib/SplitSuggestions.svelte';
 	import VaultBadge from '#lib/VaultBadge.svelte';
@@ -802,10 +803,11 @@
 		}
 	}
 
+	const fileOf = (/** @type {string} */ url) => person?.files?.find((file) => file.url === url);
 	/** @param {string} url */
 	async function deleteMedia(url) {
 		const filename = decodeURIComponent(url.split('/').pop() || url);
-		if (!window.confirm(`Delete ${filename} from disk? This cannot be undone.`)) return false;
+		if (!window.confirm(`Delete ${filename}? ${deleteWarning([fileOf(url)])}`)) return false;
 		try {
 			await requestJson('/api/media/media', {
 				method: 'DELETE',
@@ -828,7 +830,7 @@
 		// never saw individually, so name the post count when it differs.
 		const selectedPosts = new Set((person?.files || []).filter((file) => urls.includes(file.url)).map(postKey)).size;
 		const scope = selectedPosts > 0 && selectedPosts < urls.length ? ` from ${selectedPosts} post${selectedPosts === 1 ? '' : 's'}` : '';
-		if (!window.confirm(`Delete ${urls.length} selected file(s)${scope} from disk? This cannot be undone.`)) return;
+		if (!window.confirm(`Delete ${urls.length} selected file(s)${scope}? ${deleteWarning(urls.map(fileOf))}`)) return;
 		try {
 			// The batch is partial-success and reports per-file results, so failed
 			// files stay selected instead of being reported as gone.

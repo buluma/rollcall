@@ -3,6 +3,7 @@
 	import { navigating } from '$app/state';
 	import { onMount, tick } from 'svelte';
 	import MediaCard from '#lib/MediaCard.svelte';
+	import { deleteWarning } from '#lib/delete-warning.js';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, FAVORITES_PILLS, resetPill } from '#lib/filter-pills.js';
 	import { sourceLabel } from '#lib/library-summary.js';
@@ -358,7 +359,7 @@
 		} catch {
 			// Keep the raw filename if it contains malformed escaping.
 		}
-		if (!window.confirm(`Delete "${name}"? This removes the file from disk and cannot be undone.`)) return false;
+		if (!window.confirm(`Delete "${name}"? ${deleteWarning([allFavoriteFiles.find((file) => file.url === url)])}`)) return false;
 		try {
 			await requestJson('/api/media/media', {
 				method: 'DELETE',

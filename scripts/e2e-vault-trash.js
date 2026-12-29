@@ -1,0 +1,148 @@
+'use strict';
+/* global window */
+const assert = require('assert');
+
+// RC-169: the Vault trash is one click from the top of the Vault, restores and
+// deletes the chosen files, and shows nothing once the Vault is locked.
+async function runVaultTrashScenarios(browser, signIn, baseUrl) {
+  const context = await browser.newContext();
+  try {
+    await signIn(context);
+    const page = await context.newPage();
+    const day = 24 * 60 * 60;
+    const deletedAt = Date.parse('2026-12-20T12:00:00Z') / 1000;
+    const trashed = (id, name, size, available = true) => ({
+      id,
+      name,
+      type: 'image',
+      size,
+      deletedAt,
+      expiresAt: deletedAt + 30 * day,
+      available,
+    });
+    let items = [
+      trashed('v1', 'one.jpg', 2048),
+      trashed('v2', 'two.jpg', 1024),
+      trashed('v3', 'three.jpg', 1024),
+      trashed('v4', 'gone.jpg', 4096, false),
+    ];
+    let locked = false;
+    await page.route('**/api/vault/status', (route) =>
+      route.fulfill({ json: { configured: true, unlocked: !locked } }),
+    );
+    await page.route('**/api/media/media-list?*', (route) =>
+      new URL(route.request().url()).searchParams.get('vault') === 'vaulted'
+        ? route.fulfill({
+            json: {
+              files: [{ url: '/media-files/first.jpg', type: 'image', vaultId: 'v9' }],
+              total: 1,
+              typeCounts: {},
+            },
+          })
+        : route.continue(),
+    );
+    const size = () => items.reduce((sum, item) => sum + (item.available ? item.size : 0), 0);
+    await page.route(/\/api\/media\/vault\/trash(\?.*)?$/, (route) => {
+      if (locked) return route.fulfill({ status: 403, json: { error: 'Vault locked' } });
+      const summary = { total: items.length, size: size(), keepDays: 30 };
+      const all = !route.request().url().includes('summary');
+      return route.fulfill({ json: all ? { items, ...summary } : summary });
+    });
+    await page.route('**/api/media/vault/trash/*/thumb', (route) =>
+      route.request().url().includes('v2')
+        ? route.fulfill({ status: 404, json: { error: 'no picture' } })
+        : route.fulfill({ path: 'web/static/favicon.svg', contentType: 'image/svg+xml' }),
+    );
+    const requests = [];
+    await page.route(/\/api\/media\/vault\/trash\/(restore|delete)$/, (route) => {
+      const action = route.request().url().split('/').pop();
+      const { ids } = route.request().postDataJSON();
+      requests.push([action, ids]);
+      const failed = ids
+        .filter((id) => action === 'restore' && id === 'v2')
+        .map((id) => ({ id, error: 'a file with this vault name already exists' }));
+      const done = ids.filter((id) => !failed.some((item) => item.id === id));
+      items = items.filter(({ id }) => !done.includes(id));
+      return route.fulfill({ json: { done, failed } });
+    });
+    await page.route('**/api/media/media', (route) =>
+      route.request().method() === 'DELETE'
+        ? route.fulfill({ json: { success: true, trashed: 1 } })
+        : route.continue(),
+    );
+    const questions = [];
+    let accept = true;
+    page.on('dialog', (dialog) => {
+      questions.push(dialog.message());
+      return accept ? dialog.accept() : dialog.dismiss();
+    });
+
+    // Deleting a Vault file says where it went and links there.
+    await page.goto(`${baseUrl}/vault`);
+    const link = page.getByRole('link', { name: 'Trash (4)' });
+    await link.waitFor();
+    assert.ok((await link.boundingBox()).y < 400, 'the link should be at the top of the Vault');
+    assert.equal(await page.getByText('Recently deleted').count(), 0);
+    await page.getByRole('button', { name: 'Open image first.jpg' }).click();
+    await page
+      .getByRole('button', { name: /^Delete/ })
+      .first()
+      .click();
+    await page.getByText('The Vault file went to the trash.').waitFor();
+    assert.equal(
+      questions.pop(),
+      'Delete "first.jpg"? It goes to the Vault trash and can be restored.',
+    );
+    await page.getByRole('link', { name: 'Open trash' }).click();
+    await page.waitForURL((url) => url.pathname === '/vault/trash');
+    assert.equal(await page.getByText('The Vault file went to the trash.').count(), 0);
+    await page.locator('.sidebar-item[href="/vault"][aria-current="page"]').waitFor();
+
+    await page.getByText('4 files · 4.0 KB').waitFor();
+    await page.getByText('can be restored for 30 days', { exact: false }).waitFor();
+    const card = (name) =>
+      page.locator('.trash-grid li').filter({ has: page.getByText(name, { exact: true }) });
+    await card('one.jpg').getByText('Kept until', { exact: false }).waitFor();
+    assert.match(await card('one.jpg').innerText(), /2\.0 KB[^]*Deleted .*20.*[^]*Kept until .*19/);
+    assert.equal(await card('one.jpg').locator('img').count(), 1);
+    await card('two.jpg').getByText('No picture').waitFor();
+    await card('gone.jpg').getByText('Its recovery copy is missing', { exact: false }).waitFor();
+    assert.equal(await card('gone.jpg').getByRole('button').count(), 0);
+
+    // Restoring: one that fails stays, says why, and stays selected.
+    await page.getByRole('checkbox', { name: 'Select one.jpg' }).check();
+    await page.getByRole('checkbox', { name: 'Select two.jpg' }).check();
+    await page.getByRole('checkbox', { name: 'Select gone.jpg' }).check();
+    await page.getByText('3 of 4 files selected').waitFor();
+    await page.getByRole('button', { name: 'Restore selected' }).click();
+    await page.getByText('Restored 1 file to the Vault.', { exact: false }).waitFor();
+    await page.getByText('two.jpg: a file with this vault name already exists').waitFor();
+    assert.deepEqual(requests.pop(), ['restore', ['v1', 'v2']]);
+    assert.equal(await card('one.jpg').count(), 0);
+    assert.equal(await page.getByRole('checkbox', { name: 'Select two.jpg' }).isChecked(), true);
+
+    // Deleting for good asks first, and saying no sends nothing.
+    accept = false;
+    const remove = page.getByRole('button', { name: 'Delete selected for good' });
+    await remove.click();
+    assert.equal(questions.pop(), 'Delete 2 files (1.0 KB) for good? This cannot be undone.');
+    assert.equal(requests.length, 0);
+    accept = true;
+    await remove.click();
+    await page.getByText('Deleted 2 files for good.').waitFor();
+    assert.deepEqual(requests.pop(), ['delete', ['v2', 'v4']]);
+    await page.getByText('1 file · 1.0 KB').waitFor();
+
+    // Locking in another part of the app clears the page at once.
+    locked = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
+    await page.getByText('The Vault is locked.', { exact: false }).waitFor();
+    assert.equal(await page.getByText('three.jpg').count(), 0);
+    await page.reload();
+    await page.getByText('The Vault is locked.', { exact: false }).waitFor();
+    assert.equal(await page.locator('.trash-grid').count(), 0);
+  } finally {
+    await context.close();
+  }
+}
+module.exports = { runVaultTrashScenarios };

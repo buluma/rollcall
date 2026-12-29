@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import ProfileRecovery from '#lib/ProfileRecovery.svelte';
 	import MatchEvidence from '#lib/MatchEvidence.svelte';
+	import { deleteWarning } from '#lib/delete-warning.js';
 	import MixedGroup from '#lib/MixedGroup.svelte';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import PersonPicker from '#lib/PersonPicker.svelte';
@@ -296,7 +297,7 @@
 	}
 	/** @param {string} url */
 	async function deleteMedia(url) {
-		if (!window.confirm(`Delete "${url.split('/').pop()}"? This removes the file from disk and cannot be undone.`)) return false;
+		if (!window.confirm(`Delete "${url.split('/').pop()}"? ${deleteWarning([inbox.find((file) => file.url === url)])}`)) return false;
 		try { await requestJson('/api/media/media', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }); notifyMediaChanged(MEDIA_CHANGE_SOURCE); window.dispatchEvent(new Event('inbox-reviewed')); await loadInbox(); return true; }
 		catch (err) { apiError(err); return false; }
 	}

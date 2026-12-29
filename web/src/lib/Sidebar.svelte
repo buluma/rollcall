@@ -101,7 +101,7 @@
 		const pathname = page.url.pathname;
 		if (item.tab === 'people') return pathname === '/' || pathname.startsWith('/person/');
 		if (item.tab === 'photos') return pathname === '/library';
-		if (item.tab === 'vault') return pathname === '/vault';
+		if (item.tab === 'vault') return pathname === '/vault' || pathname.startsWith('/vault/');
 		if (item.tab === 'search') return pathname === '/search';
 		if (item.tab === 'review') return pathname === '/review';
 		if (item.tab === 'duplicates') return pathname === '/duplicates';

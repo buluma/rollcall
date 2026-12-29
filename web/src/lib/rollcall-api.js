@@ -209,7 +209,17 @@ export async function requestJson(url, options = {}) {
     credentials: 'same-origin',
   });
   if (response.status === 401) notifyAuthLost();
-  return /** @type {Promise<T>} */ (readResponse(response));
+  const body = await readResponse(response);
+  if (method === 'DELETE') announceTrashed(body);
+  return /** @type {T} */ (body);
+}
+
+// Vault files a page deleted went to the trash. The layout says so and links
+// there (TrashNotice.svelte), so no page has to.
+/** @param {unknown} body */
+function announceTrashed(body) {
+  const { trashed = 0 } = /** @type {{trashed?: number}} */ (body || {});
+  if (trashed) window.dispatchEvent(new CustomEvent('rollcall-vault-trashed', { detail: trashed }));
 }
 
 /**

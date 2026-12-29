@@ -94,24 +94,6 @@ async function runMediaPolishScenarios(browser, signIn, baseUrl) {
       )
       .waitFor();
     await page.keyboard.press('Escape');
-
-    // The Vault's recently-deleted list shows each file's size.
-    await page.route('**/api/vault/status', (route) =>
-      route.fulfill({ json: { configured: true, unlocked: true } }),
-    );
-    // The fixture server has no Vault configured, so serve an empty one.
-    await page.route('**/api/media/media-list?*', (route) =>
-      new URL(route.request().url()).searchParams.get('vault') === 'vaulted'
-        ? route.fulfill({ json: { files: [], total: 0, typeCounts: {} } })
-        : route.continue(),
-    );
-    await page.route('**/api/media/vault/items?*', (route) =>
-      route.fulfill({ json: { items: [{ id: 'v1', originalName: 'clip.mp4', size: 2048 }] } }),
-    );
-    await page.goto(`${baseUrl}/vault`);
-    await page.getByText('Recently deleted', { exact: true }).click();
-    await page.getByRole('button', { name: 'Show recently deleted' }).click();
-    await page.getByText('clip.mp4 (2.0 KB)').waitFor();
   } finally {
     await context.close();
   }
