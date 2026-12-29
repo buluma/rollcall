@@ -29,6 +29,7 @@ const path = require('path');
 const thumbnailer = require('./lib/thumbnailer');
 const { fillVideoDurations } = require('./lib/videoDurations');
 const { pickPhotos } = require('./lib/photoSetPicker');
+const { scoreImage } = require('./lib/imageQuality');
 const { createClipIndex, runBackfillRound } = require('./lib/clipIndex');
 const telegramUpload = require('./lib/telegramUpload');
 const { createTelegramAutoSend } = require('./lib/telegramAutoSend');
@@ -373,6 +374,7 @@ function faceRouteOptions() {
     deleteSavedCollection: faceIndexer.deleteSavedCollection,
     momentAlbums: sqliteStore.momentAlbums,
     pickPhotos,
+    scoreImage,
     onInboxReviewed: () => {
       cachedSidebarCounts = null;
     },
