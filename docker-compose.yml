@@ -36,6 +36,8 @@ services:
       ROLLCALL_CLIP_BATCH_SIZE: ${ROLLCALL_CLIP_BATCH_SIZE:-1}
       # Extra pictures of long videos: off, store (prepare them) or search (use them).
       ROLLCALL_SCENE_SEARCH: ${ROLLCALL_SCENE_SEARCH:-off}
+      # Hours in UTC, like 20-3, in which photo imports do not hold those pictures up.
+      ROLLCALL_SCENE_HOURS_UTC: ${ROLLCALL_SCENE_HOURS_UTC:-}
       ROLLCALL_VAULT_TRASH_DAYS: ${ROLLCALL_VAULT_TRASH_DAYS:-7}
       # true deletes Vault files for good once they are older than that.
       ROLLCALL_VAULT_TRASH_CLEANUP: ${ROLLCALL_VAULT_TRASH_CLEANUP:-false}

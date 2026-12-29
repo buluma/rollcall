@@ -582,6 +582,26 @@ describe('photo set routes', () => {
     });
 
     // The live server uses this router, not Express.
+    test('imports and exports can use a picker of their own', async () => {
+      const pickImportPhotos = jest.fn(pickPhotos);
+      const server = app({ pickImportPhotos });
+      for (const kind of ['import', 'export']) {
+        const sent = await request(server)
+          .post(`/photo-sets/${kind}`)
+          .field('count', '2')
+          .field('save', 'no')
+          .attach('files', MP4, 'room-1.mp4');
+        expect((await finished(sent.body.import.id, server, kind)).state).toBe('done');
+      }
+      expect(pickImportPhotos).toHaveBeenCalledTimes(2);
+      pickPhotos.mockClear();
+
+      await start(server);
+      expect((await settled(server)).state).toBe('ready');
+      expect(pickPhotos).toHaveBeenCalledTimes(1);
+      expect(pickImportPhotos).toHaveBeenCalledTimes(2);
+    });
+
     test('imports and exports work on the Bun router too', async () => {
       const { createBunRouter, staticDirectory } = require('../lib/bunRouter');
       const { createFaceRoutes } = require('../lib/faceRoutes');

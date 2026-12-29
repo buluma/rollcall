@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url);
 const { createClipIndex, encodeVector, runBackfillRound } = require('../lib/clipIndex');
 const {
   createSceneIndex,
+  sceneHours,
   sceneMode,
   SCENE_ROUND_OPTIONS,
   NAMESPACE,
@@ -89,6 +90,37 @@ beforeEach(() => {
 });
 
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+describe('sceneHours', () => {
+  const at = (hour, minute = 0) => new Date(Date.UTC(2026, 11, 29, hour, minute));
+
+  test.each([
+    ['20-3', [20, 23, 0, 2], [3, 12, 19]],
+    [' 1 - 5 ', [1, 4], [0, 5, 23]],
+    ['0-24', [0, 12, 23], []],
+    ['22-0', [22, 23], [0, 21]],
+    [undefined, [], [0, 12, 23]],
+    ['', [], [0, 12, 23]],
+  ])('%p, in UTC', (value, inside, outside) => {
+    const logger = { warn: mock() };
+    const isInHours = sceneHours(value, logger);
+    for (const hour of inside) expect([hour, isInHours(at(hour, 59))]).toEqual([hour, true]);
+    for (const hour of outside) expect([hour, isInHours(at(hour))]).toEqual([hour, false]);
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  test.each(['night', '20', '3-3', '24-3', '20-25', '20:30-3', '-1-3'])(
+    '%p is never, and says so',
+    (value) => {
+      const logger = { warn: mock() };
+      const isInHours = sceneHours(value, logger);
+      expect([0, 3, 12, 20, 23].some((hour) => isInHours(at(hour)))).toBe(false);
+      expect(logger.warn.mock.calls).toEqual([
+        ['ROLLCALL_SCENE_HOURS_UTC must be two hours in UTC, like "20-3", so it is not used.'],
+      ]);
+    },
+  );
+});
 
 describe('sceneMode', () => {
   test.each([
@@ -225,16 +257,29 @@ describe('off', () => {
 describe('waiting for other work', () => {
   test('starts nothing while thumbnails are missing or other work runs', async () => {
     await fill(index(), [A], { isReady: () => false });
-    await fill(index(), [A], { isBusy: () => true });
+    await fill(index(), [A], { isBusy: () => true, maxMs: 20, busyCheckMs: 1 });
     expect(sidecar.health).not.toHaveBeenCalled();
     expect(pickFrames).not.toHaveBeenCalled();
   });
 
-  test('does not ask about thumbnails when every video is done', async () => {
+  test('waits for nothing when every video is done', async () => {
     await fill(index(), [A]);
     const isReady = mock(() => true);
-    await fill(index(), [A], { isReady });
+    const isBusy = mock(() => true);
+    await fill(index(), [A], { isReady, isBusy });
     expect(isReady).not.toHaveBeenCalled();
+    expect(isBusy).not.toHaveBeenCalled();
+  });
+
+  test('a round waits for short jobs and then goes on', async () => {
+    // The thumbnail round starts at the same moment, and more work comes later.
+    let checks = 0;
+    const isBusy = () => ++checks <= 3 || (checks >= 5 && checks <= 7);
+    const isReady = mock(() => checks > 3);
+    const round = await fill(index(), [A, B], { isBusy, isReady, busyCheckMs: 1 });
+    expect(round).toMatchObject({ processed: 2, failed: 0 });
+    expect(isReady).toHaveBeenCalledTimes(1);
+    expect(checks).toBeGreaterThan(7);
   });
 
   test('other work stops the video being read, and the next round does it again', async () => {
@@ -247,7 +292,7 @@ describe('waiting for other work', () => {
         }),
     );
     const scenes = index();
-    expect(await fill(scenes, [A, B], { isBusy: () => busy })).toMatchObject({
+    expect(await fill(scenes, [A, B], { isBusy: () => busy, maxMs: 20 })).toMatchObject({
       processed: 0,
       failed: 0,
     });

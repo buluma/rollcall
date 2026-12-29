@@ -2301,6 +2301,7 @@ describe('standalone server', () => {
         });
         afterEach(() => {
           delete process.env.ROLLCALL_SCENE_SEARCH;
+          delete process.env.ROLLCALL_SCENE_HOURS_UTC;
         });
         const roundOptions = () => sceneIndex.backfill.mock.calls.at(-1)[1];
 
@@ -2385,12 +2386,13 @@ describe('standalone server', () => {
           faceIndexer.getStatus.mockReturnValue({ running: false });
           expect(isBusy()).toBe(false);
 
-          // Photo sets and imports both pick photos.
-          const photos = faceRouteOptions().pickPhotos('a.mp4', 'out');
-          expect(isBusy()).toBe(true);
-          finish.photos({ photos: [] });
-          await photos;
-          expect(isBusy()).toBe(false);
+          for (const picker of ['pickPhotos', 'pickImportPhotos']) {
+            const photos = faceRouteOptions()[picker]('a.mp4', 'out');
+            expect([picker, isBusy()]).toEqual([picker, true]);
+            finish.photos({ photos: [] });
+            await photos;
+            expect([picker, isBusy()]).toEqual([picker, false]);
+          }
 
           const started = await request(createApp()).post('/api/media/similar-shots/scan').send({});
           expect(started.status).toBe(202);
@@ -2398,6 +2400,33 @@ describe('standalone server', () => {
           finish.scan({ groups: [] });
           await settle();
           expect(isBusy()).toBe(false);
+        });
+
+        it('in the hours set for it, only imports do not hold it up', async () => {
+          process.env.ROLLCALL_SCENE_SEARCH = 'store';
+          process.env.ROLLCALL_SCENE_HOURS_UTC = '0-24';
+          let finish;
+          jest.doMock('../lib/photoSetPicker', () => ({
+            pickPhotos: () => new Promise((resolve) => (finish = resolve)),
+          }));
+          const faceIndexer = require('../lib/faceIndexer');
+          const { faceRouteOptions, startBackgroundIndexing } = require('../server');
+          startBackgroundIndexing();
+          await advanceTimersByTimeAsync(60_000);
+          await settle();
+          const { isBusy } = roundOptions();
+          for (const [picker, busy] of [
+            ['pickPhotos', true],
+            ['pickImportPhotos', false],
+          ]) {
+            const photos = faceRouteOptions()[picker]('a.mp4', 'out');
+            expect([picker, isBusy()]).toEqual([picker, busy]);
+            finish({ photos: [] });
+            await photos;
+          }
+          faceIndexer.getStatus.mockReturnValue({ running: true });
+          expect(isBusy()).toBe(true);
+          faceIndexer.getStatus.mockReturnValue({ running: false });
         });
       });
 

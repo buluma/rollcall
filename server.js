@@ -38,7 +38,12 @@ const { createClipIndex, runBackfillRound } = require('./lib/clipIndex');
 const telegramUpload = require('./lib/telegramUpload');
 const { createTelegramAutoSend } = require('./lib/telegramAutoSend');
 const { createOcrIndex, createOcrStatus, OCR_ROUND_OPTIONS } = require('./lib/ocrIndex');
-const { createSceneIndex, sceneMode, SCENE_ROUND_OPTIONS } = require('./lib/sceneIndex');
+const {
+  createSceneIndex,
+  sceneHours,
+  sceneMode,
+  SCENE_ROUND_OPTIONS,
+} = require('./lib/sceneIndex');
 
 const PORT = Number(process.env.PORT || 8012);
 const ROLLCALL_MEDIA_DIR = process.env.ROLLCALL_MEDIA_DIR || null;
@@ -244,8 +249,11 @@ const smartSearch = (text, files, { scenes } = {}) =>
     files,
     scenes && sceneSearch === 'search' ? { withScenes: sceneIndex.withScenes } : {},
   );
-// Photo sets, photo imports and similar-shots scans.
+// Photo sets and similar-shots scans.
 const foregroundWork = createForegroundWork();
+// Photos picked for another app, such as the albums of Hentai-Park.
+const photoImports = createForegroundWork();
+const isForegroundBusy = () => foregroundWork.isActive() || photoImports.isActive();
 // Uploads being stored and duplicate scans.
 const libraryJobs = createForegroundWork();
 
@@ -262,7 +270,7 @@ const trashPhotos =
           process.env.ROLLCALL_NTFY_URL,
           'Vault trash photos alert',
         ),
-        isBusy: foregroundWork.isActive,
+        isBusy: isForegroundBusy,
       })
     : null;
 
@@ -385,7 +393,7 @@ function scheduleRecordingCleanup() {
     isBusy: () =>
       faceIndexer.getStatus().running ||
       draining ||
-      foregroundWork.isActive() ||
+      isForegroundBusy() ||
       libraryJobs.isActive() ||
       integrity.status().running,
     alert: require('./lib/integrityAlerts').createNtfySender(
@@ -445,6 +453,7 @@ function startSceneBackfill() {
   // Reads the stored rows now, so that no search has to wait for that.
   const hasRows = sceneIndex.hasRows();
   if (!enabled && !hasRows) return;
+  const isInHours = sceneHours(process.env.ROLLCALL_SCENE_HOURS_UTC, logger);
   scheduleBackfill(sceneIndex, {
     ...SCENE_ROUND_OPTIONS,
     enabled,
@@ -453,6 +462,7 @@ function startSceneBackfill() {
       faceIndexer.getStatus().running ||
       draining ||
       foregroundWork.isActive() ||
+      (photoImports.isActive() && !isInHours()) ||
       clipIndex.isEmbedding(),
   });
 }
@@ -510,6 +520,7 @@ function faceRouteOptions() {
     deleteSavedCollection: faceIndexer.deleteSavedCollection,
     momentAlbums: sqliteStore.momentAlbums,
     pickPhotos: foregroundWork.track(pickPhotos),
+    pickImportPhotos: photoImports.track(pickPhotos),
     trashPhotos,
     scoreImage,
     scanSimilarShots: foregroundWork.track(similarShots.scan),
