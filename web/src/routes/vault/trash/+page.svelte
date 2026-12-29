@@ -1,0 +1,127 @@
+<script>
+	import { onMount } from 'svelte';
+	import { formatBytes } from '#lib/media-format.js';
+	import { ApiError, notifyMediaChanged, requestJson } from '#lib/rollcall-api.js';
+	/** @typedef {{id: string, name: string, type: string, size: number, deletedAt: number, expiresAt: number, available: boolean}} TrashItem */
+
+	/** @type {TrashItem[]} */
+	let items = $state.raw([]);
+	let keepDays = $state(30), size = $state(0);
+	/** @type {string[]} */
+	let selected = $state([]);
+	let loading = $state(true), locked = $state(false), busy = $state('');
+	let error = $state(''), message = $state('');
+	/** @type {{name: string, error: string}[]} */
+	let failures = $state.raw([]);
+	let failedTo = $state('');
+	/** @type {string[]} */
+	let withoutPicture = $state([]);
+	let requestId = 0;
+
+	const plural = (/** @type {number} */ count) => `${count} file${count === 1 ? '' : 's'}`;
+	const day = (/** @type {number} */ seconds) => new Date(seconds * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+	const chosen = $derived(items.filter(({ id }) => selected.includes(id)));
+	const restorable = $derived(chosen.filter(({ available }) => available));
+
+	function clear() {
+		items = []; selected = []; failures = []; withoutPicture = []; size = 0; message = '';
+	}
+	/** @param {unknown} err */
+	function showError(err) {
+		if (err instanceof ApiError && err.status === 403) { clear(); locked = true; return; }
+		error = /** @type {Error} */ (err).message;
+	}
+	async function load() {
+		const id = ++requestId;
+		loading = true; error = '';
+		try {
+			const trash = /** @type {{items: TrashItem[], size: number, keepDays: number}} */ (await requestJson('/api/media/vault/trash'));
+			if (id !== requestId) return;
+			({ items, size, keepDays } = trash);
+			selected = selected.filter((item) => items.some((entry) => entry.id === item));
+			locked = false;
+		} catch (err) { if (id === requestId) showError(err); }
+		finally { if (id === requestId) loading = false; }
+	}
+	/** @param {'restore' | 'delete'} action @param {TrashItem[]} files */
+	async function run(action, files) {
+		if (!files.length || busy) return;
+		if (action === 'delete') {
+			const total = files.reduce((sum, file) => sum + (file.available ? file.size : 0), 0);
+			if (!window.confirm(`Delete ${files.length === 1 ? `"${files[0].name}"` : plural(files.length)} (${formatBytes(total)}) for good? This cannot be undone.`)) return;
+		}
+		busy = action; error = ''; message = ''; failures = [];
+		const id = requestId;
+		try {
+			const { done, failed } = /** @type {{done: string[], failed: {id: string, error: string}[]}} */ (await requestJson(`/api/media/vault/trash/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: files.map((file) => file.id) }) }));
+			// Locked meanwhile: nothing about these files may show again.
+			if (id !== requestId) return;
+			selected = selected.filter((item) => !done.includes(item));
+			message = !done.length ? '' : action === 'restore' ? `Restored ${plural(done.length)} to the Vault. Faces come back after the next scan.` : `Deleted ${plural(done.length)} for good.`;
+			failedTo = action === 'delete' ? 'deleted' : 'restored';
+			failures = failed.map((item) => ({ name: files.find((file) => file.id === item.id)?.name || item.id, error: item.error }));
+			if (done.length && action === 'restore') notifyMediaChanged();
+			await load();
+		} catch (err) { if (id === requestId) showError(err); }
+		finally { busy = ''; }
+	}
+	onMount(() => {
+		const lock = () => { requestId++; clear(); locked = true; loading = false; };
+		window.addEventListener('rollcall-vault-locked', lock);
+		void load();
+		return () => { requestId++; window.removeEventListener('rollcall-vault-locked', lock); };
+	});
+</script>
+
+<svelte:head><title>Vault trash · Rollcall</title></svelte:head>
+<main>
+	<p><a class="back" href="/vault">← Vault</a></p>
+	{#if locked}
+		<p role="status">The Vault is locked. <a href="/vault">Unlock it</a>, then open the trash again.</p>
+	{:else}
+		<p class="about">Deleted Vault files can be restored for {keepDays} days. After that they are deleted for good at the next cleanup. Only Vault files come here: deleting a Library file is permanent.</p>
+		{#if error}<p role="alert">{error}</p>{/if}
+		{#if message}<p role="status">{message}</p>{/if}
+		{#if failures.length}
+			<div role="alert"><p>{plural(failures.length)} could not be {failedTo}:</p><ul>{#each failures as failure, index (index)}<li>{failure.name}: {failure.error}</li>{/each}</ul></div>
+		{/if}
+		{#if items.length}
+			<div class="trash-actions">
+				<label><input type="checkbox" checked={selected.length === items.length} disabled={Boolean(busy)} onchange={(event) => (selected = event.currentTarget.checked ? items.map(({ id }) => id) : [])} /> Select all</label>
+				<span role="status">{selected.length ? `${selected.length} of ${plural(items.length)} selected` : `${plural(items.length)} · ${formatBytes(size)}`}</span>
+				<button type="button" disabled={Boolean(busy) || !restorable.length} onclick={() => run('restore', restorable)}>{busy === 'restore' ? 'Restoring…' : 'Restore selected'}</button>
+				<button type="button" class="danger" disabled={Boolean(busy) || !chosen.length} onclick={() => run('delete', chosen)}>{busy === 'delete' ? 'Deleting…' : 'Delete selected for good'}</button>
+			</div>
+			<ul class="trash-grid" aria-label="Deleted Vault files">
+				{#each items as item (item.id)}
+					<li>
+						<label>
+							<span class="picture">
+								{#if item.available && !withoutPicture.includes(item.id)}<img src={`/api/media/vault/trash/${encodeURIComponent(item.id)}/thumb`} alt="" loading="lazy" onerror={() => (withoutPicture = [...withoutPicture, item.id])} />{:else}<span>No picture</span>{/if}
+								<input type="checkbox" aria-label={`Select ${item.name}`} value={item.id} disabled={Boolean(busy)} bind:group={selected} />
+							</span>
+							<strong>{item.name}</strong>
+						</label>
+						<p>{item.type === 'video' ? 'Video' : 'Photo'} · {formatBytes(item.size)}<br />Deleted {day(item.deletedAt)}<br />{item.available ? `Kept until ${day(item.expiresAt)}` : 'Its recovery copy is missing, so it cannot be restored'}</p>
+						{#if item.available}<button type="button" class="secondary" disabled={Boolean(busy)} aria-label={`Restore ${item.name}`} onclick={() => run('restore', [item])}>Restore</button>{/if}
+					</li>
+				{/each}
+			</ul>
+		{:else if loading}<p role="status">Loading…</p>
+		{:else if !error}<p class="empty-state">The trash is empty.</p>{/if}
+	{/if}
+</main>
+
+<style>
+	.back, main a { color:var(--accent); }
+	.about { max-width:80ch; color:var(--muted); font-size:12px; line-height:1.6; }
+	.trash-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin:16px 0; font-size:12px; }
+	.trash-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:14px; margin:0; padding:0; list-style:none; }
+	.trash-grid li { display:flex; flex-direction:column; gap:6px; padding:10px; border:1px solid var(--border); border-radius:10px; background:var(--card-bg); }
+	.picture { position:relative; display:grid; place-items:center; aspect-ratio:1; margin-bottom:6px; overflow:hidden; border-radius:8px; background:var(--bg); color:var(--muted); font-size:11px; }
+	.picture img { width:100%; height:100%; object-fit:cover; }
+	.picture input { position:absolute; top:8px; left:8px; width:18px; height:18px; }
+	.trash-grid strong { display:block; font-size:12px; overflow-wrap:anywhere; }
+	.trash-grid p { margin:0; color:var(--muted); font-size:11px; line-height:1.6; }
+	.trash-grid button { margin-top:auto; }
+</style>

@@ -38,6 +38,7 @@ const { runSmartSearchScenarios } = require('./e2e-smart-search');
 const { runPaletteScenarios } = require('./e2e-palette');
 const { runMigrationGapScenarios } = require('./e2e-migration-gaps');
 const { runVaultExitScenarios } = require('./e2e-vault-exit');
+const { runVaultTrashScenarios } = require('./e2e-vault-trash');
 const { runPersonFromVaultScenarios } = require('./e2e-person-from-vault');
 const { runScreenLabelScenarios } = require('./e2e-screen-labels');
 const { runSearchPageScenarios } = require('./e2e-search-page');
@@ -546,6 +547,7 @@ const SCENARIOS = [
   area('palette', runPaletteScenarios),
   area('migration-gaps', runMigrationGapScenarios),
   area('vault-exit', runVaultExitScenarios),
+  area('vault-trash', runVaultTrashScenarios),
   area('person-from-vault', runPersonFromVaultScenarios),
   area('search-page', runSearchPageScenarios),
   area('screen-labels', runScreenLabelScenarios),

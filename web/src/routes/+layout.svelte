@@ -6,6 +6,7 @@
 	import AddMediaDialog from '#lib/AddMediaDialog.svelte';
 	import CommandPalette from '#lib/CommandPalette.svelte';
 	import MediaViewer from '#lib/MediaViewer.svelte';
+	import TrashNotice from '#lib/TrashNotice.svelte';
 	import { clearStoredToken, getAuthStatus, passwordLogin, setStoredToken } from '#lib/rollcall-api.js';
 
 	/** @type {{children: import('svelte').Snippet}} */
@@ -30,6 +31,7 @@
 		'/': 'People',
 		'/library': 'Library',
 		'/vault': 'Vault',
+		'/vault/trash': 'Vault trash',
 		'/search': 'Search',
 		'/albums': 'Albums',
 		'/albums/moments/[id]': 'Moment album',
@@ -132,6 +134,7 @@
 	<AddMediaDialog />
 	<CommandPalette />
 	<MediaViewer />
+	<TrashNotice />
 {:else}
 	<main class="auth-screen">
 		<div class="auth-brand" aria-label="Rollcall">rollcall<span>.</span></div>

@@ -3,13 +3,14 @@
 	import { navigating } from '$app/state';
 	import { onMount, tick } from 'svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
-	import { formatTimestamp } from '#lib/media-format.js';
+	import { formatBytes, formatTimestamp } from '#lib/media-format.js';
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
 	import { refreshPhotoSetJob } from '#lib/photo-set-job.svelte.js';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, LIBRARY_PILLS, resetPill, SEARCH_PILLS } from '#lib/filter-pills.js';
 	import SearchFilters from '#lib/SearchFilters.svelte';
 	import ScreenLabels from '#lib/ScreenLabels.svelte';
+	import { deleteWarning } from '#lib/delete-warning.js';
 	import { rangeParams } from '#lib/search-filters.js';
 	import { coverageLine, quickPickTags, viewSummary } from '#lib/library-summary.js';
 	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
@@ -60,7 +61,6 @@
 	/** @typedef {{tag: string, count?: number}} MediaTag */
 	/** @typedef {{id: string, name?: string, filters?: Record<string, unknown>}} SavedCollection */
 	/** @typedef {{id: string, name?: string, slug?: string, fileCount?: number}} VaultPerson */
-	/** @typedef {{id: string, originalName?: string, storageName?: string, size: number, deletedAt?: number}} TrashItem */
 	/** @typedef {{type: 'header', key: string, label: string, month: string}} HeaderRow */
 	/** @typedef {{type: 'cards', key: string, files: LibraryFile[]}} CardsRow */
 	/** @typedef {HeaderRow | CardsRow} VirtualRow */
@@ -189,12 +189,9 @@
 	let vaultPeople = $state([]);
 	let vaultPeopleError = $state('');
 	let vaultMoving = $state(false);
-	let trashOpen = $state(false);
-	/** @type {TrashItem[]} */
-	let trashItems = $state([]);
-	let trashStatus = $state('');
-	let restoringId = $state('');
-	let trashRequestId = 0;
+	// How many deleted files the Vault trash holds; null when unknown.
+	/** @type {number | null} */
+	let trashCount = $state(null);
 	let coverageSummary = $state('');
 	// Smart search (CLIP): how much of the library has been embedded so far,
 	// and the last reason it could not run.
@@ -560,13 +557,12 @@
 		return { destroy: () => observer.disconnect() };
 	}
 
-	/** @param {number} bytes */
-	function formatBytes(bytes) {
-		if (!Number.isFinite(bytes) || bytes < 0) return '?';
-		const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-		let unit = 0;
-		while (bytes >= 1024 && unit < units.length - 1) { bytes /= 1024; unit++; }
-		return `${bytes.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+	// Only decorates the link to the trash, so a failure just leaves out the count.
+	/** @param {number} requestId */
+	async function loadTrashCount(requestId) {
+		/** @type {{total: number} | null} */
+		const trash = await requestJson('/api/media/vault/trash?summary=true').catch(() => null);
+		if (requestId === mediaRequestId) trashCount = trash?.total ?? null;
 	}
 
 	/** @param {unknown} error */
@@ -725,6 +721,7 @@
 					return;
 				}
 				if (reset && isVault) {
+					void loadTrashCount(requestId);
 					vaultPeopleError = '';
 					try {
 						/** @type {{persons?: VaultPerson[]}} */
@@ -1153,9 +1150,10 @@
 		}
 	}
 
+	const findFile = (/** @type {string} */ url) => mediaFiles.find((file) => file.url === url);
 	async function bulkDelete() {
 		const urls = [...selectedUrls];
-		if (!urls.length || !window.confirm(`Delete ${urls.length} file${urls.length === 1 ? '' : 's'}? This removes them from disk and cannot be undone.`)) return;
+		if (!urls.length || !window.confirm(`Delete ${urls.length} file${urls.length === 1 ? '' : 's'}? ${deleteWarning(urls.map(findFile))}`)) return;
 		try {
 			const { failed } = await deleteMediaBatch(urls);
 			if (failed.length < urls.length) notifyMediaChanged(MEDIA_CHANGE_SOURCE);
@@ -1172,7 +1170,7 @@
 	/** @param {string} url */
 	async function deleteMediaFile(url) {
 		const label = filename(url);
-		if (!window.confirm(`Delete "${label}"? This removes the file from disk and cannot be undone.`)) return false;
+		if (!window.confirm(`Delete "${label}"? ${deleteWarning([findFile(url)])}`)) return false;
 		try {
 			await requestJson('/api/media/media', {
 				method: 'DELETE',
@@ -1357,47 +1355,9 @@
 		mediaTotal = 0;
 		typeCounts = {};
 		vaultCounts = {};
-		trashOpen = false;
 		vaultPeople = [];
 		vaultPeopleError = '';
-		trashItems = [];
-		trashStatus = '';
-		trashRequestId++;
-	}
-
-	async function toggleVaultTrash() {
-		trashOpen = !trashOpen;
-		const requestId = ++trashRequestId;
-		if (!trashOpen) return;
-		trashStatus = 'Loading deleted items…';
-		try {
-			/** @type {{items?: TrashItem[]}} */
-			const result = await requestJson('/api/media/vault/items?deleted=true');
-			if (requestId !== trashRequestId) return;
-			trashItems = result.items || [];
-			trashStatus = trashItems.length ? '' : 'No recently deleted uploads.';
-		} catch (error) {
-			if (requestId !== trashRequestId) return;
-			trashItems = [];
-			trashStatus = `Could not load deleted items: ${/** @type {Error} */ (error).message}`;
-			handleApiError(error);
-		}
-	}
-
-	/** @param {string} id */
-	async function restoreVaultItem(id) {
-		restoringId = id;
-		try {
-			await requestJson(`/api/media/vault/items/${encodeURIComponent(id)}/restore`, { method: 'POST' });
-			await loadMedia(true);
-			trashItems = trashItems.filter((item) => item.id !== id);
-			trashStatus = 'Item restored and queued for indexing.';
-		} catch (error) {
-			trashStatus = `Could not restore item: ${/** @type {Error} */ (error).message}`;
-			handleApiError(error);
-		} finally {
-			restoringId = '';
-		}
+		trashCount = null;
 	}
 
 	onMount(() => {
@@ -1434,7 +1394,6 @@
 		void initialize(restoreScrollY, requestedCollectionId);
 		return () => {
 			mediaRequestId++;
-			trashRequestId++;
 			clearTimeout(searchTimer);
 			clearTimeout(urlSyncTimer);
 			clearTimeout(toastTimer);
@@ -1562,6 +1521,7 @@
 		{#if smartStatus}<p id="smart-search-status" class="coverage" role="status">{smartStatus}</p>{/if}
 		{#if isSearch && !filters.vault && vaultConfigured && !vaultUnlocked}<p id="search-vault-note" class="coverage" role="status">The Vault is locked, so its files are left out. Choose Vault to unlock it.</p>{/if}
 		<p id="media-type-summary" class="vault-summary" aria-live="polite">{typeSummary}</p>
+		{#if isVault && !vaultLocked}<p class="vault-trash-link"><a href="/vault/trash">Trash{trashCount ? ` (${trashCount})` : ''}</a></p>{/if}
 
 		{#if isSearch && !vaultLocked}<ScreenLabels labels={screenLabels} active={filters.label} onpick={pickLabel} onresize={() => void tick().then(syncViewport)} />{/if}
 
@@ -1668,23 +1628,6 @@
 			</section>
 		{/if}
 		{#if hasMore}<button id="media-load-more" class="load-more" type="button" disabled={loadingMore} use:observeLoadMore onclick={() => void loadMedia(false)}>{loadingMore ? 'Loading…' : 'Load more media'}</button>{/if}
-		{#if isVault && !vaultLocked && !loading}
-			<section id="vault-recovery" class="vault-recovery">
-				<details class="add-media-section">
-					<summary>Recently deleted</summary>
-					<p>Uploaded vault items can be restored from their recovery copy.</p>
-					<button id="vault-trash-toggle" type="button" aria-expanded={trashOpen} onclick={toggleVaultTrash}>{trashOpen ? 'Hide recently deleted' : 'Show recently deleted'}</button>
-					{#if trashOpen && trashItems.length}
-						<ul id="vault-trash-list" class="vault-trash-list">
-							{#each trashItems as item (item.id)}
-								<li class="vault-trash-item"><span>{item.originalName} ({formatBytes(item.size)})</span><button type="button" disabled={Boolean(restoringId)} onclick={() => restoreVaultItem(item.id)}>{restoringId === item.id ? 'Restoring…' : 'Restore'}</button></li>
-							{/each}
-						</ul>
-					{/if}
-					<span id="vault-trash-status" class="download-status" role="status">{trashStatus}</span>
-				</details>
-			</section>
-		{/if}
 	{/if}
 
 	{#if toastMessage}<div class="toast-container"><div class:toast-error={toastIsError} class="toast" role={toastIsError ? 'alert' : 'status'}><span>{toastMessage}</span><button type="button" class="toast-dismiss" aria-label="Dismiss" onclick={() => (toastMessage = '')}>×</button></div></div>{/if}
@@ -1693,6 +1636,8 @@
 <style>
 	.vault-lock-panel { position: static; display: flex; justify-content: center; padding: 32px 0; }
 	.vault-lock-panel .vault-lock-box { padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-bg); }
+	.vault-trash-link { margin:0 0 12px; font-size:12px; }
+	.vault-trash-link a { color:var(--text); }
 	.vault-leave { align-self: center; color: var(--text); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
 	.library-auth-panel {
 		max-width: 520px;

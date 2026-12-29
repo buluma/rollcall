@@ -2,23 +2,25 @@
 'use strict';
 
 // Permanent cleanup is intentionally opt-in. Run a dry run first:
-//   node scripts/prune-vault-trash.js --older-than-days 30
+//   node scripts/prune-vault-trash.js
 // Then apply the reviewed result:
-//   node scripts/prune-vault-trash.js --older-than-days 30 --apply
+//   node scripts/prune-vault-trash.js --apply
+// Files are kept for ROLLCALL_VAULT_TRASH_DAYS (30), which is also what the
+// Vault trash page promises. --older-than-days overrides it for one run.
 
+const config = require('../lib/config');
 const vaultStore = require('../lib/vaultStore');
 
 function usage(message) {
   if (message) console.error(`Error: ${message}\n`);
   console.error(
-    'Usage: node scripts/prune-vault-trash.js --older-than-days <positive integer> [--apply]',
+    'Usage: node scripts/prune-vault-trash.js [--older-than-days <positive integer>] [--apply]',
   );
   process.exitCode = 2;
 }
 
 const daysIndex = process.argv.indexOf('--older-than-days');
-if (daysIndex === -1 || !process.argv[daysIndex + 1]) usage('missing --older-than-days');
-const days = Number(process.argv[daysIndex + 1]);
+const days = daysIndex === -1 ? config.VAULT_TRASH_DAYS : Number(process.argv[daysIndex + 1]);
 if (!Number.isInteger(days) || days < 1) usage('--older-than-days must be a positive integer');
 
 if (process.exitCode) process.exit();

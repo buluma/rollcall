@@ -125,7 +125,7 @@ test('failed single deletion aborts preparation and retries despite metadata cle
   });
   const retry = await api.delete('/media').send({ url: urls[0] });
   expect(retry.status).toBe(200);
-  expect(retry.body).toEqual({ success: true });
+  expect(retry.body).toEqual({ success: true, trashed: 1 });
   expect(vault.prepareDelete).toHaveBeenCalledTimes(2);
   expect(vault.completeDelete).toHaveBeenCalledWith(a);
   expect(logger.warn).toHaveBeenCalledTimes(1);
@@ -163,7 +163,8 @@ test('mixed batch settles by result, continues cleanup and allows retry', async 
   });
   const response = await api.delete('/batch').send({ urls });
   expect(response.status).toBe(200);
-  expect(response.body).toEqual(result);
+  // Only the two deleted Vault files count as trashed.
+  expect(response.body).toEqual({ ...result, trashed: 2 });
   expect(deleteMediaFiles.mock.calls).toEqual([[urls]]);
   expect(vault.completeDelete.mock.calls).toEqual([[a], [c]]);
   expect(vault.abortDelete.mock.calls).toEqual([[b]]);
