@@ -54,6 +54,11 @@ describe('Vault trash', () => {
   const inMedia = (name) => fs.existsSync(path.join(mediaDir, name));
   const trashFiles = () =>
     fs.readdirSync(path.join(dataDir, '.vault-trash'), { recursive: true }).sort();
+  // Found by its record, as a picture's hashed name can end like any file's.
+  function removeRecoveryCopy({ id }) {
+    const { trashName } = require('../lib/sqliteStore').get('vault').items[id];
+    fs.rmSync(path.join(dataDir, '.vault-trash', trashName));
+  }
   function add(name) {
     fs.writeFileSync(path.join(mediaDir, name), image);
     return vaultStore.createItem({
@@ -70,7 +75,7 @@ describe('Vault trash', () => {
 
   it('lists each file with its dates and size, and the total', async () => {
     const item = add('a.jpg');
-    add('b.jpg');
+    const b = add('b.jpg');
     fs.writeFileSync(path.join(mediaDir, 'library.jpg'), image);
     expect((await agent.delete('/api/media/media').send({ url: url('a.jpg') })).body).toEqual({
       success: true,
@@ -78,13 +83,7 @@ describe('Vault trash', () => {
     });
     // Only Vault files go to the trash.
     expect((await remove('b.jpg', 'library.jpg')).body).toMatchObject({ deleted: 2, trashed: 1 });
-    fs.rmSync(
-      path.join(
-        dataDir,
-        '.vault-trash',
-        trashFiles().find((f) => f.endsWith('b.jpg')),
-      ),
-    );
+    removeRecoveryCopy(b);
 
     const { items, ...rest } = await trash();
     expect(rest).toEqual({ total: 2, size: image.length, keepDays: 10 });
@@ -134,17 +133,16 @@ describe('Vault trash', () => {
   });
 
   it('restores several files and says which could not be, and why', async () => {
+    // The name of a.jpg's picture, grid-<hash>.jpg, ends in "c.jpg" with this ID (RC-177).
+    const randomUUID = jest
+      .spyOn(require('crypto'), 'randomUUID')
+      .mockReturnValueOnce('e28d5d41-6128-49ad-b05a-bc59ac395e63');
     const items = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'].map(add);
+    randomUUID.mockRestore();
     await remove('a.jpg', 'b.jpg', 'c.jpg', 'd.jpg');
     await agent.get(`/api/media/vault/trash/${items[0].id}/thumb`);
     fs.writeFileSync(path.join(mediaDir, 'b.jpg'), 'taken');
-    fs.rmSync(
-      path.join(
-        dataDir,
-        '.vault-trash',
-        trashFiles().find((f) => f.endsWith('c.jpg')),
-      ),
-    );
+    removeRecoveryCopy(items[2]);
 
     const { status, body } = await agent
       .post('/api/media/vault/trash/restore')
