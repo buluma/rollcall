@@ -2209,6 +2209,79 @@ describe('standalone server', () => {
         }
       });
 
+      it('cleans up old recordings only with both marks and what it needs switched on', async () => {
+        process.env.ROLLCALL_CLIP_SEARCH = 'false';
+        const trashPhotos = { tick: jest.fn(), attach: jest.fn(), next: jest.fn(), run: jest.fn() };
+        jest.doMock('../lib/trashPhotos', () => ({ createTrashPhotos: () => trashPhotos }));
+        jest.doMock('../lib/vaultTrashCleanup', () => ({
+          createVaultTrashCleanup: () => ({ tick: jest.fn() }),
+        }));
+        const tick = jest.fn();
+        const createRecordingCleanup = jest.fn(() => ({ tick }));
+        const { cleanupMarks } = jest.requireActual('../lib/recordingCleanup');
+        jest.doMock('../lib/recordingCleanup', () => ({ cleanupMarks, createRecordingCleanup }));
+        const config = require('../lib/config');
+        const faceIndexer = require('../lib/faceIndexer');
+        const before = { ...config };
+        const warn = jest.spyOn(require('../lib/logger'), 'warn').mockImplementation(() => {});
+        const warned = () =>
+          warn.mock.calls.filter(([line]) => line.startsWith('Old recordings are not')).length;
+        const start = async ({ marks = ['100', '90'], cleanup = true, photos = 6 } = {}) => {
+          [
+            process.env.ROLLCALL_VAULT_RECORDINGS_START_GB,
+            process.env.ROLLCALL_VAULT_RECORDINGS_STOP_GB,
+          ] = marks;
+          Object.assign(config, { VAULT_TRASH_CLEANUP: cleanup, VAULT_TRASH_PHOTOS: photos });
+          delete require.cache[require.resolve('../server')];
+          const server = require('../server');
+          server.startBackgroundIndexing();
+          await advanceTimersByTimeAsync(60_000);
+          return server;
+        };
+        try {
+          await start({ marks: ['', ''] });
+          expect(warned()).toBe(0);
+          await start({ marks: ['90', '100'] });
+          await start({ cleanup: false });
+          await start({ photos: 0 });
+          expect(warned()).toBe(3);
+          expect(createRecordingCleanup).not.toHaveBeenCalled();
+
+          const server = await start();
+          expect(tick).toHaveBeenCalledTimes(1);
+          await advanceTimersByTimeAsync(20 * 60_000);
+          expect(tick).toHaveBeenCalledTimes(3);
+          const [{ isBusy, ...options }] = createRecordingCleanup.mock.calls[0];
+          expect(options).toMatchObject({
+            marks: { startBytes: 100 * 1024 ** 3, stopBytes: 90 * 1024 ** 3 },
+            mediaDir,
+            photos: trashPhotos,
+            alert: null,
+          });
+          integrity.status = jest.fn(() => ({ running: false }));
+          expect(isBusy()).toBe(false);
+          integrity.status.mockReturnValue({ running: true });
+          expect(isBusy()).toBe(true);
+          integrity.status.mockReturnValue({ running: false });
+          faceIndexer.getStatus.mockReturnValue({ running: true });
+          expect(isBusy()).toBe(true);
+          faceIndexer.getStatus.mockReturnValue({ running: false });
+          let finish;
+          const job = server
+            .faceRouteOptions()
+            .trackJob(() => new Promise((resolve) => (finish = resolve)))();
+          expect(isBusy()).toBe(true);
+          finish();
+          await job;
+          expect(isBusy()).toBe(false);
+        } finally {
+          Object.assign(config, before);
+          delete process.env.ROLLCALL_VAULT_RECORDINGS_START_GB;
+          delete process.env.ROLLCALL_VAULT_RECORDINGS_STOP_GB;
+          warn.mockRestore();
+        }
+      });
+
       describe('scene pictures', () => {
         let sceneIndex;
         beforeEach(() => {

@@ -41,6 +41,10 @@ services:
       ROLLCALL_VAULT_TRASH_CLEANUP: ${ROLLCALL_VAULT_TRASH_CLEANUP:-false}
       # Photos saved from each Vault video on its last day in the trash, up to 6; 0 for none.
       ROLLCALL_VAULT_TRASH_PHOTOS: ${ROLLCALL_VAULT_TRASH_PHOTOS:-0}
+      # Above START GB of Hentai-Park recordings in the Vault, the oldest are deleted down to
+      # STOP GB. Needs both settings above; unset is off. See docs/OPERATIONS.md.
+      ROLLCALL_VAULT_RECORDINGS_START_GB: ${ROLLCALL_VAULT_RECORDINGS_START_GB:-}
+      ROLLCALL_VAULT_RECORDINGS_STOP_GB: ${ROLLCALL_VAULT_RECORDINGS_STOP_GB:-}
       TIKWM_API_KEY: ${TIKWM_API_KEY:-}
       TIKWM_FOLLOWING_USERNAME: ${TIKWM_FOLLOWING_USERNAME:-shadowwalker652}
       TIKTOK_FOLLOWING_EXPORT: ${TIKTOK_FOLLOWING_EXPORT:-}

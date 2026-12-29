@@ -137,6 +137,7 @@ function start({ keepDays = 7, isBusy, ...routes } = {}) {
       return { status: response.status, body: await response.json() };
     },
     tick: () => photos.tick(),
+    waiting: () => photos.waiting(),
     /** The regular check, and all work that follows from it. */
     async check(at = now) {
       now = at;
@@ -707,4 +708,117 @@ test('a delete goes through when the metadata cannot be read', async () => {
   await server.check();
   expect(isDone(video)).toBe(true);
   expect(mediaMeta.getMediaMeta(saved()[0])).not.toHaveProperty('authorHandle');
+});
+
+const HP = 'hp-secret_room-0123456789';
+/** A trashed recording from Hentai-Park, as lib/recordingCleanup.js moves it there. */
+function trashedRecording(name, { deletedAt = LAST_DAY, trashRule } = {}) {
+  const file = trashed(`${name}-secret.mp4`, { deletedAt });
+  change(file, { originalName: `${name}.mp4`, trashRule });
+  return file;
+}
+/** A photo in the Vault from the set that Hentai-Park sent. */
+function sentPhoto(name, originalName) {
+  add(name, { type: 'image', bytes: pictures[19] });
+  mediaMeta.setMediaMeta(name, { provenance: { method: 'photo-set', originalName } });
+}
+
+test('a video with a keep time of its own is due when its own last day starts', async () => {
+  const trashRule = { reason: 'recordings', keepDays: 1 };
+  const own = trashedRecording(`${HP}-0001-1`, { trashRule });
+  const normal = trashed('secret2.mp4', { deletedAt: LAST_DAY });
+  await server.check(LAST_DAY);
+  expect([own, normal].map(isDone)).toEqual([true, false]);
+
+  // And it is late after that day.
+  pick.mockRejectedValue(new Error('fetch failed'));
+  trashedRecording(`${HP}-0002-2`, { trashRule });
+  await server.check(LAST_DAY + 23 * HOUR);
+  expect(alerts).toEqual([]);
+  await server.check(LAST_DAY + 25 * HOUR);
+  expect(alerts).toHaveLength(1);
+});
+
+test('a recording whose photos Hentai-Park sent gets no others', async () => {
+  sentPhoto('secret-photo.jpg', `${HP}.mp4`);
+  // Every part of it, however it got into the trash.
+  const parts = [
+    trashedRecording(`${HP}-0001-1`, { trashRule: { reason: 'recordings', keepDays: 1 } }),
+    trashedRecording(`${HP}-0002-2`, { deletedAt: DELETED }),
+  ];
+  const transaction = spyOn(store, 'transaction');
+  await server.check();
+  expect(pick).not.toHaveBeenCalled();
+  expect(parts.map(isDone)).toEqual([true, true]);
+  // Noted in one go, as there can be hundreds.
+  expect(transaction).toHaveBeenCalledTimes(1);
+  transaction.mockRestore();
+  expect(saved('secret-photo')).toHaveLength(1);
+  expect(logs).toEqual(['info 2 trashed Vault videos have photos in the Vault already']);
+});
+
+test('only photos of that recording that are still in the Vault count', async () => {
+  // Of another recording, of one part only, in the trash, without a file, and
+  // in the Library.
+  sentPhoto('secret-1.jpg', 'hp-secret_room-9876543210.mp4');
+  sentPhoto('secret-2.jpg', `${HP}-0001-1.mp4`);
+  sentPhoto('secret-3.jpg', `${HP}.mp4`);
+  toTrash('secret-3.jpg');
+  sentPhoto('secret-4.jpg', `${HP}.mp4`);
+  fs.rmSync(path.join(media, 'secret-4.jpg'));
+  sentPhoto('secret-5.jpg', `${HP}.mp4`);
+  vaultStore.releaseFiles(['secret-5.jpg']);
+  // Uploaded as a picture, not picked from the video.
+  sentPhoto('secret-6.jpg', `${HP}.mp4`);
+  mediaMeta.setMediaMeta('secret-6.jpg', {
+    provenance: { method: 'upload', originalName: `${HP}.mp4` },
+  });
+  const video = trashedRecording(`${HP}-0001-1`, { deletedAt: DELETED });
+  await server.check();
+  expect(pick).toHaveBeenCalledTimes(1);
+  expect(isDone(video)).toBe(true);
+});
+
+test('works through hundreds of videos, and lets a photo set in between', async () => {
+  const count = 200;
+  pick.mockImplementation(picking());
+  for (let n = 0; n < count; n++)
+    trashedRecording(`hp-secret-${String(n).padStart(10, '0')}-0001-${n}`, {
+      trashRule: { reason: 'recordings', keepDays: 1 },
+    });
+  fs.writeFileSync(path.join(media, 'a.webm'), 'a');
+  const order = [];
+  pick.mockImplementation(async (file, outDir, options) => {
+    order.push(path.basename(file));
+    if (order.length === 50)
+      await server.send('POST', '/photo-sets', { url: '/media-files/a.webm' });
+    if (options.signal?.aborted) throw options.signal.reason;
+    return { photos: [] };
+  });
+  await server.check();
+  expect(order.indexOf('a.webm')).toBe(50);
+  // The one that was interrupted started over.
+  expect(order).toHaveLength(count + 2);
+  expect(Object.values(store.get('vault').items).every(({ trashPhotos }) => trashPhotos.done)).toBe(
+    true,
+  );
+});
+
+test('tells what waits in the queue, for whoever wants to move videos', async () => {
+  expect(createTrashPhotos({}).waiting()).toEqual({ isBusy: true, unsaved: [] });
+  fs.writeFileSync(path.join(media, 'a.webm'), 'a');
+  expect(server.waiting()).toEqual({ isBusy: false, unsaved: [] });
+  const runs = heldPicker();
+  await server.send('POST', '/photo-sets', { url: '/media-files/a.webm' });
+  expect(server.waiting()).toEqual({ isBusy: true, unsaved: [] });
+  await runs[0].finish(pictures[0]);
+  await until(() => !server.waiting().isBusy);
+  expect(server.waiting().unsaved).toEqual(['/media-files/a.webm']);
+  // Trashed videos wait for nobody.
+  trashed();
+  await server.tick();
+  expect(runs).toHaveLength(2);
+  expect(server.waiting().isBusy).toBe(false);
+  await runs[1].finish();
+  await idle();
 });
