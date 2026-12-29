@@ -101,6 +101,12 @@ async function upload(...names) {
   return response.body.uploaded;
 }
 
+// A run that takes this long by the clock.
+const runOf = (milliseconds) => async () => {
+  jest.setSystemTime(Date.now() + milliseconds);
+  return indexed;
+};
+
 const urls = (call) => buildIndex.mock.calls[call][0].map((file) => file.url);
 const label = (id) => {
   const { indexStatus, indexError } = vault.list().find((item) => item.id === id);
@@ -205,4 +211,66 @@ test('the wait starts short again after a run succeeds', async () => {
   expect(buildIndex).toHaveBeenCalledTimes(3);
   await advance(MINUTE);
   expect(buildIndex).toHaveBeenCalledTimes(4);
+});
+
+test('files that arrive soon after a run wait and share the next one', async () => {
+  jest.useFakeTimers();
+  buildIndex.mockImplementation(runOf(10_000));
+
+  await upload('first.jpg');
+  expect(buildIndex).toHaveBeenCalledTimes(1);
+  const [second] = await upload('second.jpg');
+  await advance(30_000);
+  const [third] = await upload('third.jpg');
+  expect(label(third.id)).toEqual(['queued', null]);
+
+  // Four times as long as the run took, counted from its end.
+  await advance(10_000 - 1);
+  expect(buildIndex).toHaveBeenCalledTimes(1);
+  await advance(1);
+  expect(buildIndex).toHaveBeenCalledTimes(2);
+  expect(urls(1)).toEqual([second.url, third.url]);
+  expect(label(third.id)).toEqual(['indexed', null]);
+
+  await advance(MINUTE);
+  await upload('later.jpg');
+  expect(buildIndex).toHaveBeenCalledTimes(3);
+});
+
+test('files never wait longer than three minutes for the next run', async () => {
+  jest.useFakeTimers();
+  buildIndex.mockImplementation(runOf(20 * MINUTE));
+
+  await upload('long-run.jpg');
+  await upload('waiting.jpg');
+  await advance(3 * MINUTE - 1);
+  expect(buildIndex).toHaveBeenCalledTimes(1);
+  await advance(1);
+  expect(buildIndex).toHaveBeenCalledTimes(2);
+});
+
+test('a scan someone asks for starts at once, with the files that wait', async () => {
+  jest.useFakeTimers();
+  buildIndex.mockImplementation(runOf(10_000));
+
+  await upload('before-scan.jpg');
+  const [waiting] = await upload('waits.jpg');
+  const response = await request(app).post('/api/media/index-faces');
+  expect(response.body.started).toBe(true);
+  await flush();
+  expect(buildIndex).toHaveBeenCalledTimes(2);
+  expect(urls(1)).toEqual([waiting.url]);
+
+  // One asked for during a run follows it without a gap.
+  let finish;
+  await advance(MINUTE);
+  buildIndex.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+  await upload('running.jpg');
+  expect(buildIndex).toHaveBeenCalledTimes(3);
+  await request(app).post('/api/media/index-faces');
+  const [during] = await upload('during.jpg');
+  finish(await runOf(10_000)());
+  await flush();
+  expect(buildIndex).toHaveBeenCalledTimes(4);
+  expect(urls(3)).toEqual([during.url]);
 });

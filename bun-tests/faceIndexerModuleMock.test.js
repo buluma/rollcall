@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { afterAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -576,6 +576,36 @@ describe('faceIndexer CommonJS module mocks under bun:test', () => {
     expect(
       localIndexer.getPersons().find((person) => person.id === 'personA').qualityReviewedAt,
     ).toBeGreaterThan(0);
+  });
+
+  it('finds out what is new without reading the stored faces', async () => {
+    fs.writeFileSync(path.join(dataDir, 'a.jpg'), 'bytes-a');
+    fs.writeFileSync(path.join(dataDir, 'b.jpg'), 'bytes-b');
+    const localIndexer = seedRaceIndex(raceFixture('a.jpg'));
+    useOneClusterPerFace();
+    const store = require('../lib/sqliteStore');
+    const reads = [spyOn(store, 'get'), spyOn(store, 'readFaceIndex')];
+    const facesRead = () =>
+      reads[0].mock.calls.some(([namespace]) => namespace === 'face-index') ||
+      reads[1].mock.calls.some(([fields]) => !fields || fields.includes('faces'));
+    let readBeforeDetection;
+    const detect = sidecar.detectFaces.getMockImplementation();
+    sidecar.detectFaces.mockImplementation(async (...args) => {
+      readBeforeDetection = facesRead();
+      return detect(...args);
+    });
+    try {
+      const files = ['a.jpg', 'b.jpg'].map((name) => ({
+        url: `/media-files/${name}`,
+        type: 'image',
+      }));
+      expect(await localIndexer.buildIndex(files)).toMatchObject({ ok: true, indexed: 1 });
+      expect(readBeforeDetection).toBe(false);
+      expect(facesRead()).toBe(true);
+    } finally {
+      for (const read of reads) read.mockRestore();
+    }
+    expect(localIndexer._private.loadIndex().faces).toHaveLength(2);
   });
 
   it('does not resurrect a media file deleted during another file detection', async () => {
