@@ -16,6 +16,10 @@ The Inbox shows media with a known arrival time. Older media without arrival pro
 
 Quality review has a separate reviewed gate for unnamed person clusters. Marking one reviewed removes it from the Review queue, but it remains in Unknown and can be restored with the Review filter. The decision follows the matched person through rescans. A newly formed cluster remains unreviewed. The Review page also supports selecting displayed clusters for bulk merge into one person or bulk deletion; these actions run one person at a time and stop on the first error, reporting how many completed. Manual merges pin the faces of both people to the retained person, including people without source handles. If assignments change while clustering is running, the scan retries clustering against the latest saved assignments without repeating detection. This protects future merges; it cannot infer the intended targets of merges already lost before this fix.
 
+Scans keep manual corrections: moved faces, merges, rejected faces, chosen covers, names and pairs marked **Keep separate**. A new face that looks like two people you named, or two you kept separate, does not join them. After a merge, whoever was kept separate from either person stays separate from the merged one. Corrections also return when a file was missing during a scan or is restored from the Vault trash, as long as it has the same name. They are lost when a file is renamed outside Rollcall, and when a person's last file goes missing, because the person then leaves the index.
+
+Rejecting a face removes that detection for good and does not teach Rollcall who it is not. When the face belongs to someone else, use **Move to…** instead, so it goes to the right person.
+
 Deleting a person leaves the source media in place, so a later rescan can recreate its cluster. Use **Mark reviewed** when the intent is to clear the review queue without changing face data.
 
 ## Profile recovery
