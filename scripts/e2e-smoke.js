@@ -21,6 +21,7 @@ const { runPeopleBrowseStateScenarios } = require('./e2e-people-browse-state');
 const { runPersonMergeScenarios } = require('./e2e-person-merge');
 const { runPersonGalleryPageScenarios } = require('./e2e-person-gallery-pages');
 const { runFaceRejectScenarios } = require('./e2e-face-reject');
+const { runSplitPeopleScenarios } = require('./e2e-split-people');
 const { runPeoplePolishScenarios } = require('./e2e-people-polish');
 const { runOverviewScenarios } = require('./e2e-overview');
 const { runMediaMetaScenarios } = require('./e2e-media-meta');
@@ -518,6 +519,7 @@ const SCENARIOS = [
   area('library-viewer', runLibraryViewerScenarios),
   area('media-changed', runMediaChangedScenarios),
   area('face-reject', runFaceRejectScenarios),
+  area('split-people', runSplitPeopleScenarios),
   area('people-browse-state', runPeopleBrowseStateScenarios),
   area('person-merge', runPersonMergeScenarios),
   area('person-gallery-pages', runPersonGalleryPageScenarios),

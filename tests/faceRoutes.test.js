@@ -1506,6 +1506,80 @@ describe('DELETE /api/media/faces/:id', () => {
   });
 });
 
+describe('splitting a person', () => {
+  const setup = (result = { ok: true, moved: 2, person: { id: 'new', name: 'Ann' } }) => {
+    const deps = {
+      getSplitSuggestions: jest.fn((id) => (id === 'p1' ? { looks: [] } : null)),
+      keepFaces: jest.fn((id) => id === 'p1'),
+      splitPerson: jest.fn(() => result),
+      onInboxReviewed: jest.fn(),
+    };
+    return { ...deps, app: buildApp(jest.fn(), deps) };
+  };
+  const hiddenFile = expect.any(Function);
+
+  test('moves the named faces to a new or an existing person', async () => {
+    const { app, splitPerson, onInboxReviewed } = setup();
+    const post = (body) => request(app).post('/api/media/persons/p1/split').send(body);
+    const made = await post({ faceIds: ['a', 'b'], name: ' Ann ' });
+    expect(made.status).toBe(201);
+    expect(made.body).toEqual({ person: { id: 'new', name: 'Ann' }, moved: 2 });
+    expect(splitPerson).toHaveBeenLastCalledWith('p1', ['a', 'b'], {
+      name: 'Ann',
+      targetId: undefined,
+      hiddenFile,
+    });
+    expect((await post({ faceIds: ['a'], personId: 'p2' })).status).toBe(200);
+    expect(splitPerson).toHaveBeenLastCalledWith('p1', ['a'], {
+      name: '',
+      targetId: 'p2',
+      hiddenFile,
+    });
+    expect(onInboxReviewed).toHaveBeenCalledTimes(2);
+  });
+
+  test('passes on why a split was refused', async () => {
+    const { app, onInboxReviewed } = setup({ ok: false, status: 409, error: 'changed' });
+    const res = await request(app)
+      .post('/api/media/persons/p1/split')
+      .send({ faceIds: ['a'] });
+    expect([res.status, res.body]).toEqual([409, { error: 'changed' }]);
+    expect(onInboxReviewed).not.toHaveBeenCalled();
+  });
+
+  test('refuses requests without a list of faces, or with other values', async () => {
+    const { app, splitPerson, keepFaces } = setup();
+    for (const path of ['split', 'keep-faces'])
+      for (const faceIds of [undefined, [], 'a', ['a', 1], ['']]) {
+        const res = await request(app).post(`/api/media/persons/p1/${path}`).send({ faceIds });
+        expect(res.status).toBe(400);
+      }
+    for (const body of [{ name: 5 }, { personId: 5 }]) {
+      const res = await request(app)
+        .post('/api/media/persons/p1/split')
+        .send({ faceIds: ['a'], ...body });
+      expect(res.status).toBe(400);
+    }
+    expect(splitPerson).not.toHaveBeenCalled();
+    expect(keepFaces).not.toHaveBeenCalled();
+  });
+
+  test('lists suggestions, and records or takes back that faces belong', async () => {
+    const { app, keepFaces } = setup();
+    expect((await request(app).get('/api/media/persons/p1/split-suggestions')).body).toEqual({
+      looks: [],
+    });
+    expect((await request(app).get('/api/media/persons/nope/split-suggestions')).status).toBe(404);
+    const keep = (id, body) => request(app).post(`/api/media/persons/${id}/keep-faces`).send(body);
+    expect((await keep('p1', { faceIds: ['a'] })).status).toBe(200);
+    expect(keepFaces).toHaveBeenLastCalledWith('p1', ['a'], true, { hiddenFile });
+    expect((await keep('p1', { faceIds: ['a'], keep: false })).status).toBe(200);
+    expect(keepFaces).toHaveBeenLastCalledWith('p1', ['a'], false, { hiddenFile });
+    expect((await keep('p1', { faceIds: ['a'], keep: 'no' })).status).toBe(400);
+    expect((await keep('p2', { faceIds: ['a'] })).status).toBe(409);
+  });
+});
+
 describe('PATCH /api/media/faces/:id', () => {
   test('reassigns the face to the given person', async () => {
     const reassignFace = jest.fn(() => true);

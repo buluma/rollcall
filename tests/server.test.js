@@ -1674,6 +1674,31 @@ describe('standalone server', () => {
     expect((await mixed(agent)).body.total).toBe(0);
     expect((await mixed(agent, 'reviewed')).body.total).toBe(1);
     expect((await mixed(agent, 'all')).body.total).toBe(1);
+    // Splitting: a Vault look is neither suggested nor movable while locked.
+    const twins = ['twin1', 'twin2'].map((id) => ({
+      ...strangers[0],
+      id: `face_private_${id}`,
+      cropUrl: `/api/media/face/face_private_${id}.jpg`,
+    }));
+    store.patchFaceIndex({ faces: [...before, ...twins] });
+    const split = (client, id, body) => client.post(`/api/media/persons/${id}`).send(body);
+    const looks = (client, id) => client.get(`/api/media/persons/${id}/split-suggestions`);
+    const faceIds = twins.map(({ id }) => id);
+    const lockedLooks = await looks(locked, 'pMixed');
+    expect(lockedLooks.body).toMatchObject({ faces: 1, looks: [] });
+    expect(JSON.stringify(lockedLooks.body)).not.toContain('private');
+    expect((await looks(locked, 'pHidden')).status).toBe(403);
+    expect((await split(locked, 'pMixed/split', { faceIds })).status).toBe(409);
+    expect((await split(locked, 'pMixed/keep-faces', { faceIds })).status).toBe(409);
+    expect((await split(locked, 'pHidden/split', { faceIds })).status).toBe(403);
+    const target = { faceIds: ['face_mixed_public'], personId: 'pHidden' };
+    expect((await split(locked, 'pMixed/split', target)).status).toBe(403);
+    expect((await looks(agent, 'pMixed')).body.looks[0].faces.map(({ id }) => id)).toEqual(faceIds);
+    const moved = await split(agent, 'pMixed/split', { faceIds });
+    expect(moved.body).toMatchObject({ moved: 2, person: { name: 'Person 4' } });
+    // Made from Vault files only, so the new person is hidden with them.
+    expect(ids((await locked.get(unknown)).body)).not.toContain(moved.body.person.id);
+    expect(ids((await agent.get(unknown)).body)).toContain(moved.body.person.id);
     store.patchFaceIndex({ faces: before });
 
     // A cover matching none of the person's crops can't be traced, so it stays hidden.
