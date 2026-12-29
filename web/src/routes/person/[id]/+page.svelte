@@ -5,6 +5,9 @@
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import PersonPicker from '#lib/PersonPicker.svelte';
 	import { deleteWarning } from '#lib/delete-warning.js';
+	import { hasSize, sizePreset, sortBySize } from '#lib/file-size.js';
+	import { formatBytes } from '#lib/media-format.js';
+	import { SIZE_PRESETS } from '#lib/search-filters.js';
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
 	import SeenTogether from '#lib/SeenTogether.svelte';
 	import SplitSuggestions from '#lib/SplitSuggestions.svelte';
@@ -117,6 +120,7 @@
 	let mediaSort = $state('date-desc');
 	/** @type {string | null} */
 	let typeFilter = $state(null);
+	let sizeFilter = $state.raw(SIZE_PRESETS[0]);
 	let mediaDensity = $state('standard');
 	let mediaView = $state('grid');
 	let groupPosts = $state(true);
@@ -137,13 +141,13 @@
 	/** @type {IntersectionObserver | undefined} */
 	let stickyObserver;
 
-	let visibleFiles = $derived(
-		person
-			? typeFilter
-				? person.files.filter((file) => file.type === typeFilter)
-				: person.files
-			: []
-	);
+	const matchesFilters = (/** @type {PersonFile} */ file) => (!typeFilter || file.type === typeFilter) && hasSize(file, sizeFilter);
+	const sortsBySize = $derived(mediaSort.startsWith('size-'));
+	let visibleFiles = $derived.by(() => {
+		const files = (person?.files || []).filter(matchesFilters);
+		// A post counts with all its files, as it is one card in the grid.
+		return sortsBySize ? sortBySize(files, mediaSort, groupPosts ? postKey : (file) => file.url) : files;
+	});
 	let selectedCount = $derived(selectedUrls.size);
 	let selectedFiles = $derived((person?.files || []).filter((file) => selectedUrls.has(file.url)));
 	let allVisibleSelected = $derived(
@@ -275,10 +279,11 @@
 		}
 		const samePerson = state.personId === id || (Boolean(state.personSlug) && state.personSlug === id);
 		tagFilter = samePerson && typeof state.personTagFilter === 'string' ? state.personTagFilter : null;
-		mediaSort = ['date-desc', 'date-asc', 'name'].includes(state.personMediaSort)
+		mediaSort = ['date-desc', 'date-asc', 'name', 'size-desc', 'size-asc'].includes(state.personMediaSort)
 			? state.personMediaSort
 			: 'date-desc';
 		typeFilter = ['image', 'video'].includes(state.personTypeFilter) ? state.personTypeFilter : null;
+		sizeFilter = sizePreset(state.personSizeFilter);
 		mediaDensity = ['compact', 'standard', 'comfortable'].includes(state.personMediaDensity)
 			? state.personMediaDensity
 			: 'standard';
@@ -303,6 +308,7 @@
 					personTagFilter: tagFilter,
 					personMediaSort: mediaSort,
 					personTypeFilter: typeFilter,
+					personSizeFilter: sizeFilter.label,
 					personMediaDensity: mediaDensity,
 					personMediaView: mediaView,
 					personGroupPosts: groupPosts
@@ -331,7 +337,7 @@
 		personVaultLocked = false;
 		profile = null;
 		try {
-			const query = new URLSearchParams({ by: 'path', sort: mediaSort, limit: String(PAGE_SIZE), offset: '0' });
+			const query = new URLSearchParams({ by: 'path', sort: serverSort(), limit: String(PAGE_SIZE), offset: '0' });
 			if (tagFilter) query.set('tag', tagFilter);
 			const fetchPage = (/** @type {number} */ offset) => {
 				query.set('offset', String(offset));
@@ -344,7 +350,7 @@
 			canonicalHandoff = null;
 			/** @type {PersonDetail} */
 			let firstPage =
-				handoff && handoff.segment === id && handoff.tag === tagFilter && handoff.sort === mediaSort
+				handoff && handoff.segment === id && handoff.tag === tagFilter && handoff.sort === serverSort()
 					? handoff.page
 					: await fetchPage(0);
 			if (requestId !== loadRequestId) return;
@@ -368,7 +374,7 @@
 				if (url.pathname === `/person/${encodeURIComponent(id)}` && url.pathname !== canonical) {
 					// Replace the history entry with a navigation to the canonical route.
 					url.pathname = canonical;
-					canonicalHandoff = { segment: firstPage.slug, id: firstPage.id, tag: tagFilter, sort: mediaSort, page: firstPage };
+					canonicalHandoff = { segment: firstPage.slug, id: firstPage.id, tag: tagFilter, sort: serverSort(), page: firstPage };
 					await goto(url, { replace: true, reset: false });
 					return;
 				}
@@ -703,18 +709,30 @@
 	/** @param {string} value */
 	function setTypeFilter(value) {
 		typeFilter = value || null;
-		const visible = new Set(
-			(person?.files || []).filter((file) => !typeFilter || file.type === typeFilter).map((file) => file.url)
-		);
+		filtersChanged();
+	}
+
+	/** @param {string} label */
+	function setSizeFilter(label) {
+		sizeFilter = sizePreset(label);
+		filtersChanged();
+	}
+
+	function filtersChanged() {
+		const visible = new Set((person?.files || []).filter(matchesFilters).map((file) => file.url));
 		for (const url of selectedUrls) if (!visible.has(url)) selectedUrls.delete(url);
 		saveBrowseState();
 	}
 
+	// The server sorts by date and name; sizes are sorted here.
+	const serverSort = () => (mediaSort.startsWith('size-') ? 'date-desc' : mediaSort);
+
 	/** @param {string} value */
 	function setSort(value) {
+		const loaded = serverSort();
 		mediaSort = value;
 		saveBrowseState();
-		void loadPerson();
+		if (serverSort() !== loaded) void loadPerson();
 	}
 
 	/** @param {boolean} value */
@@ -993,14 +1011,15 @@
 			}
 			for (const [key, items] of byKey) groups.push({ key, files: items });
 		} else {
-			for (const file of files) groups.push({ key: postKey(file), files: [file] });
+			// By url: files of one post must not share a key in the list.
+			for (const file of files) groups.push({ key: file.url, files: [file] });
 		}
 		/** @type {string | null} */
 		let previousMonth = null;
 		return groups.map((group) => {
 			const stacked = groupPosts && group.files.length > 1;
 			const expanded = expandedPosts.includes(group.key);
-			const month = mediaView === 'timeline' && mediaSort !== 'name' ? timelineMonth(group.files[0]?.createdAt) : null;
+			const month = mediaView === 'timeline' && mediaSort.startsWith('date-') ? timelineMonth(group.files[0]?.createdAt) : null;
 			const showMonth = month && month !== previousMonth ? month : null;
 			if (month) previousMonth = month;
 			return {
@@ -1225,10 +1244,13 @@
 					<option value="timeline">Timeline</option><option value="grid">Grid</option>
 				</select>
 				<select aria-label="Sort profile media" value={mediaSort} onchange={(event) => setSort(event.currentTarget.value)}>
-					<option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="name">Filename A–Z</option>
+					<option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="name">Filename A–Z</option><option value="size-desc">Largest first</option><option value="size-asc">Smallest first</option>
 				</select>
 				<select aria-label="Filter profile media by type" value={typeFilter || ''} onchange={(event) => setTypeFilter(event.currentTarget.value)}>
 					<option value="">Photos and videos</option><option value="image">Photos</option><option value="video">Videos</option>
+				</select>
+				<select aria-label="Filter profile media by size" value={sizeFilter.label} onchange={(event) => setSizeFilter(event.currentTarget.value)}>
+					{#each SIZE_PRESETS as preset (preset.label)}<option value={preset.label}>{preset.label}</option>{/each}
 				</select>
 				<select aria-label="Profile grid density" value={mediaDensity} onchange={(event) => { mediaDensity = event.currentTarget.value; saveBrowseState(); }}>
 					<option value="compact">Card size: Small</option><option value="standard">Card size: Medium</option><option value="comfortable">Card size: Large</option>
@@ -1251,7 +1273,7 @@
 			{#if loading && !person.files?.length}
 				<p class="empty-state" role="status">Loading media…</p>
 			{:else if !visibleFiles.length}
-				<p class="empty-state">{tagFilter ? `No media matches ${tagFilter}.` : typeFilter ? 'No media matches the selected type filter.' : 'No media found for this person.'}</p>
+				<p class="empty-state">{person.files?.length ? sizeFilter === SIZE_PRESETS[0] ? 'No media matches the selected type filter.' : 'No media matches the selected filters.' : tagFilter ? `No media matches ${tagFilter}.` : 'No media found for this person.'}</p>
 			{:else}
 				<section class="media-grid" id="person-media-grid" data-density={mediaDensity} aria-label="Person media">
 					{#each galleryEntries as entry (entry.key)}
@@ -1275,7 +1297,7 @@
 									<button class="fav-btn" type="button" aria-label={favoriteUrls.includes(file.url) ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={favoriteUrls.includes(file.url)} onclick={() => void toggleFavorite(file.url)}>{favoriteUrls.includes(file.url) ? '★' : '☆'}</button>
 								</div>
 								<div class="media-card-meta">
-									<span>{file.type === 'video' ? 'Video' : 'Photo'} · {readableDate(file.createdAt)}</span>
+									<span>{file.type === 'video' ? 'Video' : 'Photo'} · {readableDate(file.createdAt)}{#if file.size !== undefined && (sortsBySize || sizeFilter !== SIZE_PRESETS[0])}{` · ${formatBytes(file.size)}`}{/if}</span>
 									{#if file.description || file.author || file.stats}
 										<details class="person-card-details"><summary>Details &amp; tags</summary>
 											{#if file.author}<div class="media-author">{#if file.author.avatarUrl}<img class="media-author-avatar" src={file.author.avatarUrl} alt="" loading="lazy" />{/if}{#if file.author.handle}<a href={`https://www.tiktok.com/${file.author.handle.startsWith('@') ? file.author.handle : `@${file.author.handle}`}`} target="_blank" rel="noopener noreferrer">{file.author.handle}</a>{:else}<span>{file.author.name}</span>{/if}</div>{/if}
