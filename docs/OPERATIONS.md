@@ -151,6 +151,8 @@ For photos taken in a row, **Suggest which to keep** scores one group on request
 
 Face clustering retries at most three times after concurrent edits. Further changes stop the scan without overwriting those edits and leave new detections eligible for the next run. The indexing status reports retry counts.
 
+Every run reads and writes the whole face index, however few files it is for, and holds up everything else meanwhile. So after a run for uploads, imported photos or restored files, the next one waits four times as long as that run took, at most 3 minutes, and takes all files that arrived in between. Their faces appear that much later. The first files after a quiet time are indexed at once, and so is a scan started in the browser. Waiting files are kept in memory: after a restart they need a scan.
+
 Files whose indexing fails for a reason that may pass, such as an unreachable sidecar, are retried automatically: after one minute, then with doubling waits up to 30 minutes. This covers downloads, uploads, Vault restores and scans. The waiting list is kept in memory, so after a restart run **Scan & index media** to pick those files up.
 
 ## Video lengths
