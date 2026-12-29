@@ -224,6 +224,29 @@ const corrections = {
         expect(people().find(({ id }) => id === owner('c1')).qualityReviewedAt).toBeTruthy(),
     };
   },
+  'faces split off as a new person': () => {
+    const cat = owner('c1');
+    const { person: made } = indexer.splitPerson(cat, [faceIn('c2').id], { name: 'Carl' });
+    // Someone whose only file goes missing leaves the index, so give Carl another.
+    indexer.reassignFace(faceIn('b2').id, made.id);
+    return {
+      files: ['c2'],
+      holds: () => {
+        expect([owner('c1'), owner('c2')]).toEqual([cat, made.id]);
+        expect(person(made.id).name).toBe('Carl');
+      },
+    };
+  },
+  'faces confirmed to belong to someone': () => {
+    expect(indexer.keepFaces(owner('a1'), [faceIn('a1').id, faceIn('a2').id])).toBe(true);
+    return {
+      files: ['a2'],
+      holds: () => {
+        expect(faceIn('a1').keptPersonId).toBe(owner('a1'));
+        expect(faceIn('a2').keptPersonId).toBe(owner('a2'));
+      },
+    };
+  },
   'a file added by hand': () => {
     const ann = owner('a1');
     indexer.linkPersonMedia(ann, url('empty'));

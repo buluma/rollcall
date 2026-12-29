@@ -5,6 +5,7 @@
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import PersonPicker from '#lib/PersonPicker.svelte';
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
+	import SplitSuggestions from '#lib/SplitSuggestions.svelte';
 	import VaultBadge from '#lib/VaultBadge.svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import {
@@ -214,6 +215,8 @@
 		};
 		window.addEventListener('scroll', updateScroll, { passive: true });
 		window.addEventListener('keydown', faceShortcuts);
+		const pageUsed = () => { openFacesOnLoad = false; };
+		for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) window.addEventListener(type, pageUsed, { passive: true });
 		const mediaChanged = (/** @type {Event} */ event) => { if (authReady && !isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void loadPerson(); };
 		window.addEventListener('rollcall-media-changed', mediaChanged);
 		const vaultLocked = () => {
@@ -235,6 +238,7 @@
 			document.body.classList.remove('person-page');
 			window.removeEventListener('scroll', updateScroll);
 			window.removeEventListener('keydown', faceShortcuts);
+			for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) window.removeEventListener(type, pageUsed);
 			window.removeEventListener('rollcall-media-changed', mediaChanged);
 			window.removeEventListener('rollcall-vault-locked', vaultLocked);
 			stickyObserver?.disconnect();
@@ -861,19 +865,30 @@
 
 	/** @param {string} id */
 	function toggleFaceSelection(id) { pendingRejectIds = pendingRejectIds.includes(id) ? pendingRejectIds.filter((item) => item !== id) : [...pendingRejectIds, id]; }
-	// Links from Review open the faces with the page.
+	// Links from Review open the faces with the page. Files still loading above
+	// them push them down, so they are shown again until all files are there or
+	// someone starts using the page.
 	$effect(() => {
-		if (!person || !openFacesOnLoad) return;
-		openFacesOnLoad = false;
+		const filesShown = person?.files?.length;
+		const complete = !loading && !loadingMore;
+		if (!person || filesShown === undefined || !openFacesOnLoad) return;
+		if (complete) openFacesOnLoad = false;
 		facesExpanded = true;
-		void focusFace(0);
+		void focusFace(0, 'section');
 	});
 	function toggleFaceReview() {
 		facesExpanded = !facesExpanded;
 		if (facesExpanded) void focusFace(0);
 	}
-	/** @param {number} index */
-	async function focusFace(index) { focusedFaceIndex = index; await tick(); const card = /** @type {HTMLElement | undefined} */ (document.querySelectorAll('.face-review-card')[index]); card?.focus(); card?.scrollIntoView({ block: 'nearest' }); }
+	/** @param {number} index @param {'card' | 'section'} [show] */
+	async function focusFace(index, show = 'card') {
+		focusedFaceIndex = index;
+		await tick();
+		const card = /** @type {HTMLElement | undefined} */ (document.querySelectorAll('.face-review-card')[index]);
+		card?.focus({ preventScroll: true });
+		if (show === 'section') document.getElementById('person-face-review')?.scrollIntoView({ block: 'start' });
+		else card?.scrollIntoView({ block: 'nearest' });
+	}
 	/** @param {KeyboardEvent} event */
 	function faceShortcuts(event) {
 		const target = event.target;
@@ -1273,6 +1288,7 @@
 			{/if}
 			<section id="person-face-review" aria-label="Face review" hidden={!facesExpanded || !person.faces?.length}>
 				{#if facesExpanded && person.faces?.length}
+					<SplitSuggestions {person} people={otherPeople} onmoved={() => { void loadPerson(); void loadNames(); }} />
 					<p class="person-confidence-help">Face similarity measures how closely the detected faces match this group; it is not an identity verification.</p>
 					<div class="face-review-grid">
 						{#each person.faces as face, index (face.id)}
@@ -1310,6 +1326,7 @@
 </div>
 
 <style>
+	#person-face-review { scroll-margin-top:90px; }
 	.face-review-card.keyboard-focused:focus-within, .face-review-card.keyboard-focused:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 	.person-page-view {
 		min-height: 100vh;
