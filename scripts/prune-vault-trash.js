@@ -7,6 +7,7 @@
 //   node scripts/prune-vault-trash.js --apply
 // Files are kept for ROLLCALL_VAULT_TRASH_DAYS (7), which is also what the
 // Vault trash page promises. --older-than-days overrides it for one run.
+// Rollcall can also do this by itself: see ROLLCALL_VAULT_TRASH_CLEANUP.
 
 const config = require('../lib/config');
 const vaultStore = require('../lib/vaultStore');
@@ -38,6 +39,14 @@ if (unavailable.length) {
   console.log(
     `Skipped ${unavailable.length} item(s) because the recovery copy is missing; metadata was retained.`,
   );
+}
+if (result.failed.length) {
+  // Without file names, as this output may end up in a log.
+  const codes = new Set(result.failed.map(({ error }) => error.code || error.name));
+  console.error(
+    `Could not delete ${result.failed.length} item(s) (${[...codes].join(', ')}); they were kept.`,
+  );
+  process.exitCode = 1;
 }
 if (!apply)
   console.log(

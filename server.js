@@ -24,6 +24,7 @@ const vaultStore = require('./lib/vaultStore');
 const { createHttpAuth } = require('./lib/httpAuth');
 const { scanMediaDir, listMediaDir, MEDIA_EXTS } = require('./lib/mediaScanner');
 const logger = require('./lib/logger');
+const config = require('./lib/config');
 const sqliteStore = require('./lib/sqliteStore');
 const path = require('path');
 const thumbnailer = require('./lib/thumbnailer');
@@ -287,6 +288,30 @@ function scheduleVideoDurations() {
   setInterval(tick, BACKFILL_INTERVAL_MS).unref?.();
 }
 
+const TRASH_CHECK_INTERVAL_MS = 60 * 60_000;
+
+// Deletes Vault files past their keep time for good (RC-172), only when the
+// operator switched that on. A regular check rather than a time of day, so
+// restarts and time zones do not matter.
+function scheduleVaultTrashCleanup() {
+  if (!config.VAULT_TRASH_CLEANUP) {
+    if (process.env.ROLLCALL_VAULT_TRASH_CLEANUP?.toLowerCase() === 'true')
+      logger.warn(
+        'ROLLCALL_VAULT_TRASH_DAYS is not a number of days, so the Vault trash is not cleaned up.',
+      );
+    return;
+  }
+  const cleanup = require('./lib/vaultTrashCleanup').createVaultTrashCleanup({
+    keepDays: config.VAULT_TRASH_DAYS,
+    alert: require('./lib/integrityAlerts').createNtfySender(
+      process.env.ROLLCALL_NTFY_URL,
+      'Vault trash alert',
+    ),
+  });
+  setTimeout(() => cleanup.tick(), BACKFILL_FIRST_RUN_MS).unref?.();
+  setInterval(() => cleanup.tick(), TRASH_CHECK_INTERVAL_MS).unref?.();
+}
+
 // The CLIP and OCR loops run independently; each is switched off by its
 // env var.
 function startBackgroundIndexing() {
@@ -298,6 +323,7 @@ function startBackgroundIndexing() {
       logger.warn('Could not remove unfinished download work dirs: ' + error.message);
     }
     scheduleVideoDurations();
+    scheduleVaultTrashCleanup();
   }
   if (integrity)
     setInterval(() => {

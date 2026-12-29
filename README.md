@@ -155,7 +155,8 @@ Standalone-server-only (`bun run start`, see below — ignored when a host app e
 | `ROLLCALL_TELEGRAM_API_ID`      | unset       | Telegram app `api_id` from my.telegram.org; with `ROLLCALL_TELEGRAM_API_HASH` and `ROLLCALL_SESSION_SECRET` it turns on Send to Telegram. Unset hides the feature |
 | `ROLLCALL_TELEGRAM_API_HASH`    | unset       | Telegram app `api_hash` (32 hex characters); set together with `ROLLCALL_TELEGRAM_API_ID`                                                                         |
 | `ROLLCALL_TELEGRAM_DESTINATION` | `me`        | Where files go: `me` (Saved Messages), an `@username` or a numeric chat id                                                                                        |
-| `ROLLCALL_NTFY_URL`             | unset       | ntfy topic URL that gets an alert when a media integrity check finds newly missing files or unreadable storage, or fails. Unset sends none                        |
+| `ROLLCALL_VAULT_TRASH_CLEANUP`  | `false`     | `true` deletes Vault files for good within about a day after `ROLLCALL_VAULT_TRASH_DAYS`. Needs `ROLLCALL_MEDIA_DIR`                                              |
+| `ROLLCALL_NTFY_URL`             | unset       | ntfy topic URL for alerts: a media integrity check found newly missing files or unreadable storage, or it or the Vault trash cleanup failed. Unset sends none     |
 
 ## Core modules
 

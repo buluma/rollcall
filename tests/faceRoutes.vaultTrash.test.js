@@ -86,7 +86,7 @@ describe('Vault trash', () => {
     removeRecoveryCopy(b);
 
     const { items, ...rest } = await trash();
-    expect(rest).toEqual({ total: 2, size: image.length, keepDays: 10 });
+    expect(rest).toEqual({ total: 2, size: image.length, keepDays: 10, autoDelete: false });
     const a = items.find(({ id }) => id === item.id);
     expect(a).toEqual({
       id: item.id,
@@ -193,6 +193,27 @@ describe('Vault trash', () => {
     expect((await trash()).total).toBe(0);
   });
 
+  it('deletes the other files when one cannot be removed, and says which stayed', async () => {
+    const [a, b, c] = ['a.jpg', 'b.jpg', 'c.jpg'].map(add);
+    await remove('a.jpg', 'b.jpg', 'c.jpg');
+    // rmSync refuses a folder.
+    const stuck = path.join(dataDir, '.vault-trash', `${b.id}-b.jpg`);
+    fs.rmSync(stuck);
+    fs.mkdirSync(stuck);
+    const { status, body } = await agent
+      .post('/api/media/vault/trash/delete')
+      .send({ ids: [a.id, b.id, c.id, 'nope'] });
+    expect(status).toBe(200);
+    expect(body).toEqual({
+      done: [a.id, c.id],
+      failed: [
+        { id: b.id, error: expect.stringMatching(/^it could not be deleted \(\w+\)$/) },
+        { id: 'nope', error: 'it is no longer in the trash' },
+      ],
+    });
+    expect((await trash()).items.map(({ id }) => id)).toEqual([b.id]);
+  });
+
   it('reads and writes the Vault as often for many files as for two', async () => {
     const store = require('../lib/sqliteStore');
     const names = Array.from({ length: 10 }, (_, i) => `f${i}.jpg`);
@@ -233,6 +254,8 @@ describe('Vault trash', () => {
     const vault = store.get('vault');
     vault.items[a.id].deletedAt -= 11 * DAY;
     vault.items[b.id].deletedAt -= 9 * DAY;
+    // The script keeps files that were deleted before they were uploaded.
+    for (const { id } of [a, b]) vault.items[id].uploadedAt -= 12 * DAY;
     store.set('vault', vault);
     const run = (...args) =>
       require('child_process').spawnSync(process.execPath, [
@@ -246,5 +269,13 @@ describe('Vault trash', () => {
     expect((await trash()).total).toBe(2);
     expect(run('--apply').stdout.toString()).toContain('Removed 1 recovery copy');
     expect((await trash()).items.map(({ id }) => id)).toEqual([b.id]);
+
+    const stuck = path.join(dataDir, '.vault-trash', `${b.id}-b.jpg`);
+    fs.rmSync(stuck);
+    fs.mkdirSync(stuck);
+    const failed = run('--older-than-days', '5', '--apply');
+    expect(failed.status).toBe(1);
+    expect(failed.stderr.toString()).toMatch(/^Could not delete 1 item\(s\) \(\w+\)/);
+    expect((await trash()).total).toBe(1);
   });
 });

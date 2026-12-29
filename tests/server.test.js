@@ -2138,6 +2138,34 @@ describe('standalone server', () => {
         expect(lastBusy()).toBe(false);
       });
 
+      it('cleans up the Vault trash only when that is switched on', async () => {
+        process.env.ROLLCALL_CLIP_SEARCH = 'false';
+        const tick = jest.fn();
+        const createVaultTrashCleanup = jest.fn(() => ({ tick }));
+        jest.doMock('../lib/vaultTrashCleanup', () => ({ createVaultTrashCleanup }));
+        const config = require('../lib/config');
+        const { startBackgroundIndexing } = require('../server');
+        const on = config.VAULT_TRASH_CLEANUP;
+        try {
+          startBackgroundIndexing();
+          await advanceTimersByTimeAsync(2 * 60 * 60_000);
+          expect(createVaultTrashCleanup).not.toHaveBeenCalled();
+
+          config.VAULT_TRASH_CLEANUP = true;
+          startBackgroundIndexing();
+          expect(createVaultTrashCleanup).toHaveBeenCalledWith({
+            keepDays: config.VAULT_TRASH_DAYS,
+            alert: null,
+          });
+          await advanceTimersByTimeAsync(60_000);
+          expect(tick).toHaveBeenCalledTimes(1);
+          await advanceTimersByTimeAsync(3 * 60 * 60_000);
+          expect(tick).toHaveBeenCalledTimes(4);
+        } finally {
+          config.VAULT_TRASH_CLEANUP = on;
+        }
+      });
+
       it('clears download work dirs a restart left in the media dir', () => {
         process.env.ROLLCALL_CLIP_SEARCH = 'false';
         const tiktokDownload = require('../lib/tiktokDownload');

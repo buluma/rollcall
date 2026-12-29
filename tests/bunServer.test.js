@@ -161,7 +161,13 @@ describe('Bun standalone HTTP contract', () => {
           })
         ).json();
       const listTrash = async () => (await fetch(trash, { headers })).json();
-      expect(await listTrash()).toEqual({ items: [], total: 0, size: 0, keepDays: 7 });
+      expect(await listTrash()).toEqual({
+        items: [],
+        total: 0,
+        size: 0,
+        keepDays: 7,
+        autoDelete: false,
+      });
       await send('DELETE', `${base}/api/media/media`, { url });
       const { items } = await listTrash();
       expect(items).toHaveLength(1);
