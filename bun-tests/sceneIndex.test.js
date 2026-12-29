@@ -96,20 +96,19 @@ describe('sceneMode', () => {
     ['', 'off'],
     ['off', 'off'],
     [' Store ', 'store'],
+    ['search', 'search'],
   ])('%p is %p, without a warning', (value, mode) => {
     const logger = { warn: mock() };
     expect(sceneMode(value, logger)).toBe(mode);
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
-  test.each([
-    ['search', 'not available yet'],
-    ['true', 'must be "off" or "store"'],
-  ])('%p is off, and says so', (value, message) => {
+  test('anything else is off, and says so', () => {
     const logger = { warn: mock() };
-    expect(sceneMode(value, logger)).toBe('off');
-    expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(logger.warn.mock.calls[0][0]).toContain(message);
+    expect(sceneMode('true', logger)).toBe('off');
+    expect(logger.warn.mock.calls).toEqual([
+      ['ROLLCALL_SCENE_SEARCH must be "off", "store" or "search", so it is off.'],
+    ]);
   });
 });
 

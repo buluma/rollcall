@@ -2288,6 +2288,7 @@ describe('standalone server', () => {
           const actual = jest.requireActual('../lib/sceneIndex');
           sceneIndex = {
             hasRows: jest.fn(() => false),
+            withScenes: jest.fn(async (query, scored) => scored),
             prune: jest.fn(() => 0),
             backfill: jest.fn(async () => ({ processed: 0, failed: 0, stoppedEarly: false })),
             status: jest.fn(() => ({ checked: 0, total: 0, pictures: 0 })),
@@ -2303,7 +2304,7 @@ describe('standalone server', () => {
         });
         const roundOptions = () => sceneIndex.backfill.mock.calls.at(-1)[1];
 
-        it.each([undefined, 'off', 'search'])(
+        it.each([undefined, 'off', 'typo'])(
           'with %p only rows of deleted files are cleaned up',
           async (mode) => {
             if (mode) process.env.ROLLCALL_SCENE_SEARCH = mode;
@@ -2314,8 +2315,8 @@ describe('standalone server', () => {
             await advanceTimersByTimeAsync(60_000);
             expect(sceneIndex.prune).not.toHaveBeenCalled();
             expect(sceneIndex.backfill).not.toHaveBeenCalled();
-            expect(warn.mock.calls.some(([line]) => line.includes('not available yet'))).toBe(
-              mode === 'search',
+            expect(warn.mock.calls.some(([line]) => line.includes('ROLLCALL_SCENE_SEARCH'))).toBe(
+              mode === 'typo',
             );
 
             sceneIndex.hasRows.mockReturnValue(true);
@@ -2327,6 +2328,34 @@ describe('standalone server', () => {
             warn.mockRestore();
           },
         );
+
+        it.each([
+          ['off', false],
+          ['store', false],
+          ['search', true],
+        ])('with %s, whether a smart search uses the pictures is %p', async (mode, used) => {
+          process.env.ROLLCALL_SCENE_SEARCH = mode;
+          jest.doMock('../lib/faceSidecarClient', () => ({
+            ...jest.requireActual('../lib/faceSidecarClient'),
+            embedText: async () => ({ ok: true, embedding: new Float32Array(512) }),
+          }));
+          const { faceRouteOptions, startBackgroundIndexing } = require('../server');
+          const { clipSearch } = faceRouteOptions();
+          expect((await clipSearch('x', [], { scenes: true })).ok).toBe(true);
+          expect(sceneIndex.withScenes).toHaveBeenCalledTimes(used ? 1 : 0);
+          // A single search can leave them out.
+          expect((await clipSearch('x', [], { scenes: false })).ok).toBe(true);
+          expect(sceneIndex.withScenes).toHaveBeenCalledTimes(used ? 1 : 0);
+
+          startBackgroundIndexing();
+          // The rows are read at the start, not by the first search.
+          expect(sceneIndex.hasRows).toHaveBeenCalledTimes(1);
+          await advanceTimersByTimeAsync(60_000);
+          await settle();
+          expect(sceneIndex.backfill.mock.calls.map(([, { enabled }]) => enabled)).toEqual(
+            mode === 'off' ? [] : [true],
+          );
+        });
 
         it('store waits for face indexing, photo sets, imports and similar-shots scans', async () => {
           process.env.ROLLCALL_SCENE_SEARCH = 'store';

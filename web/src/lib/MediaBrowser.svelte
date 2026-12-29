@@ -747,6 +747,9 @@
 			const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
 			if (filters.search.trim()) params.set('search', filters.search.trim());
 			if (smartActive) params.set('smart', '1');
+			// Added to the address by hand, to compare a search with and without the
+			// extra pictures of long videos (RC-163).
+			if (smartActive && new URLSearchParams(window.location.search).get('scenes') === '0') params.set('scenes', '0');
 			if (filters.tag) params.set('tag', filters.tag);
 			if (isSearch && filters.label) params.set('label', filters.label);
 			if (filters.coverage) params.set('coverage', filters.coverage);
@@ -1275,7 +1278,8 @@
 	});
 
 	// `startTime` opens a video at that moment, e.g. where a search's
-	// on-screen text was seen (RC-73); only the opened item carries it.
+	// on-screen text (RC-73) or matching scene (RC-163) was seen; only the
+	// opened item carries it.
 	/** @param {LibraryFile} file @param {number | null} [startTime] */
 	function openMedia(file, startTime = null) {
 		const index = mediaFiles.findIndex((item) => item.url === file.url);
@@ -1619,6 +1623,11 @@
 										{#if file.textMatch}
 											{@const at = file.type === 'video' ? formatTimestamp(file.textMatch.t) : null}
 											<div class="media-text-match"><span class="media-text-match-snippet" title={`On screen: ${file.textMatch.snippet}`}>“{file.textMatch.snippet}”</span>{#if at}<button class="media-text-match-jump" type="button" aria-label={`Play ${filename(file.url)} from ${at}, where this text appears`} onclick={() => void openMedia(file, file.textMatch?.t)}>▶ {at}</button>{/if}</div>
+										{/if}
+										<!-- A smart search ranks by what is in the picture, so it never has a textMatch as well. -->
+										{#if file.sceneMatch}
+											{@const at = formatTimestamp(file.sceneMatch.t)}
+											{#if at}<div class="media-text-match"><button class="media-text-match-jump" type="button" aria-label={`Play ${filename(file.url)} from ${at}, the scene that matches`} onclick={() => void openMedia(file, file.sceneMatch?.t)}>▶ {at}</button></div>{/if}
 										{/if}
 										{#if file.author || file.stats || file.description}
 											<details class="person-card-details"><summary>Details &amp; tags</summary>

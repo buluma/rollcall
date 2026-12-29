@@ -40,6 +40,7 @@
  * @property {number} [score]
  * @property {{id: string, title: string | null, author: string | null, original: boolean | null}} [music] The TikTok sound the post uses (Sound Trails).
  * @property {{t: number | null, snippet: string}} [textMatch] Where a plain search's text was seen on screen; t is a video time in seconds.
+ * @property {{t: number}} [sceneMatch] The time in seconds of the scene a smart search matched, when that is not the thumbnail.
  */
 
 /**
