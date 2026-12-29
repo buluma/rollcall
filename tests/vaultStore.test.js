@@ -36,7 +36,7 @@ describe('vaultStore retention', () => {
       sha256: 'a'.repeat(64),
     });
     const prepared = vaultStore.prepareDelete(mediaDir, `/media-files/${filename}`);
-    vaultStore.completeDelete(prepared);
+    vaultStore.completeDeletes([prepared]);
     fs.rmSync(path.join(mediaDir, filename));
 
     const dryRun = vaultStore.pruneDeleted({ cutoffSeconds: Math.floor(Date.now() / 1000) });
@@ -64,7 +64,7 @@ describe('vaultStore retention', () => {
       sha256: 'b'.repeat(64),
     });
     const prepared = vaultStore.prepareDelete(mediaDir, '/media-files/upload-456.jpg');
-    vaultStore.completeDelete(prepared);
+    vaultStore.completeDeletes([prepared]);
     fs.rmSync(prepared.trashPath);
 
     const result = vaultStore.pruneDeleted({
@@ -108,6 +108,124 @@ describe('vaultStore retention', () => {
     expect(vaultStore.vaultShare()(urls)).toBe('all');
     expect(vaultStore.vaultShare()([])).toBeNull();
     expect(vaultStore.vaultShare()()).toBeNull();
+  });
+});
+
+describe('moving files to and from the trash', () => {
+  let mediaDir;
+  let dataDir;
+  let vaultStore;
+  const name = 'clip.mp4';
+  const url = `/media-files/${name}`;
+  const media = () => path.join(mediaDir, name);
+  const stat = (file) => fs.statSync(file);
+
+  beforeEach(() => {
+    jest.resetModules();
+    mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-move-media-'));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-move-data-'));
+    process.env.ROLLCALL_MEDIA_DIR = mediaDir;
+    process.env.ROLLCALL_DATA_DIR = dataDir;
+    vaultStore = require('../lib/vaultStore');
+    fs.writeFileSync(media(), 'video bytes', { mode: 0o644 });
+    fs.utimesSync(media(), 1000, 1000);
+    vaultStore.createItem({ storageName: name, type: 'video', size: 11 });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    require('../lib/sqliteStore').close();
+    for (const dir of [mediaDir, dataDir]) fs.rmSync(dir, { recursive: true, force: true });
+    delete process.env.ROLLCALL_MEDIA_DIR;
+    delete process.env.ROLLCALL_DATA_DIR;
+  });
+
+  // As if the trash were on another disk, or the disk had no hard links.
+  const withoutLinks = (code) =>
+    jest.spyOn(fs, 'linkSync').mockImplementation(() => {
+      throw Object.assign(new Error(code), { code });
+    });
+
+  it('does not copy the file, and keeps its date', () => {
+    const copy = jest.spyOn(fs, 'copyFileSync');
+    const { ino } = stat(media());
+    const prepared = vaultStore.prepareDelete(mediaDir, url);
+    // Until the delete is complete, the file is still where it was.
+    expect(stat(media()).ino).toBe(ino);
+    expect(stat(prepared.trashPath).ino).toBe(ino);
+    fs.rmSync(media());
+    vaultStore.completeDeletes([prepared]);
+    expect(fs.readFileSync(prepared.trashPath, 'utf8')).toBe('video bytes');
+
+    vaultStore.restore(mediaDir, prepared.item.id);
+    expect(stat(media())).toMatchObject({ ino, mtimeMs: 1000 * 1000 });
+    expect(stat(media()).mode & 0o777).toBe(0o600);
+    expect(fs.existsSync(prepared.trashPath)).toBe(false);
+    expect(copy).not.toHaveBeenCalled();
+  });
+
+  it('leaves the file as it was when the delete does not go through', () => {
+    const prepared = vaultStore.prepareDelete(mediaDir, url);
+    vaultStore.abortDelete(prepared);
+    expect(fs.existsSync(prepared.trashPath)).toBe(false);
+    expect(fs.readFileSync(media(), 'utf8')).toBe('video bytes');
+    expect(stat(media()).mode & 0o777).toBe(0o644);
+    expect(vaultStore.listTrash().total).toBe(0);
+  });
+
+  for (const code of ['EXDEV', 'EPERM', 'ENOTSUP']) {
+    it(`copies when the file cannot be linked (${code})`, () => {
+      withoutLinks(code);
+      const prepared = vaultStore.prepareDelete(mediaDir, url);
+      expect(stat(prepared.trashPath).ino).not.toBe(stat(media()).ino);
+      expect(stat(prepared.trashPath).mode & 0o777).toBe(0o600);
+      fs.rmSync(media());
+      vaultStore.completeDeletes([prepared]);
+      vaultStore.restore(mediaDir, prepared.item.id);
+      expect(fs.readFileSync(media(), 'utf8')).toBe('video bytes');
+      expect(fs.existsSync(prepared.trashPath)).toBe(false);
+    });
+  }
+
+  it('copies what a symbolic link points at', () => {
+    const elsewhere = path.join(dataDir, 'elsewhere.mp4');
+    fs.renameSync(media(), elsewhere);
+    fs.symlinkSync(elsewhere, media());
+    const { trashPath } = vaultStore.prepareDelete(mediaDir, url);
+    expect(fs.lstatSync(trashPath).isFile()).toBe(true);
+    expect(stat(trashPath).ino).not.toBe(stat(elsewhere).ino);
+  });
+
+  it('replaces what an interrupted delete left in the trash', () => {
+    const { trashPath } = vaultStore.prepareDelete(mediaDir, url);
+    fs.rmSync(trashPath);
+    fs.writeFileSync(trashPath, 'half');
+    vaultStore.prepareDelete(mediaDir, url);
+    expect(fs.readFileSync(trashPath, 'utf8')).toBe('video bytes');
+  });
+
+  it('never restores over another file, linked or copied', () => {
+    const prepared = vaultStore.prepareDelete(mediaDir, url);
+    fs.rmSync(media());
+    vaultStore.completeDeletes([prepared]);
+    const taken = () => {
+      // Taken after restore() has looked, so only placing the file can notice.
+      const exists = fs.existsSync;
+      jest.spyOn(fs, 'existsSync').mockImplementation((file) => {
+        if (file !== media()) return exists(file);
+        fs.writeFileSync(media(), 'someone else');
+        return false;
+      });
+    };
+    for (const prepare of [() => {}, () => withoutLinks('EXDEV')]) {
+      prepare();
+      taken();
+      expect(() => vaultStore.restore(mediaDir, prepared.item.id)).toThrow(/EEXIST/);
+      jest.restoreAllMocks();
+      expect(fs.readFileSync(media(), 'utf8')).toBe('someone else');
+      expect(vaultStore.listTrash().items[0].available).toBe(true);
+      fs.rmSync(media());
+    }
   });
 });
 
@@ -200,7 +318,7 @@ describe('Vault restore', () => {
       sha256: 'c'.repeat(64),
     });
     const prepared = vaultStore.prepareDelete(mediaDir, vaultStore.urlFromRel(storageName));
-    vaultStore.completeDelete(prepared);
+    vaultStore.completeDeletes([prepared]);
     fs.rmSync(path.join(mediaDir, storageName));
     return { item, trashPath: prepared.trashPath };
   }
@@ -230,6 +348,10 @@ describe('Vault restore', () => {
   it('rolls the record back when the file copy fails', () => {
     const { item, trashPath } = deleteVaultFile('copy-fails.jpg');
     const destination = path.join(mediaDir, 'copy-fails.jpg');
+    // Only files that cannot be linked, as on another disk, are copied.
+    const unlinkable = jest.spyOn(fs, 'linkSync').mockImplementation(() => {
+      throw Object.assign(new Error('other disk'), { code: 'EXDEV' });
+    });
     const copy = fs.copyFileSync;
     const failing = jest.spyOn(fs, 'copyFileSync').mockImplementation((_from, to) => {
       fs.writeFileSync(to, 'partial');
@@ -244,5 +366,7 @@ describe('Vault restore', () => {
     failing.mockImplementation(copy);
     expect(vaultStore.restore(mediaDir, item.id)).toMatchObject({ deletedAt: null });
     expect(fs.readFileSync(destination, 'utf8')).toBe('image bytes');
+    unlinkable.mockRestore();
+    failing.mockRestore();
   });
 });

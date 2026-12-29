@@ -28,6 +28,8 @@ bun scripts/prune-vault-trash.js
 
 After confirming the report and taking a backup, add `--apply` to permanently remove eligible recovery copies and their metadata. Items whose recovery copy is missing are reported and retained; they can be removed on the Vault trash page. Pass `--older-than-days` only to use another age for one run, since the page keeps promising the configured one.
 
+For quick Vault deletes, keep `ROLLCALL_DATA_DIR` and `ROLLCALL_MEDIA_DIR` on the same disk (and in one container mount): deleting and restoring then only renames a file, however large it is. Otherwise Rollcall copies it, and answers nothing else until the copy is done.
+
 ## Send to Telegram
 
 Setting `ROLLCALL_TELEGRAM_API_ID` and `ROLLCALL_TELEGRAM_API_HASH` (from my.telegram.org) turns on **Send to Telegram**; `ROLLCALL_TELEGRAM_DESTINATION` picks the chat and defaults to Saved Messages (`me`). It also needs `ROLLCALL_SESSION_SECRET`. A half-set or malformed value stops the server at startup. With neither set the feature is hidden and `/api/telegram/*` answers 404, except `GET /api/telegram/status`, which reports `configured: false`.

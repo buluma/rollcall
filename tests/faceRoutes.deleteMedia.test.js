@@ -6,7 +6,8 @@ jest.mock('../lib/vaultStore', () => ({
   decorate: (files) => files.map((file) => ({ ...file, vaultId: 'vault' })),
   prepareDelete: jest.fn((_dir, url) => ({ rel: url.split('/').pop() })),
   abortDelete: jest.fn(),
-  completeDelete: jest.fn(),
+  completeDeletes: jest.fn(),
+  activeFinder: () => 'finder',
 }));
 jest.mock('../lib/mediaMeta', () => ({ deleteMediaMetas: jest.fn() }));
 jest.mock('../lib/logger', () => ({ warn: jest.fn() }));
@@ -127,7 +128,7 @@ test('failed single deletion aborts preparation and retries despite metadata cle
   expect(retry.status).toBe(200);
   expect(retry.body).toEqual({ success: true, trashed: 1 });
   expect(vault.prepareDelete).toHaveBeenCalledTimes(2);
-  expect(vault.completeDelete).toHaveBeenCalledWith(a);
+  expect(vault.completeDeletes).toHaveBeenLastCalledWith([a]);
   expect(logger.warn).toHaveBeenCalledTimes(1);
 });
 
@@ -166,13 +167,14 @@ test('mixed batch settles by result, continues cleanup and allows retry', async 
   // Only the two deleted Vault files count as trashed.
   expect(response.body).toEqual({ ...result, trashed: 2 });
   expect(deleteMediaFiles.mock.calls).toEqual([[urls]]);
-  expect(vault.completeDelete.mock.calls).toEqual([[a], [c]]);
+  // Both in one call, so the Vault is written once.
+  expect(vault.completeDeletes.mock.calls).toEqual([[[a, c]]]);
   expect(vault.abortDelete.mock.calls).toEqual([[b]]);
   // One call for the whole batch, so the metadata store is rewritten once.
   expect(meta.deleteMediaMetas.mock.calls).toEqual([[[a.rel, c.rel]]]);
   expect(logger.warn).toHaveBeenCalledTimes(1);
 
   expect((await api.delete('/batch').send({ urls: [urls[1]] })).status).toBe(200);
-  expect(vault.prepareDelete).toHaveBeenLastCalledWith('/media', urls[1]);
-  expect(vault.completeDelete).toHaveBeenLastCalledWith(b);
+  expect(vault.prepareDelete).toHaveBeenLastCalledWith('/media', urls[1], 'finder');
+  expect(vault.completeDeletes).toHaveBeenLastCalledWith([b]);
 });

@@ -47,7 +47,7 @@ describe('vaultStore retention', () => {
       sha256: 'a'.repeat(64),
     });
     const prepared = vaultStore.prepareDelete(mediaDir, `/media-files/${filename}`);
-    vaultStore.completeDelete(prepared);
+    vaultStore.completeDeletes([prepared]);
     fs.rmSync(path.join(mediaDir, filename));
 
     const dryRun = vaultStore.pruneDeleted({ cutoffSeconds: Math.floor(Date.now() / 1000) });
@@ -75,7 +75,7 @@ describe('vaultStore retention', () => {
       sha256: 'b'.repeat(64),
     });
     const prepared = vaultStore.prepareDelete(mediaDir, '/media-files/upload-456.jpg');
-    vaultStore.completeDelete(prepared);
+    vaultStore.completeDeletes([prepared]);
     fs.rmSync(prepared.trashPath);
 
     const result = vaultStore.pruneDeleted({

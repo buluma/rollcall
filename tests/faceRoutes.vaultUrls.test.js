@@ -83,7 +83,7 @@ describe('Vault media URLs for nested storage names', () => {
   it('queues a restored nested item under the scanner URL', async () => {
     const item = vaultNested(tinyPng);
     const prepared = vaultStore.prepareDelete(mediaDir, '/media-files/sub%20dir/nested.png');
-    vaultStore.completeDelete(prepared);
+    vaultStore.completeDeletes([prepared]);
     fs.rmSync(path.join(mediaDir, 'sub dir/nested.png'));
 
     const res = await api.post(`/vault/items/${encodeURIComponent(item.id)}/restore`);
