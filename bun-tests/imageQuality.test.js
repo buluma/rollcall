@@ -122,6 +122,7 @@ describe('scoreImage', () => {
             sharpness: expect.any(Number),
             frontalness: expect.any(Number),
             quality: expect.any(Number),
+            clearance: expect.any(Number),
           },
         ],
       },
@@ -321,6 +322,18 @@ describe('face', () => {
     await scoreImage(file, { sidecar: { detectFaces } });
 
     expect(calls).toEqual([[file, { embed: false }]]);
+  });
+
+  test('each face says how much room it has to the edge', async () => {
+    const result = await score(
+      scene(),
+      faceAt(500, 200, 200, 240),
+      faceAt(WIDTH - 90, 300, 100, 120),
+      faceAt(4, 300, 80, 80),
+    );
+    const clearances = result.face.faces.map(({ clearance }) => clearance);
+    expect(clearances.slice(0, 2)).toEqual([1, 0]);
+    expect(clearances[2]).toBeCloseTo(0.5);
   });
 
   test('a turned head scores lower than a frontal one', async () => {

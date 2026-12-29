@@ -1,6 +1,7 @@
 <script>
 	import { onMount } from 'svelte';
 	import IntegrityChecks from './IntegrityChecks.svelte';
+	import SimilarGroup from './SimilarGroup.svelte';
 	import TelegramAccount from './TelegramAccount.svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { requestJson } from '#lib/rollcall-api.js';
@@ -26,11 +27,11 @@
 	 * @property {{folder: string, count: number}[]} [removedFolders]
 	 * @property {boolean} [includeRemovedFolders]
 	 */
-	/** @typedef {{files: (import('#lib/media-viewer.svelte.js').ViewerFile & {distance?: number, match?: 'edited' | 'mirrored'})[]}} SimilarGroup */
-	/** @typedef {{state: string, phase?: string, done?: number, total?: number, reused?: number, failed?: number, completedAt?: string | number, error?: string, offset: number, groups: SimilarGroup[], groupCount: number}} SimilarState */
+	/** @typedef {import('./SimilarGroup.svelte').ShotGroup} ShotGroup */
+	/** @typedef {{state: string, phase?: string, done?: number, total?: number, reused?: number, failed?: number, completedAt?: string | number, error?: string, offset: number, groups: ShotGroup[], groupCount: number}} SimilarState */
 	let jobs = $state(/** @type {Job[]} */ ([])), refreshing = $state(false), history = $state(/** @type {Operation[]} */ ([])), historyMessage = $state('');
 	let report = $state(/** @type {ReconcileReport | null} */ (null)), reconcileMessage = $state(''), inspecting = $state(false), indexing = $state(false);
-	let similar = $state(/** @type {SimilarState | null} */ (null)), groups = $state(/** @type {SimilarGroup[]} */ ([])), similarMessage = $state(''), threshold = $state('6');
+	let similar = $state(/** @type {SimilarState | null} */ (null)), groups = $state(/** @type {ShotGroup[]} */ ([])), similarMessage = $state(''), threshold = $state('6');
 	let scanBusy = $state(false), cancelBusy = $state(false), moreBusy = $state(false), offset = $state(0);
 	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let timer;
@@ -141,7 +142,7 @@
 	}
 	async function startScan() { if (scanBusy) return; scanBusy = true; groups = []; try { await post('/api/media/similar-shots/scan', { threshold: Number(threshold) }); await loadSimilar(); } catch (err) { similarMessage = /** @type {Error} */ (err).message; } finally { scanBusy = false; } }
 	async function cancelScan() { if (cancelBusy) return; cancelBusy = true; try { await post('/api/media/similar-shots/cancel'); await loadSimilar(); } catch (err) { similarMessage = /** @type {Error} */ (err).message; } finally { cancelBusy = false; } }
-	/** @param {SimilarGroup} group @param {number} index */
+	/** @param {ShotGroup} group @param {number} index */
 	function openGroup(group, index) { openViewer(group.files, index); }
 	onMount(() => {
 		// Reload jobs rather than cancelling them: a lock during the first load would otherwise leave the list empty.
@@ -238,7 +239,7 @@
 		</details>
 		<details class="maintenance-tools">
 			<summary><h2>Similar shots</h2></summary>
-			<p>Visual suggestions for manual comparison. Cropped, mirrored and edited copies are suggested once files are indexed for smart search. Videos use one representative frame. These are not exact duplicates.</p><label for="similar-threshold">Similarity tolerance</label> <select id="similar-threshold" bind:value={threshold}><option value="3">Strict</option><option value="6">Balanced</option><option value="10">Loose</option></select> <button id="similar-scan" disabled={scanBusy || similar?.state === 'running'} onclick={startScan}>Scan similar shots</button> {#if similar?.state === 'running'}<button id="similar-cancel" disabled={cancelBusy} onclick={cancelScan}>Cancel scan</button>{/if}<p id="similar-status" role="status">{similarMessage}</p><div id="similar-groups">{#if similar?.state === 'complete' && !groups.length}No similar shots found at this tolerance.{/if}{#each groups as group}<div class="similar-shot-group">{#each group.files as file, index}<button type="button" onclick={() => openGroup(group, index)}><img src={file.url.replace(/^\/media-files\//, '/api/media/thumb/')} alt={file.url.split('/').pop()} loading="lazy" /><span>{file.match === 'mirrored' ? 'Possible mirrored copy' : file.match === 'edited' ? 'Possible cropped or edited copy' : `Difference from first: ${file.distance}/64`}</span></button>{/each}</div>{/each}</div>{#if similar?.state === 'complete' && offset < similar.groupCount}<button id="similar-load-more" disabled={moreBusy} onclick={() => loadSimilar(true)}>Load more groups</button>{/if}
+			<p>Visual suggestions for manual comparison. Cropped, mirrored and edited copies are suggested once files are indexed for smart search. Videos use one representative frame. These are not exact duplicates. For photos taken in a row, Rollcall can suggest which one to keep; a suggestion or your own choice only marks the photo and deletes nothing.</p><label for="similar-threshold">Similarity tolerance</label> <select id="similar-threshold" bind:value={threshold}><option value="3">Strict</option><option value="6">Balanced</option><option value="10">Loose</option></select> <button id="similar-scan" disabled={scanBusy || similar?.state === 'running'} onclick={startScan}>Scan similar shots</button> {#if similar?.state === 'running'}<button id="similar-cancel" disabled={cancelBusy} onclick={cancelScan}>Cancel scan</button>{/if}<p id="similar-status" role="status">{similarMessage}</p><div id="similar-groups">{#if similar?.state === 'complete' && !groups.length}No similar shots found at this tolerance.{/if}{#each groups as group (group)}<SimilarGroup {group} onopen={(index) => openGroup(group, index)} />{/each}</div>{#if similar?.state === 'complete' && offset < similar.groupCount}<button id="similar-load-more" disabled={moreBusy} onclick={() => loadSimilar(true)}>Load more groups</button>{/if}
 		</details>
 	</div>
 	<section id="maintenance-jobs" class="duplicate-suggestions" aria-live="polite">{#each jobs as job}<div class="duplicate-suggestion-row"><strong>{job.title}</strong><span class:maintenance-error={job.error}>{job.detail}</span>{#if job.items?.length}<details class="maintenance-error-list"><summary>Show errors</summary><ul>{#each job.items as item}<li>{item}</li>{/each}</ul></details>{/if}</div>{/each}</section>
