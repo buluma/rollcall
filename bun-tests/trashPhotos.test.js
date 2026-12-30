@@ -822,3 +822,105 @@ test('tells what waits in the queue, for whoever wants to move videos', async ()
   await runs[1].finish();
   await idle();
 });
+
+// Photo sets that someone makes of a trashed video to review by hand.
+const trashUrl = ({ id }) => `/api/media/vault/trash/${id}`;
+const makeSetOf = (video, headers) =>
+  server.send('POST', '/photo-sets', { url: trashUrl(video) }, headers);
+const setOf = async (video) =>
+  (await server.send('GET', `/photo-sets?url=${encodeURIComponent(trashUrl(video))}`)).body.set;
+async function readySetOf(video) {
+  expect((await makeSetOf(video)).status).toBe(202);
+  let set;
+  do {
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    set = await setOf(video);
+  } while (['queued', 'running'].includes(set.state));
+  return set;
+}
+
+test('a trashed video can have a photo set, saved to the Vault while it stays there', async () => {
+  const video = trashed('secret.mp4', { handle: '@demo.room' });
+  const set = await readySetOf(video);
+  expect(set).toMatchObject({ state: 'ready' });
+  expect(pick.mock.calls[0][0]).toBe(video.copy);
+  // Nothing is saved before it was reviewed.
+  expect(saved()).toEqual([]);
+  expect((await server.send('GET', '/photo-sets/current')).body.sets).toEqual([
+    expect.objectContaining({ url: trashUrl(video), name: 'my secret.mp4', photoCount: 3 }),
+  ]);
+
+  const { status, body } = await server.send('POST', `/photo-sets/${set.id}/save`, {
+    photos: [0, 2],
+  });
+  expect([status, body.vaulted, body.saved.length]).toEqual([201, true, 2]);
+  expect(saved()).toHaveLength(2);
+  expect(scanned).toHaveLength(2);
+  expect(mediaMeta.getMediaMeta(saved()[0])).toMatchObject({
+    authorHandle: '@demo.room',
+    inboxReviewedAt: expect.any(Number),
+    provenance: { method: 'photo-set', originalName: 'secret.mp4', sourceAccount: '@demo.room' },
+  });
+  expect(isWhole(video)).toBe(true);
+  expect(await setOf(video)).toBe(null);
+
+  // The choice was made, so the last day adds none of the others.
+  await server.check(LAST_DAY);
+  expect(pick).toHaveBeenCalledTimes(1);
+  expect(saved()).toHaveLength(2);
+});
+
+test('photos of a trashed video that wait for review keep it from being cleaned up', async () => {
+  const [video, other] = [trashed(), trashed('secret-2.mp4')];
+  const set = await readySetOf(video);
+  await server.check(DELETED + 8 * DAY);
+  await clean(DELETED + 8 * DAY);
+  expect([video, other].map(isWhole)).toEqual([true, false]);
+  expect((await setOf(video)).id).toBe(set.id);
+  // Not a video in the Vault that lib/recordingCleanup.js could move.
+  expect(server.waiting()).toEqual({ isBusy: false, unsaved: [] });
+
+  // Discarded, it gets its photos like any other.
+  await server.send('DELETE', `/photo-sets/${set.id}`);
+  await server.check(DELETED + 9 * DAY);
+  expect(isDone(video)).toBe(true);
+});
+
+test('the photo set of a trashed video goes when that is deleted for good or restored', async () => {
+  for (const action of ['delete', 'restore']) {
+    const video = trashed();
+    const { id } = await readySetOf(video);
+    const { body } = await server.send('POST', `/vault/trash/${action}`, { ids: [video.id] });
+    expect(body.done).toEqual([video.id]);
+    expect((await server.send('GET', '/photo-sets/current')).body.sets).toEqual([]);
+    expect((await server.send('POST', `/photo-sets/${id}/save`, { photos: [0] })).status).toBe(404);
+    expect((await makeSetOf(video)).status).toBe(404);
+  }
+  expect(saved()).toEqual([]);
+});
+
+test('makes photo sets only of videos in the trash, and only while unlocked', async () => {
+  const [video, image, bare] = [
+    trashed(),
+    trashed('secret.jpg', { type: 'image' }),
+    trashed('secret-2.mp4'),
+  ];
+  fs.rmSync(bare.copy);
+  add('secret-3.mp4');
+  const active = vaultStore.findByRel('secret-3.mp4');
+  for (const file of [image, bare, active, { id: 'nope' }, { id: '__proto__' }])
+    expect((await makeSetOf(file)).status).toBe(404);
+  expect((await server.send('POST', '/photo-sets', { url: `${trashUrl(video)}/x` })).status).toBe(
+    400,
+  );
+
+  server = start({ vaultConfigured: true, vaultSessionSecret: SECRET });
+  const unlocked = { Cookie: `rollcall_vault_session=${auth.signSession(SECRET)}` };
+  expect((await makeSetOf(video)).status).toBe(403);
+  // Not even whether there is such a video.
+  expect((await makeSetOf({ id: 'nope' })).status).toBe(403);
+  const { body } = await makeSetOf(video, unlocked);
+  expect((await server.send('GET', '/photo-sets/current')).body.sets).toEqual([]);
+  expect((await server.send('DELETE', `/photo-sets/${body.set.id}`)).status).toBe(403);
+  await idle();
+});

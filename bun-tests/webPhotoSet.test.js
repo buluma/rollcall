@@ -7,10 +7,14 @@ import {
   getPhotoSet,
   photoCount,
   photoSetErrorText,
+  photoSetName,
   photoSetStatusText,
+  photoSetThumb,
   savedText,
   savePhotoSet,
   startPhotoSet,
+  trashVideoId,
+  trashVideoUrl,
 } from '../web/src/lib/photo-set.js';
 
 // Photo set client (web/src/lib/photo-set.js).
@@ -66,6 +70,20 @@ describe('photo-set', () => {
     expect(photoSetStatusText({ ...set, state: 'ready', photoCount: 1 })).toBe('1 photo to review');
     expect(photoSetStatusText({ ...set, state: 'ready' })).toBe('No clear photos found');
     expect(photoSetStatusText({ ...set, state: 'failed' })).toBe('Photo set failed');
+  });
+
+  test('names and pictures the video, also one in the Vault trash', () => {
+    const inLibrary = { url: '/media-files/clips/a%20b.mp4' };
+    expect(photoSetName(inLibrary)).toBe('a b.mp4');
+    expect(photoSetThumb(inLibrary.url)).toBe('/api/media/thumb/clips/a%20b.mp4');
+    expect(trashVideoId(inLibrary.url)).toBe(null);
+    expect(photoSetName({ url: '/media-files/100%.mp4' })).toBe('100%.mp4');
+
+    const url = trashVideoUrl('vault_1');
+    expect(url).toBe('/api/media/vault/trash/vault_1');
+    expect(trashVideoId(url)).toBe('vault_1');
+    expect(photoSetThumb(url)).toBe('/api/media/vault/trash/vault_1/thumb');
+    expect(photoSetName({ url, name: 'gone.mp4' })).toBe('gone.mp4');
   });
 
   test('explains a locked Vault and passes other errors through', () => {
