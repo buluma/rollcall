@@ -55,6 +55,10 @@ describe('standalone server', () => {
         await new Promise((resolve) => delay(resolve, 10));
       }
     }
+    // config keeps the directory it saw when it was first loaded. Without one, storage opens
+    // ./data, which can hold a live library.
+    const envDataDir = process.env.ROLLCALL_DATA_DIR;
+    const usedDataDir = envDataDir && require('../lib/config').DATA_DIR;
     fs.rmSync(mediaDir, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
     delete process.env.ROLLCALL_MEDIA_DIR;
@@ -67,6 +71,7 @@ describe('standalone server', () => {
     delete process.env.ROLLCALL_TELEGRAM_API_ID;
     delete process.env.ROLLCALL_TELEGRAM_API_HASH;
     delete process.env.ROLLCALL_NTFY_URL;
+    expect(usedDataDir).toBe(envDataDir);
   });
 
   it('does not mount /api/media when ROLLCALL_MEDIA_DIR is unset', async () => {
@@ -2336,8 +2341,11 @@ describe('standalone server', () => {
           ['search', true],
         ])('with %s, whether a smart search uses the pictures is %p', async (mode, used) => {
           process.env.ROLLCALL_SCENE_SEARCH = mode;
+          // Loaded here, because resetModules() runs the factory again before the next test has
+          // set its data directory.
+          const actual = jest.requireActual('../lib/faceSidecarClient');
           jest.doMock('../lib/faceSidecarClient', () => ({
-            ...jest.requireActual('../lib/faceSidecarClient'),
+            ...actual,
             embedText: async () => ({ ok: true, embedding: new Float32Array(512) }),
           }));
           const { faceRouteOptions, startBackgroundIndexing } = require('../server');
