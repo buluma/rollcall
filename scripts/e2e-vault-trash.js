@@ -2,8 +2,12 @@
 /* global window */
 const assert = require('assert');
 
+const PREVIEW =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
 // RC-169: the Vault trash is one click from the top of the Vault, restores and
-// deletes the chosen files, and shows nothing once the Vault is locked.
+// deletes the chosen files, and shows nothing once the Vault is locked. It also
+// filters by size and makes photo sets of the videos there.
 async function runVaultTrashScenarios(browser, signIn, baseUrl) {
   const context = await browser.newContext();
   try {
@@ -72,6 +76,32 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
         ? route.fulfill({ json: { success: true, trashed: 1 } })
         : route.continue(),
     );
+    // The photo set the server holds, as { id, url, name, state, photos }.
+    let set = null;
+    const setRequests = [];
+    await page.route('**/api/media/photo-sets**', (route) => {
+      const request = route.request();
+      const { pathname, searchParams } = new URL(request.url());
+      const base = { done: 1, total: 4, error: null };
+      if (pathname.endsWith('/current')) {
+        const { photos: found, ...rest } = set || {};
+        const sets = set && !locked ? [{ ...base, ...rest, photoCount: found.length }] : [];
+        return route.fulfill({ json: { sets } });
+      }
+      if (request.method() === 'GET') {
+        const held = set?.url === searchParams.get('url') ? { ...base, ...set } : null;
+        return route.fulfill({ json: { set: held } });
+      }
+      const body = request.postDataJSON();
+      setRequests.push([request.method(), pathname, body]);
+      if (pathname.endsWith('/save')) {
+        set = null;
+        const urls = body.photos.map((index) => ({ url: `/media-files/${index}.jpg` }));
+        return route.fulfill({ status: 201, json: { saved: urls, vaulted: true } });
+      }
+      set = { id: 'set-1', url: body.url, name: 'big.mp4', state: 'running', photos: [] };
+      return route.fulfill({ status: 202, json: { set: { ...base, ...set } } });
+    });
     const questions = [];
     let accept = true;
     page.on('dialog', (dialog) => {
@@ -188,12 +218,141 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
       /^Deleted .*20.*\n+Kept until \D*27\D*2026$/m,
     );
 
+    // Only what has the chosen size shows, and only that can be selected.
+    const mb = 1024 * 1024;
+    items = [
+      { ...trashed('v8', 'big.mp4', 200 * mb), type: 'video' },
+      { ...trashed('v9', 'small.mp4', 3 * mb), type: 'video' },
+      trashed('v3', 'three.jpg', mb),
+      { ...trashed('v10', 'lost.mp4', 300 * mb, false), type: 'video' },
+    ];
+    await page.reload();
+    await page.getByText(/^4 files · 204/).waitFor();
+    const selectAll = page.getByRole('checkbox', { name: 'Select all' });
+    await selectAll.check();
+    await page.getByText('4 of 4 files selected').waitFor();
+    const smallest = page.getByRole('spinbutton', { name: 'Smallest size in MB' });
+    await smallest.fill('100');
+    await smallest.press('Enter');
+    await page.getByText('2 of 2 files selected').waitFor();
+    assert.deepEqual(await page.locator('.trash-grid strong').allInnerTexts(), [
+      'big.mp4',
+      'lost.mp4',
+    ]);
+    // It would delete what does not show as well.
+    assert.equal(await empty.count(), 0);
+    await smallest.fill('');
+    await smallest.press('Enter');
+    await page.getByText('2 of 4 files selected').waitFor();
+    await smallest.fill('5000');
+    await smallest.press('Enter');
+    await page.getByText('No files in the trash have this size.').waitFor();
+    await page.getByText(/^0 of 4 files/).waitFor();
+    assert.equal(await selectAll.isDisabled(), true);
+    await page
+      .getByRole('group', { name: 'File size' })
+      .getByRole('button', { name: 'Any size' })
+      .click();
+    await empty.waitFor();
+
+    // Photos of a video can be picked and saved while it is in the trash.
+    assert.equal(
+      await card('three.jpg')
+        .getByRole('button', { name: /^Photo set/ })
+        .count(),
+      0,
+    );
+    assert.equal(
+      await card('lost.mp4')
+        .getByRole('button', { name: /^Photo set/ })
+        .count(),
+      0,
+    );
+    await page.getByRole('button', { name: 'Photo set of big.mp4' }).click();
+    const sheet = page.getByRole('dialog', { name: 'big.mp4' });
+    await sheet.getByRole('progressbar', { name: 'Photo set progress' }).waitFor();
+    assert.deepEqual(setRequests.pop(), [
+      'POST',
+      '/api/media/photo-sets',
+      { url: '/api/media/vault/trash/v8' },
+    ]);
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
+    set = { ...set, state: 'ready', photos: [1, 2, 3].map((sec) => ({ sec, preview: PREVIEW })) };
+
+    // The sidebar leads back to it from any page, and nothing starts over.
+    await page.goto(`${baseUrl}/library`);
+    const row = page.getByRole('button', { name: '3 photos to review: big.mp4' });
+    assert.equal(await row.locator('img').getAttribute('src'), '/api/media/vault/trash/v8/thumb');
+    await row.click();
+    await sheet.getByRole('img', { name: 'Photo at 0:02' }).waitFor();
+    await page.waitForURL(`${baseUrl}/vault/trash`);
+    assert.equal(setRequests.length, 0);
+    await sheet.getByRole('button', { name: 'Close photo set' }).click();
+    await card('big.mp4').getByRole('img', { name: '3 photos to review' }).waitFor();
+
+    // Deleting the video now would lose them, so the question says so.
+    accept = false;
+    await page.getByRole('button', { name: 'Delete big.mp4 permanently' }).click();
+    assert.match(questions.pop(), /Photos of 1 video are waiting for your review and will be lost/);
+    await page.getByRole('button', { name: 'Delete small.mp4 permanently' }).click();
+    assert.doesNotMatch(questions.pop(), /waiting for your review/);
+    // Restoring it would lose them too; other files are restored without a question.
+    await page.getByRole('button', { name: 'Restore big.mp4' }).click();
+    assert.equal(
+      questions.pop(),
+      'Restore "big.mp4"? Photos of 1 video are waiting for your review and will be lost.',
+    );
+    await page.getByRole('checkbox', { name: 'Select big.mp4' }).check();
+    await page.getByRole('checkbox', { name: 'Select small.mp4' }).check();
+    await page.getByRole('button', { name: 'Restore selected' }).click();
+    assert.match(questions.pop(), /^Restore 2 files\? Photos of 1 video are waiting/);
+    assert.equal(requests.length, 0);
+    const asked = questions.length;
+    await page.getByRole('button', { name: 'Restore small.mp4' }).click();
+    await page.getByText('Restored 1 file to the Vault.', { exact: false }).waitFor();
+    assert.deepEqual(requests.pop(), ['restore', ['v9']]);
+    assert.equal(questions.length, asked);
+
+    await page.getByRole('button', { name: 'Photo set of big.mp4' }).click();
+    await sheet.getByRole('checkbox', { name: 'Keep the photo at 0:02' }).uncheck();
+    await sheet.getByRole('button', { name: 'Save 2 photos' }).click();
+    await sheet.getByText('Saved 2 photos to the Vault.').waitFor();
+    assert.deepEqual(setRequests, [
+      ['POST', '/api/media/photo-sets/set-1/save', { photos: [0, 2] }],
+    ]);
+
+    // A video that went to the trash after this page was loaded is found as well.
+    await sheet.getByRole('button', { name: 'Close photo set' }).click();
+    items = [{ ...trashed('v11', 'late.mp4', mb), type: 'video' }, ...items];
+    set = {
+      id: 'set-2',
+      url: '/api/media/vault/trash/v11',
+      name: 'late.mp4',
+      state: 'ready',
+      photos: [{ sec: 1, preview: PREVIEW }],
+    };
+    await page.evaluate(() => window.dispatchEvent(new Event('rollcall-media-changed')));
+    assert.equal(await card('late.mp4').count(), 0);
+    await page.getByRole('button', { name: '1 photo to review: late.mp4' }).click();
+    const late = page.getByRole('dialog', { name: 'late.mp4' });
+    await late.getByRole('img', { name: 'Photo at 0:01' }).waitFor();
+    await late.getByRole('button', { name: 'Close photo set' }).click();
+    // One that has left the trash meanwhile is not.
+    set = { ...set, id: 'set-3', url: '/api/media/vault/trash/v12', name: 'left.mp4' };
+    await page.evaluate(() => window.dispatchEvent(new Event('rollcall-media-changed')));
+    await page.getByRole('button', { name: '1 photo to review: left.mp4' }).click();
+    await page.getByText('That video is no longer in the trash.').waitFor();
+    assert.equal(await page.getByRole('dialog', { name: 'left.mp4' }).count(), 0);
+
     // Locking in another part of the app clears the page at once.
     locked = true;
     await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
     await page.getByText('The Vault is locked.', { exact: false }).waitFor();
     assert.equal(await page.getByText('three.jpg').count(), 0);
+    assert.equal(await page.getByText('big.mp4').count(), 0);
     assert.equal(await page.getByText('recording', { exact: false }).count(), 0);
+    assert.equal(await sheet.count(), 0);
     await page.reload();
     await page.getByText('The Vault is locked.', { exact: false }).waitFor();
     assert.equal(await page.locator('.trash-grid').count(), 0);

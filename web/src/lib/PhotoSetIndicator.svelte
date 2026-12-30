@@ -1,8 +1,9 @@
 <script>
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { photoSetJob, pollPhotoSetJob, refreshPhotoSetJob, resetPhotoSetJob } from '#lib/photo-set-job.svelte.js';
-	import { discardPhotoSet, photoSetStatusText } from '#lib/photo-set.js';
+	import { discardPhotoSet, photoSetName, photoSetStatusText, photoSetThumb, trashVideoId } from '#lib/photo-set.js';
 	import { findMediaFile, notifyMediaChanged, requestJson } from '#lib/rollcall-api.js';
 
 	// The sidebar's rows about the photo sets that are queued, being made or
@@ -27,21 +28,18 @@
 	const isDismissible = (/** @type {PhotoSetSummary} */ { state, photoCount }) =>
 		state === 'queued' || state === 'failed' || (state === 'ready' && !photoCount);
 
-	/** @param {string} url */
-	function decodeName(url) {
-		const name = url.split('/').pop() || url;
-		try {
-			return decodeURIComponent(name);
-		} catch {
-			return name;
-		}
-	}
-
 	// The row can be on any page, so the video's details and favorites are
 	// loaded here. Either may fail without keeping the set out of reach.
 	/** @param {PhotoSetSummary} set */
 	async function open({ id, url }) {
 		if (opening) return;
+		// The viewer cannot show a video in the Vault trash; the trash page has its set.
+		const trashId = trashVideoId(url);
+		if (trashId) {
+			onopen();
+			await goto(`/vault/trash?photoSet=${encodeURIComponent(trashId)}`);
+			return;
+		}
 		opening = id;
 		try {
 			const [file, favorites] = await Promise.all([
@@ -80,7 +78,7 @@
 
 	/** @param {string} url */
 	async function deleteVideo(url) {
-		if (!window.confirm(`Delete "${decodeName(url)}"? This removes the file from disk and cannot be undone.`)) return false;
+		if (!window.confirm(`Delete "${photoSetName({ url })}"? This removes the file from disk and cannot be undone.`)) return false;
 		try {
 			await requestJson('/api/media/media', write('DELETE', url));
 			notifyMediaChanged();
@@ -125,17 +123,17 @@
 
 <!-- Announces each outcome once, not every percent on the way there. -->
 <div class="sr-only" role="status" aria-atomic="false">
-	{#each photoSetJob.sets.filter(isDone) as set (set.id)}<p>{photoSetStatusText(set)}: {decodeName(set.url)}</p>{/each}
+	{#each photoSetJob.sets.filter(isDone) as set (set.id)}<p>{photoSetStatusText(set)}: {photoSetName(set)}</p>{/each}
 </div>
 {#if photoSetJob.sets.length}
 	<ul class="photo-set-jobs" aria-label="Photo sets">
 		{#each photoSetJob.sets as set (set.id)}
 			{@const text = photoSetStatusText(set)}
-			{@const filename = decodeName(set.url)}
+			{@const filename = photoSetName(set)}
 			{@const dismissLabel = set.state === 'queued' ? 'Remove from queue' : 'Dismiss photo set'}
 			<li class="photo-set-job" class:is-done={isDone(set)}>
 				<button type="button" class="photo-set-job-open" aria-label={`${text}: ${filename}`} title={[text, filename, set.error].filter(Boolean).join('\n')} aria-busy={opening === set.id} onclick={() => open(set)}>
-					<img src={set.url.replace(/^\/media-files\//, '/api/media/thumb/')} alt="" />
+					<img src={photoSetThumb(set.url)} alt="" />
 					<span class="sidebar-label"><span class="photo-set-job-status">{text}</span><span class="photo-set-job-name">{filename}</span></span>
 				</button>
 				{#if isDismissible(set)}<button type="button" class="photo-set-job-dismiss sidebar-label" aria-label={`${dismissLabel}: ${filename}`} title={dismissLabel} disabled={dismissing === set.id} onclick={() => dismiss(set)}>×</button>{/if}

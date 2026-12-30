@@ -14,7 +14,8 @@ import { ApiError, requestJson } from './rollcall-api.js';
 
 /**
  * A set in the list of all that the server holds: its video, but not its photos.
- * @typedef {Omit<PhotoSet, 'photos'> & {url: string, photoCount: number}} PhotoSetSummary
+ * @typedef {Omit<PhotoSet, 'photos'> & {url: string, name?: string, photoCount: number}} PhotoSetSummary
+ * `name` is only there for a video in the Vault trash, whose URL does not hold it.
  */
 
 const BASE = '/api/media/photo-sets';
@@ -41,6 +42,27 @@ export const savePhotoSet = (id, photos) =>
 /** @param {string} id */
 export const discardPhotoSet = (id) =>
   requestJson(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+const TRASH = '/api/media/vault/trash/';
+/** What the server calls a video in the Vault trash, which has no file URL. @param {string} id */
+export const trashVideoUrl = (id) => `${TRASH}${encodeURIComponent(id)}`;
+/** The id of a video in the Vault trash, or null for any other. @param {string} url */
+export const trashVideoId = (url) =>
+  url.startsWith(TRASH) ? decodeURIComponent(url.slice(TRASH.length)) : null;
+/** @param {string} url */
+export const photoSetThumb = (url) =>
+  trashVideoId(url) ? `${url}/thumb` : url.replace(/^\/media-files\//, '/api/media/thumb/');
+
+/** The file name of a set's video. @param {{url: string, name?: string}} set */
+export function photoSetName({ url, name }) {
+  if (name) return name;
+  const last = url.split('/').pop() || url;
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
 
 /** @param {number} count */
 export const photoCount = (count) => `${count} photo${count === 1 ? '' : 's'}`;
