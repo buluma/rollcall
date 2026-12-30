@@ -68,13 +68,18 @@
 	$effect(() => {
 		const id = page.url.searchParams.get('photoSet');
 		if (!id || loading) return;
-		untrack(() => {
-			const item = items.find((entry) => entry.id === id);
-			if (item) openPhotoSet(item, true);
-			else if (!locked && !error) error = 'That video is no longer in the trash.';
-		});
-		void goto('/vault/trash', { replace: true, reset: false });
+		void untrack(() => openLinked(id));
 	});
+	/** @param {string} id */
+	async function openLinked(id) {
+		await goto('/vault/trash', { replace: true, reset: false });
+		const find = () => items.find((entry) => entry.id === id);
+		// It may have gone to the trash after this page was loaded.
+		if (!find() && !locked) await load();
+		const item = find();
+		if (item) openPhotoSet(item, true);
+		else if (!locked && !error) error = 'That video is no longer in the trash.';
+	}
 	/** @param {unknown} err */
 	function showError(err) {
 		if (err instanceof ApiError && err.status === 403) { clear(); locked = true; return; }
@@ -102,6 +107,12 @@
 	/** @param {TrashItem[]} files */
 	function remove(files) {
 		if (window.confirm(`Delete ${files.length === 1 ? `"${files[0].name}"` : plural(files.length)} (${totalSize(files)}) for good? This cannot be undone.${unsavedPhotos(files)}`)) void run('delete', files);
+	}
+	// Restoring is harmless by itself, so it only asks when photos would be lost.
+	/** @param {TrashItem[]} files */
+	function restore(files) {
+		const lost = unsavedPhotos(files);
+		if (!lost || window.confirm(`Restore ${files.length === 1 ? `"${files[0].name}"` : plural(files.length)}?${lost}`)) void run('restore', files);
 	}
 	// Deletes what is listed, so a file trashed since then is kept.
 	function empty() {
@@ -151,7 +162,7 @@
 			<div class="trash-actions">
 				<label><input type="checkbox" checked={Boolean(shown.length) && chosen.length === shown.length} disabled={Boolean(busy) || !shown.length} onchange={(event) => (selected = event.currentTarget.checked ? shown.map(({ id }) => id) : [])} /> Select all</label>
 				<span role="status">{chosen.length ? `${chosen.length} of ${plural(shown.length)} selected` : `${isFiltered ? `${shown.length} of ` : ''}${plural(items.length)} · ${totalSize(shown)}`}</span>
-				<button type="button" disabled={Boolean(busy) || !restorable.length} onclick={() => run('restore', restorable)}>{busy === 'restore' ? 'Restoring…' : 'Restore selected'}</button>
+				<button type="button" disabled={Boolean(busy) || !restorable.length} onclick={() => restore(restorable)}>{busy === 'restore' ? 'Restoring…' : 'Restore selected'}</button>
 				<button type="button" class="danger" disabled={Boolean(busy) || !chosen.length} onclick={() => remove(chosen)}>{busy === 'delete' ? 'Deleting…' : 'Delete selected for good'}</button>
 				<!-- It takes everything, so not while only some of it shows. -->
 				{#if !isFiltered}<button type="button" class="danger empty" disabled={Boolean(busy)} onclick={empty}>Empty trash</button>{/if}
@@ -171,7 +182,7 @@
 						<p>{item.type === 'video' ? 'Video' : 'Photo'} · {formatBytes(item.size)}<br />{isCleared(item) ? 'Removed by Rollcall to free up space' : 'Deleted'} {day(item.deletedAt)}<br />{item.available ? `Kept until ${isCleared(item) ? time(item.expiresAt) : day(item.expiresAt)}` : 'Its recovery copy is missing, so it cannot be restored'}</p>
 						<div class="item-actions">
 							{#if item.available && item.type === 'video'}<button type="button" class="secondary" disabled={Boolean(busy)} aria-label={`Photo set of ${item.name}`} onclick={() => openPhotoSet(item)}>Photo set</button>{/if}
-							{#if item.available}<button type="button" class="secondary" disabled={Boolean(busy)} aria-label={`Restore ${item.name}`} onclick={() => run('restore', [item])}>Restore</button>{/if}
+							{#if item.available}<button type="button" class="secondary" disabled={Boolean(busy)} aria-label={`Restore ${item.name}`} onclick={() => restore([item])}>Restore</button>{/if}
 							<button type="button" class="danger" disabled={Boolean(busy)} aria-label={`Delete ${item.name} permanently`} onclick={() => remove([item])}>Delete permanently</button>
 						</div>
 					</li>

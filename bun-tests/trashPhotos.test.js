@@ -831,6 +831,9 @@ const setOf = async (video) =>
   (await server.send('GET', `/photo-sets?url=${encodeURIComponent(trashUrl(video))}`)).body.set;
 async function readySetOf(video) {
   expect((await makeSetOf(video)).status).toBe(202);
+  return finishedSetOf(video);
+}
+async function finishedSetOf(video) {
   let set;
   do {
     await new Promise((resolve) => setTimeout(resolve, 2));
@@ -922,5 +925,90 @@ test('makes photo sets only of videos in the trash, and only while unlocked', as
   const { body } = await makeSetOf(video, unlocked);
   expect((await server.send('GET', '/photo-sets/current')).body.sets).toEqual([]);
   expect((await server.send('DELETE', `/photo-sets/${body.set.id}`)).status).toBe(403);
+  // Left running, it would go on into the next test.
+  let sets;
+  do {
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    ({ sets } = (await server.send('GET', '/photo-sets/current', undefined, unlocked)).body);
+  } while (sets[0].state !== 'ready');
+});
+
+test('a photo set asked for while the last day compares photos leaves nothing unreviewed', async () => {
+  const video = trashed();
+  let asked;
+  pick.mockImplementation(async (...args) => {
+    const result = await picking(...pictures.slice(0, 3))(...args);
+    // Picking is over, so the picker no longer looks at the signal.
+    if (!asked) asked = makeSetOf(video);
+    return result;
+  });
+  await server.check(LAST_DAY);
+  expect((await asked).status).toBe(202);
+  expect(await finishedSetOf(video)).toMatchObject({ state: 'ready' });
   await idle();
+  expect(pick).toHaveBeenCalledTimes(2);
+  expect(saved()).toEqual([]);
+  expect(isDone(video)).toBe(false);
+});
+
+test('sends no alert about a video whose photos wait for review', async () => {
+  const video = trashed();
+  pick.mockImplementationOnce(async () => {
+    throw new Error('the sidecar is away');
+  });
+  await server.check(LAST_DAY);
+  expect(record(video).trashPhotos.tries).toBe(1);
+  const { id } = await readySetOf(video);
+  await server.check(DELETED + 8 * DAY);
+  expect(alerts).toEqual([]);
+
+  // Discarded and still failing, it is late like any other.
+  await server.send('DELETE', `/photo-sets/${id}`);
+  pick.mockImplementation(async () => {
+    throw new Error('the sidecar is away');
+  });
+  await server.check(DELETED + 9 * DAY);
+  expect(alerts).toHaveLength(1);
+});
+
+test('photos that were saved count as saved when the video cannot be marked', async () => {
+  const video = trashed();
+  const { id } = await readySetOf(video);
+  const mark = spyOn(vaultStore, 'setTrashPhotos').mockImplementation(() => {
+    throw Object.assign(new Error('secret'), { code: 'SQLITE_BUSY' });
+  });
+  try {
+    const { status } = await server.send('POST', `/photo-sets/${id}/save`, { photos: [0] });
+    expect(status).toBe(201);
+  } finally {
+    mark.mockRestore();
+  }
+  expect(saved()).toHaveLength(1);
+  expect(scanned).toHaveLength(1);
+  expect(logs.filter((line) => line.startsWith('error'))).toEqual([
+    expect.stringContaining('SQLITE_BUSY'),
+  ]);
+});
+
+test('photos of a trashed video get its own date, also without its file', async () => {
+  const posted = DELETED - 200 * DAY;
+  add('secret.mp4', { handle: '@demo.room' });
+  mediaMeta.setMediaMeta('secret.mp4', {
+    ...mediaMeta.getMediaMeta('secret.mp4'),
+    createdAt: posted,
+  });
+  const dated = toTrash('secret.mp4');
+  add('secret-2.mp4');
+  // Without a known date, the time it was deleted has to do once the file is gone.
+  const bare = toTrash('secret-2.mp4');
+  for (const [video, prefix, createdAt] of [
+    [dated, 'secret-0', posted],
+    [bare, 'secret-2-', DELETED],
+  ]) {
+    const { id } = await readySetOf(video);
+    fs.rmSync(video.copy);
+    const { status } = await server.send('POST', `/photo-sets/${id}/save`, { photos: [0] });
+    expect(status).toBe(201);
+    expect(mediaMeta.getMediaMeta(saved(prefix)[0]).createdAt).toBe(createdAt);
+  }
 });

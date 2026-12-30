@@ -297,6 +297,22 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
     assert.match(questions.pop(), /Photos of 1 video are waiting for your review and will be lost/);
     await page.getByRole('button', { name: 'Delete small.mp4 permanently' }).click();
     assert.doesNotMatch(questions.pop(), /waiting for your review/);
+    // Restoring it would lose them too; other files are restored without a question.
+    await page.getByRole('button', { name: 'Restore big.mp4' }).click();
+    assert.equal(
+      questions.pop(),
+      'Restore "big.mp4"? Photos of 1 video are waiting for your review and will be lost.',
+    );
+    await page.getByRole('checkbox', { name: 'Select big.mp4' }).check();
+    await page.getByRole('checkbox', { name: 'Select small.mp4' }).check();
+    await page.getByRole('button', { name: 'Restore selected' }).click();
+    assert.match(questions.pop(), /^Restore 2 files\? Photos of 1 video are waiting/);
+    assert.equal(requests.length, 0);
+    const asked = questions.length;
+    await page.getByRole('button', { name: 'Restore small.mp4' }).click();
+    await page.getByText('Restored 1 file to the Vault.', { exact: false }).waitFor();
+    assert.deepEqual(requests.pop(), ['restore', ['v9']]);
+    assert.equal(questions.length, asked);
 
     await page.getByRole('button', { name: 'Photo set of big.mp4' }).click();
     await sheet.getByRole('checkbox', { name: 'Keep the photo at 0:02' }).uncheck();
@@ -305,6 +321,29 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
     assert.deepEqual(setRequests, [
       ['POST', '/api/media/photo-sets/set-1/save', { photos: [0, 2] }],
     ]);
+
+    // A video that went to the trash after this page was loaded is found as well.
+    await sheet.getByRole('button', { name: 'Close photo set' }).click();
+    items = [{ ...trashed('v11', 'late.mp4', mb), type: 'video' }, ...items];
+    set = {
+      id: 'set-2',
+      url: '/api/media/vault/trash/v11',
+      name: 'late.mp4',
+      state: 'ready',
+      photos: [{ sec: 1, preview: PREVIEW }],
+    };
+    await page.evaluate(() => window.dispatchEvent(new Event('rollcall-media-changed')));
+    assert.equal(await card('late.mp4').count(), 0);
+    await page.getByRole('button', { name: '1 photo to review: late.mp4' }).click();
+    const late = page.getByRole('dialog', { name: 'late.mp4' });
+    await late.getByRole('img', { name: 'Photo at 0:01' }).waitFor();
+    await late.getByRole('button', { name: 'Close photo set' }).click();
+    // One that has left the trash meanwhile is not.
+    set = { ...set, id: 'set-3', url: '/api/media/vault/trash/v12', name: 'left.mp4' };
+    await page.evaluate(() => window.dispatchEvent(new Event('rollcall-media-changed')));
+    await page.getByRole('button', { name: '1 photo to review: left.mp4' }).click();
+    await page.getByText('That video is no longer in the trash.').waitFor();
+    assert.equal(await page.getByRole('dialog', { name: 'left.mp4' }).count(), 0);
 
     // Locking in another part of the app clears the page at once.
     locked = true;
