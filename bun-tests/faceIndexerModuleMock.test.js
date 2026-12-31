@@ -1052,7 +1052,9 @@ describe('regenerating portraits from stored detections', () => {
     expect(job.start()).toBe(false);
     await new Promise((resolve) => setImmediate(resolve));
     expect(job.status().state).toBe('waiting');
-    job.cancel();
+    expect(job.cancel('stale')).toBe(false);
+    expect(job.status().state).toBe('waiting');
+    expect(job.cancel(job.status().jobId)).toBe(true);
     await job.finished();
     expect(job.status()).toMatchObject({ state: 'cancelled', updated: 0, running: false });
     expect(fs.readFileSync(cover, 'utf8')).toBe('old');
@@ -1103,10 +1105,92 @@ describe('regenerating portraits from stored detections', () => {
     }
   });
 
+  it('yields during comparisons, preserves grouping and honors cancellation', async () => {
+    const faces = Array.from({ length: 100 }, (_, i) => ({
+      embedding: Array.from({ length: 512 }, (_, j) => Number(j === i)),
+    }));
+    const { groupByLook, groupByLookAsync } = indexer._private;
+    const checkpoint = mock(async () => true);
+    expect(await groupByLookAsync(faces, checkpoint)).toEqual(groupByLook(faces));
+    expect(checkpoint.mock.calls.length).toBeGreaterThan(1);
+    expect(await groupByLookAsync(faces, async () => false)).toBeNull();
+  });
+
+  it('rolls back crops and scores when publication fails after replacing a face', async () => {
+    const { store, face, cover, crop } = await seed();
+    const { regenerate } = require('../lib/portraitRefresh');
+    const rename = fs.renameSync;
+    let replaced = false;
+    const fault = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (to === cover && replaced) {
+        replaced = false;
+        throw new Error('publish failed');
+      }
+      rename(from, to);
+      if (to === crop) replaced = true;
+    });
+    try {
+      await expect(regenerate({ apply: true })).rejects.toThrow('publish failed');
+    } finally {
+      fault.mockRestore();
+    }
+    expect(fs.readFileSync(crop, 'utf8')).toBe('old');
+    expect(fs.readFileSync(cover, 'utf8')).toBe('old');
+    expect(store.readFaceIndexEntity('faces', face.id).portraitScore).toBeUndefined();
+  });
+
+  it('batches scores for multiple faces without per-face metadata reads', async () => {
+    const { store, face } = await seed();
+    const snapshot = store.read('face-index');
+    snapshot.faces.push({
+      ...snapshot.faces[0],
+      id: 'face_second',
+      cropUrl: '/api/media/face/face_second.jpg',
+    });
+    store.set('face-index', snapshot);
+    const update = spyOn(store, 'updateFaceIndexEntity');
+    try {
+      const { regenerate } = require('../lib/portraitRefresh');
+      expect(await regenerate({ apply: true })).toMatchObject({ updated: 1 });
+      expect(update).not.toHaveBeenCalled();
+      const rows = store.readFacesOf([], [face.personId]);
+      expect(rows).toHaveLength(2);
+      for (const row of rows) expect(row.portraitScore).toBeGreaterThan(0);
+    } finally {
+      update.mockRestore();
+    }
+  });
+
+  it('runs the offline command as a dry run unless --apply is given', async () => {
+    const { cover, face } = await seed();
+    const run = (...args) =>
+      spawnSync(
+        process.execPath,
+        [path.join(import.meta.dir, '../scripts/regenerate-portraits.js'), ...args],
+        { encoding: 'utf8', env: { ...process.env } },
+      );
+    const plan = run();
+    expect(plan.stderr).toBe('');
+    expect(plan.status).toBe(0);
+    expect(plan.stdout).toContain('Dry run');
+    expect(fs.readFileSync(cover, 'utf8')).toBe('old');
+
+    const unknown = run('--person', 'absent', '--apply');
+    expect(unknown.status).toBe(1);
+    expect(unknown.stderr).toContain('Unknown person');
+    expect(fs.readFileSync(cover, 'utf8')).toBe('old');
+
+    const applied = run('--person', face.personId, '--apply');
+    expect(applied.stderr).toBe('');
+    expect(applied.status).toBe(0);
+    expect(applied.stdout).toContain('Applied');
+    expect((await sharp(cover).metadata()).width).toBe(320);
+  });
+
   it('plans without writing and rebuilds only the JPEGs and portrait score', async () => {
     const { store, face, cover, crop } = await seed();
     const before = store.readFaceIndex(['persons', 'faces']);
-    const { regenerate } = require('../scripts/regenerate-portraits');
+    const { regenerate } = require('../lib/portraitRefresh');
     expect(await regenerate({})).toMatchObject({ eligible: 1, updated: 0 });
     expect(fs.readFileSync(cover, 'utf8')).toBe('old');
     expect(fs.readFileSync(crop, 'utf8')).toBe('old');
@@ -1128,7 +1212,7 @@ describe('regenerating portraits from stored detections', () => {
   const videoTest = spawnSync('ffmpeg', ['-version']).status === 0 ? it : it.skip;
   videoTest('seeks to the stored video time without detecting faces again', async () => {
     const { store, face, cover } = await seed();
-    const { regenerate } = require('../scripts/regenerate-portraits');
+    const { regenerate } = require('../lib/portraitRefresh');
     execFileSync('ffmpeg', [
       '-loglevel',
       'error',
@@ -1157,7 +1241,7 @@ describe('regenerating portraits from stored detections', () => {
 
   it('preserves manual covers and leaves missing sources untouched', async () => {
     const { store, face, cover, crop } = await seed();
-    const { regenerate } = require('../scripts/regenerate-portraits');
+    const { regenerate } = require('../lib/portraitRefresh');
     store.updateFaceIndexEntity(
       'persons',
       face.personId,

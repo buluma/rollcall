@@ -176,10 +176,12 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     await page.route('**/api/media/portraits**', (route) => {
       if (route.request().url().endsWith('/start')) {
         portraitPosts.push(route.request().postDataJSON());
-        Object.assign(portraits, { state: 'waiting', running: true });
+        Object.assign(portraits, { jobId: 'active', state: 'waiting', running: true });
       }
-      if (route.request().url().endsWith('/cancel'))
+      if (route.request().url().endsWith('/cancel')) {
+        assert.deepStrictEqual(route.request().postDataJSON(), { jobId: 'active' });
         Object.assign(portraits, { state: 'cancelled', running: false });
+      }
       return route.fulfill({ json: portraits });
     });
     const integrityPosts = [];

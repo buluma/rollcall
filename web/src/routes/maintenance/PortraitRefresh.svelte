@@ -5,7 +5,7 @@
 	import { requestJson } from '#lib/rollcall-api.js';
 
 	/** @typedef {import('#lib/person-picker.js').PickerPerson} Person */
-	/** @typedef {{running: boolean, state: string, done: number, total: number, updated: number, skipped: number, pinned: number, failed: number}} Status */
+	/** @typedef {{jobId?: string, running: boolean, state: string, done: number, total: number, updated: number, skipped: number, pinned: number, failed: number}} Status */
 	let job = $state(/** @type {Status | null} */ (null));
 	let people = $state(/** @type {Person[]} */ ([]));
 	let picked = $state(/** @type {Person | null} */ (null));
@@ -42,7 +42,7 @@
 			/** @type {Status} */
 			const data = await requestJson('/api/media/portraits' + action, action ? {
 				method: 'POST', headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify(action === '/cancel' ? {} : scope === 'all' ? { all: true } : { personId: picked?.id })
+				body: JSON.stringify(action === '/cancel' ? { jobId: job?.jobId } : scope === 'all' ? { all: true } : { personId: picked?.id })
 			} : {});
 			if (version !== revision) return;
 			job = data;

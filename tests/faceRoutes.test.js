@@ -3067,7 +3067,7 @@ describe('Integrity checks', () => {
     const portraits = {
       status: jest.fn(() => ({ running: true })),
       start: jest.fn(() => false),
-      cancel: jest.fn(),
+      cancel: jest.fn((id) => id === 'current'),
     };
     const locked = buildApp(jest.fn(), {
       portraits,
@@ -3092,8 +3092,11 @@ describe('Integrity checks', () => {
     portraits.start.mockReturnValue(true);
     expect((await start({ personId: 'person_1' })).status).toBe(202);
     expect(portraits.start).toHaveBeenCalledWith('person_1');
-    expect((await request(app).post('/api/media/portraits/cancel').send({})).status).toBe(200);
-    expect(portraits.cancel).toHaveBeenCalledTimes(1);
+    const cancel = (body) => request(app).post('/api/media/portraits/cancel').send(body);
+    expect((await cancel({})).status).toBe(400);
+    expect((await cancel({ jobId: 'stale' })).status).toBe(409);
+    expect((await cancel({ jobId: 'current' })).status).toBe(200);
+    expect(portraits.cancel).toHaveBeenCalledWith('current');
   });
   test('integrity controls validate schedules and refuse overlapping scans', async () => {
     const integrity = {
