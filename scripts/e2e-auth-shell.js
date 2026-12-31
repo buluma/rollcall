@@ -203,9 +203,10 @@ async function runAuthShellScenarios(browser, baseUrl) {
     holdPeople = true;
     try {
       await page.goto(`${baseUrl}/`);
-      await page.getByText('Loading people…').waitFor();
+      const loading = page.getByRole('status', { name: 'Loading people' });
+      await loading.waitFor();
       await page.getByText('Media: 1.0 KB').waitFor({ timeout: 10000 });
-      assert(await page.getByText('Loading people…').isVisible());
+      assert(await loading.isVisible());
     } finally {
       releasePeople();
     }

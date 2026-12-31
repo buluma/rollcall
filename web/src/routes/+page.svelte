@@ -112,6 +112,7 @@
 	async function reviewSelected(reviewed) {
 		const ids = selected;
 		const failed = [];
+		const updated = new Set();
 		savingReview = true;
 		for (const id of ids) {
 			try {
@@ -121,6 +122,7 @@
 					body: JSON.stringify({ reviewed })
 				});
 				const person = people.find((item) => item.id === id);
+				updated.add(id);
 				if (person) person.qualityReviewedAt = reviewed ? Date.now() : null;
 			} catch (error) {
 				failed.push(id);
@@ -139,10 +141,19 @@
 			selected = failed;
 			selecting = failed.length > 0;
 		}
-		if (failed.length < ids.length) {
+		if (updated.size) {
 			window.dispatchEvent(new Event('inbox-reviewed'));
-			if (filters.group === 'review' && reviewed) await loadPeople(true);
+			if (filters.group === 'review' && reviewed) {
+				if (selecting && failed.length) {
+					// Keep failed cards from later pages visible for retry. Successful
+					// reviews leave the queue, moving the next page forward by that count.
+					people = people.filter((person) => !updated.has(person.id));
+					peopleOffset -= updated.size;
+					peopleTotal -= updated.size;
+				} else await loadPeople(true);
+			}
 		}
+		recheckLoadMore?.();
 		notify(failed.length ? failed.length + ' could not be updated' : ids.length + (ids.length === 1 ? ' person updated' : ' people updated'), !!failed.length);
 	}
 
@@ -292,7 +303,7 @@
 			// A busy main thread can batch several records for the button; only
 			// the newest reflects where it is now.
 			(entries) => {
-				if (entries[entries.length - 1].isIntersecting && !restoring && !loading && !loadingMore && peopleOffset < peopleTotal) void loadPeople(false);
+				if (entries[entries.length - 1].isIntersecting && !restoring && !savingReview && !loading && !loadingMore && peopleOffset < peopleTotal) void loadPeople(false);
 			},
 			{ rootMargin: '400px' }
 		);
@@ -481,6 +492,7 @@
 		const requestId = ++listRequestId;
 		const offset = reset ? 0 : peopleOffset;
 		if (reset) {
+			clearTimeout(searchTimer);
 			clearSelection();
 			loading = true;
 		}
@@ -504,6 +516,7 @@
 			const data = await requestJson(`/api/media/persons?${params}`);
 			if (requestId !== listRequestId) return;
 			people = reset ? data.persons || [] : [...people, ...(data.persons || [])];
+			if (reset) clearSelection();
 			peopleOffset = offset + (data.persons || []).length;
 			peopleTotal = typeof data.total === 'number' ? data.total : people.length;
 			vaultLocked = false;
@@ -555,6 +568,10 @@
 
 	/** @param {Event & {currentTarget: HTMLInputElement}} event */
 	function handleSearchInput(event) {
+		// Invalidate the previous response during the debounce window too.
+		listRequestId++;
+		clearSelection();
+		loading = true;
 		filters.search = event.currentTarget.value;
 		clearTimeout(searchTimer);
 		searchTimer = setTimeout(() => loadPeople(true), 300);
@@ -763,7 +780,7 @@
 						</button>
 					{/each}
 				</div>
-				<button type="button" class="secondary-action" disabled={savingReview || !people.length} aria-pressed={selecting} onclick={() => selecting ? clearSelection() : selecting = true}>Select people</button>
+				<button type="button" class="secondary-action" disabled={savingReview || loading || !people.length} aria-pressed={selecting} onclick={() => selecting ? clearSelection() : selecting = true}>Select people</button>
 				<details class="control-panel people-filters" bind:open={filterPanelOpen}>
 					<summary aria-controls="people-filter-panel">Filters</summary>
 				</details>
@@ -825,8 +842,8 @@
 				{#if selecting}
 					<div class="selection-bar">
 						<strong aria-live="polite">{selected.length} selected</strong>
-						<button type="button" disabled={savingReview || !selected.length} onclick={() => reviewSelected(true)}>Mark reviewed</button>
-						<button type="button" class="secondary-action" disabled={savingReview || !selected.length} onclick={() => reviewSelected(false)}>Mark unreviewed</button>
+						<button type="button" disabled={savingReview || loadingMore || !selected.length} onclick={() => reviewSelected(true)}>Mark reviewed</button>
+						<button type="button" class="secondary-action" disabled={savingReview || loadingMore || !selected.length} onclick={() => reviewSelected(false)}>Mark unreviewed</button>
 						<button type="button" class="secondary-action" disabled={savingReview} onclick={clearSelection}>Cancel</button>
 					</div>
 				{/if}
@@ -910,7 +927,7 @@
 					{/each}
 				</section>
 				{#if peopleOffset < peopleTotal}
-					<button class="load-more" type="button" disabled={loadingMore} onclick={() => loadPeople(false)} use:autoLoadMore>
+					<button class="load-more" type="button" disabled={loading || loadingMore || savingReview} onclick={() => loadPeople(false)} use:autoLoadMore>
 						{loadingMore ? 'Loading…' : 'Load more people'}
 					</button>
 				{/if}
@@ -967,6 +984,9 @@
 	}
 	.people-toolbar > #search { flex: 1 1 200px; max-width: none; }
 	.people-toolbar > .control-panel-content { flex-basis: 100%; }
+	@media (max-width: 768px) {
+		.people-toolbar > #search { flex-basis: 100%; }
+	}
 	.density, .groups { display: flex; gap: 3px; }
 	.density { padding: 2px; border: 1px solid var(--border); border-radius: 10px; }
 	.density button, .groups button, .add-name {

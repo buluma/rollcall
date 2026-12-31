@@ -37,9 +37,17 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
       vaultShare: vaultShare[id],
     });
     const initial = Promise.withResolvers();
+    const delayedReview = Promise.withResolvers();
+    let pendingReview = ['p127', 'p126'];
     await page.route(/\/api\/media\/persons\?/, async (route) => {
       await initial.promise;
       const params = new URL(route.request().url()).searchParams;
+      if (params.get('qualityReview') === 'unreviewed') {
+        await delayedReview.promise;
+        return route.fulfill({
+          json: { persons: pendingReview.map(person), total: pendingReview.length },
+        });
+      }
       const vault = params.get('vault');
       if (vault === 'only' && vaultLocked)
         return route.fulfill({ status: 403, json: { error: 'Vault locked' } });
@@ -103,6 +111,10 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
         route.request().url().split('/').at(-2),
         route.request().postDataJSON().reviewed,
       ]);
+      const [id, mark] = reviewed.at(-1);
+      if (id === 'p126' && reviewed.filter(([key]) => key === id).length === 1)
+        return route.fulfill({ status: 503, json: { error: 'Busy' } });
+      if (mark) pendingReview = pendingReview.filter((key) => key !== id);
       if (reviewed.length === 4) return route.fulfill({ status: 503, json: { error: 'Busy' } });
       return route.fulfill({ json: { success: true } });
     });
@@ -195,6 +207,31 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
     await page.getByRole('button', { name: 'Add name', exact: true }).click();
     await page.locator('.name-row input').press('Escape');
 
+    const select = page.getByRole('button', { name: 'Select people' });
+    const groups = page.locator('.groups');
+    await groups.getByText('Needs review').click();
+    await page.locator('.persons-grid[aria-busy="true"]').waitFor();
+    const blockedDuringRefresh = await select.isDisabled();
+    delayedReview.resolve();
+    await page.getByText('Showing 2 of 2 people').waitFor();
+    await select.click();
+    for (const id of ['127', '126'])
+      await page.getByRole('checkbox', { name: 'Select Person ' + id }).check();
+    const mark = page.getByRole('button', { name: 'Mark reviewed' });
+    await mark.click();
+    await page.getByText('Showing 1 of 1 person').waitFor();
+    assert.equal(
+      await page.getByRole('checkbox', { name: 'Select Person 126', checked: true }).count(),
+      1,
+    );
+    await mark.click();
+    await page.getByText('No people match the current filters.').waitFor();
+    assert.deepEqual(reviewed.slice(5), [
+      ['p127', true],
+      ['p126', true],
+      ['p126', true],
+    ]);
+    assert.equal(blockedDuringRefresh, true);
     for (const label of ['Unnamed', 'Needs review', 'Favorites', 'All']) {
       const request = page.waitForRequest((req) => req.url().includes('/api/media/persons?'));
       await page.locator('.groups').getByRole('button', { name: label, exact: true }).click();
