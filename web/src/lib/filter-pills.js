@@ -53,6 +53,13 @@ export const LIBRARY_PILLS = [
   ...SIZE_PILLS,
 ];
 
+/** @type {PillDef[]} */
+export const GALLERY_PILLS = [
+  ...LIBRARY_PILLS,
+  { key: 'person', empty: null, label: (_, filters) => filters.personName || 'Selected person' },
+  { key: 'favoritesOnly', empty: false, label: () => 'Favorites only' },
+];
+
 /** @type {PillDef[]} The Library's filters plus the Search page's own (RC-122). */
 export const SEARCH_PILLS = [
   {

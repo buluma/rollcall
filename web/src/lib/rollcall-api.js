@@ -20,6 +20,7 @@
 
 /**
  * @typedef {object} MediaFile
+ * @property {{id:string, name:string, faceUrl:string | null}[]} [people]
  * @property {string} url
  * @property {'image' | 'video'} type
  * @property {number} [size] In bytes.

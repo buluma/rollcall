@@ -38,7 +38,7 @@ async function runUrlFilterScenarios(browser, signIn, baseUrl) {
     if (await page.locator('#library-panel-0').isHidden()) await filtersSummary.click();
     await page.locator('#media-type-filter').getByRole('button', { name: 'Photos' }).click();
     await waitForQuery(page, '?type=image');
-    await page.locator('#library-panel-0 #media-sort').selectOption('date-asc');
+    await page.locator('.library-primary-toolbar #media-sort').selectOption('date-asc');
     await waitForQuery(page, '?type=image&sort=date-asc');
     const entries = await page.evaluate(() => history.length);
     await search.pressSequentially('first', { delay: 40 });

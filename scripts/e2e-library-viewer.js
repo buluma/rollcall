@@ -57,6 +57,25 @@ async function runLibraryViewerScenarios(browser, signIn, baseUrl) {
     );
     assert.equal(await search.inputValue(), 'first.jpg');
     await page.getByRole('button', { name: 'Open image first.jpg' }).waitFor();
+    await page.goto(baseUrl + '/library?sort=date-desc');
+    const grid = page.locator('#media-grid');
+    await grid.locator('.media-thumb img').first().waitFor();
+    await page.getByRole('button', { name: 'Compact grid' }).click();
+    assert.equal(await grid.getAttribute('data-density'), 'compact');
+    await page.getByRole('button', { name: 'Square thumbnails' }).click();
+    await page.reload();
+    const thumb = grid.locator('.media-thumb img').first();
+    await thumb.waitFor();
+    const bounds = await thumb.boundingBox();
+    assert.equal(bounds.width, bounds.height);
+    const day = grid.locator('.media-date-header button').first();
+    await day.click();
+    assert.equal(await day.getAttribute('aria-expanded'), 'false');
+    await day.click();
+    await page.getByRole('button', { name: 'Videos', exact: true }).click();
+    await page.getByText('No matching media.', { exact: false }).waitFor();
+    await page.locator('#media-type-filter').getByText('All', { exact: true }).click();
+    await thumb.waitFor();
   } finally {
     await context.close();
   }

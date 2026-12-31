@@ -111,6 +111,12 @@ export const LIBRARY_URL_FILTERS = [
   choice('sort', 'date-desc', ['date-desc', 'date-asc', 'name', 'size-desc', 'size-asc']),
 ];
 
+export const GALLERY_URL_FILTERS = [
+  ...LIBRARY_URL_FILTERS,
+  text('person', null),
+  flag('favoritesOnly', 'favorites', false, '1'),
+];
+
 /** @type {UrlFilterDef[]} Search (MediaBrowser, RC-122). */
 export const SEARCH_URL_FILTERS = [
   text('search', ''),

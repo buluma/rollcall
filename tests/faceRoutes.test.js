@@ -608,6 +608,34 @@ describe('media sorting', () => {
     });
   }
 
+  test('gallery people and favorites narrow the full Library before paging', async () => {
+    const url = '/media-files/a.jpg';
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) =>
+        out.push(
+          { url: '/media-files/b.jpg', type: 'image', createdAt: 200 },
+          { url, type: 'image', createdAt: 100 },
+        ),
+      getPersons: () => [
+        { id: 'p1', name: 'Alice', mediaUrls: [url], faceUrl: '/api/media/face/p1.jpg' },
+      ],
+      getFavorites: () => [url],
+    });
+    for (const filter of ['person=p1', 'favoritesOnly=true']) {
+      const { body } = await request(app).get('/api/media/media-list?gallery=1&limit=1&' + filter);
+      expect(body.total).toBe(1);
+      expect(body.files[0]).toMatchObject({
+        url,
+        people: [{ id: 'p1', name: 'Alice', faceUrl: '/api/media/face/p1.jpg' }],
+      });
+    }
+    expect(
+      (await request(app).get('/api/media/media-list?gallery=1&person=missing')).body.total,
+    ).toBe(0);
+    expect((await request(app).get('/api/media/media-list')).body.files[1].people).toBeUndefined();
+  });
+
   test('sorts the paginated Library result before slicing', async () => {
     const res = await request(sortedApp()).get('/api/media/media-list?sort=name&limit=1');
     expect(res.status).toBe(200);
