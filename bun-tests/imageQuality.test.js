@@ -454,3 +454,50 @@ describe('differing resolutions', () => {
     for (const part of PARTS) expect(sideways[part].score).toBeCloseTo(upright[part].score, 2);
   });
 });
+
+describe('portrait selection', () => {
+  test('prefers detail, usable exposure and a centered nose independently', async () => {
+    const { scorePortrait } = require('../lib/imageQuality');
+    const face = {
+      x: 0,
+      y: 120,
+      w: 240,
+      h: 120,
+      score: 0.9,
+      landmarks: [
+        [50, 150],
+        [190, 150],
+        [120, 175],
+      ],
+    };
+    const score = async (image, data = face) => scorePortrait(await image.jpeg().toBuffer(), data);
+    const good = await score(scene(320));
+    expect(good).toBeGreaterThan(await score(scene(320).blur(5)));
+    expect(good).toBeGreaterThan(await score(scene(320).linear(0.05, 0)));
+    expect(good).toBeGreaterThan(await score(scene(320).linear(0.05, 242)));
+    expect(good).toBeGreaterThan(
+      await score(scene(320), {
+        ...face,
+        landmarks: [
+          [50, 150],
+          [190, 150],
+          [185, 175],
+        ],
+      }),
+    );
+    expect(await score(scene(320), { ...face, landmarks: undefined })).toBeGreaterThan(0);
+  });
+
+  test('square framing leaves more room above the face and stays in bounds', () => {
+    const { cropBox } = require('../lib/faceIndexer')._private;
+    const box = cropBox({ x: 150, y: 150, w: 80, h: 100 }, 400, 400);
+    expect(box.w).toBe(box.h);
+    expect(150 - box.y).toBeGreaterThan(box.y + box.h - 250);
+    expect(cropBox({ x: 310, y: 320, w: 80, h: 80 }, 400, 400)).toEqual({
+      x: 256,
+      y: 256,
+      w: 144,
+      h: 144,
+    });
+  });
+});

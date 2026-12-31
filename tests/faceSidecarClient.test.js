@@ -44,7 +44,21 @@ describe('faceSidecarClient', () => {
       jsonResponse({
         image_w: 640,
         image_h: 480,
-        faces: [{ x: 1, y: 2, w: 80, h: 90, score: 0.93, embedding: embedding(0.2) }],
+        faces: [
+          {
+            x: 1,
+            y: 2,
+            w: 80,
+            h: 90,
+            score: 0.93,
+            landmarks: [
+              [1, 2],
+              [3, 2],
+              [2, 3],
+            ],
+            embedding: embedding(0.2),
+          },
+        ],
       }),
     );
 
@@ -52,6 +66,11 @@ describe('faceSidecarClient', () => {
 
     expect(result.ok).toBe(true);
     expect(result.faces).toHaveLength(1);
+    expect(result.faces[0].landmarks).toEqual([
+      [1, 2],
+      [3, 2],
+      [2, 3],
+    ]);
     expect(result.faces[0].embedding).toBeInstanceOf(Float32Array);
     expect(result.faces[0].embedding).toHaveLength(512);
     expect(result.imageW).toBe(640);
