@@ -86,11 +86,12 @@ async function runMediaViewerPageScenarios(browser, signIn, baseUrl, webUrl) {
       { url: '/media-files/clip.mp4', type: 'video' },
     ];
     favorites = favoriteFiles.map((file) => file.url);
-    await page.route('**/api/media/favorites/media', (route) =>
-      route.fulfill({ json: { media: favoriteFiles } }),
-    );
+    await page.route(/media-list\?.*favoritesOnly=true/, (route) => {
+      const shown = favoriteFiles.filter((file) => favorites.includes(file.url));
+      return route.fulfill({ json: { files: shown, total: shown.length } });
+    });
     await page.goto(`${baseUrl}/favorites`);
-    const first = page.locator('#fav-media-grid .media-card').first();
+    const first = page.locator('#media-grid .media-card').first();
     await first.waitFor();
     assert.equal(await first.getAttribute('data-url'), '/media-files/first.jpg');
     assert.equal(
@@ -98,12 +99,8 @@ async function runMediaViewerPageScenarios(browser, signIn, baseUrl, webUrl) {
       '/api/media/thumb/first.jpg',
     );
     assert.equal(
-      await page
-        .locator('#fav-media-grid .media-card')
-        .nth(1)
-        .locator('.media-card-meta.is-empty')
-        .textContent(),
-      'Video',
+      await page.locator('#media-grid .media-card').nth(1).locator('.byline').textContent(),
+      'clip.mp4',
     );
     await page.getByRole('button', { name: 'Open image first.jpg' }).click();
     await viewer.waitFor();
@@ -111,16 +108,27 @@ async function runMediaViewerPageScenarios(browser, signIn, baseUrl, webUrl) {
     await page.keyboard.press('Escape');
     // The card's star un-favorites, which takes it off the Favorites grid.
     await page
-      .locator('#fav-media-grid .media-card[data-url="/media-files/clip.mp4"]')
+      .locator('#media-grid .media-card[data-url="/media-files/clip.mp4"]')
       .getByRole('button', { name: 'Remove from favorites' })
       .click();
     await page
-      .locator('#fav-media-grid .media-card[data-url="/media-files/clip.mp4"]')
+      .locator('#media-grid .media-card[data-url="/media-files/clip.mp4"]')
       .waitFor({ state: 'detached' });
     assert.equal(favorites.includes('/media-files/clip.mp4'), false);
-    // A hashtag on a card filters the Library by it.
+    // Starring it again in the viewer brings a card back.
+    await page.getByRole('button', { name: 'Open image first.jpg' }).click();
+    await viewer.waitFor();
+    await page.keyboard.press('f');
+    await first.waitFor({ state: 'detached' });
+    await page.keyboard.press('f');
+    await first.waitFor();
+    await page.keyboard.press('Escape');
+    // A hashtag on a card filters the favorites by it, as in the Library.
+    await first.getByText('ⓘ').click();
     await first.getByRole('button', { name: '#walk' }).click();
-    await page.waitForURL((url) => url.pathname === '/library');
+    await page.waitForURL(
+      (url) => url.pathname === '/favorites' && url.searchParams.get('tag') === '#walk',
+    );
 
     // No page in the app loads the legacy viewer scripts.
     for (const path of [

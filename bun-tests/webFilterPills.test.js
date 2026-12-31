@@ -66,14 +66,22 @@ describe('filter-pills', () => {
   test('Favorites names the person and source', () => {
     expect(
       activePills(
-        { type: 'image', person: '@chef', source: 'tiktok.com', minMb: 0, maxMb: null, date: '' },
+        {
+          type: 'image',
+          person: 'p1',
+          personName: '@chef',
+          source: 'tiktok.com',
+          minMb: 0,
+          maxMb: null,
+          date: '',
+        },
         FAVORITES_PILLS,
       ),
     ).toEqual([
       { key: 'type', label: 'Type: Photos' },
-      { key: 'person', label: 'Person: @chef' },
-      { key: 'source', label: 'Source: tiktok.com' },
       { key: 'minMb', label: 'Above 0 MB' },
+      { key: 'person', label: '@chef' },
+      { key: 'source', label: 'Source: tiktok.com' },
     ]);
   });
 

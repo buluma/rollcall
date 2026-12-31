@@ -3,7 +3,6 @@ import {
   coverageLine,
   formatNumber,
   quickPickTags,
-  sourceLabel,
   viewSummary,
 } from '../web/src/lib/library-summary.js';
 
@@ -60,13 +59,5 @@ describe('library-summary', () => {
     expect(coverageLine({ total: null, indexed: 5, detected: 2 })).toBe(
       'All media: 5 indexed · 2 with faces · 3 without faces',
     );
-  });
-
-  test('sources read as people say them', () => {
-    expect(sourceLabel('https://www.tiktok.com/@a/video/1')).toBe('TikTok');
-    expect(sourceLabel('https://vm.tiktok.com/x')).toBe('TikTok');
-    expect(sourceLabel('https://www.instagram.com/p/1')).toBe('instagram.com');
-    expect(sourceLabel(null)).toBe('Uploaded');
-    expect(sourceLabel('not a url')).toBe('Other source');
   });
 });

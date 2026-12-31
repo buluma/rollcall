@@ -177,9 +177,9 @@ async function runUrlFilterScenarios(browser, signIn, baseUrl) {
     // Favorites: a person with no favorites is dropped once they've loaded.
     await page.goto(`${baseUrl}/favorites?type=video&date=older&person=Nobody`);
     await waitForQuery(page, '?type=video&date=older');
-    assert.deepEqual(await pillTexts(page, 'favorites-active-filters'), [
-      'Type: Videos×',
+    assert.deepEqual(await pillTexts(page, 'library-active-filters'), [
       'Date: Older×',
+      'Type: Videos×',
     ]);
   } finally {
     await fresh.close();

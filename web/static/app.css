@@ -3894,8 +3894,7 @@ a.moment-album-card {
 .workspace-heading-link:hover {
   text-decoration: underline;
 }
-.workspace-heading[hidden],
-.vault-recovery[hidden] {
+.workspace-heading[hidden] {
   display: none;
 }
 .sidebar-group-label {
@@ -3984,20 +3983,13 @@ a.moment-album-card {
 }
 /* In a filter bar, an unselected chip is a neutral outline and only the
    chosen one is filled: red text on every chip read as errors. */
-.control-panel-content .tag-list-bar .tag-chip:not(.active),
-.favorites-type-filter .tag-chip:not(.active) {
+.control-panel-content .tag-list-bar .tag-chip:not(.active) {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--border);
   color: var(--text);
 }
-.control-panel-content .tag-list-bar .tag-chip:not(.active):hover,
-.favorites-type-filter .tag-chip:not(.active):hover {
+.control-panel-content .tag-list-bar .tag-chip:not(.active):hover {
   box-shadow: inset 0 0 0 1px var(--accent);
-}
-.favorites-toolbar .tag-chip {
-  min-height: 24px;
-  padding: 3px 8px;
-  font-size: 10px;
 }
 .tag-search {
   min-width: 0;
@@ -4079,10 +4071,6 @@ a.moment-album-card {
   display: grid;
   gap: 8px;
   width: 100%;
-}
-.vault-recovery {
-  border-top: 1px solid var(--border);
-  margin-bottom: 16px;
 }
 @media (max-width: 768px) {
   .sidebar:not(.mobile-open) {
@@ -4257,9 +4245,6 @@ a.moment-album-card {
 .media-card > .media-thumb-wrap img,
 .media-card > .media-thumb-wrap video {
   display: block;
-}
-.vault-recovery {
-  margin-top: 28px;
 }
 @media (max-width: 768px) {
   .people-toolbar > #search {

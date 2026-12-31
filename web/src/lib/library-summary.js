@@ -62,16 +62,3 @@ export function coverageLine({ total, indexed, detected }) {
   if (total !== null) parts.push(`${formatNumber(Math.max(0, total - indexed))} unscanned`);
   return `All media: ${parts.join(' · ')}`;
 }
-
-/**
- * Where a favorite came from, as people say it: TikTok, Uploaded, or the
- * site's domain.
- * @param {string | null | undefined} sourceUrl
- */
-export function sourceLabel(sourceUrl) {
-  if (!sourceUrl) return 'Uploaded';
-  const match = String(sourceUrl).match(/^https?:\/\/([^/]+)/i);
-  if (!match) return 'Other source';
-  const host = match[1].toLowerCase().replace(/^www\./, '');
-  return host === 'tiktok.com' || host.endsWith('.tiktok.com') ? 'TikTok' : host;
-}

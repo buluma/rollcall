@@ -114,32 +114,39 @@ async function runFilterPillScenarios(browser, signIn, baseUrl) {
 
     // Favorites: a type filter becomes a pill, and "Clear all" clears it.
     let media = [{ url: '/media-files/example.mp4', type: 'video' }];
-    await page.route('**/api/media/favorites/media', (route) => route.fulfill({ json: { media } }));
+    await page.route(/media-list\?.*favoritesOnly=true/, (route) => {
+      const type = new URL(route.request().url()).searchParams.get('type');
+      const files = media.filter((file) => !type || file.type === type);
+      return route.fulfill({ json: { files, total: files.length } });
+    });
     await page.goto(`${baseUrl}/favorites`);
-    const filters = page.locator('summary', { hasText: 'Filters' });
-    const photos = page.locator('#fav-type-filter').getByRole('button', { name: 'Photos' });
-    assert.equal(await photos.isHidden(), true);
-    await filters.press('Enter');
-    await photos.click();
-    await filters.press('Enter');
-    await page.getByText('No favorites match the selected filters.').waitFor();
+    await page.locator('#media-grid').waitFor();
+    // The page is already the favorites, and a collection cannot hold them.
+    const types = page.locator('#media-type-filter');
+    assert.deepEqual(await types.getByRole('button').allTextContents(), [
+      'All',
+      'Photos',
+      'Videos',
+    ]);
+    assert.equal(await page.locator('summary', { hasText: 'Collections' }).count(), 0);
+    await types.getByRole('button', { name: 'Photos' }).click();
+    await page.getByText('No matching media.', { exact: false }).waitFor();
     const browse = page.getByRole('link', { name: 'Browse Library', exact: true });
     assert.equal(await browse.count(), 0);
     await page.getByRole('button', { name: 'Remove filter: Type: Photos' }).waitFor();
-    await page.locator('#favorites-clear-filters').press('Enter');
-    await page.locator('#fav-media-grid').waitFor();
-    assert.equal(await photos.isHidden(), true);
+    await page.locator('#library-clear-filters').press('Enter');
+    await page.locator('#media-grid').waitFor();
 
     media = [];
     await page.reload();
     await browse.waitFor();
     await browse.press('Enter');
     await page.waitForURL((url) => url.pathname === '/library');
-    await page.route('**/api/media/favorites/media', (route) =>
+    await page.route(/media-list\?.*favoritesOnly=true/, (route) =>
       route.fulfill({ status: 500, json: { error: 'Unavailable' } }),
     );
     await page.goto(`${baseUrl}/favorites`);
-    await page.getByText('Favorites could not be loaded.').waitFor();
+    await page.getByText('Could not load media: Unavailable').waitFor();
     assert.equal(await browse.count(), 0);
   } finally {
     await context.close();

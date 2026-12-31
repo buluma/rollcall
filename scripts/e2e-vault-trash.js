@@ -113,7 +113,17 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
     await page.goto(`${baseUrl}/vault`);
     const link = page.getByRole('link', { name: 'Trash (4)' });
     await link.waitFor();
-    assert.ok((await link.boundingBox()).y < 400, 'the link should be at the top of the Vault');
+    assert.equal(await link.locator('.count-badge').innerText(), '4');
+    const middle = async (locator) => {
+      const { y, height } = await locator.boundingBox();
+      return y + height / 2;
+    };
+    assert.ok(
+      Math.abs(
+        (await middle(link)) - (await middle(page.locator('summary', { hasText: 'Filters' }))),
+      ) <= 1,
+      'the button should share the row with Filters',
+    );
     assert.equal(await page.getByText('Recently deleted').count(), 0);
     await page.getByRole('button', { name: 'Open image first.jpg' }).click();
     await page

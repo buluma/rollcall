@@ -127,7 +127,7 @@ async function runSizeFilterScenarios(browser, signIn, baseUrl) {
     await album.getByRole('button', { name: 'Delete' }).click();
     await album.waitFor({ state: 'detached' });
 
-    // Favorites sort and filter in the page.
+    // Favorites ask the server for sizes too.
     const favorite = (name, size, type = 'image') => ({
       url: `/media-files/fav-${name}.jpg`,
       type,
@@ -147,34 +147,45 @@ async function runSizeFilterScenarios(browser, signIn, baseUrl) {
     await page.route('**/api/media/favorites', (route) =>
       route.fulfill({ json: { favorites: media.map(({ url }) => url) } }),
     );
-    await page.route('**/api/media/favorites/media', (route) => route.fulfill({ json: { media } }));
+    await page.route(/media-list\?.*favoritesOnly=true/, (route) => {
+      const { searchParams } = new URL(route.request().url());
+      const min = Number(searchParams.get('minSize') || 0);
+      const type = searchParams.get('type');
+      const files = media.filter(
+        (file) => (!min || file.size >= min) && (!type || file.type === type),
+      );
+      if (searchParams.get('sort') === 'size-desc') {
+        files.sort((a, b) => (b.size || 0) - (a.size || 0));
+      }
+      return route.fulfill({ json: { files, total: files.length } });
+    });
     const shown = async () =>
       (
         await page
-          .locator('#fav-media-grid .media-card')
+          .locator('#media-grid .media-card')
           .evaluateAll((cards) => cards.map((card) => card.dataset.url))
       ).map((url) => url.replace('/media-files/fav-', '').replace('.jpg', ''));
     await page.goto(`${baseUrl}/favorites`);
-    await page.getByText('4 of 4 favorites').waitFor();
+    await page.getByText('Showing 4 ·').waitFor();
     assert.equal(await page.getByText('80.0 MB').count(), 0);
-    await page.locator('.favorites-filters summary').click();
-    await page.getByLabel('Sort favorites by').selectOption('size-desc');
+    await openFilters();
+    await page.locator('#media-sort').selectOption('size-desc');
     await page.getByText('80.0 MB').waitFor();
     const heights = await page
-      .locator('.favorites-toolbar .tag-chip')
+      .locator('#library-panel-0 .tag-chip')
       .evaluateAll((chips) => chips.map((chip) => Math.round(chip.getBoundingClientRect().height)));
-    assert.deepEqual([...new Set(heights)].length, 1, 'type and size buttons should be alike');
+    assert.deepEqual([...new Set(heights)].length, 1, 'filter buttons should be alike');
     assert.deepEqual(await shown(), ['big', 'mid', 'small', 'lost']);
     await sizes.getByRole('button', { name: 'Above 10 MB' }).click();
-    await page.getByText('2 of 4 favorites').waitFor();
-    await page.locator('#fav-type-filter').getByRole('button', { name: 'Photos' }).click();
+    await page.getByText('Showing 2 ·').waitFor();
+    await page.locator('#media-type-filter').getByRole('button', { name: 'Photos' }).click();
     await waitForQuery('?type=image&minMb=10&sort=size-desc');
     assert.deepEqual(await shown(), ['mid']);
     await page.reload();
-    await page.getByText('1 of 4 favorites').waitFor();
-    assert.deepEqual(await pills('favorites-active-filters'), ['Type: Photos×', 'Above 10 MB×']);
-    await page.locator('#favorites-clear-filters').click();
-    await page.getByText('4 of 4 favorites').waitFor();
+    await page.getByText('Showing 1 ·').waitFor();
+    assert.deepEqual(await pills('library-active-filters'), ['Type: Photos×', 'Above 10 MB×']);
+    await page.locator('#library-clear-filters').click();
+    await page.getByText('Showing 4 ·').waitFor();
     assert.deepEqual(await shown(), ['big', 'mid', 'small', 'lost']);
 
     // The Vault asks the server for the same sizes.
