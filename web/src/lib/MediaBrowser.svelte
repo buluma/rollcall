@@ -1708,6 +1708,13 @@
 			{#if !isSearch && !isFavorites}<details class="control-panel" bind:open={collectionsPanelOpen} ontoggle={scheduleViewportSync}>
 				<summary aria-controls="library-panel-2">Collections</summary>
 			</details>{/if}
+			{#if isVault && !vaultLocked}
+				<a class="vault-trash-link" href="/vault/trash" title="Deleted Vault files" aria-label={`Trash${trashCount ? ` (${trashCount})` : ''}`}>
+					<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" /></svg>
+					Trash
+					{#if trashCount}<span class="trash-count">{trashCount.toLocaleString()}</span>{/if}
+				</a>
+			{/if}
 			<div class="control-panel-content" id="library-panel-0" hidden={!filtersPanelOpen && !isSearch}>
 				{#if !gallery}{@render sortControl()}{/if}
 				<label class="sr-only" for="media-date-filter">Filter media by date</label>
@@ -1780,7 +1787,6 @@
 		{#if isSearch && filters.place && outdoorsCoverage}<p id="search-outdoors-note" class="coverage" role="status">{outdoorsNote(outdoorsCoverage)}</p>{/if}
 		{#if isSearch && !filters.vault && vaultConfigured && !vaultUnlocked}<p id="search-vault-note" class="coverage" role="status">The Vault is locked, so its files are left out. Choose Vault to unlock it.</p>{/if}
 		<p id="media-type-summary" class="vault-summary" aria-live="polite">{typeSummary}</p>
-		{#if isVault && !vaultLocked}<p class="vault-trash-link"><a href="/vault/trash">Trash{trashCount ? ` (${trashCount})` : ''}</a></p>{/if}
 
 		{#if isSearch && !vaultLocked}<ScreenLabels labels={screenLabels} active={filters.label} onpick={pickLabel} onresize={() => void tick().then(syncViewport)} />{/if}
 
@@ -2039,8 +2045,21 @@
 
 	.vault-lock-panel { position: static; display: flex; justify-content: center; padding: 32px 0; }
 	.vault-lock-panel .vault-lock-box { padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-bg); }
-	.vault-trash-link { margin:0 0 12px; font-size:12px; }
-	.vault-trash-link a { color:var(--text); }
+	/* Matches the Filters, View and Collections buttons beside it. */
+	.vault-trash-link {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 6px 12px;
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		background: var(--card-bg);
+		color: var(--text);
+		font-size: 12px;
+		text-decoration: none;
+	}
+	.vault-trash-link:hover { border-color: var(--accent); }
+	.trash-count { padding: 0 6px; border-radius: 999px; background: var(--border); font-size: 11px; }
 	.vault-leave { align-self: center; color: var(--text); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
 	.library-auth-panel {
 		max-width: 520px;
