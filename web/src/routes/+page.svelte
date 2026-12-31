@@ -97,6 +97,55 @@
 		if (next) previewId = next.id;
 	}
 
+	let selecting = $state(false);
+	let savingReview = $state(false);
+	let showTop = $state(false);
+	/** @type {string[]} */
+	let selected = $state([]);
+
+	function clearSelection() {
+		selected = [];
+		selecting = false;
+	}
+
+	/** @param {boolean} reviewed */
+	async function reviewSelected(reviewed) {
+		const ids = selected;
+		const failed = [];
+		savingReview = true;
+		for (const id of ids) {
+			try {
+				await requestJson('/api/media/persons/' + encodeURIComponent(id) + '/quality-review', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ reviewed })
+				});
+				const person = people.find((item) => item.id === id);
+				if (person) person.qualityReviewedAt = reviewed ? Date.now() : null;
+			} catch (error) {
+				failed.push(id);
+				if (error instanceof ApiError && error.status === 401) {
+					authRequired = true;
+					break;
+				}
+			}
+		}
+		savingReview = false;
+		if (authRequired) {
+			clearSelection();
+			return;
+		}
+		if (selected === ids) {
+			selected = failed;
+			selecting = failed.length > 0;
+		}
+		if (failed.length < ids.length) {
+			window.dispatchEvent(new Event('inbox-reviewed'));
+			if (filters.group === 'review' && reviewed) await loadPeople(true);
+		}
+		notify(failed.length ? failed.length + ' could not be updated' : ids.length + (ids.length === 1 ? ' person updated' : ' people updated'), !!failed.length);
+	}
+
 	let filterPanelOpen = $state(false);
 	/** @type {PersonCard[]} */
 	let people = $state([]);
@@ -431,7 +480,10 @@
 	async function loadPeople(reset = true) {
 		const requestId = ++listRequestId;
 		const offset = reset ? 0 : peopleOffset;
-		if (reset) loading = true;
+		if (reset) {
+			clearSelection();
+			loading = true;
+		}
 		else loadingMore = true;
 		pageError = '';
 		const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
@@ -653,7 +705,7 @@
 
 </script>
 
-<svelte:window onrollcall-media-changed={mediaChanged} onpagehide={saveBrowseState} />
+<svelte:window onscroll={() => showTop = window.scrollY > 400} onrollcall-media-changed={mediaChanged} onpagehide={saveBrowseState} />
 <svelte:document onkeydown={(event) => { closeCardMenus(event); navigatePreview(event); }} onclick={closeCardMenus} />
 
 <svelte:head>
@@ -711,6 +763,7 @@
 						</button>
 					{/each}
 				</div>
+				<button type="button" class="secondary-action" disabled={savingReview || !people.length} aria-pressed={selecting} onclick={() => selecting ? clearSelection() : selecting = true}>Select people</button>
 				<details class="control-panel people-filters" bind:open={filterPanelOpen}>
 					<summary aria-controls="people-filter-panel">Filters</summary>
 				</details>
@@ -752,7 +805,9 @@
 			{#if pageError}
 				<p class="empty-state error-state" role="alert">Could not load people: {pageError}</p>
 			{:else if loading && people.length === 0}
-				<p class="empty-state" role="status">Loading people…</p>
+				<div class="persons-grid" data-density={density} role="status" aria-label="Loading people">
+					{#each Array(12) as _}<div class="placeholder" aria-hidden="true"></div>{/each}
+				</div>
 			{:else if people.length === 0}
 				<p class="empty-state" role="status">
 					{vaultLocked ? 'Unlock the Vault to see the people in it.' : activeFilters.length ? 'No people match the current filters.' : 'No people yet. Add media to your Library to get started.'}
@@ -767,19 +822,34 @@
 				</div>
 			{:else}
 				<p class="people-count" aria-live="polite">Showing {people.length} of {peopleTotal} {peopleTotal === 1 ? 'person' : 'people'}</p>
+				{#if selecting}
+					<div class="selection-bar">
+						<strong aria-live="polite">{selected.length} selected</strong>
+						<button type="button" disabled={savingReview || !selected.length} onclick={() => reviewSelected(true)}>Mark reviewed</button>
+						<button type="button" class="secondary-action" disabled={savingReview || !selected.length} onclick={() => reviewSelected(false)}>Mark unreviewed</button>
+						<button type="button" class="secondary-action" disabled={savingReview} onclick={clearSelection}>Cancel</button>
+					</div>
+				{/if}
 				<section class="persons-grid" data-density={density} aria-label="People" aria-busy={loading || loadingMore}>
 					{#each people as person (person.id)}
-						<article class="person-card">
+						<article class="person-card" class:selecting>
 							{#if person.isUnidentified && !person.qualityReviewedAt}
 								<span class="review-flag">Review</span>
 							{/if}
-							<a class="person-card-image-link" title="Space to preview" onkeydown={(event) => {
-								if (event.key !== ' ') return;
-								event.preventDefault();
-								openPreview(person);
-							}} href={personDetailHref(person.slug || person.id)} aria-label={`View all media for ${personName(person)}`}>
-								<img src={person.faceUrl || '/favicon.svg'} alt={personName(person)} loading="lazy" />
-							</a>
+							{#if selecting}
+								<label class="pick">
+									<img src={person.faceUrl || '/favicon.svg'} alt="" loading="lazy" />
+									<input type="checkbox" aria-label={'Select ' + personName(person)} value={person.id} bind:group={selected} disabled={savingReview} />
+								</label>
+							{:else}
+								<a class="person-card-image-link" title="Space to preview" onkeydown={(event) => {
+									if (event.key !== ' ') return;
+									event.preventDefault();
+									openPreview(person);
+								}} href={personDetailHref(person.slug || person.id)} aria-label={`View all media for ${personName(person)}`}>
+									<img src={person.faceUrl || '/favicon.svg'} alt={personName(person)} loading="lazy" />
+								</a>
+							{/if}
 							{#if person.vaultShare}<VaultBadge of={person.vaultShare} />{/if}
 							<button
 								type="button"
@@ -846,6 +916,9 @@
 				{/if}
 			{/if}
 		{/if}
+		{#if showTop}
+			<button type="button" class="back-to-top" aria-label="Back to top" onclick={() => window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>↑</button>
+		{/if}
 	</main>
 
 	{#if toastMessage}
@@ -856,6 +929,35 @@
 </div>
 
 <style>
+	.placeholder { aspect-ratio: 1; background: var(--border); border-radius: 13px; margin-bottom: 56px; }
+	.placeholder::after { content: ''; display: block; position: relative; top: calc(100% + 12px); width: 60%; height: 12px; border-radius: 6px; background: inherit; }
+	.person-card-image-link { overflow: hidden; border-radius: 13px; }
+	@media (prefers-reduced-motion: no-preference) {
+		.person-card-image-link img { transition: transform 180ms ease; }
+		.person-card-image-link:is(:hover, :focus-visible) img { transform: scale(1.035); }
+	}
+	.back-to-top { font-size: 22px; }
+	.selection-bar {
+		position: sticky;
+		top: var(--top-bar-height);
+		z-index: 20;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		padding: 12px;
+		margin-bottom: 12px;
+		background: var(--card-bg);
+		border: 1px solid var(--border);
+		border-radius: 12px;
+	}
+	.selection-bar strong { margin-right: auto; }
+	.pick { display: block; cursor: pointer; }
+	.pick img { display: block; }
+	.pick input { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; accent-color: var(--accent); }
+	.pick:has(:checked) img { outline: 3px solid var(--accent); outline-offset: -3px; }
+	.selecting :is(.person-fav-btn, .rename-btn, .person-actions-menu) { display: none; }
+
 	.people-toolbar {
 		display: flex;
 		align-items: center;
