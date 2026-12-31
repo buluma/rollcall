@@ -197,6 +197,16 @@ Files whose indexing fails for a reason that may pass, such as an unreachable si
 
 Search filters by video length. TikTok reports it for downloads; the standalone server reads it with `ffprobe` for other videos, starting a minute after startup and then every 10 minutes for new files. The first run on an existing library covers every such file, at roughly 0.1 s each on a Raspberry Pi 5. Lengths are stored with the media metadata. A file `ffprobe` cannot read is marked and not tried again; a timeout or a missing `ffprobe` is logged and retried.
 
+## Card pictures
+
+Media cards show the whole frame of a photo or video. These pictures are kept in `.media-thumbs/`, apart from the square 480 px thumbnails, which smart search and the outdoors filter keep using. Until a file has its picture, its card shows the square thumbnail.
+
+A video shows the frame at 10% of its length. It shows another moment only when that frame is too dark, bright or even to show anything, or when it shows no face and another of ten moments does. Looking for faces needs the sidecar. While that is away, videos get the frame at 10% and are looked at again once it is back.
+
+The work runs in rounds of up to 8 minutes, every 10 minutes, one file at a time and newest first. It waits for thumbnail vectors, face indexing, photo sets, photo imports and similar-shots scans; `ROLLCALL_SCENE_HOURS_UTC` (below) also applies to it. Pictures are kept, so a restart loses at most the one being made. A file that cannot be read three times is left alone until it changes or Rollcall restarts. The picture of a deleted file goes in the next round. Each round that did something logs one line that starts with `card pictures:`.
+
+Set `ROLLCALL_CARD_PICTURES=false` and recreate the `indexer` container to go back to the square thumbnails. The pictures stay on disk, and those of deleted files are still removed.
+
 ## Extra search pictures of long videos
 
 Smart search looks at one thumbnail per video. With `ROLLCALL_SCENE_SEARCH=store`, Rollcall also prepares up to 8 pictures of other scenes for each video over 60 seconds, or 12 above 10 minutes. It stores each picture's CLIP vector and time in the `clip-scenes` namespace, never the picture itself. Search results stay the same.

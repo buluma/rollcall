@@ -2165,6 +2165,7 @@ describe('GET /api/media/thumb/*', () => {
         scanMediaDir: () => {},
         mediaExts: new Map([['.jpg', 'image']]),
         mediaThumbsDir: mediaMeta.THUMBS_DIR,
+        showCardPictures: true,
         facesBuildIndex: jest.fn(),
         facesStatus: () => ({}),
         getPersons: () => [],
@@ -2199,6 +2200,20 @@ describe('GET /api/media/thumb/*', () => {
 
     const thumbPath = path.join(dataDir, '.media-thumbs', path.basename(res.headers.location));
     expect(fs.existsSync(thumbPath)).toBe(true);
+  });
+
+  test('gives a card its own picture once there is one', async () => {
+    const { cardFilename } = require('../lib/cardPictures');
+    const { thumbFilename } = require('../lib/thumbnailer');
+    const locate = async (query) =>
+      path.basename(
+        (await request(app).get('/api/media/thumb/sub%2Fa.jpg' + query)).headers.location,
+      );
+    expect(await locate('?card=1')).toBe(thumbFilename('sub/a.jpg'));
+    fs.writeFileSync(path.join(dataDir, '.media-thumbs', cardFilename('sub/a.jpg')), 'picture');
+    expect(await locate('?card=1')).toBe(cardFilename('sub/a.jpg'));
+    // Everything that is not a card keeps the square thumbnail.
+    expect(await locate('')).toBe(thumbFilename('sub/a.jpg'));
   });
 
   test("falls back to the original file when it doesn't exist", async () => {
@@ -3159,7 +3174,9 @@ describe('Vault-locked grid thumbnails', () => {
     const thumbsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-locked-thumbs-'));
     const frameThumb = (sec) => thumbFilename(`album-frame:${sec}:secret.mp4`);
     const open = thumbFilename('open.mp4');
-    for (const name of [frameThumb(1), frameThumb(2), open]) {
+    const { cardFilename } = require('../lib/cardPictures');
+    const cards = [cardFilename('secret.mp4'), cardFilename('open.mp4')];
+    for (const name of [frameThumb(1), frameThumb(2), open, ...cards]) {
       fs.writeFileSync(path.join(thumbsDir, name), 'thumbnail bytes');
     }
     const list = jest
@@ -3183,6 +3200,8 @@ describe('Vault-locked grid thumbnails', () => {
 
       expect((await thumb(frameThumb(1))).status).toBe(403);
       expect((await thumb(open)).status).toBe(200);
+      expect((await thumb(cards[0])).status).toBe(403);
+      expect((await thumb(cards[1])).status).toBe(200);
       expect((await thumb(frameThumb(1))).status).toBe(403);
       expect(getAlbumFaces).toHaveBeenCalledTimes(1);
 

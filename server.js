@@ -28,6 +28,7 @@ const config = require('./lib/config');
 const sqliteStore = require('./lib/sqliteStore');
 const path = require('path');
 const thumbnailer = require('./lib/thumbnailer');
+const { createCardPictures, CARD_ROUND_OPTIONS } = require('./lib/cardPictures');
 const { fillVideoDurations } = require('./lib/videoDurations');
 const { pickPhotos } = require('./lib/photoSetPicker');
 const { scoreImage } = require('./lib/imageQuality');
@@ -243,6 +244,10 @@ const sceneIndex = clipIndex
       keepVectors: sceneSearch === 'search',
     })
   : null;
+// Whole-frame pictures for the media cards (RC-192).
+const cardPictures = ROLLCALL_MEDIA_DIR ? createCardPictures({ resolvePath: mediaPath }) : null;
+const showCardPictures =
+  Boolean(cardPictures) && process.env.ROLLCALL_CARD_PICTURES?.trim().toLowerCase() !== 'false';
 const smartSearch = (text, files, { scenes } = {}) =>
   clipIndex.search(
     text,
@@ -494,10 +499,30 @@ function startBackgroundIndexing() {
       });
   if (clipIndex && process.env.ROLLCALL_CLIP_SEARCH !== 'false') scheduleBackfill(clipIndex, {});
   if (ocrEnabled) scheduleBackfill(ocrIndex, OCR_ROUND_OPTIONS, ocrStatus);
-  if (sceneIndex) startSceneBackfill();
+  if (!ROLLCALL_MEDIA_DIR) return;
+  const isBusy = createIsBusy();
+  startSceneBackfill(isBusy);
+  // Pictures of deleted files are still removed when it is off.
+  if (showCardPictures || cardPictures.hasRows())
+    scheduleBackfill(cardPictures, {
+      ...CARD_ROUND_OPTIONS,
+      enabled: showCardPictures,
+      isBusy,
+    });
 }
 
-function startSceneBackfill() {
+// Whether background work on pictures has to wait for something else.
+function createIsBusy() {
+  const isInHours = sceneHours(process.env.ROLLCALL_SCENE_HOURS_UTC, logger);
+  return () =>
+    faceIndexer.getStatus().running ||
+    draining ||
+    foregroundWork.isActive() ||
+    (photoImports.isActive() && !isInHours()) ||
+    clipIndex.isEmbedding();
+}
+
+function startSceneBackfill(isBusy) {
   const enabled = sceneSearch !== 'off';
   if (enabled && process.env.ROLLCALL_CLIP_SEARCH === 'false')
     logger.warn(
@@ -507,17 +532,11 @@ function startSceneBackfill() {
   // Reads the stored rows now, so that no search has to wait for that.
   const hasRows = sceneIndex.hasRows();
   if (!enabled && !hasRows) return;
-  const isInHours = sceneHours(process.env.ROLLCALL_SCENE_HOURS_UTC, logger);
   scheduleBackfill(sceneIndex, {
     ...SCENE_ROUND_OPTIONS,
     enabled,
     isReady: clipIndex.isCaughtUp,
-    isBusy: () =>
-      faceIndexer.getStatus().running ||
-      draining ||
-      foregroundWork.isActive() ||
-      (photoImports.isActive() && !isInHours()) ||
-      clipIndex.isEmbedding(),
+    isBusy,
   });
 }
 
@@ -533,6 +552,7 @@ function faceRouteOptions() {
     mediaExts: MEDIA_EXTS,
     facesDir: faceIndexer.FACES_DIR,
     mediaThumbsDir: mediaMeta.THUMBS_DIR,
+    showCardPictures,
     facesBuildIndex: faceIndexer.buildIndex,
     facesStatus: faceIndexer.getStatus,
     getPersons: faceIndexer.getPersons,

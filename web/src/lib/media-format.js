@@ -4,6 +4,14 @@
 // Every field is optional: files downloaded before metadata capture, or
 // added by hand, render nothing rather than empty gaps.
 
+/**
+ * A card's picture: the whole frame, or the square thumbnail until that is made.
+ * @param {string} url
+ */
+export function cardPicture(url) {
+  return url.replace(/^\/media-files\/(.*)$/, '/api/media/thumb/$1?card=1');
+}
+
 /** @param {unknown} n */
 export function formatCount(n) {
   if (typeof n !== 'number' || !Number.isFinite(n)) return null;

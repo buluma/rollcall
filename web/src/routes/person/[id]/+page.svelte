@@ -6,7 +6,7 @@
 	import PersonPicker from '#lib/PersonPicker.svelte';
 	import { deleteWarning } from '#lib/delete-warning.js';
 	import { hasSize, sizePreset, sortBySize } from '#lib/file-size.js';
-	import { formatBytes } from '#lib/media-format.js';
+	import { cardPicture, formatBytes } from '#lib/media-format.js';
 	import { SIZE_PRESETS } from '#lib/search-filters.js';
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
 	import SeenTogether from '#lib/SeenTogether.svelte';
@@ -1110,11 +1110,6 @@
 	}
 
 	/** @param {string} url */
-	function thumbnailUrl(url) {
-		return url.replace(/^\/media-files\//, '/api/media/thumb/');
-	}
-
-	/** @param {string} url */
 	function filename(url) {
 		try {
 			return decodeURIComponent(url.split('/').pop() || url);
@@ -1345,8 +1340,8 @@
 										<input class="media-select-checkbox" type="checkbox" checked={selected} aria-label={`Select ${selectionFiles.length} file(s) from ${filename(file.url)}`} onchange={() => toggleSelected(selectionFiles)} />
 									{/if}
 									<div class="media-thumb" class:is-video={file.type === 'video'} role="button" tabindex="0" aria-label={selectMode ? `Select ${selectionFiles.length} file(s)` : `Open ${file.type} ${filename(file.url)}`} onclick={() => selectMode ? toggleSelected(selectionFiles) : openMedia(file)} onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectMode ? toggleSelected(selectionFiles) : openMedia(file); } }}>
-										{#if file.type === 'video'}<video src={file.url} poster={thumbnailUrl(file.url)} preload="metadata" muted playsinline></video>
-										{:else}<img src={thumbnailUrl(file.url)} alt={filename(file.url)} loading="lazy" />{/if}
+										{#if file.type === 'video'}<video src={file.url} poster={cardPicture(file.url)} preload="metadata" muted playsinline></video>
+										{:else}<img src={cardPicture(file.url)} alt={filename(file.url)} loading="lazy" />{/if}
 									</div>
 									<PhotoSetBadge url={file.url} />
 								</div>

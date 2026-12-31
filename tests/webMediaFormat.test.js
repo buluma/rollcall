@@ -109,4 +109,11 @@ describe('web media-format', () => {
     }
     expect(format.matchContext(undefined)).toEqual({ caption: '', hashtags: [], date: null });
   });
+
+  test('cardPicture asks for the picture of a media url and leaves others alone', () => {
+    expect(format.cardPicture('/media-files/a/b%3F%20c.mp4')).toBe(
+      '/api/media/thumb/a/b%3F%20c.mp4?card=1',
+    );
+    expect(format.cardPicture('/other/a.jpg')).toBe('/other/a.jpg');
+  });
 });
