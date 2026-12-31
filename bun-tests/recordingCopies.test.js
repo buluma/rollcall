@@ -1,4 +1,4 @@
-/* global Buffer */
+/* global Buffer, Request */
 // Copies of recordings in Telegram before the Vault trash deletes them, and the
 // daily notice. The cleanup, the trash and the upload code are the real ones;
 // only Telegram and the clock are not. Without a copy nothing may be deleted.
@@ -34,6 +34,10 @@ const { createMediaDeletion } = require('../lib/mediaDeletion');
 const { createRecordingCleanup } = require('../lib/recordingCleanup');
 const { createRecordingCopies } = require('../lib/recordingCopies');
 const { createRecordingNotice } = require('../lib/recordingNotice');
+const { noteTelegramCopies } = require('../lib/recordings');
+const { createBunRouter, staticDirectory } = require('../lib/bunRouter');
+const { createFaceRoutes } = require('../lib/faceRoutes');
+const { MEDIA_EXTS, scanMediaDir } = require('../lib/mediaScanner');
 const { createVaultTrashCleanup } = require('../lib/vaultTrashCleanup');
 
 const HOUR = 60 * 60;
@@ -355,6 +359,66 @@ test('one that was restored before its turn is no failure', async () => {
   expect(record(first).trashCopy).toBeUndefined();
   expect(sent.map(({ caption }) => caption)).toEqual([hp(2)]);
   expect(isTrashed(second)).toBe(true);
+});
+
+test('what Hentai-Park sent itself is deleted in time without a second copy', async () => {
+  const [early, late, other] = [add(1), add(2), add(3)];
+  // While it is in the Vault, and once it is in the trash.
+  noteTelegramCopies(['0000000001', 'ffffffffff']);
+  go(START + 48 * HOUR);
+  refuse = offline;
+  await cleanup().tick();
+  await copies().tick();
+  expect(
+    vaultStore
+      .listTrash()
+      .items.map(({ copy }) => copy)
+      .sort(),
+  ).toEqual(['done', 'waiting', 'waiting']);
+  noteTelegramCopies(['0000000002']);
+  await runFor(50);
+  expect([early, late].map(record)).toEqual([undefined, undefined]);
+  // Nobody confirmed this one, so it stays until it was sent.
+  expect(isTrashed(other)).toBe(true);
+  refuse = () => null;
+  await runFor(48);
+  expect(sent.map(({ caption }) => caption)).toEqual([hp(3)]);
+  expect(record(other)).toBeUndefined();
+});
+
+test('the route takes ids only, works while the Vault is locked and tells nothing', async () => {
+  const file = add(1);
+  const router = createFaceRoutes({
+    ...indexer,
+    mediaDataDir: media,
+    scanMediaDir,
+    mediaExts: MEDIA_EXTS,
+    facesBuildIndex: async () => ({ ok: true }),
+    facesStatus: indexer.getStatus,
+    routerFactory: createBunRouter,
+    staticFactory: staticDirectory,
+    vaultConfigured: true,
+    vaultSessionSecret: 'test-secret',
+  });
+  const post = async (body) => {
+    const response = await router.dispatch(
+      new Request('http://localhost/vault/telegram-copies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    );
+    return [response.status, await response.json()];
+  };
+  const tooMany = Array.from({ length: 201 }, () => '0000000001');
+  for (const uploads of [undefined, [], 'x', ['0000000001', 'hp-room'], [1], tooMany])
+    expect((await post({ uploads }))[0]).toBe(400);
+  expect(record(file).trashCopy).toBeUndefined();
+  const list = await router.dispatch(new Request('http://localhost/vault/trash'));
+  expect(list.status).toBe(403);
+  expect(await post({ uploads: ['ffffffffff'] })).toEqual([200, { ok: true }]);
+  expect(await post({ uploads: ['0000000001'] })).toEqual([200, { ok: true }]);
+  expect(record(file).trashCopy.done).toBe(true);
 });
 
 test('files deleted by hand are neither sent nor held back', async () => {
