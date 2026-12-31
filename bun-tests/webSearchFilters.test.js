@@ -128,10 +128,10 @@ describe('search ranges (RC-122)', () => {
       'Likely outdoors is a suggestion: it is rarely wrong, but misses many outdoor files. A video is judged by its thumbnail.',
     );
     expect(outdoorsNote({ total: 1200, embedded: 1000 })).toEndWith(
-      ' 200 files are left out because they are not indexed yet.',
+      ' 200 files are left out because Rollcall has not analysed their pictures.',
     );
     expect(outdoorsNote({ total: 5, embedded: 4 })).toEndWith(
-      ' 1 file is left out because it is not indexed yet.',
+      ' 1 file is left out because Rollcall has not analysed its picture.',
     );
   });
 

@@ -13,6 +13,7 @@
 	import ScreenLabels from '#lib/ScreenLabels.svelte';
 	import { deleteWarning } from '#lib/delete-warning.js';
 	import { outdoorsNote, rangeParams, savedSizes } from '#lib/search-filters.js';
+	import { appendPage } from '#lib/media-pages.js';
 	import { coverageLine, quickPickTags, viewSummary } from '#lib/library-summary.js';
 	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
 	import {
@@ -770,7 +771,7 @@
 			const result = await fetchMediaList(params);
 			if (requestId !== mediaRequestId) return;
 			const pageFiles = result.files || [];
-			mediaFiles = reset ? pageFiles : [...mediaFiles, ...pageFiles];
+			mediaFiles = reset ? pageFiles : appendPage(mediaFiles, pageFiles);
 			if (pageFiles.some((file) => file.author?.handle)) void loadPersonNames();
 			mediaOffset = offset + pageFiles.length;
 			mediaTotal = typeof result.total === 'number' ? result.total : mediaFiles.length;

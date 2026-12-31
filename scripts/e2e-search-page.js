@@ -66,7 +66,7 @@ async function runSearchPageScenarios(browser, signIn, baseUrl) {
     await waitForQuery('?place=outdoors');
     await page.getByText('No matching media.').waitFor();
     const outdoorsNote = page.locator('#search-outdoors-note');
-    await outdoorsNote.getByText(/files are left out because they are not indexed yet/).waitFor();
+    await outdoorsNote.getByText(/files are left out because Rollcall has not analysed/).waitFor();
     assert.equal(await chip('Likely outdoors').getAttribute('aria-pressed'), 'true');
     await page.route('**/api/media/media-list?*', (route) => {
       assert.equal(new URL(route.request().url()).searchParams.get('place'), 'outdoors');
@@ -83,7 +83,7 @@ async function runSearchPageScenarios(browser, signIn, baseUrl) {
     await first.waitFor();
     assert.equal(await second.count(), 0);
     await outdoorsNote.getByText('misses many outdoor files').waitFor();
-    assert.doesNotMatch(await outdoorsNote.textContent(), /not indexed/);
+    assert.doesNotMatch(await outdoorsNote.textContent(), /left out/);
     await page.unroute('**/api/media/media-list?*');
     await page.locator('#library-active-filters .active-filter-pill').click();
     await second.waitFor();

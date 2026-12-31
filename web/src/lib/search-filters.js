@@ -117,6 +117,6 @@ export function outdoorsNote(status) {
     'Likely outdoors is a suggestion: it is rarely wrong, but misses many outdoor files. A video is judged by its thumbnail.';
   if (missing <= 0) return note;
   return missing === 1
-    ? `${note} 1 file is left out because it is not indexed yet.`
-    : `${note} ${missing.toLocaleString()} files are left out because they are not indexed yet.`;
+    ? `${note} 1 file is left out because Rollcall has not analysed its picture.`
+    : `${note} ${missing.toLocaleString()} files are left out because Rollcall has not analysed their pictures.`;
 }
