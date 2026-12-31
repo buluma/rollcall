@@ -636,6 +636,33 @@ describe('media sorting', () => {
     ).toBe(400);
   });
 
+  test('gallery day counts cover every filtered page in local time', async () => {
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) =>
+        out.push(
+          // Either side of midnight UTC, but one evening in Los Angeles.
+          { url: 'a', type: 'image', createdAt: 1740787200 },
+          { url: 'b', type: 'image', createdAt: 1740787199 },
+          { url: 'c', type: 'video', createdAt: 1740787198 },
+          { url: 'd', type: 'image', createdAt: 1738281600 },
+          { url: 'e', type: 'image', createdAt: null },
+        ),
+    });
+    const path = '/api/media/media-list?gallery=1&type=image&limit=1';
+    const dayCounts = async (query) => (await request(app).get(path + query)).body.dayCounts;
+    expect(await dayCounts('&timeZone=America/Los_Angeles')).toEqual({
+      '2025-2-28': 2,
+      '2025-1-30': 1,
+    });
+    expect(await dayCounts('&timeZone=UTC')).toEqual({
+      '2025-3-1': 1,
+      '2025-2-28': 1,
+      '2025-1-31': 1,
+    });
+    expect(await dayCounts('')).toBeUndefined();
+  });
+
   test('gallery people and favorites narrow the full Library before paging', async () => {
     const url = '/media-files/a.jpg';
     const app = buildApp(jest.fn(), {

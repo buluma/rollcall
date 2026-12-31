@@ -260,6 +260,7 @@
 		let lastDay = null;
 		/** @type {HeaderRow | null} */
 		let header = null;
+		let loadedCount = 0;
 		const flush = () => {
 			if (!currentFiles.length) return;
 			rows.push({ type: 'cards', key: `cards:${currentFiles[0].url}`, files: currentFiles });
@@ -268,7 +269,7 @@
 		for (const file of files) {
 			const timestamp = Number(file.createdAt);
 			const date = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : null;
-			const day = date ? `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}` : null;
+			const day = date ? `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}` : null;
 			if (view === 'date' && sort.startsWith('date') && day !== null && day !== lastDay) {
 				// day is only non-null when date is.
 				const headerDate = /** @type {Date} */ (date);
@@ -283,10 +284,13 @@
 					month: headerDate.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
 				};
 				rows.push(header);
+				loadedCount = 0;
 			}
 			lastDay = day;
 			if (day && header) {
-				header.count++;
+				// The day can run past the loaded pages. Files that arrived since the
+				// counts were fetched can put more on screen than they say.
+				header.count = Math.max(++loadedCount, dayCounts[day] || 0);
 				if (collapsed.includes(header.key)) continue;
 			}
 			currentFiles.push(file);
@@ -358,6 +362,7 @@
 	let effectiveView = $derived(smartActive ? 'grid' : filters.view);
 	let virtualRows = $derived.by(() => buildVirtualRows(mediaFiles, effectiveView, filters.sort, columns));
 	let monthIndex = $state(/** @type {{createdAt:number, offset:number}[]} */ ([]));
+	let dayCounts = $state(/** @type {Record<string, number>} */ ({}));
 	let pageStart = $state(0);
 	let months = $derived(effectiveView === 'date' && filters.sort.startsWith('date') ? monthIndex.map(({createdAt, offset}) => {
 		const date = new Date(createdAt * 1000);
@@ -855,7 +860,10 @@
 			const pageFiles = result.files || [];
 			if (reset) {
 				pageStart = offset;
-				if (jumpOffset === undefined) monthIndex = result.months || [];
+				if (jumpOffset === undefined) {
+					monthIndex = result.months || [];
+					dayCounts = result.dayCounts || {};
+				}
 			}
 			mediaFiles = reset ? pageFiles : appendPage(mediaFiles, pageFiles);
 			if (gallery || pageFiles.some((file) => file.author?.handle)) void loadPersonNames();
@@ -1925,14 +1933,17 @@
 	@media(max-width: 780px) {
 		.gallery .library-primary-toolbar { position: static; }
 		.gallery .bulk-bar { top: var(--top-bar-height); }
-		.gallery .search-input { flex-basis: calc(100% - 96px); }
+		.gallery .search-input { flex-basis: 0; }
 		.quick-types { flex-basis: 100%; }
 		.quick-types button { padding: 7px 9px; }
 		.timeline { display: block; }
 		.month-rail { display: flex; gap: 14px; overflow: auto; top: var(--top-bar-height); background: var(--bg); z-index: 5; }
 		.month-rail button { white-space: nowrap; }
 		.gallery .media-date-header button { font-size: 13px; flex-wrap: wrap; }
-		.gallery .library-primary-toolbar { flex-wrap: wrap; }
+		/* Search, Smart and Select keep the first row; the grid controls break onto the next. */
+		.gallery .library-primary-toolbar { flex-wrap: wrap; row-gap: 5px; }
+		.gallery .library-primary-toolbar::after { content: ''; flex-basis: 100%; order: 1; }
+		.gallery .library-primary-toolbar :is(#media-sort, .density, .shape) { order: 2; }
 		.gallery .library-primary-toolbar #media-sort { min-width: 0; max-width: 42%; }
 		.faces button:not(:first-child) { display: none; }
 	}

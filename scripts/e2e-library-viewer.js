@@ -87,6 +87,11 @@ async function runLibraryViewerScenarios(browser, signIn, baseUrl) {
         { createdAt: 1742040000, offset: 0 },
         { createdAt: 1736942400, offset: 120 },
       ];
+      const dayKey = ({ createdAt }) => {
+        const date = new Date(createdAt * 1000);
+        return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+      };
+      const dayCounts = { [dayKey(months[0])]: 120, [dayKey(months[1])]: 1 };
       const files =
         offset === 120
           ? [{ url: '/media-files/second.jpg', type: 'image', createdAt: months[1].createdAt }]
@@ -96,14 +101,22 @@ async function runLibraryViewerScenarios(browser, signIn, baseUrl) {
               createdAt: months[0].createdAt,
             }));
       await route.fulfill({
-        json: { files, total: 121, offset, months: params.has('timeZone') ? months : undefined },
+        json: {
+          files,
+          total: 121,
+          offset,
+          ...(params.has('timeZone') ? { months, dayCounts } : {}),
+        },
       });
     });
     await page.reload();
+    // Only 60 of the day's 120 files are loaded.
+    await day.getByText('120 items', { exact: true }).waitFor();
     const rail = page.getByRole('navigation', { name: 'Library months' });
     await rail.getByRole('button', { name: 'January 2025' }).click();
     await page.getByRole('button', { name: 'Open image second.jpg' }).waitFor();
     assert.deepEqual(offsets, [0, 120]);
+    await day.getByText('1 item', { exact: true }).waitFor();
     await rail.getByRole('button', { name: 'March 2025' }).click();
     await page
       .getByRole('button', { name: 'Open image second.jpg' })

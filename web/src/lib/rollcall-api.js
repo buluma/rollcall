@@ -48,6 +48,7 @@
 /**
  * @typedef {object} MediaListPage
  * @property {{createdAt: number, offset: number}[]} [months]
+ * @property {Record<string, number>} [dayCounts] Files per local day in the whole result, keyed like 2025-3-1.
  * @property {MediaFile[]} files
  * @property {number} total
  * @property {{vaulted: number, unvaulted: number}} vaultCounts
