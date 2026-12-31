@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import fs from 'node:fs';
+import { setImmediate } from 'node:timers';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -1042,6 +1043,65 @@ describe('regenerating portraits from stored detections', () => {
     sidecar.clusterFaces.mockClear();
     return { store, face, cover, crop };
   }
+
+  it('queues behind indexing, refuses duplicate starts and cancels without publishing', async () => {
+    const { cover } = await seed();
+    const { createPortraitJob } = require('../lib/portraitRefresh');
+    const job = createPortraitJob(() => true);
+    expect(job.start()).toBe(true);
+    expect(job.start()).toBe(false);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(job.status().state).toBe('waiting');
+    job.cancel();
+    await job.finished();
+    expect(job.status()).toMatchObject({ state: 'cancelled', updated: 0, running: false });
+    expect(fs.readFileSync(cover, 'utf8')).toBe('old');
+  });
+
+  it('resumes after a scan and publishes a complete set from the running process', async () => {
+    const { cover, face } = await seed();
+    const { createPortraitJob } = require('../lib/portraitRefresh');
+    let indexing = true;
+    const job = createPortraitJob(() => indexing);
+    job.start(face.personId);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(job.status().state).toBe('waiting');
+    indexing = false;
+    await job.finished();
+    expect(job.status()).toMatchObject({
+      state: 'complete',
+      updated: 1,
+      done: 1,
+      total: 1,
+      running: false,
+    });
+    expect((await sharp(cover).metadata()).width).toBe(320);
+    expect(sidecar.detectFaces).not.toHaveBeenCalled();
+  });
+
+  it('discards staged work if a cover is pinned while the crop is being rendered', async () => {
+    const { cover, store, face, crop } = await seed();
+    const { createPortraitJob } = require('../lib/portraitRefresh');
+    const quality = require('../lib/imageQuality');
+    const scoring = spyOn(quality, 'scorePortrait').mockImplementationOnce(async () => {
+      store.updateFaceIndexEntity(
+        'persons',
+        face.personId,
+        (row) => (row.pinnedCoverFaceId = face.id),
+      );
+      return 0.92;
+    });
+    try {
+      const job = createPortraitJob(() => false);
+      job.start(face.personId);
+      await job.finished();
+      expect(job.status()).toMatchObject({ state: 'complete', skipped: 1, updated: 0 });
+      expect(fs.readFileSync(cover, 'utf8')).toBe('old');
+      expect(fs.readFileSync(crop, 'utf8')).toBe('old');
+    } finally {
+      scoring.mockRestore();
+    }
+  });
 
   it('plans without writing and rebuilds only the JPEGs and portrait score', async () => {
     const { store, face, cover, crop } = await seed();

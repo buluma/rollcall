@@ -1,5 +1,6 @@
 <script>
 	import { onMount } from 'svelte';
+	import PortraitRefresh from './PortraitRefresh.svelte';
 	import IntegrityChecks from './IntegrityChecks.svelte';
 	import SimilarGroup from './SimilarGroup.svelte';
 	import TelegramAccount from './TelegramAccount.svelte';
@@ -177,6 +178,7 @@
 	</header>
 	<div class="maintenance-sections">
 		<IntegrityChecks preview={() => inspect()} disabled={inspecting || indexing} />
+		<PortraitRefresh />
 		<TelegramAccount />
 		<section class="maintenance-tools">
 			<h2>Library reconciliation</h2>
