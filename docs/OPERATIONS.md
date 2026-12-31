@@ -127,6 +127,8 @@ The first response should be `200` once the media directory and sidecar are avai
 
 ## Regenerate portraits without reindexing
 
+On a person’s page, choose **More actions → Regenerate portrait**. This refreshes only that person. If you pinned a cover, open **Review faces** and click **★ Cover** to return to automatic selection first. You can follow or cancel the job in Maintenance.
+
 In **Maintenance → People portraits**, unlock the Vault if configured, choose **All people** or **One person**, then select **Regenerate portraits**. Rollcall stays online. The job runs in the indexer process and waits during face indexing and queued imports. You can leave Maintenance and return to check progress. Cancel discards unpublished work and keeps completed portraits. A server restart ends the job. Only one refresh runs at once.
 
 The refresh includes Vault media and skips pinned covers. It checks each person again before publishing so changes to face assignments or a newly pinned cover take precedence. A skipped or failed portrait can be retried by choosing that person after correcting any missing source files.
