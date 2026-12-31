@@ -663,6 +663,33 @@ describe('media sorting', () => {
     expect(await dayCounts('')).toBeUndefined();
   });
 
+  test('gallery day returns every file of one local day, after the other filters', async () => {
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) =>
+        out.push(
+          // Either side of midnight UTC, but one evening in Los Angeles.
+          { url: 'a', type: 'image', createdAt: 1740787200 },
+          { url: 'b', type: 'image', createdAt: 1740787199 },
+          { url: 'c', type: 'video', createdAt: 1740787198 },
+          { url: 'd', type: 'image', createdAt: 1738281600 },
+          { url: 'e', type: 'image', createdAt: null },
+        ),
+    });
+    const list = (query) => request(app).get('/api/media/media-list?gallery=1' + query);
+    const urls = async (query) => (await list(query)).body.files.map(({ url }) => url);
+    const day = '&day=2025-2-28';
+    expect(await urls(day + '&timeZone=America/Los_Angeles')).toEqual(['a', 'b', 'c']);
+    expect(await urls(day + '&timeZone=America/Los_Angeles&type=image')).toEqual(['a', 'b']);
+    expect(await urls(day + '&timeZone=UTC')).toEqual(['b', 'c']);
+    const paged = await list(day + '&timeZone=America/Los_Angeles&limit=1&offset=2');
+    expect(paged.body.files.map(({ url }) => url)).toEqual(['c']);
+    expect(paged.body.total).toBe(3);
+    for (const query of [day, '&day=soon&timeZone=UTC', day + '&timeZone=invalid']) {
+      expect((await list(query)).status).toBe(400);
+    }
+  });
+
   test('gallery people and favorites narrow the full Library before paging', async () => {
     const url = '/media-files/a.jpg';
     const app = buildApp(jest.fn(), {
