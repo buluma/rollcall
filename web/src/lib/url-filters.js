@@ -98,7 +98,7 @@ function day(key) {
 
 const DATES = ['today', 'week', 'month', 'older'];
 
-/** @type {UrlFilterDef[]} Library and Vault (MediaBrowser). */
+/** @type {UrlFilterDef[]} What the Library and Vault filters share. */
 export const LIBRARY_URL_FILTERS = [
   text('search', ''),
   flag('smart', 'smart', false, '1'),
@@ -111,6 +111,7 @@ export const LIBRARY_URL_FILTERS = [
   choice('sort', 'date-desc', ['date-desc', 'date-asc', 'name', 'size-desc', 'size-asc']),
 ];
 
+/** @type {UrlFilterDef[]} Library and Vault, with the people and favorites filters. */
 export const GALLERY_URL_FILTERS = [
   ...LIBRARY_URL_FILTERS,
   text('person', null),
@@ -157,15 +158,19 @@ export const PEOPLE_URL_FILTERS = [
   choice('date', '', DATES),
 ];
 
-/** @type {UrlFilterDef[]} Favorites. */
+/** @type {UrlFilterDef[]} Favorites (MediaBrowser). */
 export const FAVORITES_URL_FILTERS = [
+  text('search', ''),
+  flag('smart', 'smart', false, '1'),
+  text('tag', null),
   choice('type', null, ['image', 'video']),
+  choice('coverage', null, ['faces', 'no-faces', 'unscanned']),
   text('person', null),
   text('source', null),
   amount('minMb'),
   amount('maxMb'),
   choice('date', '', DATES),
-  choice('sort', 'date-desc', ['date-desc', 'date-asc', 'person', 'size-desc', 'size-asc']),
+  choice('sort', 'date-desc', ['date-desc', 'date-asc', 'name', 'person', 'size-desc', 'size-asc']),
 ];
 
 /**

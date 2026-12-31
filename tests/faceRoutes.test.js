@@ -691,6 +691,92 @@ describe('media sorting', () => {
     expect((await request(app).get('/api/media/media-list')).body.files[1].people).toBeUndefined();
   });
 
+  test('gallery favorites sort by person and filter by source or a name in an old link', async () => {
+    const file = (name, handle, sourceUrl) => ({
+      url: `/media-files/${name}.jpg`,
+      type: 'image',
+      createdAt: 100,
+      sourceUrl,
+      ...(handle && { author: { handle } }),
+    });
+    const files = [
+      file('z', '@zed', 'https://www.tiktok.com/@zed/photo/1'),
+      file('up', null, null),
+      file('a', '@amy', 'https://vm.tiktok.com/x'),
+      file('other', '@other', 'https://example.com/1'),
+    ];
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => out.push(...files.map((item) => ({ ...item }))),
+      getPersons: () => [{ id: 'p1', name: '@amy', mediaUrls: [files[2].url] }],
+      getFavorites: () => files.slice(0, 3).map(({ url }) => url),
+    });
+    const list = async (query) =>
+      (await request(app).get('/api/media/media-list?gallery=1&favoritesOnly=true' + query)).body;
+    const urls = (body) => body.files.map(({ url }) => url);
+    const byPerson = await list('&sort=person');
+    expect(urls(byPerson)).toEqual([files[2].url, files[0].url, files[1].url]);
+    expect(byPerson.sources).toEqual(['TikTok', 'Uploaded']);
+    const uploaded = await list('&source=Uploaded');
+    expect(urls(uploaded)).toEqual([files[1].url]);
+    expect(uploaded.total).toBe(1);
+    // The other choices stay on offer while one is picked.
+    expect(uploaded.sources).toEqual(['TikTok', 'Uploaded']);
+    expect(urls(await list('&person=%40amy'))).toEqual([files[2].url]);
+    expect((await request(app).get('/api/media/media-list?gallery=1')).body.sources).toBe(
+      undefined,
+    );
+    expect(
+      (
+        await request(app).get(
+          '/api/media/media-list?gallery=1&favoritesOnly=true&source=a&source=b',
+        )
+      ).status,
+    ).toBe(400);
+  });
+
+  test('only the unlocked Vault gallery names people kept in the Vault', async () => {
+    const { createFaceRoutes: freshFaceRoutes } = require('../lib/faceRoutes');
+    const vaultStore = require('../lib/vaultStore');
+    const url = '/media-files/a.jpg';
+    const spies = [
+      jest
+        .spyOn(vaultStore, 'decorate')
+        .mockImplementation((files) => files.map((item) => ({ ...item, vaultId: 'v1' }))),
+      jest.spyOn(vaultStore, 'listPeople').mockReturnValue([{ id: 'p1' }]),
+      jest.spyOn(vaultStore, 'list').mockReturnValue([{ storageName: 'a.jpg' }]),
+    ];
+    const app = (locked) =>
+      buildApp(
+        jest.fn(),
+        {
+          mediaDataDir: tmpDir,
+          scanMediaDir: (dir, base, out) => out.push({ url, type: 'image', createdAt: 100 }),
+          getPersons: () => [
+            { id: 'p1', name: 'Alice', mediaUrls: [url], faceUrl: '/face/p1.jpg' },
+          ],
+          getFavorites: () => [url],
+          vaultConfigured: locked,
+          vaultSessionSecret: 'test-secret',
+        },
+        freshFaceRoutes,
+      );
+    const get = (query, locked = false) =>
+      request(app(locked)).get('/api/media/media-list?gallery=1' + query);
+    try {
+      const vault = (await get('&vault=vaulted&person=p1')).body;
+      expect(vault.total).toBe(1);
+      expect(vault.files[0].people).toEqual([{ id: 'p1', name: 'Alice', faceUrl: '/face/p1.jpg' }]);
+      expect((await get('&favoritesOnly=true')).body.files[0].people).toEqual([]);
+      expect((await get('&vault=vaulted', true)).status).toBe(403);
+      const locked = (await get('&favoritesOnly=true', true)).body;
+      expect(locked.files).toEqual([]);
+      expect(locked.sources).toEqual([]);
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+  });
+
   test('sorts the paginated Library result before slicing', async () => {
     const res = await request(sortedApp()).get('/api/media/media-list?sort=name&limit=1');
     expect(res.status).toBe(200);

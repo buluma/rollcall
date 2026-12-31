@@ -7,7 +7,7 @@
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
 	import { refreshPhotoSetJob } from '#lib/photo-set-job.svelte.js';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
-	import { activePills, GALLERY_PILLS, LIBRARY_PILLS, resetPill, SEARCH_PILLS } from '#lib/filter-pills.js';
+	import { activePills, FAVORITES_PILLS, GALLERY_PILLS, resetPill, SEARCH_PILLS } from '#lib/filter-pills.js';
 	import SearchFilters from '#lib/SearchFilters.svelte';
 	import SizeFilter from '#lib/SizeFilter.svelte';
 	import ScreenLabels from '#lib/ScreenLabels.svelte';
@@ -20,8 +20,8 @@
 		filterParamsPresent,
 		filtersFromParams,
 		filtersToParams,
+		FAVORITES_URL_FILTERS,
 		GALLERY_URL_FILTERS,
-		LIBRARY_URL_FILTERS,
 		SEARCH_URL_FILTERS,
 		urlWithFilters
 	} from '#lib/url-filters.js';
@@ -45,6 +45,7 @@
 	 * @typedef {object} LibraryFilters
 	 * @property {string | null} person
 	 * @property {boolean} favoritesOnly
+	 * @property {string | null} source Favorites only: TikTok, Uploaded or a site's domain.
 	 * @property {string} search
 	 * @property {string | null} tag
 	 * @property {string | null} coverage
@@ -76,7 +77,6 @@
 	const LIBRARY_SORTS = ['date-desc', 'date-asc', 'name', 'size-desc', 'size-asc'];
 
 	let { scope = 'library' } = $props();
-	let gallery = $derived(scope === 'library');
 	let square = $state(false);
 	let collapsed = $state(/** @type {string[]} */ ([]));
 	let roster = $state(/** @type {{id:string,name?:string}[]} */ ([]));
@@ -84,12 +84,19 @@
 	// The Search page (RC-122): Library and Vault together, with size and date
 	// ranges. Its filters are kept apart from the ones the Library remembers.
 	let isSearch = $derived(scope === 'search');
-	let urlFilters = $derived(isSearch ? SEARCH_URL_FILTERS : gallery ? GALLERY_URL_FILTERS : LIBRARY_URL_FILTERS);
-	let pills = $derived(isSearch ? SEARCH_PILLS : gallery ? GALLERY_PILLS : LIBRARY_PILLS);
-	let browseTab = $derived(isSearch ? 'search' : isVault ? 'vault' : 'photos');
+	// Starred files from both sides of the Vault, with their own filters.
+	let isFavorites = $derived(scope === 'favorites');
+	// The shared look of the Library, Vault and Favorites.
+	let gallery = $derived(!isSearch);
+	let scopeName = $derived(isSearch ? 'Search' : isVault ? 'Vault' : isFavorites ? 'Favorites' : 'Library');
+	let urlFilters = $derived(isSearch ? SEARCH_URL_FILTERS : isFavorites ? FAVORITES_URL_FILTERS : GALLERY_URL_FILTERS);
+	let pills = $derived(isSearch ? SEARCH_PILLS : isFavorites ? FAVORITES_PILLS : GALLERY_PILLS);
+	let browseTab = $derived(isSearch ? 'search' : isVault ? 'vault' : isFavorites ? 'favorites' : 'photos');
 	let browseContextKey = $derived(isSearch ? 'rollcall-search-context-v1' : 'rollcall-browse-context-v1');
 
 	const PAGE_SIZE = 60;
+	// The most files the server gives in one request.
+	const MAX_PAGE_SIZE = 200;
 	// Tags this instance's media-changed announcements; it reloads itself.
 	const MEDIA_CHANGE_SOURCE = Symbol('media-browser');
 	const DATE_OPTIONS = [
@@ -132,7 +139,7 @@
 
 	/** @type {LibraryFilters} */
 	let filters = $state({
-		person: null, favoritesOnly: false,
+		person: null, favoritesOnly: false, source: null,
 		search: '',
 		tag: null,
 		coverage: null,
@@ -161,6 +168,8 @@
 	// Matches on each side of the Vault for the current filters (before the
 	// type filter), from /media-list's vaultCounts.
 	let vaultCounts = $state(/** @type {{vaulted?: number, unvaulted?: number}} */ ({}));
+	/** @type {string[]} */
+	let sources = $state([]);
 	/** @type {MediaTag[]} */
 	let mediaTags = $state([]);
 	/** @type {import('#lib/rollcall-api.js').ScreenLabel[]} */
@@ -235,7 +244,12 @@
 	let hasMore = $derived(mediaOffset < mediaTotal);
 	let selectedFiles = $derived(mediaFiles.filter((file) => selectedUrls.includes(file.url)));
 	let selectedHasLibraryFiles = $derived(selectedFiles.some((file) => !file.vaultId));
-	let activeFilters = $derived(activePills({ ...filters, personName: roster.find((item) => item.id === filters.person)?.name, smart: smartActive }, pills));
+	let onlyFavorites = $derived(isFavorites || filters.favoritesOnly);
+	// People moved to the Vault are left out of the shared list of names.
+	let peopleOptions = $derived(isVault ? [...roster, ...vaultPeople] : roster);
+	// Old Favorites links name the account instead of the person's id.
+	let chosenPerson = $derived(peopleOptions.find((item) => item.id === filters.person) || peopleOptions.find((item) => item.name === filters.person));
+	let activeFilters = $derived(activePills({ ...filters, personName: chosenPerson?.name, smart: smartActive }, pills));
 	let visibleTags = $derived(quickPickTags(mediaTags, filters.tag, 10));
 	let typeSummary = $derived(
 		viewSummary({
@@ -243,7 +257,7 @@
 			typeCounts,
 			// vaultCounts ignore the type filter, so only name the other side
 			// when no type is picked.
-			elsewhere: filters.type || isSearch ? 0 : (filters.vault === 'vaulted' ? vaultCounts.unvaulted : vaultCounts.vaulted) || 0,
+			elsewhere: filters.type || isSearch || isFavorites ? 0 : (filters.vault === 'vaulted' ? vaultCounts.unvaulted : vaultCounts.vaulted) || 0,
 			scope: filters.vault === 'vaulted' ? 'vault' : 'library'
 		})
 	);
@@ -416,6 +430,7 @@
 		const saved = readBrowseState();
 		square = gallery && saved.librarySquare === true;
 		filters = {
+			source: null,
 			person: gallery && typeof saved.libraryPerson === 'string' ? saved.libraryPerson : null,
 			favoritesOnly: gallery && saved.libraryFavorites === true,
 			search: typeof saved.photoSearchTerm === 'string' ? saved.photoSearchTerm : '',
@@ -429,7 +444,7 @@
 			view: ['date', 'grid'].includes(saved.mediaView) ? saved.mediaView : 'date',
 			sort: LIBRARY_SORTS.includes(saved.mediaSort) ? saved.mediaSort : 'date-desc',
 			density: ['compact', 'standard', 'comfortable'].includes(saved.mediaDensity) ? saved.mediaDensity : 'standard',
-			vault: isVault ? 'vaulted' : 'unvaulted',
+			vault: isVault ? 'vaulted' : isFavorites ? '' : 'unvaulted',
 			smart: saved.mediaSmartSearch === true,
 			...savedSizes({ minMb: saved.mediaMinMb, maxMb: saved.mediaMaxMb }),
 			label: null,
@@ -443,6 +458,11 @@
 			const query = new URLSearchParams(typeof saved.searchQuery === 'string' ? saved.searchQuery : '');
 			filters = { ...filters, ...filtersFromParams(query, SEARCH_URL_FILTERS) };
 		}
+		if (isFavorites) {
+			// Shares the layout with the Library, but not its filters.
+			const query = new URLSearchParams(typeof saved.favoritesQuery === 'string' ? saved.favoritesQuery : '');
+			filters = { ...filters, favoritesOnly: false, ...filtersFromParams(query, FAVORITES_URL_FILTERS) };
+		}
 		return saved;
 	}
 
@@ -451,19 +471,22 @@
 			...readBrowseState(),
 			activeTab: browseTab,
 			...(isSearch && { searchQuery: urlFilterKey(filters) }),
-			photoSearchTerm: filters.search,
-			mediaSmartSearch: filters.smart,
-			mediaTagFilter: filters.tag,
-			mediaCoverageFilter: filters.coverage,
-			mediaVaultFilter: filters.vault,
-			mediaTypeFilter: filters.type,
-			mediaDateFilter: filters.date,
-			mediaMinMb: filters.minMb,
-			mediaMaxMb: filters.maxMb,
+			...(isFavorites ? { favoritesQuery: urlFilterKey(filters) } : {
+				photoSearchTerm: filters.search,
+				mediaSmartSearch: filters.smart,
+				mediaTagFilter: filters.tag,
+				mediaCoverageFilter: filters.coverage,
+				mediaVaultFilter: filters.vault,
+				mediaTypeFilter: filters.type,
+				mediaDateFilter: filters.date,
+				mediaMinMb: filters.minMb,
+				mediaMaxMb: filters.maxMb,
+				mediaSort: filters.sort,
+				...(gallery && { libraryPerson: filters.person, libraryFavorites: filters.favoritesOnly })
+			}),
 			mediaView: filters.view,
-			mediaSort: filters.sort,
 			mediaDensity: filters.density,
-			...(gallery && { librarySquare: square, libraryPerson: filters.person, libraryFavorites: filters.favoritesOnly }),
+			...(gallery && { librarySquare: square }),
 			scrollY: window.scrollY || 0
 		};
 		try {
@@ -753,8 +776,11 @@
 
 	function loadPersonNames() {
 		if (!personNamesPromise) {
-			personNamesPromise = requestJson('/api/media/persons-names')
+			/** @type {Promise<Record<string, string>>} */
+			const request = requestJson('/api/media/persons-names')
 				.then((/** @type {{persons?: {id?: string, slug?: string | null, name?: string}[]}} */ result) => {
+					// Asked for before the Vault was locked.
+					if (request !== personNamesPromise) return {};
 					/** @type {Record<string, string>} */
 					const next = {};
 					for (const person of result.persons || []) {
@@ -762,12 +788,15 @@
 					}
 					if (gallery) roster = (result.persons || []).flatMap((item) => item.id ? [{ id: item.id, name: item.name }] : []);
 					personPathsByName = next;
+					// An old link to someone who is no longer listed shows every favorite.
+					if (isFavorites && filters.person && !chosenPerson) changeSearch({ person: null });
 					return next;
 				})
 				.catch((error) => {
 					if (error instanceof ApiError && error.status === 401) handleApiError(error);
 					return {};
 				});
+			personNamesPromise = request;
 		}
 		return personNamesPromise;
 	}
@@ -779,6 +808,81 @@
 		const status = await requestJson('/api/vault/status');
 		vaultConfigured = Boolean(status.configured);
 		vaultUnlocked = Boolean(status.unlocked);
+	}
+
+	/** @param {number} offset @param {number} limit @param {boolean} withIndex Also ask where each month starts and what each day holds. */
+	function mediaParams(offset, limit, withIndex) {
+		const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+		if (gallery) {
+			params.set('gallery', '1');
+			if (withIndex && filters.sort.startsWith('date')) {
+				params.set('timeZone', Intl.DateTimeFormat().resolvedOptions().timeZone);
+			}
+			if (filters.person) params.set('person', filters.person);
+			if (onlyFavorites) params.set('favoritesOnly', 'true');
+			if (isFavorites && filters.source) params.set('source', filters.source);
+		}
+		if (filters.search.trim()) params.set('search', filters.search.trim());
+		if (smartActive) params.set('smart', '1');
+		// Added to the address by hand, to compare a search with and without the
+		// extra pictures of long videos (RC-163).
+		if (smartActive && new URLSearchParams(window.location.search).get('scenes') === '0') params.set('scenes', '0');
+		if (filters.tag) params.set('tag', filters.tag);
+		if (isSearch && filters.label) params.set('label', filters.label);
+		if (isSearch && filters.place) params.set('place', filters.place);
+		if (filters.coverage) params.set('coverage', filters.coverage);
+		if (filters.vault) params.set('vault', filters.vault);
+		if (filters.type) params.set('type', filters.type);
+		if (filters.sort !== 'date-desc' && !smartActive) params.set('sort', filters.sort);
+		if (filters.date) {
+			params.set('date', filters.date);
+			if (filters.date === 'today') params.set('dateOffset', String(new Date().getTimezoneOffset()));
+		}
+		for (const [name, value] of Object.entries(rangeParams(filters))) params.set(name, String(value));
+		return params;
+	}
+
+	/** @param {import('#lib/rollcall-api.js').MediaListPage} result */
+	function showCounts(result) {
+		mediaTotal = typeof result.total === 'number' ? result.total : mediaFiles.length;
+		typeCounts = result.typeCounts || {};
+		vaultCounts = result.vaultCounts || {};
+		sources = result.sources || [];
+	}
+
+	/** @param {import('#lib/rollcall-api.js').MediaListPage} result */
+	function showDateIndex(result) {
+		monthIndex = result.months || [];
+		dayCounts = result.dayCounts || {};
+	}
+
+	// Reads what is on screen again after a star changed what belongs there,
+	// without going back to the top.
+	async function refreshShown() {
+		if (loading) return loadMedia(true);
+		const requestId = ++mediaRequestId;
+		const count = Math.max(PAGE_SIZE, mediaOffset - pageStart);
+		const starts = Array.from({ length: Math.ceil(count / MAX_PAGE_SIZE) }, (_, index) => index * MAX_PAGE_SIZE);
+		// Keeps scrolling from asking for the next page at an outdated position.
+		loadingMore = true;
+		try {
+			const pages = await Promise.all(starts.map((start) =>
+				fetchMediaList(mediaParams(pageStart + start, Math.min(MAX_PAGE_SIZE, count - start), start === 0))
+			));
+			if (requestId !== mediaRequestId) return;
+			const files = pages.reduce((/** @type {LibraryFile[]} */ shown, page) => appendPage(shown, page.files || []), []);
+			// The last file after a month jump is gone; there is more before it.
+			if (!files.length && pageStart > 0) return loadMedia(true);
+			mediaFiles = files;
+			mediaOffset = pageStart + files.length;
+			selectedUrls = selectedUrls.filter((url) => files.some((file) => file.url === url));
+			showCounts(pages[0]);
+			showDateIndex(pages[0]);
+		} catch (error) {
+			if (requestId === mediaRequestId) handleApiError(error);
+		} finally {
+			if (requestId === mediaRequestId) loadingMore = false;
+		}
 	}
 
 	/** @param {boolean} [reset] @param {number} [jumpOffset] */
@@ -829,52 +933,21 @@
 				vaultUnlocked = false;
 			}
 			vaultLocked = false;
-			const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
-			if (gallery) {
-				params.set('gallery', '1');
-				if (reset && jumpOffset === undefined && filters.sort.startsWith('date')) {
-					params.set('timeZone', Intl.DateTimeFormat().resolvedOptions().timeZone);
-				}
-				if (filters.person) params.set('person', filters.person);
-				if (filters.favoritesOnly) params.set('favoritesOnly', 'true');
-			}
-			if (filters.search.trim()) params.set('search', filters.search.trim());
-			if (smartActive) params.set('smart', '1');
-			// Added to the address by hand, to compare a search with and without the
-			// extra pictures of long videos (RC-163).
-			if (smartActive && new URLSearchParams(window.location.search).get('scenes') === '0') params.set('scenes', '0');
-			if (filters.tag) params.set('tag', filters.tag);
-			if (isSearch && filters.label) params.set('label', filters.label);
-			if (isSearch && filters.place) params.set('place', filters.place);
-			if (filters.coverage) params.set('coverage', filters.coverage);
-			if (filters.vault) params.set('vault', filters.vault);
-			if (filters.type) params.set('type', filters.type);
-			if (filters.sort !== 'date-desc' && !smartActive) params.set('sort', filters.sort);
-			if (filters.date) {
-				params.set('date', filters.date);
-				if (filters.date === 'today') params.set('dateOffset', String(new Date().getTimezoneOffset()));
-			}
-			for (const [name, value] of Object.entries(rangeParams(filters))) params.set(name, String(value));
-			const result = await fetchMediaList(params);
+			const result = await fetchMediaList(mediaParams(offset, PAGE_SIZE, reset && jumpOffset === undefined));
 			if (requestId !== mediaRequestId) return;
 			const pageFiles = result.files || [];
 			if (reset) {
 				pageStart = offset;
-				if (jumpOffset === undefined) {
-					monthIndex = result.months || [];
-					dayCounts = result.dayCounts || {};
-				}
+				if (jumpOffset === undefined) showDateIndex(result);
 			}
 			mediaFiles = reset ? pageFiles : appendPage(mediaFiles, pageFiles);
 			if (gallery || pageFiles.some((file) => file.author?.handle)) void loadPersonNames();
 			mediaOffset = offset + pageFiles.length;
-			mediaTotal = typeof result.total === 'number' ? result.total : mediaFiles.length;
-			typeCounts = result.typeCounts || {};
-			vaultCounts = result.vaultCounts || {};
+			showCounts(result);
 			smartCoverage = result.smart || null;
 			outdoorsCoverage = result.outdoors || null;
 			smartError = '';
-			if (reset && jumpOffset === undefined) await Promise.all([loadMediaTags(), isSearch && loadScreenLabels(requestId)]);
+			if (reset && jumpOffset === undefined) await Promise.all([!isFavorites && loadMediaTags(), isSearch && loadScreenLabels(requestId)]);
 			await tick();
 			if (requestId !== mediaRequestId) return;
 			syncViewport();
@@ -918,6 +991,8 @@
 	}
 
 	async function loadSavedCollections() {
+		// A collection cannot hold the favorites filter.
+		if (isFavorites) return;
 		try {
 			/** @type {{collections?: SavedCollection[]}} */
 			const result = await requestJson('/api/media/collections');
@@ -929,8 +1004,8 @@
 	}
 
 	async function loadCoverageSummary() {
-		// The totals describe the whole library, not a search.
-		if (isSearch) return;
+		// The totals describe the whole library, not a search or the favorites.
+		if (isSearch || isFavorites) return;
 		try {
 			const [coverage, totals] = await Promise.all([
 				/** @type {Promise<{indexed?: string[], detected?: string[]}>} */ (requestJson('/api/media/face-coverage')),
@@ -1190,7 +1265,10 @@
 			favoriteUrls = result.favorited
 				? [...new Set([...favoriteUrls, url])]
 				: favoriteUrls.filter((item) => item !== url);
-			if (refresh && gallery && filters.favoritesOnly && !result.favorited) await loadMedia(true);
+			if (refresh && onlyFavorites) {
+				if (!result.favorited) mediaFiles = mediaFiles.filter((file) => file.url !== url);
+				void refreshShown();
+			}
 			return true;
 		} catch (error) {
 			handleApiError(error);
@@ -1204,7 +1282,7 @@
 		const results = await Promise.all(urls.map((url) => toggleFavorite(url, false)));
 		const failed = results.filter((result) => !result).length;
 		setSelectMode(false);
-		if (remove && filters.favoritesOnly) await loadMedia(true);
+		if (remove && onlyFavorites) await refreshShown();
 		if (failed) notify(`${failed} file(s) could not be ${remove ? 'unstarred' : 'favorited'}.`, true);
 	}
 
@@ -1459,17 +1537,19 @@
 	function handleVaultLocked() {
 		// Labels and covers may come from Vault files.
 		screenLabels = [];
-		if (isSearch && filters.vault !== 'vaulted') {
+		personNamesPromise = undefined;
+		personPathsByName = {};
+		roster = [];
+		if ((isSearch || isFavorites) && filters.vault !== 'vaulted') {
 			// Vault files may be among the results; the reload leaves them out.
 			mediaFiles = [];
 			void loadMedia(true);
 			return;
 		}
-		if (gallery) {
+		if (filters.vault !== 'vaulted') {
 			void loadMedia(true);
 			return;
 		}
-		if (filters.vault !== 'vaulted') return;
 		mediaRequestId++;
 		loading = false;
 		loadingMore = false;
@@ -1533,14 +1613,15 @@
 </script>
 
 <svelte:head>
-	<title>{isSearch ? 'Search' : isVault ? 'Vault' : 'Library'} · Rollcall</title>
-	<meta name="description" content={isSearch ? 'Search your Rollcall photos and videos by text, type, size, length and date.' : isVault ? 'Browse your Rollcall Vault.' : 'Browse photos and videos in your Rollcall media library.'} />
+	<title>{scopeName} · Rollcall</title>
+	<meta name="description" content={isSearch ? 'Search your Rollcall photos and videos by text, type, size, length and date.' : isVault ? 'Browse your Rollcall Vault.' : isFavorites ? 'Browse your saved photos and videos in Rollcall.' : 'Browse photos and videos in your Rollcall media library.'} />
 </svelte:head>
 
 {#snippet sortControl()}
 				<label class="sr-only" for="media-sort">Sort library media</label>
 				<select id="media-sort" aria-label="Sort library media" value={filters.sort} onchange={(event) => changeDisplay('sort', event.currentTarget.value)}>
 					<option value="date-desc">Sort: newest first</option><option value="date-asc">Sort: oldest first</option><option value="name">Sort: filename A–Z</option>
+					{#if isFavorites}<option value="person">Sort: person A–Z</option>{/if}
 					<option value="size-desc">Sort: largest first</option><option value="size-asc">Sort: smallest first</option>
 					{#if isSearch}<option value="duration-desc">Sort: longest first</option><option value="duration-asc">Sort: shortest first</option>{/if}
 				</select>
@@ -1551,7 +1632,7 @@
 		<p class="empty-state" role="status">Connecting to Rollcall…</p>
 	{:else if authRequired}
 		<section class="auth-panel library-auth-panel" aria-labelledby="library-auth-title">
-			<h1 id="library-auth-title">Sign in to {isSearch ? 'search your media' : `view your ${isVault ? 'Vault' : 'Library'}`}</h1>
+			<h1 id="library-auth-title">Sign in to {isSearch ? 'search your media' : `view your ${scopeName}`}</h1>
 			<p>Use your Rollcall credentials to browse photos and videos.</p>
 			<form onsubmit={submitLogin}>
 				{#if auth.configured}
@@ -1567,8 +1648,8 @@
 		</section>
 	{:else}
 		<header class="workspace-heading" class:sr-only={gallery}>
-			<span id="media-scope-label" class="sr-only">{isSearch ? 'Search · Library and Vault' : filters.vault === 'vaulted' ? 'Vault · Vaulted' : 'Library · Unvaulted'}</span>
-			<p>{isSearch ? 'Find photos and videos anywhere in Rollcall by text, type, size, length and date.' : filters.vault === 'vaulted' ? 'Media you have moved out of your main library.' : 'Your photos and videos, organized around the people in them.'}</p>
+			<span id="media-scope-label" class="sr-only">{isSearch ? 'Search · Library and Vault' : filters.vault === 'vaulted' ? 'Vault · Vaulted' : isFavorites ? 'Favorites · Library and Vault' : 'Library · Unvaulted'}</span>
+			<p>{isSearch ? 'Find photos and videos anywhere in Rollcall by text, type, size, length and date.' : filters.vault === 'vaulted' ? 'Media you have moved out of your main library.' : isFavorites ? 'Your saved photos and videos, together in one place.' : 'Your photos and videos, organized around the people in them.'}</p>
 		</header>
 
 		<div class="tab-toolbar library-primary-toolbar">
@@ -1614,7 +1695,7 @@
 					{#each TYPE_OPTIONS as option}
 						<button type="button" aria-pressed={!filters.favoritesOnly && filters.type === (option.value || null)} onclick={() => changeSearch({type: option.value || null, favoritesOnly: false})}>{option.label}</button>
 					{/each}
-					<button type="button" aria-pressed={filters.favoritesOnly} onclick={() => changeSearch({type: null, favoritesOnly: true})}>Favorites</button>
+					{#if !isFavorites}<button type="button" aria-pressed={filters.favoritesOnly} onclick={() => changeSearch({type: null, favoritesOnly: true})}>Favorites</button>{/if}
 				</div>
 			{/if}
 			{#if !isSearch}<details class="control-panel" bind:open={filtersPanelOpen} ontoggle={scheduleViewportSync}>
@@ -1624,7 +1705,7 @@
 				<summary aria-controls="library-panel-1">View</summary>
 			</details>
 			<!-- Collections cannot hold lengths and date ranges; a search is kept as a bookmark. -->
-			{#if !isSearch}<details class="control-panel" bind:open={collectionsPanelOpen} ontoggle={scheduleViewportSync}>
+			{#if !isSearch && !isFavorites}<details class="control-panel" bind:open={collectionsPanelOpen} ontoggle={scheduleViewportSync}>
 				<summary aria-controls="library-panel-2">Collections</summary>
 			</details>{/if}
 			<div class="control-panel-content" id="library-panel-0" hidden={!filtersPanelOpen && !isSearch}>
@@ -1635,10 +1716,17 @@
 				</select>
 				{#if isSearch}<SearchFilters {filters} onchange={changeSearch} />{:else}<SizeFilter range={filters} onchange={changeSearch} />{/if}
 				{#if gallery}
-					<select aria-label="Filter by person" value={filters.person || ''} onchange={(event) => changeSearch({person: event.currentTarget.value || null})}>
+					<select aria-label="Filter by person" value={chosenPerson?.id || ''} onchange={(event) => changeSearch({person: event.currentTarget.value || null})}>
 						<option value="">All people</option>
-						{#each roster as item}<option value={item.id}>{item.name || item.id}</option>{/each}
+						{#each peopleOptions as item}<option value={item.id}>{item.name || item.id}</option>{/each}
 					</select>
+					<!-- Only worth offering when favorites come from more than one place. -->
+					{#if isFavorites && (sources.length > 1 || filters.source)}
+						<select aria-label="Filter by source" value={filters.source || ''} onchange={(event) => changeSearch({source: event.currentTarget.value || null})}>
+							<option value="">All sources</option>
+							{#each [...new Set([...sources, ...(filters.source ? [filters.source] : [])])] as source}<option value={source}>{source}</option>{/each}
+						</select>
+					{/if}
 				{:else}
 				<div id="media-type-filter" class="tag-list-bar" aria-label="Filter by media type">
 					<span class="filter-group-label" aria-hidden="true">Type</span>
@@ -1739,21 +1827,22 @@
 				</div>
 			</section>
 		{:else if loading && !mediaFiles.length}
-			<section class="media-grid" aria-label="Loading Library media" aria-busy="true">
+			<section class="media-grid" aria-label={`Loading ${isSearch ? 'Library' : scopeName} media`} aria-busy="true">
 				{#each Array.from({ length: 8 }) as _, index (index)}<div class="media-card skeleton-card" aria-hidden="true"><div class="skeleton-block skeleton-thumb"></div><div class="skeleton-block skeleton-line"></div></div>{/each}
 			</section>
 		{:else if pageError && !mediaFiles.length}
 			<p class="empty-state" role="alert">Could not load media: {pageError}</p>
 			<div class="empty-state-actions"><button type="button" onclick={() => void loadMedia(true)}>Try again</button></div>
 		{:else if !mediaFiles.length}
-			<p id="media-empty-state" class="empty-state" role="status">{activeFilters.length ? 'No matching media. Clear filters or try another search.' : filters.vault === 'vaulted' ? 'Your Vault is empty. Select media in Library and choose Add to Vault.' : 'Your library is empty. Use Add media to upload photos or videos.'}</p>
+			<p id="media-empty-state" class="empty-state" role="status">{activeFilters.length ? 'No matching media. Clear filters or try another search.' : filters.vault === 'vaulted' ? 'Your Vault is empty. Select media in Library and choose Add to Vault.' : isFavorites ? 'No favorites yet — click the star on any media card.' : 'Your library is empty. Use Add media to upload photos or videos.'}</p>
+			{#if isFavorites && !activeFilters.length}<div class="empty-state-actions"><a href="/library">Browse Library</a></div>{/if}
 		{:else}
 			{#if pageStart > 0}
 				<button class="load-more" type="button" disabled={loading} onclick={() => void loadMedia(true, Math.max(0, pageStart - PAGE_SIZE))}>Previous page</button>
 			{/if}
 			<div class:timeline={months.length > 1}>
 			{#if months.length > 1}
-				<nav class="month-rail" aria-label="Library months">
+				<nav class="month-rail" aria-label={`${scopeName} months`}>
 					{#each months as {month, label, offset}}
 						<button type="button" aria-label={month} aria-current={virtualWindow.month === month ? 'date' : undefined} disabled={loading} onclick={() => jumpToMonth(offset, month)}>{label}</button>
 					{/each}
@@ -1763,7 +1852,7 @@
 				id="media-grid"
 				class="media-grid library-virtual-grid"
 				data-density={filters.density}
-				aria-label="Library media"
+				aria-label={`${isSearch ? 'Library' : scopeName} media`}
 				aria-busy={loading || loadingMore}
 				style={`--library-gap:${gridGap}px`}
 				use:observeGrid

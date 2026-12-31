@@ -31,13 +31,9 @@ const PEOPLE_DEFAULTS = {
   date: '',
 };
 const FAVORITES_DEFAULTS = {
-  sort: 'date-desc',
+  ...LIBRARY_DEFAULTS,
   person: null,
   source: null,
-  minMb: null,
-  maxMb: null,
-  date: '',
-  type: null,
 };
 
 // Browse filters mirrored into the URL (RC-84).
@@ -121,6 +117,7 @@ describe('url-filters', () => {
 
   test('Favorites round-trips person and source names', () => {
     const filters = {
+      ...LIBRARY_DEFAULTS,
       sort: 'size-asc',
       person: '@amy & co',
       source: 'TikTok',

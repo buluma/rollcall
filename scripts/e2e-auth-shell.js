@@ -103,8 +103,14 @@ async function runAuthShellScenarios(browser, baseUrl) {
     await page.route('**/api/sidebar-counts', (route) =>
       route.fulfill({ json: { unknown: 0, review: 0, inbox: 0 } }),
     );
-    await page.route('**/api/media/favorites/media', (route) =>
-      route.fulfill({ json: { media: [] } }),
+    await page.route('**/api/media/persons-names', (route) =>
+      route.fulfill({ json: { persons: [] } }),
+    );
+    await page.route('**/api/media/media-list?*', (route) =>
+      route.fulfill({ json: { files: [], total: 0 } }),
+    );
+    await page.route('**/api/media/favorites', (route) =>
+      route.fulfill({ json: { favorites: [] } }),
     );
     await page.route('**/api/media/index-status', (route) =>
       route.fulfill({ json: { sidecar: 'ok', model: 'test', running: false } }),
@@ -168,8 +174,11 @@ async function runAuthShellScenarios(browser, baseUrl) {
         json: { persons: [{ id: 'p1', name: 'Fixture Person', count: 2 }], total: 1 },
       });
     });
-    await page.route('**/api/media/favorites/media', (route) =>
-      route.fulfill({ json: { media: [] } }),
+    await page.route('**/api/media/media-list?*', (route) =>
+      route.fulfill({ json: { files: [], total: 0 } }),
+    );
+    await page.route('**/api/media/favorites', (route) =>
+      route.fulfill({ json: { favorites: [] } }),
     );
     await page.route('**/api/media/photo-sets/current', (route) =>
       route.fulfill({ json: { sets: [] } }),

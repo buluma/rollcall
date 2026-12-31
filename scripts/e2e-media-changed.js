@@ -72,14 +72,16 @@ async function runMediaChangedScenarios(browser, signIn, baseUrl) {
     assert.equal(libraryDelta('media-list page'), 1, 'Library should not reload twice');
 
     // Favorites.
-    await page.route('**/api/media/favorites/media', (route) =>
-      route.fulfill({ json: { media: [{ url: '/media-files/first.jpg', type: 'image' }] } }),
+    await page.route(/media-list\?.*favoritesOnly=true/, (route) =>
+      route.fulfill({
+        json: { files: [{ url: '/media-files/first.jpg', type: 'image' }], total: 1 },
+      }),
     );
     await open('/favorites');
     const favoritesDelta = await expectAnnounced('Favorites delete', () =>
       viewerDelete('Open image first.jpg'),
     );
-    assert.equal(favoritesDelta('/api/media/favorites/media'), 0, 'Favorites updates in place');
+    assert.equal(favoritesDelta('media-list page'), 1, 'Favorites should not reload twice');
 
     // Duplicates.
     await page.route('**/api/media/duplicates/status', (route) =>

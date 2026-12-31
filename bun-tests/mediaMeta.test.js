@@ -287,4 +287,13 @@ describe('mediaMeta writes the SQLite store durably', () => {
       originalName: 'Photo.jpg',
     });
   });
+
+  test('sources read as people say them', () => {
+    const { sourceLabel } = require('../lib/mediaMeta');
+    expect(sourceLabel('https://www.tiktok.com/@a/video/1')).toBe('TikTok');
+    expect(sourceLabel('https://vm.tiktok.com/x')).toBe('TikTok');
+    expect(sourceLabel('https://www.instagram.com/p/1')).toBe('instagram.com');
+    expect(sourceLabel(null)).toBe('Uploaded');
+    expect(sourceLabel('not a url')).toBe('Other source');
+  });
 });

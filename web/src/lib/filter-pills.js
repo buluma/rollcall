@@ -53,10 +53,17 @@ export const LIBRARY_PILLS = [
   ...SIZE_PILLS,
 ];
 
+/** @type {PillDef} */
+const PERSON = {
+  key: 'person',
+  empty: null,
+  label: (_, filters) => filters.personName || 'Selected person',
+};
+
 /** @type {PillDef[]} */
 export const GALLERY_PILLS = [
   ...LIBRARY_PILLS,
-  { key: 'person', empty: null, label: (_, filters) => filters.personName || 'Selected person' },
+  PERSON,
   { key: 'favoritesOnly', empty: false, label: () => 'Favorites only' },
 ];
 
@@ -92,11 +99,9 @@ export const PEOPLE_PILLS = [
 
 /** @type {PillDef[]} */
 export const FAVORITES_PILLS = [
-  TYPE,
-  { key: 'person', empty: null, label: (value) => `Person: ${value}` },
+  ...LIBRARY_PILLS,
+  PERSON,
   { key: 'source', empty: null, label: (value) => `Source: ${value}` },
-  ...SIZE_PILLS,
-  DATE,
 ];
 
 /** @param {unknown} value @param {unknown} empty */
