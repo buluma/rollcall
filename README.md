@@ -295,11 +295,12 @@ bun scripts/backfill-arrival-times.js            # dry run: reports what would c
 bun scripts/backfill-arrival-times.js --apply    # writes the estimates
 ```
 
-`scripts/link-account-media.js` — one-time backfill for photo sets and uploads that arrived with a known account before the server put them on that account's person after each scan. Until then, a file without a detected face was on nobody's profile. An account that has no person gets one. Files that are no longer on disk are skipped, and TikTok downloads are left alone. A file someone removed from its account's person is added again. Back up the database first and run it while no scan is running, with the same `ROLLCALL_DATA_DIR`/`ROLLCALL_MEDIA_DIR` as the server:
+`scripts/link-account-media.js` — one-time backfill for photo sets and uploads that arrived with a known account before the server put them on that account's person after each scan. Until then, a file without a detected face was on nobody's profile. An account that has no person gets one. Files that are no longer on disk are skipped, and TikTok downloads are left alone unless you pass `--downloads`. With that option only files that are on nobody are added, and an account without a person is left out when other files of it are on someone, because such accounts were often renamed. A file someone removed from its account's person is added again. Back up the database first and run it while no scan is running, with the same `ROLLCALL_DATA_DIR`/`ROLLCALL_MEDIA_DIR` as the server:
 
 ```bash
 bun scripts/link-account-media.js            # dry run: reports what would be added
 bun scripts/link-account-media.js --apply    # adds the files
+bun scripts/link-account-media.js --downloads [--apply]  # TikTok downloads too
 ```
 
 ## Logging
