@@ -8,6 +8,7 @@ const require = createRequire(import.meta.url);
 const {
   createClipIndex,
   runBackfillRound,
+  MAX_RESULTS,
   MIN_MARGIN_OVER_MEDIAN,
   SIMILAR_MARGIN_OVER_MEDIAN,
 } = require('../lib/clipIndex');
@@ -341,6 +342,24 @@ describe('clipIndex', () => {
     const result = await clip.search('anything', files.slice(1));
 
     expect(result.results.map((r) => r.file.url)).not.toContain('/media-files/a.jpg');
+  });
+
+  test('search returns every match, as callers filter before they cap', async () => {
+    const clip = index();
+    const name = (i) => `many-${i}.jpg`;
+    const many = Array.from({ length: 2 * MAX_RESULTS + 3 }, (_, i) => ({
+      url: `/media-files/${name(i)}`,
+      type: 'image',
+    }));
+    for (let i = 0; i < many.length; i++) fs.writeFileSync(path.join(dir, name(i)), name(i));
+    const isMatch = (i) => i <= MAX_RESULTS;
+    sidecar.embedImage.mockImplementation(async (buf) => ({
+      ok: true,
+      embedding: isMatch(Number(/\d+/.exec(buf.toString())[0])) ? vec(0, 0.9) : vec(1),
+    }));
+    await clip.backfill(many, { pauseMs: 0, batchSize: 1 });
+
+    expect((await clip.search('anything', many)).results).toHaveLength(MAX_RESULTS + 1);
   });
 
   test('search surfaces a sidecar failure', async () => {

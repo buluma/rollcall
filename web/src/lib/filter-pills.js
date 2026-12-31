@@ -62,6 +62,7 @@ export const SEARCH_PILLS = [
   },
   ...LIBRARY_PILLS,
   { key: 'label', empty: null, label: (value) => `On screen: ${value}` },
+  { key: 'place', empty: null, label: () => 'Likely outdoors' },
   { key: 'minSec', empty: null, label: (value) => `Longer than ${formatTimestamp(value)}` },
   { key: 'maxSec', empty: null, label: (value) => `Shorter than ${formatTimestamp(value)}` },
   { key: 'from', empty: '', label: (value) => `From ${value}` },

@@ -38,6 +38,7 @@
  * @property {number} [uploadedAt]
  * @property {string} [indexStatus]
  * @property {number} [score]
+ * @property {number} [outdoorScore] How clearly it was taken outdoors, when filtered by that.
  * @property {{id: string, title: string | null, author: string | null, original: boolean | null}} [music] The TikTok sound the post uses (Sound Trails).
  * @property {{t: number | null, snippet: string}} [textMatch] Where a plain search's text was seen on screen; t is a video time in seconds.
  * @property {{t: number}} [sceneMatch] The time in seconds of the scene a smart search matched, when that is not the thumbnail.
@@ -52,6 +53,7 @@
  * @property {number} offset
  * @property {number} limit
  * @property {{total: number, embedded: number}} [smart] CLIP coverage for smart searches.
+ * @property {{total: number, embedded: number}} [outdoors] CLIP coverage for place=outdoors.
  */
 
 /** @typedef {{url: string, ok: boolean, rel?: string, error?: string, status?: number}} BatchDeleteItem */

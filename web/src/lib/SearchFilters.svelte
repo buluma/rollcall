@@ -3,10 +3,10 @@
 	import SizeFilter from '#lib/SizeFilter.svelte';
 	import { activePreset, LENGTH_PRESETS, parseLength } from '#lib/search-filters.js';
 
-	// The Search page's own filters (RC-122): where to look, and ranges of
-	// file size, video length and post date. The filters it shares with the Library stay in MediaBrowser.
+	// The Search page's own filters (RC-122): where to look, likely outdoors
+	// (RC-181), and ranges of file size, video length and post date. The filters it shares with the Library stay in MediaBrowser.
 
-	/** @typedef {import('#lib/search-filters.js').SearchRanges & {vault: string}} SearchValues */
+	/** @typedef {import('#lib/search-filters.js').SearchRanges & {vault: string, place: string | null}} SearchValues */
 	/** @type {{filters: SearchValues, onchange: (patch: Partial<SearchValues> & {date?: string}) => void}} */
 	let { filters, onchange } = $props();
 
@@ -41,6 +41,11 @@
 <div class="tag-list-bar" role="group" aria-label="Where to search">
 	<span class="filter-group-label" aria-hidden="true">In</span>
 	{#each PLACES as place (place.value)}<button class="tag-chip" class:active={filters.vault === place.value} type="button" aria-pressed={filters.vault === place.value} onclick={() => onchange({ vault: place.value })}>{place.label}</button>{/each}
+</div>
+<div class="tag-list-bar" role="group" aria-label="Place">
+	<span class="filter-group-label" aria-hidden="true">Place</span>
+	<button class="tag-chip" class:active={!filters.place} type="button" aria-pressed={!filters.place} onclick={() => onchange({ place: null })}>Anywhere</button>
+	<button class="tag-chip" class:active={filters.place === 'outdoors'} type="button" aria-pressed={filters.place === 'outdoors'} onclick={() => onchange({ place: 'outdoors' })}>Likely outdoors</button>
 </div>
 <SizeFilter range={filters} {onchange} />
 <div class="tag-list-bar" role="group" aria-label="Video length">
