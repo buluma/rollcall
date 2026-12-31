@@ -521,6 +521,10 @@ function startSceneBackfill() {
   });
 }
 
+const portraits = require('./lib/portraitRefresh').createPortraitJob(
+  () => faceIndexer.getStatus().running || draining,
+);
+
 function faceRouteOptions() {
   return {
     mediaDataDir: ROLLCALL_MEDIA_DIR,
@@ -537,6 +541,7 @@ function faceRouteOptions() {
     getAlbumFaces: faceIndexer.getAlbumFaces,
     reconcileLibrary: faceIndexer.reconcileLibrary,
     integrity,
+    portraits,
     getOperationHistory: faceIndexer.getOperationHistory,
     getDuplicatePersonSuggestions: faceIndexer.getDuplicatePersonSuggestions,
     getMergeSuggestions: faceIndexer.getMergeSuggestions,

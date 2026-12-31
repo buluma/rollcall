@@ -415,6 +415,27 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
       `panel should start under its trigger (${headerPanel.top} vs ${trigger.bottom})`,
     );
 
+    const starts = [];
+    await page.route('**/api/media/portraits**', (route) => {
+      const start = route.request().method() === 'POST';
+      if (start) starts.push(route.request().postDataJSON());
+      return route.fulfill({
+        json: {
+          jobId: 'run1',
+          running: start,
+          state: start ? 'running' : 'complete',
+          updated: start ? 0 : 1,
+        },
+      });
+    });
+    await page.getByRole('button', { name: 'Regenerate portrait', exact: true }).click();
+    await page.getByText('Portrait regenerated.').waitFor();
+    assert.deepEqual(starts, [{ personId: 'p001' }]);
+    assert.match(
+      await page.getByAltText('Detected face').first().getAttribute('src'),
+      /portrait=run1/,
+    );
+
     // A failed profile download is styled as an error.
     await page.getByRole('button', { name: 'Download profile media' }).click();
     await page

@@ -3063,6 +3063,41 @@ describe('Integrity checks', () => {
     expect((await request(app).post('/api/media/reconciliation/repair').send({})).status).toBe(409);
     expect(reconcileLibrary).not.toHaveBeenCalled();
   });
+  test('portrait maintenance requires Vault access, explicit scope and one active job', async () => {
+    const portraits = {
+      status: jest.fn(() => ({ running: true })),
+      start: jest.fn(() => false),
+      cancel: jest.fn((id) => id === 'current'),
+    };
+    const locked = buildApp(jest.fn(), {
+      portraits,
+      vaultConfigured: true,
+      vaultSessionSecret: 'test',
+    });
+    expect((await request(locked).get('/api/media/portraits')).status).toBe(403);
+    for (const action of ['start', 'cancel'])
+      expect(
+        (
+          await request(locked)
+            .post('/api/media/portraits/' + action)
+            .send({ all: true })
+        ).status,
+      ).toBe(403);
+    for (const method of Object.values(portraits)) expect(method).not.toHaveBeenCalled();
+    const app = buildApp(jest.fn(), { portraits });
+    const start = (body) => request(app).post('/api/media/portraits/start').send(body);
+    for (const body of [{}, { personId: '' }, { all: true, personId: 'person_1' }])
+      expect((await start(body)).status).toBe(400);
+    expect((await start({ all: true })).status).toBe(409);
+    portraits.start.mockReturnValue(true);
+    expect((await start({ personId: 'person_1' })).status).toBe(202);
+    expect(portraits.start).toHaveBeenCalledWith('person_1');
+    const cancel = (body) => request(app).post('/api/media/portraits/cancel').send(body);
+    expect((await cancel({})).status).toBe(400);
+    expect((await cancel({ jobId: 'stale' })).status).toBe(409);
+    expect((await cancel({ jobId: 'current' })).status).toBe(200);
+    expect(portraits.cancel).toHaveBeenCalledWith('current');
+  });
   test('integrity controls validate schedules and refuse overlapping scans', async () => {
     const integrity = {
       status: () => ({ running: true }),

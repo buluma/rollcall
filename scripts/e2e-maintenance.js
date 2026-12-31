@@ -159,6 +159,31 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
         },
       },
     };
+    const portraitPosts = [];
+    const portraits = {
+      state: 'idle',
+      running: false,
+      done: 0,
+      total: 2,
+      pinned: 0,
+      updated: 0,
+      skipped: 0,
+      failed: 0,
+    };
+    await page.route('**/api/media/persons-names', (route) =>
+      route.fulfill({ json: { persons: [{ id: 'person_1', name: 'Parker' }] } }),
+    );
+    await page.route('**/api/media/portraits**', (route) => {
+      if (route.request().url().endsWith('/start')) {
+        portraitPosts.push(route.request().postDataJSON());
+        Object.assign(portraits, { jobId: 'active', state: 'waiting', running: true });
+      }
+      if (route.request().url().endsWith('/cancel')) {
+        assert.deepStrictEqual(route.request().postDataJSON(), { jobId: 'active' });
+        Object.assign(portraits, { state: 'cancelled', running: false });
+      }
+      return route.fulfill({ json: portraits });
+    });
     const integrityPosts = [];
     await page.route('**/api/media/integrity**', (route) => {
       const url = route.request().url();
@@ -289,6 +314,20 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     const lockVault = () =>
       page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
     const results = page.locator('#reconcile-report');
+    const panel = page.getByRole('region', { name: 'People portraits' });
+    const start = panel.getByRole('button', { name: 'Regenerate portraits' });
+    await start.click();
+    await panel.getByText('Waiting for face indexing', { exact: false }).waitFor();
+    await panel.getByRole('button', { name: 'Cancel refresh' }).click();
+    await panel.getByText('Cancelled', { exact: false }).waitFor();
+    await panel.getByLabel('Portrait scope').selectOption('one');
+    await panel.getByLabel('Choose a person').first().fill('Parker');
+    await page.getByRole('option', { name: /Parker/ }).click();
+    await start.click();
+    await panel.getByRole('progressbar').waitFor();
+    Object.assign(portraits, { state: 'complete', running: false, done: 1, total: 1, updated: 1 });
+    await panel.getByText('1 updated', { exact: false }).waitFor();
+    assert.deepStrictEqual(portraitPosts, [{ all: true }, { personId: 'person_1' }]);
     const checks = page.getByRole('region', { name: 'Media integrity' });
     await checks.getByText('Missing originals (101)').click();
     await checks.getByText('private.jpg').waitFor();
@@ -307,6 +346,8 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     pageLocked = true;
     await lockVault();
     await checks.getByText('Unlock Vault to see integrity checks.').waitFor();
+    await panel.getByText('Unlock Vault to regenerate portraits.').waitFor();
+    assert.equal(await panel.getByRole('progressbar').count(), 0);
     assert.equal(await checks.getByText('private.jpg').count(), 0);
     assert.equal(await checks.getByText('Checked 1 of 3 files').count(), 0);
     assert.equal(await page.locator('.similar-shot-group').count(), 0);

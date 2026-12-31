@@ -125,6 +125,20 @@ curl -i -H 'X-Indexer-Token: replace-me' \
 
 The first response should be `200` once the media directory and sidecar are available and storage is healthy. With token auth enabled, the second should be `401` and the third should be `200`.
 
+## Regenerate portraits without reindexing
+
+On a person’s page, choose **More actions → Regenerate portrait**. This refreshes only that person. If you pinned a cover, open **Review faces** and click **★ Cover** to return to automatic selection first. You can follow or cancel the job in Maintenance.
+
+In **Maintenance → People portraits**, unlock the Vault if configured, choose **All people** or **One person**, then select **Regenerate portraits**. Rollcall stays online. The job runs in the indexer process and waits during face indexing and queued imports. You can leave Maintenance and return to check progress. Cancel discards unpublished work and keeps completed portraits. A server restart ends the job. Only one refresh runs at once.
+
+The refresh includes Vault media and skips pinned covers. It checks each person again before publishing so changes to face assignments or a newly pinned cover take precedence. A skipped or failed portrait can be retried by choosing that person after correcting any missing source files.
+
+For the **offline CLI** only, stop the indexer and any other writers and back up the data directory as described above. With the same `ROLLCALL_DATA_DIR` and `ROLLCALL_MEDIA_DIR` as the server, run `bun scripts/regenerate-portraits.js` to count eligible people. Add `--person person_…` to scope the command to one stored person ID. Only `--apply` rebuilds the JPEGs and fills missing portrait scores. With Compose, use `docker compose run --rm --no-deps indexer bun scripts/regenerate-portraits.js` with the same options while the indexer is stopped.
+
+This local administrator command includes Vault media. It uses stored face boxes, embeddings and video timestamps, so the original files must still match the index. It does not call the detection service, reassign faces, or change favorites. Missing landmarks get a neutral angle score. People with pinned covers, manually linked thumbnails or unsupported crop paths are skipped.
+
+The dry run checks index eligibility only. On apply, FFmpeg reads video frames and Rollcall stages each person's crops before replacing them. A missing or unreadable source leaves that person's portraits alone and results in a nonzero exit. Correct the source and rerun. An interrupted run can leave partially replaced JPEGs, so rerun before restarting the indexer or restore the matching data backup.
+
 ## Face-index table migration and recovery
 
 The face index keeps its existing snapshot API, but faces, people, media favorites, person favorites, and saved collections now live in separate `rollcall_index_*` tables. A transaction migrates an existing SQLite JSON snapshot on its first read. The original `json_store` row is retained as a pre-migration recovery copy; older JSON imports retain their `.migrated` file. Only changed entity rows are updated, and failed writes roll back together.

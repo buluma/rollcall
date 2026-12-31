@@ -104,6 +104,11 @@
 	let toastIsError = $state(false);
 	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let toastTimer;
+	let portraitVersion = $state('');
+	let portraitStatus = $state('');
+	let portraitRequest = 0;
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let portraitTimer;
 	let loadRequestId = 0;
 	/** @type {AbortController | undefined} */
 	let loadAbort;
@@ -199,6 +204,8 @@
 		const id = data.personId;
 		if (!authReady || (!auth.authenticated && auth.configured) || !id || id === activeRouteId) return;
 		activeRouteId = id;
+		stopPortraitTracking();
+		portraitVersion = '';
 		if (canonicalHandoff?.segment !== id) canonicalHandoff = null;
 		restoreBrowseState(canonicalHandoff?.id ?? id);
 		person = null;
@@ -226,6 +233,7 @@
 		const mediaChanged = (/** @type {Event} */ event) => { if (authReady && !isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void loadPerson(); };
 		window.addEventListener('rollcall-media-changed', mediaChanged);
 		const vaultLocked = () => {
+			stopPortraitTracking();
 			if (person?.vaulted) person = null;
 			if (authReady) void loadPerson();
 		};
@@ -248,6 +256,7 @@
 			window.removeEventListener('rollcall-media-changed', mediaChanged);
 			window.removeEventListener('rollcall-vault-locked', vaultLocked);
 			stickyObserver?.disconnect();
+			stopPortraitTracking();
 			clearTimeout(toastTimer);
 		};
 	});
@@ -989,6 +998,48 @@
 		}
 	}
 
+	function stopPortraitTracking() {
+		portraitRequest++;
+		clearTimeout(portraitTimer);
+		portraitStatus = '';
+	}
+
+	async function regeneratePortrait() {
+		if (!person || portraitStatus) return;
+		const personId = person.id;
+		const request = ++portraitRequest;
+		portraitStatus = 'Regenerating…';
+
+		/** @param {string} [jobId] */
+		async function update(jobId) {
+			try {
+				/** @type {{jobId: string, running: boolean, state: string, updated: number, pinned: number, skipped: number}} */
+				const job = await requestJson(jobId ? '/api/media/portraits' : '/api/media/portraits/start', jobId ? {} : {
+					method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ personId })
+				});
+				if (request !== portraitRequest) return;
+				if (jobId && job.jobId !== jobId) {
+					notify('Another refresh started. Check the portrait in People.');
+				} else if (job.running) {
+					portraitStatus = job.state === 'waiting' ? 'Waiting for indexing…' : 'Regenerating…';
+					portraitTimer = setTimeout(() => void update(job.jobId), 1000);
+					return;
+				} else if (job.updated) {
+					portraitVersion = job.jobId;
+					notify('Portrait regenerated.');
+				} else if (job.pinned) notify('Pinned cover kept. Switch to automatic in Review faces first.');
+				else if (job.state === 'cancelled') notify('Portrait refresh cancelled.');
+				else if (job.skipped) notify('Portrait unchanged. No eligible faces or the person changed.');
+				else notify('Could not regenerate portrait. Check the original media.', true);
+			} catch (error) {
+				if (request !== portraitRequest) return;
+				handleApiError(error);
+			}
+			portraitStatus = '';
+		}
+		await update();
+	}
+
 	/** @param {string} message */
 	function notify(message, isError = false) {
 		clearTimeout(toastTimer);
@@ -1139,6 +1190,13 @@
 						<details class="person-actions-menu" ontoggle={(event) => { if (event.currentTarget.open && autoSend && autoSendConnected) void loadTelegramChats(); }}>
 							<summary>More actions</summary>
 							<div class="control-panel-content">
+								{#if person.faces?.length}
+									{#if person.faces.some((face) => face.isCover)}
+										<span>Switch to automatic in Review faces to regenerate the portrait.</span>
+									{:else}
+										<button class="autoname-btn" type="button" disabled={!!portraitStatus} onclick={regeneratePortrait}>{portraitStatus || 'Regenerate portrait'}</button>
+									{/if}
+								{/if}
 								<button class="autoname-btn" type="button" disabled={vaultMoving} onclick={() => moveVaultPerson(!(/** @type {PersonDetail} */ (person).vaulted))}>{person.vaulted ? 'Move person to People' : 'Add person and media to Vault'}</button>
 								{#if currentHandle && currentHandle !== person.name}
 									<button class="autoname-btn" type="button" onclick={() => renamePerson(currentHandle)}>Use {currentHandle.startsWith('@') ? currentHandle : `@${currentHandle}`}</button>
@@ -1320,7 +1378,7 @@
 					<div class="face-review-grid">
 						{#each person.faces as face, index (face.id)}
 							<article class="face-review-card" class:is-cover={Boolean(face.isCover)} class:keyboard-focused={focusedFaceIndex === index} tabindex="-1" onfocusin={() => (focusedFaceIndex = index)}>
-								<img src={face.cropUrl} alt="Detected face" loading="lazy" />
+								<img src={portraitVersion ? face.cropUrl + '?portrait=' + portraitVersion : face.cropUrl} alt="Detected face" loading="lazy" />
 								<button type="button" class="face-reject-btn" aria-label="Remove this face detection" title="Not this person — remove this face detection" onclick={() => rejectFace(face)}>×</button>
 								<label class="face-reject-select"><input type="checkbox" checked={pendingRejectIds.includes(face.id)} onchange={() => toggleFaceSelection(face.id)} /> Reject</label>
 								{#if otherPeople.length}

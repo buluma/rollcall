@@ -2152,6 +2152,21 @@ describe('deleteMediaFile', () => {
     expect(fs.existsSync(path.join(mediaDir, 'solo-a.jpg'))).toBe(true);
   });
 
+  test('portrait ranking beats detector quality for covers only and manual pins win', () => {
+    const { facesDir } = seedIndex();
+    const { copyBestCrop } = require('../lib/faceIndexer')._private;
+    const cover = path.join(facesDir, 'personA.jpg');
+    const faces = [
+      { cropUrl: '/api/media/face/face-multi.jpg', qualityScore: 0.9, portraitScore: 0.4 },
+      { cropUrl: '/api/media/face/face-solo-a.jpg', qualityScore: 0.6, portraitScore: 0.8 },
+    ];
+    fs.writeFileSync(path.join(facesDir, 'face-solo-a.jpg'), 'clear');
+    copyBestCrop('personA', faces);
+    expect(fs.readFileSync(cover, 'utf8')).toBe('clear');
+    copyBestCrop('personA', faces, faces[0]);
+    expect(fs.readFileSync(cover, 'utf8')).toBe('crop');
+  });
+
   // personA's auto-pick is face1 (qualityScore 0.9 beats face2's 0.5) —
   // setFaceCover overrides that with a manual choice.
   test('setFaceCover overrides the auto-picked cover, and toggles back off', () => {
@@ -3293,6 +3308,9 @@ describe('writeFaceCrop produces a real cover-fit thumbnail', () => {
 
     const coverage = faceIndexer.getFaceCoverage();
     expect(coverage.detected).toContain('/media-files/photo.jpg');
+    const [stored] = faceIndexer._private.loadIndex(['faces']).faces;
+    expect(stored.portraitScore).toBeGreaterThan(0);
+    expect(stored.qualityScore).toBe(faceIndexer.computeFaceQualityScore(stored));
 
     const cropFiles = fs
       .readdirSync(path.join(dataDir, '.rollcall'))
