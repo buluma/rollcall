@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   FAVORITES_URL_FILTERS,
   filterParamsPresent,
+  GALLERY_URL_FILTERS,
   filtersFromParams,
   filtersToParams,
   LIBRARY_URL_FILTERS,
@@ -32,7 +33,7 @@ const PEOPLE_DEFAULTS = {
 };
 const FAVORITES_DEFAULTS = {
   ...LIBRARY_DEFAULTS,
-  person: null,
+  people: [],
   source: null,
 };
 
@@ -119,7 +120,7 @@ describe('url-filters', () => {
     const filters = {
       ...LIBRARY_DEFAULTS,
       sort: 'size-asc',
-      person: '@amy & co',
+      people: ['@amy & co'],
       source: 'TikTok',
       minMb: 10,
       maxMb: null,
@@ -131,6 +132,28 @@ describe('url-filters', () => {
       'type=video&person=%40amy+%26+co&source=TikTok&minMb=10&date=older&sort=size-asc',
     );
     expect(filtersFromParams(params, FAVORITES_URL_FILTERS)).toEqual(filters);
+  });
+
+  test('several people each get a param, in the order they were picked', () => {
+    const filters = {
+      ...LIBRARY_DEFAULTS,
+      favoritesOnly: false,
+      people: ['p2', 'a,b', 'p1'],
+      sort: 'name',
+    };
+    const params = filtersToParams(filters, GALLERY_URL_FILTERS);
+    expect(params.toString()).toBe('sort=name&person=p2&person=a%2Cb&person=p1');
+    expect(filtersFromParams(params, GALLERY_URL_FILTERS)).toEqual(filters);
+
+    // A link with one person still works; blanks and repeats are dropped.
+    const read = (query) => filtersFromParams(new URLSearchParams(query), GALLERY_URL_FILTERS);
+    expect(read('person=p1').people).toEqual(['p1']);
+    expect(read('person=p1&person=&person=p1&person=p2').people).toEqual(['p1', 'p2']);
+
+    const url = new URL('http://x/library?collection=c&person=p1&person=p2&type=video');
+    expect(
+      urlWithFilters(url, { ...filters, people: ['p2'], sort: 'date-desc' }, GALLERY_URL_FILTERS),
+    ).toBe('/library?collection=c&person=p2');
   });
 
   test('filterParamsPresent only counts this page’s own params', () => {

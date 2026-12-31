@@ -5,6 +5,8 @@
 // Each page describes its filters as a list of definitions:
 //   { key, empty, label(value, filters) -> string }
 // A filter is active when its value differs from `empty` (and isn't blank).
+// With `many`, the value is a list and each item gets a pill of its own, with
+// `key:item` as its key.
 
 import { formatTimestamp } from './media-format.js';
 
@@ -25,6 +27,7 @@ const named = (labels, value) => labels[/** @type {string} */ (value)] || String
  * @property {string} key
  * @property {unknown} empty The value that means "not filtering".
  * @property {(value: any, filters: Record<string, any>) => string} label
+ * @property {boolean} [many]
  */
 
 /** @type {PillDef} */
@@ -54,16 +57,17 @@ export const LIBRARY_PILLS = [
 ];
 
 /** @type {PillDef} */
-const PERSON = {
-  key: 'person',
-  empty: null,
-  label: (_, filters) => filters.personName || 'Selected person',
+const PEOPLE = {
+  key: 'people',
+  empty: [],
+  many: true,
+  label: (value, filters) => filters.personNames?.[value] || 'Selected person',
 };
 
 /** @type {PillDef[]} */
 export const GALLERY_PILLS = [
   ...LIBRARY_PILLS,
-  PERSON,
+  PEOPLE,
   { key: 'favoritesOnly', empty: false, label: () => 'Favorites only' },
 ];
 
@@ -100,7 +104,7 @@ export const PEOPLE_PILLS = [
 /** @type {PillDef[]} */
 export const FAVORITES_PILLS = [
   ...LIBRARY_PILLS,
-  PERSON,
+  PEOPLE,
   { key: 'source', empty: null, label: (value) => `Source: ${value}` },
 ];
 
@@ -116,13 +120,20 @@ function isActive(value, empty) {
  * @returns {{key: string, label: string}[]}
  */
 export function activePills(filters, defs) {
-  return defs
-    .filter((def) => isActive(filters[def.key], def.empty))
-    .map((def) => ({ key: def.key, label: def.label(filters[def.key], filters) }));
+  return defs.flatMap((def) => {
+    const value = filters[def.key];
+    if (def.many)
+      return (value || []).map((/** @type {string} */ item) => ({
+        key: `${def.key}:${item}`,
+        label: def.label(item, filters),
+      }));
+    return isActive(value, def.empty) ? [{ key: def.key, label: def.label(value, filters) }] : [];
+  });
 }
 
 /**
- * A copy of `filters` with one filter set back to its empty value.
+ * A copy of `filters` with one filter set back to its empty value, or with one
+ * item less when the pill stands for that.
  * @template {Record<string, any>} T
  * @param {T} filters
  * @param {string} key
@@ -131,5 +142,10 @@ export function activePills(filters, defs) {
  */
 export function resetPill(filters, key, defs) {
   const def = defs.find((item) => item.key === key);
-  return def ? { ...filters, [key]: def.empty } : filters;
+  if (def) return { ...filters, [key]: def.empty };
+  const many = defs.find((item) => item.many && key.startsWith(`${item.key}:`));
+  if (!many) return filters;
+  const removed = key.slice(many.key.length + 1);
+  const left = filters[many.key].filter((/** @type {string} */ item) => item !== removed);
+  return { ...filters, [many.key]: left };
 }

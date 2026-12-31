@@ -41,7 +41,8 @@ async function runLibraryViewerScenarios(browser, signIn, baseUrl) {
     );
     await page.waitForURL((url) => url.pathname === '/library' && !url.searchParams.has('reveal'));
     await page.getByRole('button', { name: 'Open image second.jpg' }).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Open image first.jpg' }).count(), 0);
+    // The second image was in view before the search too, so wait for the first to go.
+    await page.getByRole('button', { name: 'Open image first.jpg' }).waitFor({ state: 'detached' });
     await lightboxHidden();
 
     // A legacy reveal link arriving from another page applies on mount.
@@ -251,8 +252,9 @@ async function runSharedLook(page, baseUrl) {
   await page.goto(`${baseUrl}/vault`);
   await page.locator('#media-grid .media-card').first().waitFor();
   if (await page.locator('#library-panel-0').isHidden()) await filters.click();
-  const people = page.getByLabel('Filter by person', { exact: true });
-  await people.selectOption({ label: 'Secret Person' });
+  const people = page.getByRole('combobox', { name: 'Filter by person' });
+  await people.fill('secret');
+  await page.getByRole('option', { name: 'Secret Person' }).click();
   await page.getByRole('button', { name: 'Remove filter: Secret Person' }).waitFor();
   await page.getByRole('button', { name: 'Lock Vault' }).click();
   await page.getByRole('heading', { name: 'Vault locked' }).waitFor();

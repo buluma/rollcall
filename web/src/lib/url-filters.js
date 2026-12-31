@@ -4,6 +4,7 @@
 //
 // Each page lists its URL filters as definitions:
 //   { key, param, empty, parse(raw) -> value | undefined, format(value) -> string | null }
+// With `many`, the value is a list and the param is repeated, once per item.
 // Only values that differ from `empty` are written; a param that is missing or
 // doesn't parse reads back as `empty`. Params are written in definition order.
 
@@ -14,6 +15,7 @@
  * @property {unknown} empty The value that means "not filtering".
  * @property {(raw: string) => unknown} parse The filter value, or undefined when invalid.
  * @property {(value: any) => string | null} format The param value, or null to omit it.
+ * @property {boolean} [many] The value is a list; parse and format get one item of it.
  */
 
 /**
@@ -28,6 +30,14 @@ function text(key, empty, param = key) {
     parse: (raw) => (raw.trim() ? raw : undefined),
     format: (value) => (typeof value === 'string' && value.trim() ? value : null),
   };
+}
+
+/**
+ * Any number of names or ids, each in a param of its own.
+ * @param {string} key @param {string} param @returns {UrlFilterDef}
+ */
+function list(key, param) {
+  return { ...text(key, [], param), many: true };
 }
 
 /**
@@ -114,7 +124,7 @@ export const LIBRARY_URL_FILTERS = [
 /** @type {UrlFilterDef[]} Library and Vault, with the people and favorites filters. */
 export const GALLERY_URL_FILTERS = [
   ...LIBRARY_URL_FILTERS,
-  text('person', null),
+  list('people', 'person'),
   flag('favoritesOnly', 'favorites', false, '1'),
 ];
 
@@ -165,7 +175,7 @@ export const FAVORITES_URL_FILTERS = [
   text('tag', null),
   choice('type', null, ['image', 'video']),
   choice('coverage', null, ['faces', 'no-faces', 'unscanned']),
-  text('person', null),
+  list('people', 'person'),
   text('source', null),
   amount('minMb'),
   amount('maxMb'),
@@ -181,8 +191,10 @@ export const FAVORITES_URL_FILTERS = [
 export function filtersToParams(filters, defs) {
   const params = new URLSearchParams();
   for (const def of defs) {
-    const value = def.format(filters[def.key]);
-    if (value !== null) params.set(def.param, value);
+    for (const item of def.many ? filters[def.key] || [] : [filters[def.key]]) {
+      const value = def.format(item);
+      if (value !== null) params.append(def.param, value);
+    }
   }
   return params;
 }
@@ -197,6 +209,11 @@ export function filtersFromParams(params, defs) {
   /** @type {Record<string, any>} */
   const filters = {};
   for (const def of defs) {
+    if (def.many) {
+      const items = params.getAll(def.param).map(def.parse);
+      filters[def.key] = [...new Set(items.filter((item) => item !== undefined))];
+      continue;
+    }
     const raw = params.get(def.param);
     const value = raw === null ? undefined : def.parse(raw);
     filters[def.key] = value === undefined ? def.empty : value;

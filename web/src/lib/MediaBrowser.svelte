@@ -4,6 +4,7 @@
 	import { onMount, tick } from 'svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { cardPicture, formatBytes, formatTimestamp } from '#lib/media-format.js';
+	import PersonPicker from '#lib/PersonPicker.svelte';
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
 	import { refreshPhotoSetJob } from '#lib/photo-set-job.svelte.js';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
@@ -44,7 +45,7 @@
 	/** @typedef {'compact' | 'standard' | 'comfortable'} Density */
 	/**
 	 * @typedef {object} LibraryFilters
-	 * @property {string | null} person
+	 * @property {string[]} people Ids, or names in old Favorites links. A file has to show all of them.
 	 * @property {boolean} favoritesOnly
 	 * @property {string | null} source Favorites only: TikTok, Uploaded or a site's domain.
 	 * @property {string} search
@@ -69,6 +70,7 @@
 	/** @typedef {{tag: string, count?: number}} MediaTag */
 	/** @typedef {{id: string, name?: string, filters?: Record<string, unknown>}} SavedCollection */
 	/** @typedef {{id: string, name?: string, slug?: string, fileCount?: number}} VaultPerson */
+	/** @typedef {import('#lib/person-picker.js').PickerPerson} PickerPerson */
 	/** @typedef {{type: 'header', key: string, day: string, label: string, month: string, count: number}} HeaderRow */
 	/** @typedef {{type: 'cards', key: string, files: LibraryFile[]}} CardsRow */
 	/** @typedef {HeaderRow | CardsRow} VirtualRow */
@@ -80,7 +82,8 @@
 	let { scope = 'library' } = $props();
 	let square = $state(false);
 	let collapsed = $state(/** @type {string[]} */ ([]));
-	let roster = $state(/** @type {{id:string,name?:string}[]} */ ([]));
+	let roster = $state(/** @type {PickerPerson[]} */ ([]));
+	let personQuery = $state('');
 	let isVault = $derived(scope === 'vault');
 	// The Search page (RC-122): Library and Vault together, with size and date
 	// ranges. Its filters are kept apart from the ones the Library remembers.
@@ -142,7 +145,7 @@
 
 	/** @type {LibraryFilters} */
 	let filters = $state({
-		person: null, favoritesOnly: false, source: null,
+		people: [], favoritesOnly: false, source: null,
 		search: '',
 		tag: null,
 		coverage: null,
@@ -277,10 +280,13 @@
 	let selectedHasLibraryFiles = $derived(selectedFiles.some((file) => !file.vaultId));
 	let onlyFavorites = $derived(isFavorites || filters.favoritesOnly);
 	// People moved to the Vault are left out of the shared list of names.
-	let peopleOptions = $derived(isVault ? [...roster, ...vaultPeople] : roster);
+	let peopleOptions = $derived(/** @type {PickerPerson[]} */ (isVault ? [...roster, ...vaultPeople] : roster));
 	// Old Favorites links name the account instead of the person's id.
-	let chosenPerson = $derived(peopleOptions.find((item) => item.id === filters.person) || peopleOptions.find((item) => item.name === filters.person));
-	let activeFilters = $derived(activePills({ ...filters, personName: chosenPerson?.name, smart: smartActive }, pills));
+	const personOf = (/** @type {string} */ value) => peopleOptions.find((item) => item.id === value) || peopleOptions.find((item) => item.name === value);
+	let chosenPeople = $derived(filters.people.map(personOf));
+	let personNames = $derived(Object.fromEntries(filters.people.map((value, index) => [value, chosenPeople[index]?.name])));
+	let otherPeople = $derived(peopleOptions.filter((item) => !chosenPeople.includes(item)));
+	let activeFilters = $derived(activePills({ ...filters, personNames, smart: smartActive }, pills));
 	let visibleTags = $derived(quickPickTags(mediaTags, filters.tag, 10));
 	let typeSummary = $derived(
 		viewSummary({
@@ -461,7 +467,8 @@
 		square = gallery && saved.librarySquare === true;
 		filters = {
 			source: null,
-			person: gallery && typeof saved.libraryPerson === 'string' ? saved.libraryPerson : null,
+			// One id before the filter took several.
+			people: gallery ? [saved.libraryPerson ?? []].flat().filter((item) => typeof item === 'string') : [],
 			favoritesOnly: gallery && saved.libraryFavorites === true,
 			search: typeof saved.photoSearchTerm === 'string' ? saved.photoSearchTerm : '',
 			tag: typeof saved.mediaTagFilter === 'string' ? saved.mediaTagFilter : null,
@@ -512,7 +519,7 @@
 				mediaMinMb: filters.minMb,
 				mediaMaxMb: filters.maxMb,
 				mediaSort: filters.sort,
-				...(gallery && { libraryPerson: filters.person, libraryFavorites: filters.favoritesOnly })
+				...(gallery && { libraryPerson: filters.people, libraryFavorites: filters.favoritesOnly })
 			}),
 			mediaView: filters.view,
 			mediaDensity: filters.density,
@@ -803,7 +810,7 @@
 		if (!personNamesPromise) {
 			/** @type {Promise<Record<string, string>>} */
 			const request = requestJson('/api/media/persons-names')
-				.then((/** @type {{persons?: {id?: string, slug?: string | null, name?: string}[]}} */ result) => {
+				.then((/** @type {{persons?: {id?: string, slug?: string | null, name?: string, faceUrl?: string | null, count?: number}[]}} */ result) => {
 					// Asked for before the Vault was locked.
 					if (request !== personNamesPromise) return {};
 					/** @type {Record<string, string>} */
@@ -811,10 +818,10 @@
 					for (const person of result.persons || []) {
 						if (person.name && person.id) next[person.name.toLowerCase()] = person.slug || person.id;
 					}
-					if (gallery) roster = (result.persons || []).flatMap((item) => item.id ? [{ id: item.id, name: item.name }] : []);
+					if (gallery) roster = (result.persons || []).flatMap(({ id, name, faceUrl, count }) => id ? [{ id, name, faceUrl, count }] : []);
 					personPathsByName = next;
-					// An old link to someone who is no longer listed shows every favorite.
-					if (isFavorites && filters.person && !chosenPerson) changeSearch({ person: null });
+					// An old link to someone who is no longer listed shows favorites without them.
+					if (isFavorites && chosenPeople.includes(undefined)) changeSearch({ people: filters.people.filter(personOf) });
 					return next;
 				})
 				.catch((error) => {
@@ -843,7 +850,7 @@
 			if (withIndex && filters.sort.startsWith('date')) {
 				params.set('timeZone', Intl.DateTimeFormat().resolvedOptions().timeZone);
 			}
-			if (filters.person) params.set('person', filters.person);
+			for (const person of filters.people) params.append('person', person);
 			if (onlyFavorites) params.set('favoritesOnly', 'true');
 			if (isFavorites && filters.source) params.set('source', filters.source);
 		}
@@ -1167,6 +1174,13 @@
 		void loadMedia(true);
 	}
 
+	// Adds someone to the people a file has to show, or takes them out again.
+	/** @param {string} id */
+	function togglePerson(id) {
+		const value = filters.people.find((_, index) => chosenPeople[index]?.id === id) ?? id;
+		changeSearch({ people: withUrls(filters.people, [value], !filters.people.includes(value)) });
+	}
+
 	/** @param {string} label */
 	function pickLabel(label) {
 		changeSearch({ label: filters.label === label ? null : label });
@@ -1247,7 +1261,7 @@
 		}
 		filters = {
 			...filters,
-			person: null, favoritesOnly: false,
+			people: [], favoritesOnly: false,
 			search: saved.search || '',
 			tag: typeof saved.tag === 'string' ? saved.tag : null,
 			coverage: COVERAGE_OPTIONS.some((item) => item.value === saved.coverage && item.value) ? saved.coverage : null,
@@ -1606,7 +1620,7 @@
 			// Keep the name as given when it isn't valid percent-encoding.
 		}
 		clearTimeout(searchTimer);
-		filters = { ...filters, person: null, favoritesOnly: false, search: name, tag: null, label: null, place: null, coverage: null, type: null, minMb: null, maxMb: null, date: '' };
+		filters = { ...filters, people: [], favoritesOnly: false, search: name, tag: null, label: null, place: null, coverage: null, type: null, minMb: null, maxMb: null, date: '' };
 		saveBrowseState();
 		if (urlSyncReady) syncUrl();
 		return true;
@@ -1734,6 +1748,7 @@
 		personNamesPromise = undefined;
 		personPathsByName = {};
 		roster = [];
+		personQuery = '';
 		if ((isSearch || isFavorites) && filters.vault !== 'vaulted') {
 			// Vault files may be among the results; the reload leaves them out.
 			mediaFiles = [];
@@ -1923,10 +1938,7 @@
 				</select>
 				{#if isSearch}<SearchFilters {filters} onchange={changeSearch} />{:else}<SizeFilter range={filters} onchange={changeSearch} />{/if}
 				{#if gallery}
-					<select aria-label="Filter by person" value={chosenPerson?.id || ''} onchange={(event) => changeSearch({person: event.currentTarget.value || null})}>
-						<option value="">All people</option>
-						{#each peopleOptions as item}<option value={item.id}>{item.name || item.id}</option>{/each}
-					</select>
+					<PersonPicker people={otherPeople} label="Filter by person" placeholder={filters.people.length ? 'Add another person…' : 'Filter by person…'} class="person-filter" bind:value={personQuery} onpick={(person) => { personQuery = ''; togglePerson(person.id); }} />
 					<!-- Only worth offering when favorites come from more than one place. -->
 					{#if isFavorites && (sources.length > 1 || filters.source)}
 						<select aria-label="Filter by source" value={filters.source || ''} onchange={(event) => changeSearch({source: event.currentTarget.value || null})}>
@@ -1974,7 +1986,7 @@
 					<option value="">Saved collections</option>
 					{#each savedCollections as collection (collection.id)}<option value={collection.id}>{collection.name}</option>{/each}
 				</select>
-				{#if filters.person || filters.favoritesOnly}<span>Clear person and favorite filters to save a collection.</span>
+				{#if filters.people.length || filters.favoritesOnly}<span>Clear person and favorite filters to save a collection.</span>
 				{:else if activeFilters.length}<button id="save-collection-btn" type="button" onclick={saveCollection}>Save these filters</button>{/if}
 				{#if selectedCollectionId}<button id="delete-collection-btn" type="button" onclick={deleteCollection}>Delete collection</button>{/if}
 			</div>
@@ -2100,7 +2112,8 @@
 											{#if !selectMode && file.people?.length}
 												<div class="faces">
 													{#each file.people as face}
-														<button type="button" aria-label={'Filter by ' + face.name} title={face.name} onclick={() => changeSearch({person: face.id})}>
+														{@const isChosen = chosenPeople.some((item) => item?.id === face.id)}
+														<button type="button" aria-label={'Filter by ' + face.name} aria-pressed={isChosen} title={isChosen ? `Stop filtering by ${face.name}` : filters.people.length ? `Also show ${face.name}` : face.name} onclick={() => togglePerson(face.id)}>
 															{#if face.faceUrl}<img src={face.faceUrl} alt="" loading="lazy" />{:else}{face.name.slice(0,1)}{/if}
 														</button>
 													{/each}
@@ -2230,7 +2243,7 @@
 		overflow: hidden; color: white; background: #35353b;
 	}
 	.faces button + button { margin-left: -7px; }
-	.faces button:is(:hover,:focus-visible) { z-index: 1; border-color: var(--accent); }
+	.faces button:is(:hover,:focus-visible,[aria-pressed=true]) { z-index: 1; border-color: var(--accent); }
 	.gallery .faces button img { width: 100%; aspect-ratio: 1; border-radius: 50%; }
 	.duration { background: #101014cc; color: white; font-size: 11px; padding: 3px 6px; border-radius: 5px; right: 8px; pointer-events: none; }
 	.playhead { position: absolute; left: 0; bottom: 0; background: var(--accent); height: 3px; pointer-events: none; }
