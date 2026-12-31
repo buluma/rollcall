@@ -14,6 +14,7 @@
 	import { deleteWarning } from '#lib/delete-warning.js';
 	import { outdoorsNote, rangeParams, savedSizes } from '#lib/search-filters.js';
 	import { appendPage } from '#lib/media-pages.js';
+	import { localDay, urlsBetween, withUrls } from '#lib/media-selection.js';
 	import { coverageLine, quickPickTags, viewSummary } from '#lib/library-summary.js';
 	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
 	import {
@@ -68,7 +69,7 @@
 	/** @typedef {{tag: string, count?: number}} MediaTag */
 	/** @typedef {{id: string, name?: string, filters?: Record<string, unknown>}} SavedCollection */
 	/** @typedef {{id: string, name?: string, slug?: string, fileCount?: number}} VaultPerson */
-	/** @typedef {{type: 'header', key: string, label: string, month: string, count: number}} HeaderRow */
+	/** @typedef {{type: 'header', key: string, day: string, label: string, month: string, count: number}} HeaderRow */
 	/** @typedef {{type: 'cards', key: string, files: LibraryFile[]}} CardsRow */
 	/** @typedef {HeaderRow | CardsRow} VirtualRow */
 	/** @typedef {{y: number, height: number, gridTop: number}} Viewport */
@@ -97,6 +98,8 @@
 	const PAGE_SIZE = 60;
 	// The most files the server gives in one request.
 	const MAX_PAGE_SIZE = 200;
+	// Each star saves the whole list of favorites, so a selection goes in groups.
+	const FAVORITES_AT_ONCE = 5;
 	// Tags this instance's media-changed announcements; it reloads itself.
 	const MEDIA_CHANGE_SOURCE = Symbol('media-browser');
 	const DATE_OPTIONS = [
@@ -193,6 +196,16 @@
 	/** @type {string[]} */
 	let selectedUrls = $state([]);
 	let selectMode = $state(false);
+	// Files picked through their day header, which can lie beyond the loaded pages.
+	let pickedFiles = $state.raw(/** @type {Record<string, LibraryFile>} */ ({}));
+	// Days whose files are being fetched to select them.
+	let pendingDays = $state(/** @type {string[]} */ ([]));
+	// The last file ticked or cleared; Shift selects from there.
+	let selectionAnchor = '';
+	// Changes when the selection is dropped, so a late day is not added to the next one.
+	let selectionId = 0;
+	/** @type {{from: string, add: boolean, before: string[], moved: boolean, x: number, y: number} | null} */
+	let drag = null;
 	let filtersPanelOpen = $state(false);
 	let displayPanelOpen = $state(false);
 	let collectionsPanelOpen = $state(false);
@@ -243,7 +256,24 @@
 	let scrollRaf = 0;
 	let gridGap = $derived(DENSITY[/** @type {Density} */ (filters.density)]?.gap || DENSITY.standard.gap);
 	let hasMore = $derived(mediaOffset < mediaTotal);
-	let selectedFiles = $derived(mediaFiles.filter((file) => selectedUrls.includes(file.url)));
+	let bulkBarHeight = $state(44);
+	// What the selection bar covers at the top of the gallery, below the toolbar.
+	let barSpace = $derived(gallery && selectMode && !vaultLocked ? bulkBarHeight + 8 : 0);
+	let selectedSet = $derived(new Set(selectedUrls));
+	let selectedFiles = $derived.by(() => {
+		if (!selectedUrls.length) return [];
+		const shown = new Map(mediaFiles.map((file) => [file.url, file]));
+		return selectedUrls.flatMap((url) => shown.get(url) || pickedFiles[url] || []);
+	});
+	let selectedPerDay = $derived.by(() => {
+		/** @type {Record<string, number>} */
+		const counts = {};
+		for (const file of selectedFiles) {
+			const day = localDay(file.createdAt);
+			if (day) counts[day] = (counts[day] || 0) + 1;
+		}
+		return counts;
+	});
 	let selectedHasLibraryFiles = $derived(selectedFiles.some((file) => !file.vaultId));
 	let onlyFavorites = $derived(isFavorites || filters.favoritesOnly);
 	// People moved to the Vault are left out of the shared list of names.
@@ -282,17 +312,15 @@
 			currentFiles = [];
 		};
 		for (const file of files) {
-			const timestamp = Number(file.createdAt);
-			const date = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : null;
-			const day = date ? `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}` : null;
+			const day = localDay(file.createdAt);
 			if (view === 'date' && sort.startsWith('date') && day !== null && day !== lastDay) {
-				// day is only non-null when date is.
-				const headerDate = /** @type {Date} */ (date);
+				const headerDate = new Date(Number(file.createdAt) * 1000);
 				flush();
 				header = {
 					type: 'header',
 					count: 0,
 					key: `date:${day}`,
+					day,
 					label: headerDate.toLocaleDateString(undefined, {
 						weekday: 'long', month: 'short', day: 'numeric', year: 'numeric'
 					}),
@@ -301,7 +329,8 @@
 				rows.push(header);
 				loadedCount = 0;
 			}
-			lastDay = day;
+			// A file without a post date can sit in the middle of a day.
+			if (day) lastDay = day;
 			if (day && header) {
 				// The day can run past the loaded pages. Files that arrived since the
 				// counts were fetched can put more on screen than they say.
@@ -357,7 +386,7 @@
 		const end = Math.min(rows.length - 1, Math.max(first, after - 1) + 4);
 		let month = '';
 		let datePosition = 0;
-		const dateThreshold = viewport.y - viewport.gridTop + (gallery ? 135 : 80);
+		const dateThreshold = viewport.y - viewport.gridTop + (gallery ? 135 + barSpace : 80);
 		for (const row of rows) {
 			if (datePosition > dateThreshold) break;
 			if (row.type === 'header') month = row.month;
@@ -396,7 +425,7 @@
 			return;
 		}
 		const top = scrollState.gridTop + extent(virtualRows, 0, index, rowMeasurements, filters.density, gridGap);
-		window.scrollTo({ top: Math.max(0, top - 125) });
+		window.scrollTo({ top: Math.max(0, top - 125 - barSpace) });
 	}
 
 	function toggleShape() {
@@ -876,7 +905,7 @@
 			if (!files.length && pageStart > 0) return loadMedia(true);
 			mediaFiles = files;
 			mediaOffset = pageStart + files.length;
-			selectedUrls = selectedUrls.filter((url) => files.some((file) => file.url === url));
+			selectedUrls = selectedUrls.filter((url) => pickedFiles[url] || files.some((file) => file.url === url));
 			showCounts(pages[0]);
 			showDateIndex(pages[0]);
 		} catch (error) {
@@ -894,7 +923,7 @@
 		if (reset) {
 			loading = true;
 			collapsed = [];
-			selectedUrls = [];
+			clearSelection();
 			resetMeasurements();
 		} else {
 			loadingMore = true;
@@ -952,7 +981,7 @@
 			await tick();
 			if (requestId !== mediaRequestId) return;
 			syncViewport();
-			if (jumpOffset !== undefined) window.scrollTo({ top: Math.max(0, scrollState.gridTop - 125) });
+			if (jumpOffset !== undefined) window.scrollTo({ top: Math.max(0, scrollState.gridTop - 125 - barSpace) });
 		} catch (error) {
 			if (requestId !== mediaRequestId) return;
 			if (reset) {
@@ -1242,16 +1271,164 @@
 	/** @param {boolean} value */
 	function setSelectMode(value) {
 		selectMode = value;
-		if (!value) selectedUrls = [];
+		if (!value) clearSelection();
 		// Read when selecting starts, so a sign-in or Vault unlock since load counts.
 		else loadTelegramStatus();
+		// The selection bar moves the grid.
+		void tick().then(syncViewport);
 	}
 
-	/** @param {string} url */
-	function toggleSelected(url) {
-		selectedUrls = selectedUrls.includes(url)
-			? selectedUrls.filter((item) => item !== url)
-			: [...selectedUrls, url];
+	function clearSelection() {
+		selectedUrls = [];
+		pickedFiles = {};
+		pendingDays = [];
+		selectionAnchor = '';
+		selectionId++;
+		drag = null;
+	}
+
+	// A drag works from the selection it began with, so that has to follow too.
+	/** @param {string[]} urls @param {boolean} add */
+	function changeSelection(urls, add) {
+		selectedUrls = withUrls(selectedUrls, urls, add);
+		if (drag) drag.before = withUrls(drag.before, urls, add);
+	}
+
+	/** @param {string} url @param {boolean} range Select everything from the last file ticked to this one. */
+	function toggleSelected(url, range) {
+		// These cards are about to be replaced by the list that is loading.
+		if (loading) return;
+		const between = range ? urlsBetween(mediaFiles, selectionAnchor, url) : [];
+		if (between.length) changeSelection(between, true);
+		else changeSelection([url], !selectedSet.has(url));
+		selectionAnchor = url;
+	}
+
+	/** @param {HeaderRow} row */
+	const dayState = (row) => {
+		const selected = selectedPerDay[row.day] || 0;
+		return { all: selected >= row.count, some: selected > 0 && selected < row.count };
+	};
+
+	// Selects or clears a whole day. The day can run past the loaded pages, so
+	// the rest of it is fetched first.
+	/** @param {HeaderRow} row @param {HTMLInputElement} box */
+	async function toggleDay(row, box) {
+		const { day } = row;
+		const id = selectionId;
+		const inDay = (/** @type {LibraryFile} */ file) => localDay(file.createdAt) === day;
+		// The click changed the box itself, which must show the selection instead.
+		const showState = async () => {
+			await tick();
+			// Fetching the day can have changed how many files it holds.
+			const current = virtualRows.find((item) => item.key === row.key);
+			const state = dayState(current?.type === 'header' ? current : row);
+			box.checked = state.all;
+			box.indeterminate = state.some;
+		};
+		if (loading || pendingDays.includes(day)) return showState();
+		try {
+			if (dayState(row).all) {
+				changeSelection(selectedFiles.filter(inDay).map((file) => file.url), false);
+				return;
+			}
+			let files = mediaFiles.filter(inDay);
+			if (files.length < row.count) {
+				pendingDays = [...pendingDays, day];
+				files = await fetchDay(day);
+				if (id !== selectionId) return;
+				pickedFiles = { ...pickedFiles, ...Object.fromEntries(files.map((file) => [file.url, file])) };
+				dayCounts = { ...dayCounts, [day]: files.length };
+			}
+			changeSelection(files.map((file) => file.url), true);
+		} catch (error) {
+			if (id !== selectionId) return;
+			handleApiError(error);
+			notify(`Could not select ${row.label}: ${/** @type {Error} */ (error).message}`, true);
+		} finally {
+			if (id === selectionId) pendingDays = pendingDays.filter((item) => item !== day);
+			await showState();
+		}
+	}
+
+	/** @param {string} day */
+	async function fetchDay(day) {
+		/** @type {LibraryFile[]} */
+		let files = [];
+		for (let offset = 0; ; offset += MAX_PAGE_SIZE) {
+			const params = mediaParams(offset, MAX_PAGE_SIZE, true);
+			params.set('day', day);
+			const page = await fetchMediaList(params);
+			files = appendPage(files, page.files);
+			if (!page.files.length || offset + page.files.length >= page.total) return files;
+		}
+	}
+
+	// Dragging the mouse across cards selects from the first to the one under the
+	// pointer, or clears them when the first was selected. Touch keeps scrolling.
+	/** @param {HTMLElement} grid */
+	function dragSelect(grid) {
+		let dragged = false;
+		/** @param {PointerEvent} event */
+		const start = (event) => {
+			dragged = false;
+			if (!selectMode || loading || event.pointerType !== 'mouse' || event.button !== 0 || event.shiftKey) return;
+			const from = /** @type {Element} */ (event.target).closest('.media-thumb-wrap') && cardUrl(event.target);
+			if (from) drag = { from, add: !selectedSet.has(from), before: selectedUrls, moved: false, x: event.clientX, y: event.clientY };
+		};
+		/** @param {PointerEvent} event */
+		const move = (event) => {
+			if (!drag) return;
+			// The button was let go outside the window.
+			if (!(event.buttons & 1)) return end();
+			drag.x = event.clientX;
+			drag.y = event.clientY;
+			dragTo();
+		};
+		const end = () => {
+			dragged = Boolean(drag?.moved);
+			drag = null;
+		};
+		// Letting go over the card a drag began on also clicks it.
+		/** @param {MouseEvent} event */
+		const click = (event) => {
+			if (!dragged || !event.detail) return;
+			dragged = false;
+			event.preventDefault();
+			event.stopPropagation();
+		};
+		// The browser would otherwise drag the picture itself.
+		/** @param {DragEvent} event */
+		const dragStart = (event) => {
+			if (selectMode) event.preventDefault();
+		};
+		grid.addEventListener('pointerdown', start);
+		grid.addEventListener('dragstart', dragStart);
+		grid.addEventListener('click', click, true);
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', end);
+		window.addEventListener('pointercancel', end);
+		return {
+			destroy() {
+				drag = null;
+				window.removeEventListener('pointermove', move);
+				window.removeEventListener('pointerup', end);
+				window.removeEventListener('pointercancel', end);
+			}
+		};
+	}
+
+	/** @param {EventTarget | null} target */
+	const cardUrl = (target) =>
+		/** @type {HTMLElement | null | undefined} */ (/** @type {Element | null} */ (target)?.closest('#media-grid .media-card'))?.dataset.url;
+
+	function dragTo() {
+		if (!drag) return;
+		const url = cardUrl(document.elementFromPoint(drag.x, drag.y));
+		if (!url || (url === drag.from && !drag.moved)) return;
+		drag.moved = true;
+		selectedUrls = withUrls(drag.before, urlsBetween(mediaFiles, drag.from, url), drag.add);
+		selectionAnchor = url;
 	}
 
 	/** @param {string} url */
@@ -1267,7 +1444,10 @@
 				? [...new Set([...favoriteUrls, url])]
 				: favoriteUrls.filter((item) => item !== url);
 			if (refresh && onlyFavorites) {
-				if (!result.favorited) mediaFiles = mediaFiles.filter((file) => file.url !== url);
+				if (!result.favorited) {
+					mediaFiles = mediaFiles.filter((file) => file.url !== url);
+					selectedUrls = selectedUrls.filter((item) => item !== url);
+				}
 				void refreshShown();
 			}
 			return true;
@@ -1278,13 +1458,28 @@
 		}
 	}
 
+	let starring = $state(false);
 	async function bulkFavorite(remove = false) {
 		const urls = selectedUrls.filter((url) => favoriteUrls.includes(url) === remove);
-		const results = await Promise.all(urls.map((url) => toggleFavorite(url, false)));
-		const failed = results.filter((result) => !result).length;
-		setSelectMode(false);
+		if (starring) return;
+		const id = selectionId;
+		/** @type {string[]} */
+		const failed = [];
+		starring = true;
+		for (let at = 0; at < urls.length; at += FAVORITES_AT_ONCE) {
+			const group = urls.slice(at, at + FAVORITES_AT_ONCE);
+			// Signed out: the rest would fail as well.
+			const results = authRequired ? [] : await Promise.all(group.map((url) => toggleFavorite(url, false)));
+			failed.push(...group.filter((_, index) => !results[index]));
+		}
+		starring = false;
+		// Another filter or month was opened meanwhile, with its own selection.
+		if (id === selectionId) {
+			if (failed.length) selectedUrls = failed;
+			else setSelectMode(false);
+		}
 		if (remove && onlyFavorites) await refreshShown();
-		if (failed) notify(`${failed} file(s) could not be ${remove ? 'unstarred' : 'favorited'}.`, true);
+		if (failed.length) notify(`${failed.length} file(s) could not be ${remove ? 'unstarred' : 'favorited'}${id === selectionId ? ' and remain selected' : ''}.`, true);
 	}
 
 	// Send to Telegram (RC-114): offered once the server has a signed-in session.
@@ -1352,12 +1547,15 @@
 	const findFile = (/** @type {string} */ url) => mediaFiles.find((file) => file.url === url);
 	async function bulkDelete() {
 		const urls = [...selectedUrls];
-		if (!urls.length || !window.confirm(`Delete ${urls.length} file${urls.length === 1 ? '' : 's'}? ${deleteWarning(urls.map(findFile))}`)) return;
+		const known = Object.fromEntries(selectedFiles.map((file) => [file.url, file]));
+		if (!urls.length || !window.confirm(`Delete ${urls.length} file${urls.length === 1 ? '' : 's'}? ${deleteWarning(urls.map((url) => known[url]))}`)) return;
 		try {
 			const { failed } = await deleteMediaBatch(urls);
 			if (failed.length < urls.length) notifyMediaChanged(MEDIA_CHANGE_SOURCE);
 			await Promise.all([loadCoverageSummary(), loadFavorites(), loadMedia(true)]);
-			selectedUrls = failed.filter((url) => mediaFiles.some((file) => file.url === url));
+			// Some may lie beyond the first page, which is all that is loaded now.
+			selectedUrls = failed.filter((url) => known[url]);
+			pickedFiles = known;
 			selectMode = selectedUrls.length > 0;
 			if (selectedUrls.length) notify(`${selectedUrls.length} file(s) could not be deleted and remain selected.`, true);
 		} catch (error) {
@@ -1554,6 +1752,7 @@
 		mediaRequestId++;
 		loading = false;
 		loadingMore = false;
+		clearSelection();
 		vaultUnlocked = false;
 		vaultLocked = true;
 		mediaFiles = [];
@@ -1584,6 +1783,8 @@
 			scrollRaf = requestAnimationFrame(() => {
 				scrollRaf = 0;
 				scrollState = { ...scrollState, y: window.scrollY || 0 };
+				// Scrolling moves other cards under a pointer that is dragging.
+				dragTo();
 			});
 		};
 		const onResize = () => syncViewport();
@@ -1628,7 +1829,7 @@
 				</select>
 {/snippet}
 
-<main class="library-page" class:gallery class:square>
+<main class="library-page" class:gallery class:square style:--bar-space={`${barSpace}px`}>
 	{#if auth.loading}
 		<p class="empty-state" role="status">Connecting to Rollcall…</p>
 	{:else if authRequired}
@@ -1810,15 +2011,20 @@
 		{#if filters.tag}
 			<div id="media-tag-filter" class="tag-filter-bar"><span>Filtering by {filters.tag}</span><button type="button" onclick={() => setTagFilter(filters.tag)}>Clear</button></div>
 		{/if}
-		{#if selectMode && selectedUrls.length}
-			<div id="media-bulk-bar" class="bulk-bar">
-				<span id="media-bulk-count">{selectedUrls.length} selected</span>
-				<button id="media-bulk-favorite" type="button" onclick={() => bulkFavorite()}>★ Favorite</button>
-				{#if gallery && selectedUrls.some((url) => favoriteUrls.includes(url))}<button type="button" onclick={() => bulkFavorite(true)}>Unstar</button>{/if}
+		<!-- Shown before anything is selected too, so the first tick does not move the cards. -->
+		{#if selectMode && !vaultLocked}
+			<div id="media-bulk-bar" class="bulk-bar" bind:offsetHeight={bulkBarHeight}>
+				<span id="media-bulk-count" role="status">{selectedUrls.length.toLocaleString()} selected</span>
+				{#if !selectedUrls.length}
+				<span class="bulk-bar-hint">Click files or drag across them. Shift-click selects everything in between.{#if gallery && effectiveView === 'date' && filters.sort.startsWith('date')} Tick a date for its whole day.{/if}</span>
+				{:else}
+				<button id="media-bulk-favorite" type="button" disabled={starring} onclick={() => bulkFavorite()}>★ Favorite</button>
+				{#if gallery && selectedUrls.some((url) => favoriteUrls.includes(url))}<button type="button" disabled={starring} onclick={() => bulkFavorite(true)}>Unstar</button>{/if}
 				{#if selectedHasLibraryFiles}<button id="media-bulk-vault" type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(true)}>Add to Vault</button>{/if}
 				{#if selectedFiles.some((file) => file.vaultId)}<button type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(false)}>Move to Library</button>{/if}
 				{#if telegramReady}<button id="media-bulk-telegram" type="button" disabled={telegramSending} onclick={bulkSendToTelegram}>Send to Telegram</button>{/if}
 				<button id="media-bulk-delete" type="button" class="danger" onclick={bulkDelete}>Delete</button>
+				{/if}
 			</div>
 		{/if}
 
@@ -1859,17 +2065,23 @@
 			<section
 				id="media-grid"
 				class="media-grid library-virtual-grid"
+				class:selecting={selectMode}
 				data-density={filters.density}
 				aria-label={`${isSearch ? 'Library' : scopeName} media`}
 				aria-busy={loading || loadingMore}
 				style={`--library-gap:${gridGap}px`}
 				use:observeGrid
+				use:dragSelect
 			>
 				{#if virtualWindow.top > 0}<div class="media-grid-spacer" style={`height:${virtualWindow.top}px`} aria-hidden="true"></div>{/if}
 				{#each visibleRows as row (row.key)}
 					{#if row.type === 'header'}
 						<div class="media-date-header library-virtual-item" use:measureRow={row.key}>
 							{#if gallery}
+								{#if selectMode}
+									{@const { all, some } = dayState(row)}
+									<input type="checkbox" checked={all} indeterminate={some} aria-busy={pendingDays.includes(row.day)} aria-label={`Select all of ${row.label}`} onclick={(event) => void toggleDay(row, event.currentTarget)} />
+								{/if}
 								<button type="button" aria-expanded={!collapsed.includes(row.key)} onclick={() => collapsed = collapsed.includes(row.key) ? collapsed.filter((key) => key !== row.key) : [...collapsed, row.key]}>
 									<span aria-hidden="true">{collapsed.includes(row.key) ? '›' : '⌄'}</span> {row.label} <small>{row.count} {row.count === 1 ? 'item' : 'items'}</small>
 								</button>
@@ -1878,10 +2090,10 @@
 					{:else}
 						<div class="library-media-row library-virtual-item" style={rowStyle()} use:measureRow={row.key}>
 							{#each row.files as file (file.url)}
-								<article class="media-card" class:selected={selectedUrls.includes(file.url)} data-url={file.url}>
+								<article class="media-card" class:selected={selectedSet.has(file.url)} data-url={file.url}>
 									<div class="media-thumb-wrap">
-										{#if selectMode}<input class="media-select-checkbox" type="checkbox" checked={selectedUrls.includes(file.url)} aria-label={`Select ${filename(file.url)}`} onchange={() => toggleSelected(file.url)} />{/if}
-										<div class="media-thumb" class:is-video={file.type === 'video'} role="button" tabindex="0" aria-label={selectMode ? `Select ${filename(file.url)}` : `Open ${file.type} ${filename(file.url)}`} onclick={() => selectMode ? toggleSelected(file.url) : void openMedia(file)} onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectMode ? toggleSelected(file.url) : void openMedia(file); } }}>
+										{#if selectMode}<input class="media-select-checkbox" type="checkbox" checked={selectedSet.has(file.url)} aria-label={`Select ${filename(file.url)}`} onclick={(event) => { toggleSelected(file.url, event.shiftKey); event.currentTarget.checked = selectedSet.has(file.url); }} />{/if}
+										<div class="media-thumb" class:is-video={file.type === 'video'} role="button" tabindex="0" aria-label={selectMode ? `Select ${filename(file.url)}` : `Open ${file.type} ${filename(file.url)}`} onclick={(event) => selectMode ? toggleSelected(file.url, event.shiftKey) : void openMedia(file)} onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectMode ? toggleSelected(file.url, event.shiftKey) : void openMedia(file); } }}>
 											{#if file.type === 'video'}<video src={file.url} poster={thumbnailUrl(file.url)} preload="metadata" muted playsinline use:previewVideo></video>
 											{:else}<img src={thumbnailUrl(file.url)} alt={filename(file.url)} loading="lazy" />{/if}
 										</div>
@@ -1992,11 +2204,15 @@
 	.gallery .bulk-bar { position: sticky; top: calc(var(--top-bar-height) + 62px); z-index: 11; background: var(--card-bg); border: 1px solid var(--border); }
 	.timeline { display: grid; grid-template-columns: minmax(0,1fr) 61px; gap: 12px; }
 	.timeline .library-virtual-grid { grid-area: 1 / 1; min-width: 0; }
-	.month-rail { grid-area: 1 / 2; position: sticky; top: 125px; align-self: start; max-height: calc(100dvh - 150px); overflow-y: auto; scrollbar-width: thin; }
+	.month-rail { grid-area: 1 / 2; position: sticky; top: calc(125px + var(--bar-space)); align-self: start; max-height: calc(100dvh - 150px - var(--bar-space)); overflow-y: auto; scrollbar-width: thin; }
 	.month-rail button { padding: 9px 0; font-size: 11px; gap: 5px; }
 	.month-rail button::before { content: ''; height: 1px; width: 8px; background: currentColor; }
 	.month-rail button:is(:hover,[aria-current]) { color: color-mix(in srgb,var(--accent) 65%,var(--text)); }
-	.gallery .media-date-header { border: 0; padding: 0; }
+	.gallery .media-date-header { display: flex; align-items: center; gap: 10px; border: 0; padding: 0; }
+	.media-date-header input { flex: none; width: 18px; height: 18px; margin: 0; cursor: pointer; accent-color: var(--accent); }
+	.media-date-header input[aria-busy=true] { opacity: .5; cursor: progress; }
+	.selecting { user-select: none; }
+	#media-bulk-bar { box-sizing: border-box; min-height: 44px; }
 	.gallery .media-date-header button { font-size: 16px; font-weight: 650; color: var(--text); gap: 9px; padding: 3px 0; }
 	.gallery .media-date-header small { color: var(--muted); font-size: 12px; font-weight: 400; }
 	.gallery .media-card { min-width: 0; border: 0; background: transparent; padding: 0; gap: 5px; }
@@ -2034,7 +2250,7 @@
 		.quick-types { flex-basis: 100%; }
 		.quick-types button { padding: 7px 9px; }
 		.timeline { display: block; }
-		.month-rail { display: flex; gap: 14px; overflow: auto; top: var(--top-bar-height); background: var(--bg); z-index: 5; }
+		.month-rail { display: flex; gap: 14px; overflow: auto; top: calc(var(--top-bar-height) + var(--bar-space)); background: var(--bg); z-index: 5; }
 		.month-rail button { white-space: nowrap; }
 		.gallery .media-date-header button { font-size: 13px; flex-wrap: wrap; }
 		/* Search, Smart and Select keep the first row; the grid controls break onto the next. */
