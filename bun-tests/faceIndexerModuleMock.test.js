@@ -129,8 +129,8 @@ describe('face crops of photos with an EXIF rotation tag (RC-176)', () => {
   const HEIGHT = 120;
   // Where the sidecar finds the face: it turns a picture upright before looking.
   const FACE = { x: 120, y: 40, w: 40, h: 40 };
-  // What the padding of 0.4 on each side makes of it.
-  const REGION = { left: 104, top: 24, width: 72, height: 72 };
+  // 40% padding, shifted up four pixels for headroom (face center at 55%).
+  const REGION = { left: 104, top: 20, width: 72, height: 72 };
   // The upright position of a stored pixel, for each tag value in the EXIF standard.
   const UPRIGHT = {
     1: (x, y) => [x, y],
