@@ -7,7 +7,10 @@ const assert = require('assert');
 // person, reported bulk-favorite failures, cleared unknown "Move to" names,
 // and busy/result states on the Favorite and Download buttons.
 async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const context = await browser.newContext({
+    colorScheme: 'dark',
+    viewport: { width: 1280, height: 800 },
+  });
   try {
     await signIn(context);
     const page = await context.newPage();
@@ -29,10 +32,22 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
       name: `Person ${id.slice(1)}`,
       count: 3,
       confidence: 0.9,
+      mediaUrls: ['/media-files/a.jpg', '/media-files/b.jpg', '/media-files/a.jpg'],
+      isUnidentified: id === 'p127',
       vaultShare: vaultShare[id],
     });
-    await page.route(/\/api\/media\/persons\?/, (route) => {
+    const initial = Promise.withResolvers();
+    const delayedReview = Promise.withResolvers();
+    let pendingReview = ['p127', 'p126'];
+    await page.route(/\/api\/media\/persons\?/, async (route) => {
+      await initial.promise;
       const params = new URL(route.request().url()).searchParams;
+      if (params.get('qualityReview') === 'unreviewed') {
+        await delayedReview.promise;
+        return route.fulfill({
+          json: { persons: pendingReview.map(person), total: pendingReview.length },
+        });
+      }
       const vault = params.get('vault');
       if (vault === 'only' && vaultLocked)
         return route.fulfill({ status: 403, json: { error: 'Vault locked' } });
@@ -90,8 +105,27 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
       route.fulfill({ status: 502, json: { error: 'tikwm unavailable' } }),
     );
 
+    const reviewed = [];
+    await page.route('**/api/media/persons/*/quality-review', (route) => {
+      reviewed.push([
+        route.request().url().split('/').at(-2),
+        route.request().postDataJSON().reviewed,
+      ]);
+      const [id, mark] = reviewed.at(-1);
+      if (id === 'p126' && reviewed.filter(([key]) => key === id).length === 1)
+        return route.fulfill({ status: 503, json: { error: 'Busy' } });
+      if (mark) pendingReview = pendingReview.filter((key) => key !== id);
+      if (reviewed.length === 4) return route.fulfill({ status: 503, json: { error: 'Busy' } });
+      return route.fulfill({ json: { success: true } });
+    });
     // Infinite scroll: reaching the bottom loads the next page by itself.
     await page.goto(`${baseUrl}/`);
+    await page
+      .getByRole('status', { name: 'Loading people' })
+      .locator('.placeholder')
+      .first()
+      .waitFor();
+    initial.resolve();
     await page.locator('.persons-grid .person-card').first().waitFor();
 
     // People with Vault files carry a badge that says whether all of them are.
@@ -103,10 +137,114 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
     assert.equal((await cardBadge(1).innerText()).trim(), 'Some');
     assert.equal(await cardBadge(2).count(), 0);
 
+    const first = page.locator('.person-card').first();
+    assert.match(await first.locator('.person-meta').innerText(), /2 media items/);
+    assert.equal(
+      await first.evaluate((el) => window.getComputedStyle(el).color),
+      'rgb(240, 240, 242)',
+    );
+    await page.getByRole('button', { name: 'Select people' }).click();
+    for (const name of ['Person 130', 'Person 129']) {
+      await page.getByRole('checkbox', { name: 'Select ' + name }).check();
+    }
+    await page.getByRole('button', { name: 'Mark reviewed' }).click();
+    await page.getByText('2 people updated').waitFor();
+    assert.deepEqual(reviewed, [
+      ['p130', true],
+      ['p129', true],
+    ]);
+    await page.getByRole('button', { name: 'Select people' }).click();
+    for (const name of ['Person 130', 'Person 129']) {
+      await page.getByRole('checkbox', { name: 'Select ' + name }).check();
+    }
+    await page.getByRole('button', { name: 'Mark unreviewed' }).click();
+    await page.getByText('1 could not be updated').waitFor();
+    assert.equal(await page.getByRole('checkbox', { name: 'Select Person 129' }).isChecked(), true);
+    assert.equal(
+      await page.getByRole('checkbox', { name: 'Select Person 130' }).isChecked(),
+      false,
+    );
+    await page.getByRole('button', { name: 'Mark unreviewed' }).click();
+    await page.getByText('1 person updated').waitFor();
+    assert.deepEqual(reviewed.slice(2), [
+      ['p130', false],
+      ['p129', false],
+      ['p129', false],
+    ]);
+    const width = async () => (await first.boundingBox()).width;
+    const normal = await width();
+    await page.getByRole('button', { name: 'Compact grid' }).click();
+    assert.ok((await width()) < normal);
+    await page.reload();
+    await first.waitFor();
+    assert.equal(
+      await page.getByRole('button', { name: 'Compact grid' }).getAttribute('aria-pressed'),
+      'true',
+    );
+    await page.getByRole('button', { name: 'Comfortable grid' }).click();
+    await first.locator('a').press('Space');
+    await page.getByRole('dialog', { name: 'Person 130' }).waitFor();
+    await page.keyboard.press('ArrowRight');
+    await page.getByRole('dialog', { name: 'Person 129' }).waitFor();
+    await page.keyboard.press('Escape');
+    await first.locator('summary').click();
+    await first.getByRole('button', { name: 'Quick preview' }).click();
+    await page.getByRole('dialog', { name: 'Person 130' }).waitFor();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    // The sidebar animates out of the layout when crossing the mobile breakpoint.
+    await page.waitForFunction(
+      () => document.querySelector('#main-content').getBoundingClientRect().left === 0,
+    );
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    assert.equal(
+      await page
+        .locator('.persons-grid')
+        .evaluate((grid) => window.getComputedStyle(grid).gridTemplateColumns.split(' ').length),
+      2,
+    );
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole('button', { name: 'Add name', exact: true }).click();
+    await page.locator('.name-row input').press('Escape');
+
+    const select = page.getByRole('button', { name: 'Select people' });
+    const groups = page.locator('.groups');
+    await groups.getByText('Needs review').click();
+    await page.locator('.persons-grid[aria-busy="true"]').waitFor();
+    const blockedDuringRefresh = await select.isDisabled();
+    delayedReview.resolve();
+    await page.getByText('Showing 2 of 2 people').waitFor();
+    await select.click();
+    for (const id of ['127', '126'])
+      await page.getByRole('checkbox', { name: 'Select Person ' + id }).check();
+    const mark = page.getByRole('button', { name: 'Mark reviewed' });
+    await mark.click();
+    await page.getByText('Showing 1 of 1 person').waitFor();
+    assert.equal(
+      await page.getByRole('checkbox', { name: 'Select Person 126', checked: true }).count(),
+      1,
+    );
+    await mark.click();
+    await page.getByText('No people match the current filters.').waitFor();
+    assert.deepEqual(reviewed.slice(5), [
+      ['p127', true],
+      ['p126', true],
+      ['p126', true],
+    ]);
+    assert.equal(blockedDuringRefresh, true);
+    for (const label of ['Unnamed', 'Needs review', 'Favorites', 'All']) {
+      const request = page.waitForRequest((req) => req.url().includes('/api/media/persons?'));
+      await page.locator('.groups').getByRole('button', { name: label, exact: true }).click();
+      const params = new URL((await request).url()).searchParams;
+      assert.equal(params.has('unidentified'), ['Unnamed', 'Needs review'].includes(label));
+      assert.equal(params.get('qualityReview'), label === 'Needs review' ? 'unreviewed' : null);
+      assert.equal(params.has('favoritesOnly'), label === 'Favorites');
+    }
+
     // The Vault filter shows only those people, hides them, and is kept in the URL.
     const count = (text) => page.locator('.people-count', { hasText: text }).waitFor();
     const vaultFilter = page.getByRole('combobox', { name: 'Filter people by Vault' });
-    await page.getByText('Filters and sorting').click();
+    await page.locator('summary[aria-controls="people-filter-panel"]').click();
     await vaultFilter.selectOption('only');
     await count('Showing 1 of 1 person');
     await page.waitForURL((url) => url.searchParams.get('vault') === 'only');
@@ -122,12 +260,16 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
     );
     await page.getByRole('button', { name: 'Remove filter: Vault only' }).click();
     await count('Showing 60 of 130 people');
-    await page.getByText('Filters and sorting').click();
+    await page.locator('summary[aria-controls="people-filter-panel"]').click();
     assert.equal(await page.locator('.persons-grid .person-card').count(), 60);
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.waitForFunction(
       () => document.querySelectorAll('.persons-grid .person-card').length >= 120,
     );
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Back to top' }).click();
+    await page.waitForFunction(() => window.scrollY === 0);
 
     // Escape cancels a rename.
     await page.getByRole('button', { name: 'Rename Person 130' }).click();

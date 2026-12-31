@@ -73,6 +73,7 @@ export const SEARCH_PILLS = [
 export const PEOPLE_PILLS = [
   { key: 'search', empty: '', label: (value) => `Search: ${String(value).trim()}` },
   { key: 'hideSingles', empty: false, label: () => 'Hiding people with one match' },
+  { key: 'group', empty: '', label: (value) => (value === 'review' ? 'Needs review' : 'Unnamed') },
   { key: 'favoritesOnly', empty: false, label: () => 'Favorites only' },
   {
     key: 'vault',
