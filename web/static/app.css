@@ -3894,8 +3894,7 @@ a.moment-album-card {
 .workspace-heading-link:hover {
   text-decoration: underline;
 }
-.workspace-heading[hidden],
-.vault-recovery[hidden] {
+.workspace-heading[hidden] {
   display: none;
 }
 .sidebar-group-label {
@@ -4073,10 +4072,6 @@ a.moment-album-card {
   gap: 8px;
   width: 100%;
 }
-.vault-recovery {
-  border-top: 1px solid var(--border);
-  margin-bottom: 16px;
-}
 @media (max-width: 768px) {
   .sidebar:not(.mobile-open) {
     width: 0;
@@ -4250,9 +4245,6 @@ a.moment-album-card {
 .media-card > .media-thumb-wrap img,
 .media-card > .media-thumb-wrap video {
   display: block;
-}
-.vault-recovery {
-  margin-top: 28px;
 }
 @media (max-width: 768px) {
   .people-toolbar > #search {

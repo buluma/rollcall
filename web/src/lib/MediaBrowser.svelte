@@ -196,6 +196,7 @@
 	let filtersPanelOpen = $state(false);
 	let displayPanelOpen = $state(false);
 	let collectionsPanelOpen = $state(false);
+	let vaultPeoplePanelOpen = $state(false);
 	let loading = $state(false);
 	let loadingMore = $state(false);
 	let mediaRequestId = 0;
@@ -1708,11 +1709,14 @@
 			{#if !isSearch && !isFavorites}<details class="control-panel" bind:open={collectionsPanelOpen} ontoggle={scheduleViewportSync}>
 				<summary aria-controls="library-panel-2">Collections</summary>
 			</details>{/if}
+			{#if isVault && !vaultLocked && vaultPeople.length}<details class="control-panel" bind:open={vaultPeoplePanelOpen} ontoggle={scheduleViewportSync}>
+				<summary aria-controls="library-panel-3">People in Vault <span class="count-badge">{vaultPeople.length.toLocaleString()}</span></summary>
+			</details>{/if}
 			{#if isVault && !vaultLocked}
 				<a class="vault-trash-link" href="/vault/trash" title="Deleted Vault files" aria-label={`Trash${trashCount ? ` (${trashCount})` : ''}`}>
 					<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" /></svg>
 					Trash
-					{#if trashCount}<span class="trash-count">{trashCount.toLocaleString()}</span>{/if}
+					{#if trashCount}<span class="count-badge">{trashCount.toLocaleString()}</span>{/if}
 				</a>
 			{/if}
 			<div class="control-panel-content" id="library-panel-0" hidden={!filtersPanelOpen && !isSearch}>
@@ -1778,9 +1782,22 @@
 				{:else if activeFilters.length}<button id="save-collection-btn" type="button" onclick={saveCollection}>Save these filters</button>{/if}
 				{#if selectedCollectionId}<button id="delete-collection-btn" type="button" onclick={deleteCollection}>Delete collection</button>{/if}
 			</div>
+			{#if isVault && !vaultLocked && vaultPeople.length}
+				<section class="control-panel-content" id="library-panel-3" aria-label="People in Vault" hidden={!vaultPeoplePanelOpen}>
+					<ul class="vault-trash-list vault-people">
+						{#each vaultPeople as person (person.id)}
+							<li class="vault-trash-item">
+								<a href={`/person/${encodeURIComponent(person.slug || person.id)}`}>{person.name || person.id}</a>
+								<button type="button" disabled={vaultMoving} onclick={() => releasePerson(person)}>Move person to People</button>
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
 		</div>
 
 		<ActiveFilters id="library-active-filters" clearId="library-clear-filters" pills={activeFilters} onRemove={removeFilter} onClear={clearFilters} />
+		{#if isVault && !vaultLocked && vaultPeopleError}<p role="alert">Could not load people in Vault. {vaultPeopleError}</p>{/if}
 		{#if showDateIndicator}<div id="media-date-indicator" class="date-sticky-indicator" aria-hidden="true">{virtualWindow.month}</div>{/if}
 		{#if !gallery && coverageSummary}<section class="toolbar"><span id="coverage" class="coverage">{coverageSummary}</span></section>{/if}
 		{#if smartStatus}<p id="smart-search-status" class="coverage" role="status">{smartStatus}</p>{/if}
@@ -1803,21 +1820,6 @@
 				{#if telegramReady}<button id="media-bulk-telegram" type="button" disabled={telegramSending} onclick={bulkSendToTelegram}>Send to Telegram</button>{/if}
 				<button id="media-bulk-delete" type="button" class="danger" onclick={bulkDelete}>Delete</button>
 			</div>
-		{/if}
-
-		{#if isVault && !vaultLocked && (vaultPeople.length || vaultPeopleError)}
-			<section class="vault-recovery" aria-labelledby="vault-people-heading">
-				<h2 id="vault-people-heading">People in Vault</h2>
-				{#if vaultPeopleError}<p role="alert">Could not load people in Vault. {vaultPeopleError}</p>{/if}
-				<ul class="vault-trash-list">
-					{#each vaultPeople as person (person.id)}
-						<li class="vault-trash-item">
-							<a href={`/person/${encodeURIComponent(person.slug || person.id)}`}>{person.name || person.id}</a>
-							<button type="button" disabled={vaultMoving} onclick={() => releasePerson(person)}>Move person to People</button>
-						</li>
-					{/each}
-				</ul>
-			</section>
 		{/if}
 
 		{#if vaultLocked}
@@ -2045,6 +2047,7 @@
 
 	.vault-lock-panel { position: static; display: flex; justify-content: center; padding: 32px 0; }
 	.vault-lock-panel .vault-lock-box { padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-bg); }
+	.vault-people { width: 100%; margin: 0; }
 	/* Matches the Filters, View and Collections buttons beside it. */
 	.vault-trash-link {
 		display: inline-flex;
@@ -2059,7 +2062,7 @@
 		text-decoration: none;
 	}
 	.vault-trash-link:hover { border-color: var(--accent); }
-	.trash-count { padding: 0 6px; border-radius: 999px; background: var(--border); font-size: 11px; }
+	.count-badge { padding: 0 6px; border-radius: 999px; background: var(--border); font-size: 11px; }
 	.vault-leave { align-self: center; color: var(--text); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
 	.library-auth-panel {
 		max-width: 520px;

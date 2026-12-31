@@ -13,6 +13,12 @@ async function runVaultExitScenarios(browser, signIn, baseUrl) {
 
     await page.goto(`${baseUrl}/vault`);
     const people = page.getByRole('region', { name: 'People in Vault' });
+    // Folded away, so the list does not push the photos down.
+    const peopleToggle = page.locator('summary', { hasText: 'People in Vault' });
+    await peopleToggle.waitFor();
+    assert.equal(await peopleToggle.locator('.count-badge').innerText(), '1');
+    assert.equal(await people.count(), 0);
+    await peopleToggle.click();
     await people.getByRole('link', { name: 'Smoke Person' }).waitFor();
     await page.getByRole('button', { name: 'Open image first.jpg' }).waitFor();
     await page.getByRole('button', { name: 'Open image second.jpg' }).waitFor();
@@ -30,6 +36,7 @@ async function runVaultExitScenarios(browser, signIn, baseUrl) {
     await page.getByText('Added 1 file to the Vault.').waitFor();
 
     await page.goto(`${baseUrl}/vault`);
+    await peopleToggle.click();
     await people.getByRole('button', { name: 'Move person to People' }).click();
     await people.waitFor({ state: 'hidden' });
     await page.getByText('Smoke Person returned to People.').waitFor();

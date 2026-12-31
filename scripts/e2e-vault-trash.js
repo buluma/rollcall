@@ -113,7 +113,7 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
     await page.goto(`${baseUrl}/vault`);
     const link = page.getByRole('link', { name: 'Trash (4)' });
     await link.waitFor();
-    assert.equal(await link.locator('.trash-count').innerText(), '4');
+    assert.equal(await link.locator('.count-badge').innerText(), '4');
     const middle = async (locator) => {
       const { y, height } = await locator.boundingBox();
       return y + height / 2;
