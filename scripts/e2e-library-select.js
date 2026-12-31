@@ -8,6 +8,11 @@ const DAYS = [
   { createdAt: 1741435200, count: 5 },
 ];
 
+const dayKey = ({ createdAt }) => {
+  const date = new Date(createdAt * 1000);
+  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+};
+
 // Selecting ranges and whole days (RC-194) in the gallery of the Library and
 // the Vault: with Shift, by dragging, through a day header and by keyboard.
 async function runLibrarySelectScenarios(browser, signIn, baseUrl) {
@@ -22,10 +27,6 @@ async function runLibrarySelectScenarios(browser, signIn, baseUrl) {
         createdAt,
       })),
     );
-    const dayKey = ({ createdAt }) => {
-      const date = new Date(createdAt * 1000);
-      return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
-    };
     const dayQueries = [];
     let holdDay;
     await page.route('**/api/media/media-list?*', async (route) => {
@@ -245,6 +246,214 @@ async function runLibrarySelectScenarios(browser, signIn, baseUrl) {
   } finally {
     await context.close();
   }
+  for (const scenario of [
+    dayArrivesDuringDrag,
+    dayShrinksWhileSelecting,
+    monthJumpClearsTheBar,
+    listChangesWhileSelecting,
+    undatedFileInsideDay,
+    starsInGroups,
+  ]) {
+    const ownContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    try {
+      await signIn(ownContext);
+      await scenario(await openGallery(await ownContext.newPage(), baseUrl));
+    } finally {
+      await ownContext.close();
+    }
+  }
+}
+
+const MARCH = 1742040000;
+const JANUARY = 1736942400;
+const filesOf = (name, createdAt, count) =>
+  Array.from({ length: count }, (_, i) => ({
+    url: `/media-files/first.jpg?${name}=${i}`,
+    type: 'image',
+    createdAt,
+  }));
+
+// A Library in select mode over `server.files`. `server.hold` delays the
+// answers it returns a promise for, and `server.gone` lists files that were
+// removed after the page loaded, so only a day that is fetched misses them.
+async function openGallery(page, baseUrl) {
+  const server = { files: [], gone: [], hold: () => null };
+  await page.route('**/api/media/media-list?*', async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (!params.has('gallery')) return route.continue();
+    await server.hold(params);
+    const day = params.get('day');
+    const type = params.get('type');
+    const matching = server.files.filter(
+      (file) =>
+        (!type || file.type === type) &&
+        (!day || (dayKey(file) === day && !server.gone.includes(file.url))),
+    );
+    const dayCounts = {};
+    const months = new Map();
+    matching.forEach((file, offset) => {
+      if (!file.createdAt) return;
+      const key = dayKey(file);
+      dayCounts[key] = (dayCounts[key] || 0) + 1;
+      const month = key.slice(0, key.lastIndexOf('-'));
+      if (!months.has(month)) months.set(month, { createdAt: file.createdAt, offset });
+    });
+    const offset = Number(params.get('offset'));
+    return route.fulfill({
+      json: {
+        files: matching.slice(offset, offset + Number(params.get('limit'))),
+        total: matching.length,
+        ...(params.has('timeZone') && { months: [...months.values()], dayCounts }),
+      },
+    });
+  });
+  const thumb = (name, i) =>
+    page.locator(`.media-card[data-url="/media-files/first.jpg?${name}=${i}"] .media-thumb`);
+  const selected = (n) =>
+    page.locator('#media-bulk-count').getByText(`${n} selected`, { exact: true }).waitFor();
+  return {
+    page,
+    server,
+    thumb,
+    selected,
+    days: page.locator('.media-date-header'),
+    async open(files) {
+      server.files = files;
+      await page.goto(`${baseUrl}/library?sort=date-desc`);
+      await page.locator('#media-grid .media-card').first().waitFor();
+      await page.locator('#media-select-toggle').click();
+      await selected(0);
+    },
+    async hover(name, i) {
+      const box = await thumb(name, i).boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
+    },
+  };
+}
+
+// A day that finishes loading during a drag joins the selection for good.
+async function dayArrivesDuringDrag({ page, server, open, thumb, days, selected, hover }) {
+  // One row, so that the next day is in view too.
+  await open([...filesOf('a', MARCH, 4), ...filesOf('b', JANUARY, 90)]);
+  await thumb('b', 0).waitFor();
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  server.hold = (params) => params.has('day') && held;
+  await days.nth(1).getByRole('checkbox').click();
+  await hover('a', 0);
+  await page.mouse.down();
+  await hover('a', 2);
+  await selected(3);
+  release();
+  await selected(93);
+  await hover('a', 3);
+  await selected(94);
+  await page.mouse.up();
+}
+
+// A day that lost files elsewhere is still fully selected, and says so.
+async function dayShrinksWhileSelecting({ server, open, days, selected }) {
+  await open(filesOf('a', MARCH, 90));
+  server.gone = server.files.slice(-3).map(({ url }) => url);
+  const box = days.first().getByRole('checkbox');
+  await box.click();
+  await selected(87);
+  await days.first().getByText('87 items', { exact: true }).waitFor();
+  assert.deepEqual(await box.evaluate((input) => [input.checked, input.indeterminate]), [
+    true,
+    false,
+  ]);
+}
+
+// The bar sticks to the top while selecting. The day a month starts with must
+// come out below it, whether the month was loaded already or not.
+async function monthJumpClearsTheBar({ page, open, days }) {
+  for (const march of [10, 100]) {
+    await open([...filesOf('a', MARCH, march), ...filesOf('b', JANUARY, 90)]);
+    const january = page
+      .getByRole('navigation', { name: 'Library months' })
+      .getByRole('button', { name: 'January 2025' });
+    await january.click();
+    await page.waitForFunction(() => window.scrollY > 0);
+    const header = days.filter({ hasText: 'Jan 15, 2025' });
+    await header.waitFor();
+    await page.locator('#media-grid[aria-busy=false]').waitFor();
+    const bar = await page.locator('#media-bulk-bar').boundingBox();
+    const top = (await header.boundingBox()).y;
+    assert.ok(top >= bar.y + bar.height, `day at ${top}, bar until ${bar.y + bar.height}`);
+    assert.ok(top < bar.y + bar.height + 40, `day at ${top} is right below the bar`);
+    assert.equal(await january.getAttribute('aria-current'), 'date');
+  }
+}
+
+// The old cards stay in view until a new filter has loaded; ticking them then
+// must not select files that are about to disappear.
+async function listChangesWhileSelecting({ page, server, open, thumb, days, selected, hover }) {
+  await open([
+    ...filesOf('a', MARCH, 10),
+    ...filesOf('v', JANUARY, 1).map((file) => ({ ...file, type: 'video' })),
+  ]);
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  server.hold = (params) => params.get('type') === 'video' && held;
+  await page.getByRole('button', { name: 'Videos', exact: true }).click();
+  await page.locator('#media-grid[aria-busy=true]').waitFor();
+  const box = days.first().getByRole('checkbox');
+  await box.click();
+  await thumb('a', 1).click();
+  await hover('a', 2);
+  await page.mouse.down();
+  await hover('a', 3);
+  await page.mouse.up();
+  assert.equal(await box.isChecked(), false);
+  release();
+  await thumb('v', 0).waitFor();
+  await selected(0);
+}
+
+// A file without a post date is listed by when it arrived, which can be in the
+// middle of a day. That day keeps its one header.
+async function undatedFileInsideDay({ open, thumb, days }) {
+  const [first, second] = filesOf('a', MARCH, 2);
+  await open([first, { url: '/media-files/first.jpg?none=0', type: 'image' }, second]);
+  await thumb('a', 1).waitFor();
+  assert.equal(await days.count(), 1);
+  await days.getByText('2 items', { exact: true }).waitFor();
+}
+
+// Starring many files goes in small groups, and those that failed stay
+// selected to try again.
+async function starsInGroups({ page, open, thumb, days, selected }) {
+  await open(filesOf('a', MARCH, 23));
+  const refused = '/media-files/first.jpg?a=20';
+  let refuse = true;
+  let running = 0;
+  let most = 0;
+  const asked = [];
+  await page.route('**/api/media/favorites', async (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: { favorites: [] } });
+    const { url } = route.request().postDataJSON();
+    asked.push(url);
+    most = Math.max(most, ++running);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    running--;
+    return refuse && url === refused
+      ? route.fulfill({ status: 500, json: { error: 'busy' } })
+      : route.fulfill({ json: { favorited: true } });
+  });
+  await days.first().getByRole('checkbox').click();
+  await selected(23);
+  const star = page.locator('#media-bulk-favorite');
+  await star.click();
+  await selected(1);
+  assert.equal(new Set(asked).size, 23);
+  assert.ok(most <= 5, `${most} requests at once`);
+  await page.getByText('1 file(s) could not be favorited and remain selected.').waitFor();
+  refuse = false;
+  await star.click();
+  await page.locator('#media-bulk-bar').waitFor({ state: 'detached' });
+  assert.equal(asked.length, 24);
+  await thumb('a', 0).waitFor();
 }
 
 module.exports = { runLibrarySelectScenarios };

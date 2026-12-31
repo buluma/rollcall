@@ -10,7 +10,7 @@ Sort by **largest first** to find what takes up the most space, or by length. **
 
 ## Selecting many files
 
-Choose **Select** in the Library, Vault, Favorites or Search, then click files, or hold **Shift** and click to select everything between the last file you clicked and this one. With a mouse you can also drag across the cards, and scroll with the wheel while you drag; a drag that starts on a selected file clears instead. With the keyboard, **Space** selects the focused file and **Shift+Space** everything up to it. In the Library, Vault and Favorites, the box next to a date selects or clears that whole day, including files further down that are not loaded yet; the current filters still apply. The bar at the top shows how many files are selected. Changing a filter or the sort, or jumping to another month, clears the selection.
+Choose **Select** in the Library, Vault, Favorites or Search, then click files, or hold **Shift** and click to select everything between the last file you clicked and this one. With a mouse you can also drag across the cards, and scroll with the wheel while you drag; a drag that starts on a selected file clears instead. With the keyboard, **Space** selects the focused file and **Shift+Space** everything up to it. In the Library, Vault and Favorites, the box next to a date selects or clears that whole day, including files further down that are not loaded yet; the current filters still apply. The bar at the top shows how many files are selected. Changing a filter or the sort clears the selection, and so does jumping to a month that is not loaded yet.
 
 ## New-media Inbox
 

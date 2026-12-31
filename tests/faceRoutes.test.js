@@ -685,8 +685,11 @@ describe('media sorting', () => {
     const paged = await list(day + '&timeZone=America/Los_Angeles&limit=1&offset=2');
     expect(paged.body.files.map(({ url }) => url)).toEqual(['c']);
     expect(paged.body.total).toBe(3);
-    for (const query of [day, '&day=soon&timeZone=UTC', day + '&timeZone=invalid']) {
+    for (const query of [day, day + '&timeZone=invalid']) {
       expect((await list(query)).status).toBe(400);
+    }
+    for (const bad of ['soon', '2025-02-28', '2025-13-1', '2025-2-30', '2025-2-28-1']) {
+      expect((await list(`&timeZone=UTC&day=${bad}`)).status).toBe(400);
     }
   });
 
