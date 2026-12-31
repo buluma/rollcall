@@ -112,7 +112,8 @@ async function runSceneMatchScenario(browser, signIn, baseUrl, viewport) {
         get: () => now,
         set(value) {
           now = value;
-          window.__seeks.push(value);
+          // Moving over a card scrubs its own preview; only the viewer's seeks count.
+          if (!this.closest('.media-card')) window.__seeks.push(value);
         },
       });
     });

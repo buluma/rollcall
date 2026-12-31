@@ -49,17 +49,17 @@ async function runFilterPillScenarios(browser, signIn, baseUrl) {
     await page.locator('#library-clear-filters').click();
     await page.locator('#library-active-filters').waitFor({ state: 'detached' });
 
-    // Sort sits with the filters and every select says what it sets.
+    // Sort and density stay visible outside the advanced panels.
     if (await page.locator('#library-panel-0').isHidden()) await filtersSummary.click();
     assert.equal(
-      await page.locator('#library-panel-0 #media-sort option:checked').textContent(),
+      await page.locator('.library-primary-toolbar #media-sort option:checked').textContent(),
       'Sort: newest first',
     );
     const view = page.locator('summary', { hasText: /^View$/ });
     assert.equal(await view.count(), 1);
     await view.press('Enter');
     assert.equal(await page.locator('#media-view option:checked').textContent(), 'Group by: date');
-    assert.match(await page.locator('#media-density option:checked').textContent(), /^Density: /);
+    assert.equal(await page.locator('.density button[aria-pressed=true]').count(), 1);
 
     // selectOption sets the value once; typing into a native select relies on
     // typeahead, which fires change per matching key and raced the re-render.

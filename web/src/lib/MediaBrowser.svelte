@@ -7,7 +7,7 @@
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
 	import { refreshPhotoSetJob } from '#lib/photo-set-job.svelte.js';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
-	import { activePills, LIBRARY_PILLS, resetPill, SEARCH_PILLS } from '#lib/filter-pills.js';
+	import { activePills, GALLERY_PILLS, LIBRARY_PILLS, resetPill, SEARCH_PILLS } from '#lib/filter-pills.js';
 	import SearchFilters from '#lib/SearchFilters.svelte';
 	import SizeFilter from '#lib/SizeFilter.svelte';
 	import ScreenLabels from '#lib/ScreenLabels.svelte';
@@ -20,6 +20,7 @@
 		filterParamsPresent,
 		filtersFromParams,
 		filtersToParams,
+		GALLERY_URL_FILTERS,
 		LIBRARY_URL_FILTERS,
 		SEARCH_URL_FILTERS,
 		urlWithFilters
@@ -42,6 +43,8 @@
 	/** @typedef {'compact' | 'standard' | 'comfortable'} Density */
 	/**
 	 * @typedef {object} LibraryFilters
+	 * @property {string | null} person
+	 * @property {boolean} favoritesOnly
 	 * @property {string} search
 	 * @property {string | null} tag
 	 * @property {string | null} coverage
@@ -64,7 +67,7 @@
 	/** @typedef {{tag: string, count?: number}} MediaTag */
 	/** @typedef {{id: string, name?: string, filters?: Record<string, unknown>}} SavedCollection */
 	/** @typedef {{id: string, name?: string, slug?: string, fileCount?: number}} VaultPerson */
-	/** @typedef {{type: 'header', key: string, label: string, month: string}} HeaderRow */
+	/** @typedef {{type: 'header', key: string, label: string, month: string, count: number}} HeaderRow */
 	/** @typedef {{type: 'cards', key: string, files: LibraryFile[]}} CardsRow */
 	/** @typedef {HeaderRow | CardsRow} VirtualRow */
 	/** @typedef {{y: number, height: number, gridTop: number}} Viewport */
@@ -73,12 +76,16 @@
 	const LIBRARY_SORTS = ['date-desc', 'date-asc', 'name', 'size-desc', 'size-asc'];
 
 	let { scope = 'library' } = $props();
+	let gallery = $derived(scope === 'library');
+	let square = $state(false);
+	let collapsed = $state(/** @type {string[]} */ ([]));
+	let roster = $state(/** @type {{id:string,name?:string}[]} */ ([]));
 	let isVault = $derived(scope === 'vault');
 	// The Search page (RC-122): Library and Vault together, with size and date
 	// ranges. Its filters are kept apart from the ones the Library remembers.
 	let isSearch = $derived(scope === 'search');
-	let urlFilters = $derived(isSearch ? SEARCH_URL_FILTERS : LIBRARY_URL_FILTERS);
-	let pills = $derived(isSearch ? SEARCH_PILLS : LIBRARY_PILLS);
+	let urlFilters = $derived(isSearch ? SEARCH_URL_FILTERS : gallery ? GALLERY_URL_FILTERS : LIBRARY_URL_FILTERS);
+	let pills = $derived(isSearch ? SEARCH_PILLS : gallery ? GALLERY_PILLS : LIBRARY_PILLS);
 	let browseTab = $derived(isSearch ? 'search' : isVault ? 'vault' : 'photos');
 	let browseContextKey = $derived(isSearch ? 'rollcall-search-context-v1' : 'rollcall-browse-context-v1');
 
@@ -125,6 +132,7 @@
 
 	/** @type {LibraryFilters} */
 	let filters = $state({
+		person: null, favoritesOnly: false,
 		search: '',
 		tag: null,
 		coverage: null,
@@ -227,7 +235,7 @@
 	let hasMore = $derived(mediaOffset < mediaTotal);
 	let selectedFiles = $derived(mediaFiles.filter((file) => selectedUrls.includes(file.url)));
 	let selectedHasLibraryFiles = $derived(selectedFiles.some((file) => !file.vaultId));
-	let activeFilters = $derived(activePills({ ...filters, smart: smartActive }, pills));
+	let activeFilters = $derived(activePills({ ...filters, personName: roster.find((item) => item.id === filters.person)?.name, smart: smartActive }, pills));
 	let visibleTags = $derived(quickPickTags(mediaTags, filters.tag, 10));
 	let typeSummary = $derived(
 		viewSummary({
@@ -250,6 +258,9 @@
 		/** @type {LibraryFile[]} */
 		let currentFiles = [];
 		let lastDay = null;
+		/** @type {HeaderRow | null} */
+		let header = null;
+		let loadedCount = 0;
 		const flush = () => {
 			if (!currentFiles.length) return;
 			rows.push({ type: 'cards', key: `cards:${currentFiles[0].url}`, files: currentFiles });
@@ -258,21 +269,30 @@
 		for (const file of files) {
 			const timestamp = Number(file.createdAt);
 			const date = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : null;
-			const day = date ? `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}` : null;
+			const day = date ? `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}` : null;
 			if (view === 'date' && sort.startsWith('date') && day !== null && day !== lastDay) {
 				// day is only non-null when date is.
 				const headerDate = /** @type {Date} */ (date);
 				flush();
-				rows.push({
+				header = {
 					type: 'header',
+					count: 0,
 					key: `date:${day}`,
 					label: headerDate.toLocaleDateString(undefined, {
 						weekday: 'long', month: 'short', day: 'numeric', year: 'numeric'
 					}),
 					month: headerDate.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
-				});
+				};
+				rows.push(header);
+				loadedCount = 0;
 			}
 			lastDay = day;
+			if (day && header) {
+				// The day can run past the loaded pages. Files that arrived since the
+				// counts were fetched can put more on screen than they say.
+				header.count = Math.max(++loadedCount, dayCounts[day] || 0);
+				if (collapsed.includes(header.key)) continue;
+			}
 			currentFiles.push(file);
 			if (currentFiles.length >= columnCount) flush();
 		}
@@ -283,6 +303,7 @@
 	/** @param {VirtualRow} row @param {RowMeasurements} measured @param {string} density */
 	function rowEstimate(row, measured, density) {
 		if (measured[row.key]) return measured[row.key];
+		if (square && row.type === 'cards') return (gridElement?.clientWidth || 900) / columns + 30;
 		return row.type === 'header' ? 50 : (DENSITY[/** @type {Density} */ (density)]?.rowHeight || DENSITY.standard.rowHeight);
 	}
 
@@ -321,7 +342,7 @@
 		const end = Math.min(rows.length - 1, Math.max(first, after - 1) + 4);
 		let month = '';
 		let datePosition = 0;
-		const dateThreshold = viewport.y - viewport.gridTop + 80;
+		const dateThreshold = viewport.y - viewport.gridTop + (gallery ? 135 : 80);
 		for (const row of rows) {
 			if (datePosition > dateThreshold) break;
 			if (row.type === 'header') month = row.month;
@@ -340,6 +361,36 @@
 	// Smart results are in similarity order; date grouping would scatter them.
 	let effectiveView = $derived(smartActive ? 'grid' : filters.view);
 	let virtualRows = $derived.by(() => buildVirtualRows(mediaFiles, effectiveView, filters.sort, columns));
+	let monthIndex = $state(/** @type {{createdAt:number, offset:number}[]} */ ([]));
+	let dayCounts = $state(/** @type {Record<string, number>} */ ({}));
+	let pageStart = $state(0);
+	let months = $derived(effectiveView === 'date' && filters.sort.startsWith('date') ? monthIndex.map(({createdAt, offset}) => {
+		const date = new Date(createdAt * 1000);
+		return {
+			offset,
+			month: date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
+			label: date.toLocaleDateString(undefined, { month: 'short', year: '2-digit' })
+		};
+	}) : []);
+
+	/** @param {number} offset @param {string} month */
+	function jumpToMonth(offset, month) {
+		const index = virtualRows.findIndex((row) => row.type === 'header' && row.month === month);
+		if (offset < pageStart || index < 0) {
+			void loadMedia(true, offset);
+			return;
+		}
+		const top = scrollState.gridTop + extent(virtualRows, 0, index, rowMeasurements, filters.density, gridGap);
+		window.scrollTo({ top: Math.max(0, top - 125) });
+	}
+
+	function toggleShape() {
+		square = !square;
+		resetMeasurements();
+		saveBrowseState();
+		scheduleViewportSync();
+	}
+
 	let virtualWindow = $derived.by(() => findVisibleWindow(
 		virtualRows,
 		rowMeasurements,
@@ -363,7 +414,10 @@
 
 	function restoreBrowseState() {
 		const saved = readBrowseState();
+		square = gallery && saved.librarySquare === true;
 		filters = {
+			person: gallery && typeof saved.libraryPerson === 'string' ? saved.libraryPerson : null,
+			favoritesOnly: gallery && saved.libraryFavorites === true,
 			search: typeof saved.photoSearchTerm === 'string' ? saved.photoSearchTerm : '',
 			tag: typeof saved.mediaTagFilter === 'string' ? saved.mediaTagFilter : null,
 			coverage: COVERAGE_OPTIONS.some((item) => item.value === saved.mediaCoverageFilter && item.value)
@@ -409,6 +463,7 @@
 			mediaView: filters.view,
 			mediaSort: filters.sort,
 			mediaDensity: filters.density,
+			...(gallery && { librarySquare: square, libraryPerson: filters.person, libraryFavorites: filters.favoritesOnly }),
 			scrollY: window.scrollY || 0
 		};
 		try {
@@ -426,7 +481,7 @@
 	// keeps the other filters, unlike a URL describing a whole filtered view.
 	/** @param {URLSearchParams} params */
 	const isTagLink = (params) =>
-		!isSearch && Boolean(params.get('tag')) && LIBRARY_URL_FILTERS.every((def) => def.key === 'tag' || !params.has(def.param));
+		!isSearch && Boolean(params.get('tag')) && urlFilters.every((def) => def.key === 'tag' || !params.has(def.param));
 
 	// A URL with filter params is the whole filtered view: filters it doesn't
 	// name are cleared. Display settings (view, density) stay as they were.
@@ -475,7 +530,8 @@
 		if (typeof window === 'undefined') return;
 		const width = gridElement?.clientWidth || document.querySelector('.main-content')?.clientWidth || window.innerWidth;
 		const size = DENSITY[/** @type {Density} */ (filters.density)] || DENSITY.standard;
-		const nextColumns = Math.max(1, Math.floor((width + size.gap) / (size.minWidth + size.gap)));
+		const minWidth = gallery && width < 440 && filters.density !== 'comfortable' ? (filters.density === 'compact' ? 96 : 135) : size.minWidth;
+		const nextColumns = Math.max(1, Math.floor((width + size.gap) / (minWidth + size.gap)));
 		if (nextColumns !== columns) {
 			columns = nextColumns;
 			resetMeasurements();
@@ -546,10 +602,30 @@
 			video.currentTime = 0;
 			video.muted = true;
 		};
+		const progress = () => {
+			if (!gallery || !Number.isFinite(video.duration) || !video.duration) return;
+			const wrap = video.closest('.media-thumb-wrap');
+			const badge = wrap?.querySelector('.duration');
+			if (badge) badge.textContent = '▶ ' + formatTimestamp(video.duration);
+			const line = /** @type {HTMLElement | null} */ (wrap?.querySelector('.playhead'));
+			if (line) line.style.width = (video.currentTime / video.duration * 100) + '%';
+		};
+		/** @param {MouseEvent} event */
+		const scrub = (event) => {
+			if (!gallery || selectMode || !Number.isFinite(video.duration) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+			const bounds = video.getBoundingClientRect();
+			video.currentTime = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)) * video.duration;
+		};
+		video.addEventListener('loadedmetadata', progress);
+		video.addEventListener('timeupdate', progress);
+		video.addEventListener('mousemove', scrub);
 		video.addEventListener('mouseenter', onEnter);
 		video.addEventListener('mouseleave', onLeave);
 		return {
 			destroy() {
+				video.removeEventListener('loadedmetadata', progress);
+				video.removeEventListener('timeupdate', progress);
+				video.removeEventListener('mousemove', scrub);
 				video.removeEventListener('mouseenter', onEnter);
 				video.removeEventListener('mouseleave', onLeave);
 			}
@@ -684,6 +760,7 @@
 					for (const person of result.persons || []) {
 						if (person.name && person.id) next[person.name.toLowerCase()] = person.slug || person.id;
 					}
+					if (gallery) roster = (result.persons || []).flatMap((item) => item.id ? [{ id: item.id, name: item.name }] : []);
 					personPathsByName = next;
 					return next;
 				})
@@ -704,12 +781,14 @@
 		vaultUnlocked = Boolean(status.unlocked);
 	}
 
-	async function loadMedia(reset = true) {
+	/** @param {boolean} [reset] @param {number} [jumpOffset] */
+	async function loadMedia(reset = true, jumpOffset) {
 		const requestId = ++mediaRequestId;
-		const offset = reset ? 0 : mediaOffset;
+		const offset = reset ? (jumpOffset ?? 0) : mediaOffset;
 		pageError = '';
 		if (reset) {
 			loading = true;
+			collapsed = [];
 			selectedUrls = [];
 			resetMeasurements();
 		} else {
@@ -751,6 +830,14 @@
 			}
 			vaultLocked = false;
 			const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+			if (gallery) {
+				params.set('gallery', '1');
+				if (reset && jumpOffset === undefined && filters.sort.startsWith('date')) {
+					params.set('timeZone', Intl.DateTimeFormat().resolvedOptions().timeZone);
+				}
+				if (filters.person) params.set('person', filters.person);
+				if (filters.favoritesOnly) params.set('favoritesOnly', 'true');
+			}
 			if (filters.search.trim()) params.set('search', filters.search.trim());
 			if (smartActive) params.set('smart', '1');
 			// Added to the address by hand, to compare a search with and without the
@@ -771,8 +858,15 @@
 			const result = await fetchMediaList(params);
 			if (requestId !== mediaRequestId) return;
 			const pageFiles = result.files || [];
+			if (reset) {
+				pageStart = offset;
+				if (jumpOffset === undefined) {
+					monthIndex = result.months || [];
+					dayCounts = result.dayCounts || {};
+				}
+			}
 			mediaFiles = reset ? pageFiles : appendPage(mediaFiles, pageFiles);
-			if (pageFiles.some((file) => file.author?.handle)) void loadPersonNames();
+			if (gallery || pageFiles.some((file) => file.author?.handle)) void loadPersonNames();
 			mediaOffset = offset + pageFiles.length;
 			mediaTotal = typeof result.total === 'number' ? result.total : mediaFiles.length;
 			typeCounts = result.typeCounts || {};
@@ -780,9 +874,11 @@
 			smartCoverage = result.smart || null;
 			outdoorsCoverage = result.outdoors || null;
 			smartError = '';
-			if (reset) await Promise.all([loadMediaTags(), isSearch && loadScreenLabels(requestId)]);
+			if (reset && jumpOffset === undefined) await Promise.all([loadMediaTags(), isSearch && loadScreenLabels(requestId)]);
 			await tick();
+			if (requestId !== mediaRequestId) return;
 			syncViewport();
+			if (jumpOffset !== undefined) window.scrollTo({ top: Math.max(0, scrollState.gridTop - 125) });
 		} catch (error) {
 			if (requestId !== mediaRequestId) return;
 			if (reset) {
@@ -951,7 +1047,7 @@
 		resetMeasurements();
 		saveBrowseState();
 		void tick().then(syncViewport);
-		if (key === 'sort') void loadMedia(true);
+		if (key === 'sort' || (key === 'view' && pageStart > 0)) void loadMedia(true);
 	}
 
 	// A tag chosen from the search box, by exact name (any case, # optional).
@@ -1051,6 +1147,7 @@
 		}
 		filters = {
 			...filters,
+			person: null, favoritesOnly: false,
 			search: saved.search || '',
 			tag: typeof saved.tag === 'string' ? saved.tag : null,
 			coverage: COVERAGE_OPTIONS.some((item) => item.value === saved.coverage && item.value) ? saved.coverage : null,
@@ -1082,7 +1179,7 @@
 	}
 
 	/** @param {string} url */
-	async function toggleFavorite(url) {
+	async function toggleFavorite(url, refresh = true) {
 		try {
 			/** @type {{favorited?: boolean}} */
 			const result = await requestJson('/api/media/favorites', {
@@ -1093,6 +1190,7 @@
 			favoriteUrls = result.favorited
 				? [...new Set([...favoriteUrls, url])]
 				: favoriteUrls.filter((item) => item !== url);
+			if (refresh && gallery && filters.favoritesOnly && !result.favorited) await loadMedia(true);
 			return true;
 		} catch (error) {
 			handleApiError(error);
@@ -1101,12 +1199,13 @@
 		}
 	}
 
-	async function bulkFavorite() {
-		const urls = selectedUrls.filter((url) => !favoriteUrls.includes(url));
-		const results = await Promise.all(urls.map((url) => toggleFavorite(url)));
+	async function bulkFavorite(remove = false) {
+		const urls = selectedUrls.filter((url) => favoriteUrls.includes(url) === remove);
+		const results = await Promise.all(urls.map((url) => toggleFavorite(url, false)));
 		const failed = results.filter((result) => !result).length;
 		setSelectMode(false);
-		if (failed) notify(`${failed} file(s) could not be favorited.`, true);
+		if (remove && filters.favoritesOnly) await loadMedia(true);
+		if (failed) notify(`${failed} file(s) could not be ${remove ? 'unstarred' : 'favorited'}.`, true);
 	}
 
 	// Send to Telegram (RC-114): offered once the server has a signed-in session.
@@ -1235,7 +1334,7 @@
 			// Keep the name as given when it isn't valid percent-encoding.
 		}
 		clearTimeout(searchTimer);
-		filters = { ...filters, search: name, tag: null, label: null, place: null, coverage: null, type: null, minMb: null, maxMb: null, date: '' };
+		filters = { ...filters, person: null, favoritesOnly: false, search: name, tag: null, label: null, place: null, coverage: null, type: null, minMb: null, maxMb: null, date: '' };
 		saveBrowseState();
 		if (urlSyncReady) syncUrl();
 		return true;
@@ -1366,6 +1465,10 @@
 			void loadMedia(true);
 			return;
 		}
+		if (gallery) {
+			void loadMedia(true);
+			return;
+		}
 		if (filters.vault !== 'vaulted') return;
 		mediaRequestId++;
 		loading = false;
@@ -1434,7 +1537,16 @@
 	<meta name="description" content={isSearch ? 'Search your Rollcall photos and videos by text, type, size, length and date.' : isVault ? 'Browse your Rollcall Vault.' : 'Browse photos and videos in your Rollcall media library.'} />
 </svelte:head>
 
-<main class="library-page">
+{#snippet sortControl()}
+				<label class="sr-only" for="media-sort">Sort library media</label>
+				<select id="media-sort" aria-label="Sort library media" value={filters.sort} onchange={(event) => changeDisplay('sort', event.currentTarget.value)}>
+					<option value="date-desc">Sort: newest first</option><option value="date-asc">Sort: oldest first</option><option value="name">Sort: filename A–Z</option>
+					<option value="size-desc">Sort: largest first</option><option value="size-asc">Sort: smallest first</option>
+					{#if isSearch}<option value="duration-desc">Sort: longest first</option><option value="duration-asc">Sort: shortest first</option>{/if}
+				</select>
+{/snippet}
+
+<main class="library-page" class:gallery class:square>
 	{#if auth.loading}
 		<p class="empty-state" role="status">Connecting to Rollcall…</p>
 	{:else if authRequired}
@@ -1454,7 +1566,7 @@
 			</form>
 		</section>
 	{:else}
-		<header class="workspace-heading">
+		<header class="workspace-heading" class:sr-only={gallery}>
 			<span id="media-scope-label" class="sr-only">{isSearch ? 'Search · Library and Vault' : filters.vault === 'vaulted' ? 'Vault · Vaulted' : 'Library · Unvaulted'}</span>
 			<p>{isSearch ? 'Find photos and videos anywhere in Rollcall by text, type, size, length and date.' : filters.vault === 'vaulted' ? 'Media you have moved out of your main library.' : 'Your photos and videos, organized around the people in them.'}</p>
 		</header>
@@ -1471,6 +1583,25 @@
 				oninput={scheduleSearch}
 			/>
 			<button id="smart-search-toggle" class="select-toggle" class:active={filters.smart} type="button" aria-pressed={filters.smart} title="Search by what is in the picture instead of captions and names" onclick={toggleSmartSearch}>Smart</button>
+			{#if gallery}
+				{@render sortControl()}
+				<div class="density">
+					{#each ['compact', 'standard', 'comfortable'] as size, index}
+						{@const step = 24 / (4 - index)}
+						{@const label = ['Compact grid', 'Standard grid', 'Large grid'][index]}
+						<button type="button" title={label} aria-label={label} aria-pressed={filters.density === size} onclick={() => changeDisplay('density', size)}>
+							<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+								{#each Array((4 - index) ** 2) as _, cell}
+									<rect x={cell % (4 - index) * step} y={Math.floor(cell / (4 - index)) * step} width={step - 2} height={step - 2} rx="1" fill="currentColor" />
+								{/each}
+							</svg>
+						</button>
+					{/each}
+				</div>
+				<button class="shape" type="button" aria-label="Square thumbnails" title={square ? 'Switch to portrait' : 'Switch to square'} aria-pressed={square} onclick={toggleShape}>
+					<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><rect x={square ? 3 : 5} y="3" width={square ? 14 : 10} height="14" fill="none" stroke="currentColor" stroke-width="1.8" rx="2"/></svg>
+				</button>
+			{/if}
 			<div class="tab-toolbar-right">
 				{#if filters.vault === 'vaulted' && vaultUnlocked}<button id="vault-lock-btn" type="button" onclick={lockVault}>Lock Vault</button>{/if}
 				<button id="media-select-toggle" class:active={selectMode} class="select-toggle" type="button" aria-pressed={selectMode} onclick={() => setSelectMode(!selectMode)}>{selectMode ? 'Cancel' : 'Select'}</button>
@@ -1478,6 +1609,14 @@
 		</div>
 
 		<div class="library-options">
+			{#if gallery}
+				<div id="media-type-filter" class="quick-types">
+					{#each TYPE_OPTIONS as option}
+						<button type="button" aria-pressed={!filters.favoritesOnly && filters.type === (option.value || null)} onclick={() => changeSearch({type: option.value || null, favoritesOnly: false})}>{option.label}</button>
+					{/each}
+					<button type="button" aria-pressed={filters.favoritesOnly} onclick={() => changeSearch({type: null, favoritesOnly: true})}>Favorites</button>
+				</div>
+			{/if}
 			{#if !isSearch}<details class="control-panel" bind:open={filtersPanelOpen} ontoggle={scheduleViewportSync}>
 				<summary aria-controls="library-panel-0">Filters {#if activeFilters.length}<span>({activeFilters.length})</span>{/if}</summary>
 			</details>{/if}
@@ -1489,21 +1628,23 @@
 				<summary aria-controls="library-panel-2">Collections</summary>
 			</details>{/if}
 			<div class="control-panel-content" id="library-panel-0" hidden={!filtersPanelOpen && !isSearch}>
-				<label class="sr-only" for="media-sort">Sort library media</label>
-				<select id="media-sort" aria-label="Sort library media" value={filters.sort} onchange={(event) => changeDisplay('sort', event.currentTarget.value)}>
-					<option value="date-desc">Sort: newest first</option><option value="date-asc">Sort: oldest first</option><option value="name">Sort: filename A–Z</option>
-					<option value="size-desc">Sort: largest first</option><option value="size-asc">Sort: smallest first</option>
-					{#if isSearch}<option value="duration-desc">Sort: longest first</option><option value="duration-asc">Sort: shortest first</option>{/if}
-				</select>
+				{#if !gallery}{@render sortControl()}{/if}
 				<label class="sr-only" for="media-date-filter">Filter media by date</label>
 				<select id="media-date-filter" aria-label="Filter media by date" value={filters.date} onchange={(event) => changeFilter('date', event.currentTarget.value)}>
 					{#each DATE_OPTIONS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
 				</select>
 				{#if isSearch}<SearchFilters {filters} onchange={changeSearch} />{:else}<SizeFilter range={filters} onchange={changeSearch} />{/if}
+				{#if gallery}
+					<select aria-label="Filter by person" value={filters.person || ''} onchange={(event) => changeSearch({person: event.currentTarget.value || null})}>
+						<option value="">All people</option>
+						{#each roster as item}<option value={item.id}>{item.name || item.id}</option>{/each}
+					</select>
+				{:else}
 				<div id="media-type-filter" class="tag-list-bar" aria-label="Filter by media type">
 					<span class="filter-group-label" aria-hidden="true">Type</span>
 					{#each TYPE_OPTIONS as option (option.value)}<button class="tag-chip" class:active={filters.type === (option.value || null)} type="button" aria-pressed={filters.type === (option.value || null)} onclick={() => changeFilter('type', option.value)}>{option.label}</button>{/each}
 				</div>
+				{/if}
 				<div id="media-coverage-filter" class="tag-list-bar" aria-label="Filter by face coverage">
 					<span class="filter-group-label" aria-hidden="true">Faces</span>
 					{#each COVERAGE_OPTIONS as option (option.value)}<button class="tag-chip" class:active={filters.coverage === (option.value || null)} type="button" aria-pressed={filters.coverage === (option.value || null)} onclick={() => changeFilter('coverage', option.value)}>{option.label}</button>{/each}
@@ -1522,10 +1663,15 @@
 				<select id="media-view" aria-label="Library media layout" value={filters.view} onchange={(event) => changeDisplay('view', event.currentTarget.value)}>
 					<option value="date">Group by: date</option><option value="grid">Group by: none</option>
 				</select>
+				{#if !gallery}
 				<label class="sr-only" for="media-density">Library grid density</label>
 				<select id="media-density" aria-label="Library grid density" value={filters.density} onchange={(event) => changeDisplay('density', event.currentTarget.value)}>
 					<option value="compact">Density: compact</option><option value="standard">Density: standard</option><option value="comfortable">Density: comfortable</option>
 				</select>
+				{:else}
+					<button type="button" class="secondary-action" onclick={toggleShape}>{square ? 'Use portrait thumbnails' : 'Use square thumbnails'}</button>
+					{#if coverageSummary}<span id="coverage" class="coverage">{coverageSummary}</span>{/if}
+				{/if}
 			</div>
 			<div class="control-panel-content" id="library-panel-2" hidden={!collectionsPanelOpen}>
 				<label class="sr-only" for="saved-collection">Open a saved collection</label>
@@ -1533,14 +1679,15 @@
 					<option value="">Saved collections</option>
 					{#each savedCollections as collection (collection.id)}<option value={collection.id}>{collection.name}</option>{/each}
 				</select>
-				{#if activeFilters.length}<button id="save-collection-btn" type="button" onclick={saveCollection}>Save these filters</button>{/if}
+				{#if filters.person || filters.favoritesOnly}<span>Clear person and favorite filters to save a collection.</span>
+				{:else if activeFilters.length}<button id="save-collection-btn" type="button" onclick={saveCollection}>Save these filters</button>{/if}
 				{#if selectedCollectionId}<button id="delete-collection-btn" type="button" onclick={deleteCollection}>Delete collection</button>{/if}
 			</div>
 		</div>
 
 		<ActiveFilters id="library-active-filters" clearId="library-clear-filters" pills={activeFilters} onRemove={removeFilter} onClear={clearFilters} />
 		{#if showDateIndicator}<div id="media-date-indicator" class="date-sticky-indicator" aria-hidden="true">{virtualWindow.month}</div>{/if}
-		{#if coverageSummary}<section class="toolbar"><span id="coverage" class="coverage">{coverageSummary}</span></section>{/if}
+		{#if !gallery && coverageSummary}<section class="toolbar"><span id="coverage" class="coverage">{coverageSummary}</span></section>{/if}
 		{#if smartStatus}<p id="smart-search-status" class="coverage" role="status">{smartStatus}</p>{/if}
 		{#if isSearch && filters.place && outdoorsCoverage}<p id="search-outdoors-note" class="coverage" role="status">{outdoorsNote(outdoorsCoverage)}</p>{/if}
 		{#if isSearch && !filters.vault && vaultConfigured && !vaultUnlocked}<p id="search-vault-note" class="coverage" role="status">The Vault is locked, so its files are left out. Choose Vault to unlock it.</p>{/if}
@@ -1555,7 +1702,8 @@
 		{#if selectMode && selectedUrls.length}
 			<div id="media-bulk-bar" class="bulk-bar">
 				<span id="media-bulk-count">{selectedUrls.length} selected</span>
-				<button id="media-bulk-favorite" type="button" onclick={bulkFavorite}>★ Favorite</button>
+				<button id="media-bulk-favorite" type="button" onclick={() => bulkFavorite()}>★ Favorite</button>
+				{#if gallery && selectedUrls.some((url) => favoriteUrls.includes(url))}<button type="button" onclick={() => bulkFavorite(true)}>Unstar</button>{/if}
 				{#if selectedHasLibraryFiles}<button id="media-bulk-vault" type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(true)}>Add to Vault</button>{/if}
 				{#if selectedFiles.some((file) => file.vaultId)}<button type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(false)}>Move to Library</button>{/if}
 				{#if telegramReady}<button id="media-bulk-telegram" type="button" disabled={telegramSending} onclick={bulkSendToTelegram}>Send to Telegram</button>{/if}
@@ -1600,6 +1748,17 @@
 		{:else if !mediaFiles.length}
 			<p id="media-empty-state" class="empty-state" role="status">{activeFilters.length ? 'No matching media. Clear filters or try another search.' : filters.vault === 'vaulted' ? 'Your Vault is empty. Select media in Library and choose Add to Vault.' : 'Your library is empty. Use Add media to upload photos or videos.'}</p>
 		{:else}
+			{#if pageStart > 0}
+				<button class="load-more" type="button" disabled={loading} onclick={() => void loadMedia(true, Math.max(0, pageStart - PAGE_SIZE))}>Previous page</button>
+			{/if}
+			<div class:timeline={months.length > 1}>
+			{#if months.length > 1}
+				<nav class="month-rail" aria-label="Library months">
+					{#each months as {month, label, offset}}
+						<button type="button" aria-label={month} aria-current={virtualWindow.month === month ? 'date' : undefined} disabled={loading} onclick={() => jumpToMonth(offset, month)}>{label}</button>
+					{/each}
+				</nav>
+			{/if}
 			<section
 				id="media-grid"
 				class="media-grid library-virtual-grid"
@@ -1612,7 +1771,13 @@
 				{#if virtualWindow.top > 0}<div class="media-grid-spacer" style={`height:${virtualWindow.top}px`} aria-hidden="true"></div>{/if}
 				{#each visibleRows as row (row.key)}
 					{#if row.type === 'header'}
-						<div class="media-date-header library-virtual-item" use:measureRow={row.key}>{row.label}</div>
+						<div class="media-date-header library-virtual-item" use:measureRow={row.key}>
+							{#if gallery}
+								<button type="button" aria-expanded={!collapsed.includes(row.key)} onclick={() => collapsed = collapsed.includes(row.key) ? collapsed.filter((key) => key !== row.key) : [...collapsed, row.key]}>
+									<span aria-hidden="true">{collapsed.includes(row.key) ? '›' : '⌄'}</span> {row.label} <small>{row.count} {row.count === 1 ? 'item' : 'items'}</small>
+								</button>
+							{:else}{row.label}{/if}
+						</div>
 					{:else}
 						<div class="library-media-row library-virtual-item" style={rowStyle()} use:measureRow={row.key}>
 							{#each row.files as file (file.url)}
@@ -1623,13 +1788,32 @@
 											{#if file.type === 'video'}<video src={file.url} poster={thumbnailUrl(file.url)} preload="metadata" muted playsinline use:previewVideo></video>
 											{:else}<img src={thumbnailUrl(file.url)} alt={filename(file.url)} loading="lazy" />{/if}
 										</div>
+										{#if gallery}
+											{#if file.type === 'video'}
+												<span class="duration">▶ {formatTimestamp(file.duration) || ''}</span>
+												<span class="playhead"></span>
+											{/if}
+											{#if !selectMode && file.people?.length}
+												<div class="faces">
+													{#each file.people as face}
+														<button type="button" aria-label={'Filter by ' + face.name} title={face.name} onclick={() => changeSearch({person: face.id})}>
+															{#if face.faceUrl}<img src={face.faceUrl} alt="" loading="lazy" />{:else}{face.name.slice(0,1)}{/if}
+														</button>
+													{/each}
+												</div>
+											{/if}
+										{/if}
 										<PhotoSetBadge url={file.url} />
 									</div>
 									<div class="media-card-actions">
 										<button class="fav-btn" type="button" aria-label={favoriteUrls.includes(file.url) ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={favoriteUrls.includes(file.url)} onclick={() => void toggleFavorite(file.url)}>{favoriteUrls.includes(file.url) ? '★' : '☆'}</button>
 									</div>
 									<div class="media-card-meta">
+										{#if gallery && !showsSize}
+											<button type="button" class="byline" onclick={() => openMedia(file)}>{file.author?.handle ? '@' + file.author.handle.replace(/^@/, '') : file.author?.name || filename(file.url)}</button>
+										{:else}
 										<span>{file.type === 'video' ? 'Video' : 'Photo'} · {formatDate(file.createdAt)}{#if showsSize && file.size !== undefined}{` · ${formatBytes(file.size)}`}{/if}{#if isSearch && file.duration}{` · ${formatTimestamp(file.duration)}`}{/if}</span>
+										{/if}
 										{#if file.textMatch}
 											{@const at = file.type === 'video' ? formatTimestamp(file.textMatch.t) : null}
 											<div class="media-text-match"><span class="media-text-match-snippet" title={`On screen: ${file.textMatch.snippet}`}>“{file.textMatch.snippet}”</span>{#if at}<button class="media-text-match-jump" type="button" aria-label={`Play ${filename(file.url)} from ${at}, where this text appears`} onclick={() => void openMedia(file, file.textMatch?.t)}>▶ {at}</button>{/if}</div>
@@ -1640,7 +1824,7 @@
 											{#if at}<div class="media-text-match"><button class="media-text-match-jump" type="button" aria-label={`Play ${filename(file.url)} from ${at}, the scene that matches`} onclick={() => void openMedia(file, file.sceneMatch?.t)}>▶ {at}</button></div>{/if}
 										{/if}
 										{#if file.author || file.stats || file.description}
-											<details class="person-card-details"><summary>Details &amp; tags</summary>
+											<details class="person-card-details"><summary title="Details &amp; tags" aria-label="Details and tags">{gallery ? 'ⓘ' : 'Details & tags'}</summary>
 												{#if file.author}<div class="media-author">{#if file.author.avatarUrl}<img class="media-author-avatar" src={file.author.avatarUrl} alt="" loading="lazy" />{/if}{#if file.author.handle}<a href={authorHref(file.author.handle)} target="_blank" rel="noopener noreferrer">{file.author.handle}</a>{:else}<span>{file.author.name}</span>{/if}</div>{/if}
 												{#if file.stats}<div class="media-stats">{#if formatCount(file.stats.likes)}❤ {formatCount(file.stats.likes)} {/if}{#if formatCount(file.stats.comments)}💬 {formatCount(file.stats.comments)} {/if}{#if formatCount(file.stats.shares)}↻ {formatCount(file.stats.shares)} {/if}{#if formatCount(file.stats.plays)}▶ {formatCount(file.stats.plays)}{/if}</div>{/if}
 												{#if file.description}<div class="media-description" title={file.description}>{plainCaption(file.description)}</div>{/if}
@@ -1655,6 +1839,7 @@
 				{/each}
 				{#if virtualWindow.bottom > 0}<div class="media-grid-spacer" style={`height:${virtualWindow.bottom}px`} aria-hidden="true"></div>{/if}
 			</section>
+			</div>
 		{/if}
 		{#if hasMore}<button id="media-load-more" class="load-more" type="button" disabled={loadingMore} use:observeLoadMore onclick={() => void loadMedia(false)}>{loadingMore ? 'Loading…' : 'Load more media'}</button>{/if}
 	{/if}
@@ -1663,6 +1848,106 @@
 </main>
 
 <style>
+	.gallery .library-primary-toolbar {
+		position: sticky;
+		top: var(--top-bar-height);
+		z-index: 12;
+		background: var(--bg);
+		padding: 10px 0;
+		gap: 8px;
+		margin: 0;
+	}
+	.gallery .search-input { flex: 1 1 190px; min-width: 0; max-width: none; }
+	.gallery .density, .gallery .shape {
+		display: flex;
+		align-items: center;
+		padding: 3px;
+		gap: 2px;
+		border-radius: 10px;
+		background: var(--card-bg);
+		border: 1px solid var(--border);
+	}
+	.gallery .shape { padding: 10px; color: var(--muted); }
+	.density button, .quick-types button, .gallery .media-date-header button, .byline, .month-rail button {
+		display: flex;
+		align-items: center;
+		background: transparent;
+		color: var(--muted);
+		border: none;
+		padding: 8px;
+		border-radius: 7px;
+		font-size: 12px;
+	}
+	.density button:is(:hover,[aria-pressed=true]), .gallery .shape:is(:hover,[aria-pressed=true]), .quick-types button:hover {
+		color: var(--text);
+		background: var(--border);
+	}
+	.gallery .library-options { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+	.gallery .library-options > .control-panel > summary { width: auto; font-size: 12px; }
+	.gallery .library-options > .control-panel-content { flex-basis: 100%; }
+	.quick-types { display: flex; gap: 3px; margin-right: auto; }
+	.quick-types button { padding: 8px 12px; border-radius: 20px; }
+	.quick-types button[aria-pressed=true] {
+		background: color-mix(in srgb, var(--accent) 14%, transparent);
+		color: color-mix(in srgb, var(--accent) 65%, var(--text));
+	}
+	.gallery .vault-summary { margin: 0 0 12px; }
+	.gallery .bulk-bar { position: sticky; top: calc(var(--top-bar-height) + 62px); z-index: 11; background: var(--card-bg); border: 1px solid var(--border); }
+	.timeline { display: grid; grid-template-columns: minmax(0,1fr) 61px; gap: 12px; }
+	.timeline .library-virtual-grid { grid-area: 1 / 1; min-width: 0; }
+	.month-rail { grid-area: 1 / 2; position: sticky; top: 125px; align-self: start; max-height: calc(100dvh - 150px); overflow-y: auto; scrollbar-width: thin; }
+	.month-rail button { padding: 9px 0; font-size: 11px; gap: 5px; }
+	.month-rail button::before { content: ''; height: 1px; width: 8px; background: currentColor; }
+	.month-rail button:is(:hover,[aria-current]) { color: color-mix(in srgb,var(--accent) 65%,var(--text)); }
+	.gallery .media-date-header { border: 0; padding: 0; }
+	.gallery .media-date-header button { font-size: 16px; font-weight: 650; color: var(--text); gap: 9px; padding: 3px 0; }
+	.gallery .media-date-header small { color: var(--muted); font-size: 12px; font-weight: 400; }
+	.gallery .media-card { min-width: 0; border: 0; background: transparent; padding: 0; gap: 5px; }
+	.gallery .media-thumb, .gallery .media-thumb :is(img,video) { border-radius: 12px; }
+	.gallery.square .media-thumb :is(img,video) { aspect-ratio: 1; }
+	.gallery .media-card-actions { right: 7px; top: 7px; }
+	.gallery .fav-btn { width: 31px; height: 31px; font-size: 19px; }
+	@media (hover:hover) and (pointer:fine) {
+		.gallery .media-card:not(:hover,:focus-within) .fav-btn[aria-pressed=false] { opacity: 0; }
+	}
+	@media (prefers-reduced-motion:no-preference) {
+		.gallery .media-thumb img { transition: transform .18s ease; }
+		.gallery .media-thumb:is(:hover,:focus-visible) img { transform: scale(1.035); }
+	}
+	.faces, .duration { position: absolute; bottom: 9px; display: flex; align-items: center; }
+	.faces { left: 9px; max-width: 55%; overflow: hidden; }
+	.faces button {
+		display: grid; place-items: center; flex: none;
+		width: 28px; height: 28px; padding: 0; border: 1.5px solid white; border-radius: 50%;
+		overflow: hidden; color: white; background: #35353b;
+	}
+	.faces button + button { margin-left: -7px; }
+	.faces button:is(:hover,:focus-visible) { z-index: 1; border-color: var(--accent); }
+	.gallery .faces button img { width: 100%; aspect-ratio: 1; border-radius: 50%; }
+	.duration { background: #101014cc; color: white; font-size: 11px; padding: 3px 6px; border-radius: 5px; right: 8px; pointer-events: none; }
+	.playhead { position: absolute; left: 0; bottom: 0; background: var(--accent); height: 3px; pointer-events: none; }
+	.gallery .media-card-meta { position: relative; min-height: 24px; color: var(--muted); font-size: 11px; }
+	.byline { padding: 3px 24px 3px 1px; width: 100%; display: block; color: var(--text); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.gallery .person-card-details summary { position: absolute; top: 0; right: 0; font-size: 15px; list-style: none; cursor: pointer; }
+	.gallery .person-card-details[open] { padding: 6px; background: var(--card-bg); border-radius: 8px; }
+	@media(max-width: 780px) {
+		.gallery .library-primary-toolbar { position: static; }
+		.gallery .bulk-bar { top: var(--top-bar-height); }
+		.gallery .search-input { flex-basis: 0; }
+		.quick-types { flex-basis: 100%; }
+		.quick-types button { padding: 7px 9px; }
+		.timeline { display: block; }
+		.month-rail { display: flex; gap: 14px; overflow: auto; top: var(--top-bar-height); background: var(--bg); z-index: 5; }
+		.month-rail button { white-space: nowrap; }
+		.gallery .media-date-header button { font-size: 13px; flex-wrap: wrap; }
+		/* Search, Smart and Select keep the first row; the grid controls break onto the next. */
+		.gallery .library-primary-toolbar { flex-wrap: wrap; row-gap: 5px; }
+		.gallery .library-primary-toolbar::after { content: ''; flex-basis: 100%; order: 1; }
+		.gallery .library-primary-toolbar :is(#media-sort, .density, .shape) { order: 2; }
+		.gallery .library-primary-toolbar #media-sort { min-width: 0; max-width: 42%; }
+		.faces button:not(:first-child) { display: none; }
+	}
+
 	.vault-lock-panel { position: static; display: flex; justify-content: center; padding: 32px 0; }
 	.vault-lock-panel .vault-lock-box { padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-bg); }
 	.vault-trash-link { margin:0 0 12px; font-size:12px; }
