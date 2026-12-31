@@ -8,6 +8,10 @@ Open **Search** in the sidebar to look through the Library and the Vault togethe
 
 Sort by **largest first** to find what takes up the most space, or by length. **Select** works as in the Library, including delete and moving files in or out of the Vault. While the Vault is locked its files are left out; choose **In → Vault** to unlock it. The address bar holds the whole search, so bookmark it to keep it.
 
+## Pictures on cards
+
+Cards show the whole frame of a photo or video, so heads are no longer cut off. A video shows a moment near its start, or another one when that is dark or shows no face while the video has one. New files show a square crop at first; the full picture follows in the background.
+
 ## Selecting many files
 
 Choose **Select** in the Library, Vault, Favorites or Search, then click files, or hold **Shift** and click to select everything between the last file you clicked and this one. With a mouse you can also drag across the cards, and scroll with the wheel while you drag; a drag that starts on a selected file clears instead. With the keyboard, **Space** selects the focused file and **Shift+Space** everything up to it. In the Library, Vault and Favorites, the box next to a date selects or clears that whole day, including files further down that are not loaded yet; the current filters still apply. The bar at the top shows how many files are selected. Changing a filter or the sort clears the selection, and so does jumping to a month that is not loaded yet.

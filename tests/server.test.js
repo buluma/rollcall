@@ -2486,10 +2486,10 @@ describe('standalone server', () => {
       });
 
       it('skips while a CLIP or OCR backfill round is running', async () => {
-        let finish;
+        const rounds = [];
         jest.doMock('../lib/clipIndex', () => ({
           createClipIndex: () => ({}),
-          runBackfillRound: jest.fn(() => new Promise((resolve) => (finish = resolve))),
+          runBackfillRound: jest.fn(() => new Promise((resolve) => rounds.push(resolve))),
         }));
         const { startBackgroundIndexing } = require('../server');
         startBackgroundIndexing();
@@ -2497,7 +2497,8 @@ describe('standalone server', () => {
         await advanceTimersByTimeAsync(60_000);
         await advanceTimersByTimeAsync(60_000);
         expect(lastBusy()).toBe(true);
-        finish({});
+        // Every round has to end, not just one of them.
+        rounds.forEach((finish) => finish({}));
         await settle();
         await advanceTimersByTimeAsync(60_000);
         expect(lastBusy()).toBe(false);

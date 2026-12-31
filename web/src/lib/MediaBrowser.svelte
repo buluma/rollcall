@@ -3,7 +3,7 @@
 	import { navigating } from '$app/state';
 	import { onMount, tick } from 'svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
-	import { formatBytes, formatTimestamp } from '#lib/media-format.js';
+	import { cardPicture, formatBytes, formatTimestamp } from '#lib/media-format.js';
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
 	import { refreshPhotoSetJob } from '#lib/photo-set-job.svelte.js';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
@@ -751,11 +751,6 @@
 		} catch {
 			return url.split('/').pop() || url;
 		}
-	}
-
-	/** @param {string} url */
-	function thumbnailUrl(url) {
-		return url.replace(/^\/media-files\//, '/api/media/thumb/');
 	}
 
 	function fileHashtags(description = '') {
@@ -2094,8 +2089,8 @@
 									<div class="media-thumb-wrap">
 										{#if selectMode}<input class="media-select-checkbox" type="checkbox" checked={selectedSet.has(file.url)} aria-label={`Select ${filename(file.url)}`} onclick={(event) => { toggleSelected(file.url, event.shiftKey); event.currentTarget.checked = selectedSet.has(file.url); }} />{/if}
 										<div class="media-thumb" class:is-video={file.type === 'video'} role="button" tabindex="0" aria-label={selectMode ? `Select ${filename(file.url)}` : `Open ${file.type} ${filename(file.url)}`} onclick={(event) => selectMode ? toggleSelected(file.url, event.shiftKey) : void openMedia(file)} onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectMode ? toggleSelected(file.url, event.shiftKey) : void openMedia(file); } }}>
-											{#if file.type === 'video'}<video src={file.url} poster={thumbnailUrl(file.url)} preload="metadata" muted playsinline use:previewVideo></video>
-											{:else}<img src={thumbnailUrl(file.url)} alt={filename(file.url)} loading="lazy" />{/if}
+											{#if file.type === 'video'}<video src={file.url} poster={cardPicture(file.url)} preload="metadata" muted playsinline use:previewVideo></video>
+											{:else}<img src={cardPicture(file.url)} alt={filename(file.url)} loading="lazy" />{/if}
 										</div>
 										{#if gallery}
 											{#if file.type === 'video'}

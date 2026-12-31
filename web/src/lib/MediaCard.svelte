@@ -1,7 +1,7 @@
 <script>
 	import MediaMeta from '#lib/MediaMeta.svelte';
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
-	import { formatBytes, hasMediaMeta } from '#lib/media-format.js';
+	import { cardPicture, formatBytes, hasMediaMeta } from '#lib/media-format.js';
 	import { hoverPlay } from '#lib/hover-play.js';
 
 	// A media grid card, ported from legacy common.js buildMediaCard with the
@@ -26,7 +26,7 @@
 	const isVideo = $derived(file.type === 'video');
 	const isFavorite = $derived(favorite ? (void favoriteTick, Boolean(favorite.isFavorite(file))) : false);
 	// Grid thumbnails come from the resized cache; the viewer keeps the original.
-	const thumbUrl = $derived(file.url.replace(/^\/media-files\//, '/api/media/thumb/'));
+	const thumbUrl = $derived(cardPicture(file.url));
 
 	/** @param {string} url */
 	function decodeName(url) {

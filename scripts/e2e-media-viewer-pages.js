@@ -96,7 +96,7 @@ async function runMediaViewerPageScenarios(browser, signIn, baseUrl, webUrl) {
     assert.equal(await first.getAttribute('data-url'), '/media-files/first.jpg');
     assert.equal(
       await first.locator('.media-thumb img').getAttribute('src'),
-      '/api/media/thumb/first.jpg',
+      '/api/media/thumb/first.jpg?card=1',
     );
     assert.equal(
       await page.locator('#media-grid .media-card').nth(1).locator('.byline').textContent(),
