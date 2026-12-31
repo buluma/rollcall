@@ -627,3 +627,42 @@ test('the backfill script adds sent files to their account, only with --apply', 
   expect(byName('@demo.room').mediaUrls).toEqual([url('b.jpg')]);
   expect(run()).toContain('0 file(s)');
 });
+
+test('the backfill script adds downloads that are on nobody with --downloads', () => {
+  for (const name of ['e.jpg', 'f.jpg', 'g.jpg'])
+    fs.copyFileSync(path.join(root, 'b.jpg'), path.join(root, name));
+  const from = (authorHandle) => ({
+    authorHandle,
+    provenance: { method: 'download', arrivedAt: 1 },
+  });
+  indexer.linkAccountMedia('@dancer', [url('c.jpg')]);
+  mediaMeta.setMediaMeta('b.jpg', from('@dancer'));
+  mediaMeta.setMediaMeta('gone.jpg', from('@dancer'));
+  // Already on someone: stays there and is not added to the account as well.
+  mediaMeta.setMediaMeta('d.jpg', from('@dancer'));
+  indexer.linkPersonMedia(byName('Ann').id, url('d.jpg'));
+  // An account without a person whose other file is on someone, as after a rename.
+  mediaMeta.setMediaMeta('e.jpg', from('@renamed'));
+  mediaMeta.setMediaMeta('f.jpg', from('@renamed'));
+  indexer.linkPersonMedia(byName('Ann').id, url('e.jpg'));
+  mediaMeta.setMediaMeta('g.jpg', { ...from('@sent'), provenance: { method: 'photo-set' } });
+  const annsFiles = byName('Ann').mediaUrls;
+  const run = (...args) =>
+    execFileSync('bun', [path.join(import.meta.dir, '../scripts/link-account-media.js'), ...args], {
+      env: { ...process.env, ROLLCALL_DATA_DIR: data, ROLLCALL_MEDIA_DIR: root },
+      encoding: 'utf8',
+    });
+
+  const report = run('--downloads');
+  expect(report).toContain('@dancer: 1 file(s), joins @dancer');
+  expect(report).toContain('@renamed: 1 file(s) left out');
+  expect(report).toContain('Would add 2 file(s) to 2 person(s), 1 of them new');
+  expect(people()).toEqual(['@dancer', 'Ann']);
+
+  expect(run('--downloads', '--apply')).toContain('Added 2 file(s) to 2 person(s)');
+  expect(byName('@dancer').mediaUrls).toEqual([url('c.jpg'), url('b.jpg')]);
+  expect(byName('@sent').mediaUrls).toEqual([url('g.jpg')]);
+  expect(byName('@renamed')).toBeUndefined();
+  expect(byName('Ann').mediaUrls).toEqual(annsFiles);
+  expect(run('--downloads')).toContain('Would add 0 file(s)');
+});
