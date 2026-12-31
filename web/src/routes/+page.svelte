@@ -25,13 +25,16 @@
 	 * @property {string} id
 	 * @property {string} [name]
 	 * @property {number} count Faces in this person; the persons list always sends it.
+	 * @property {string[]} [mediaUrls]
+	 * @property {boolean} [isUnidentified]
+	 * @property {number | null} [qualityReviewedAt]
 	 * @property {number} [confidence]
 	 * @property {string} [faceUrl]
 	 * @property {boolean} [favorite]
 	 * @property {'all' | 'some'} [vaultShare] How much of their media is in the Vault; absent while it is locked.
 	 */
 	/** @typedef {{id: string, name?: string, faceUrl?: string | null, count?: number}} PersonName */
-	/** @typedef {{search: string, hideSingles: boolean, favoritesOnly: boolean, vault: string, sort: string, date: string}} PeopleFilters */
+	/** @typedef {{search: string, hideSingles: boolean, favoritesOnly: boolean, group: string, vault: string, sort: string, date: string}} PeopleFilters */
 	/** @typedef {Record<string, unknown> & {personOrder?: unknown, scrollY?: unknown}} BrowseContext */
 
 	const PAGE_SIZE = 60;
@@ -54,10 +57,50 @@
 	let authSubmitting = $state(false);
 
 	/** @type {PeopleFilters} */
-	let filters = $state({ search: '', hideSingles: true, favoritesOnly: false, vault: '', sort: 'count', date: '' });
+	let filters = $state({ search: '', hideSingles: true, favoritesOnly: false, group: '', vault: '', sort: 'count', date: '' });
+	const sizes = ['Compact', 'Comfortable', 'Large'];
+	let density = $state('Comfortable');
+	/** @type {HTMLDialogElement | undefined} */
+	let preview = $state();
+	let previewId = $state('');
+
+	/** @param {string} size */
+	function setDensity(size) {
+		density = size;
+		try { localStorage.setItem('rollcall-people-density', size); } catch { /* Storage disabled. */ }
+	}
+
+	/** @param {string} group */
+	function showGroup(group) {
+		filters.favoritesOnly = group === 'favorites';
+		updateFilter('group', filters.favoritesOnly ? '' : group);
+	}
+
+	/** @param {PersonCard} person */
+	function mediaLabel(person) {
+		const count = new Set(person.mediaUrls).size;
+		return count === 1 ? '1 media item' : count + ' media items';
+	}
+
+	/** @param {PersonCard} person */
+	function openPreview(person) {
+		previewId = person.id;
+		preview?.showModal();
+	}
+
+	/** @param {KeyboardEvent} event */
+	function navigatePreview(event) {
+		if (!preview?.open || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+		event.preventDefault();
+		const index = people.findIndex((person) => person.id === previewId);
+		const next = people[index + (event.key === 'ArrowLeft' ? -1 : 1)];
+		if (next) previewId = next.id;
+	}
+
 	let filterPanelOpen = $state(false);
 	/** @type {PersonCard[]} */
 	let people = $state([]);
+	const current = $derived(people.find((person) => person.id === previewId));
 	let peopleTotal = $state(0);
 	let peopleOffset = $state(0);
 	let loading = $state(false);
@@ -96,6 +139,7 @@
 	function restoreBrowseState() {
 		const saved = readBrowseContext();
 		filters = {
+			group: saved.peopleGroup === 'unnamed' || saved.peopleGroup === 'review' ? saved.peopleGroup : '',
 			search: typeof saved.searchTerm === 'string' ? saved.searchTerm : filters.search,
 			hideSingles: typeof saved.hideSingles === 'boolean' ? saved.hideSingles : filters.hideSingles,
 			favoritesOnly: typeof saved.favoritesOnly === 'boolean' ? saved.favoritesOnly : filters.favoritesOnly,
@@ -113,6 +157,7 @@
 				JSON.stringify({
 					...readBrowseContext(),
 					activeTab: 'people',
+					peopleGroup: filters.group,
 					searchTerm: filters.search,
 					hideSingles: filters.hideSingles,
 					favoritesOnly: filters.favoritesOnly,
@@ -300,6 +345,10 @@
 	let mounted = false;
 	onMount(() => {
 		mounted = true;
+		try {
+			const size = localStorage.getItem('rollcall-people-density');
+			if (size && sizes.includes(size)) density = size;
+		} catch { /* Storage disabled. */ }
 		const saved = restoreBrowseState();
 		const sessionFilters = urlFilterKey(filters);
 		const url = new URL(window.location.href);
@@ -390,6 +439,8 @@
 		if (search) params.set('search', search);
 		if (filters.hideSingles) params.set('minCount', '2');
 		if (filters.favoritesOnly) params.set('favoritesOnly', 'true');
+		if (filters.group) params.set('unidentified', 'true');
+		if (filters.group === 'review') params.set('qualityReview', 'unreviewed');
 		if (filters.vault) params.set('vault', filters.vault);
 		if (filters.sort) params.set('sort', filters.sort);
 		if (filters.date) {
@@ -459,7 +510,7 @@
 
 	function clearFilters() {
 		clearTimeout(searchTimer);
-		filters = { search: '', hideSingles: false, favoritesOnly: false, vault: '', sort: 'count', date: '' };
+		filters = { search: '', hideSingles: false, favoritesOnly: false, group: '', vault: '', sort: 'count', date: '' };
 		loadPeople(true);
 	}
 
@@ -476,7 +527,7 @@
 	/** @param {PersonCard} person */
 	function beginRename(person) {
 		editingPersonId = person.id;
-		renameDrafts[person.id] = person.name || '';
+		renameDrafts[person.id] = person.isUnidentified ? '' : person.name || '';
 	}
 
 	function cancelRename() {
@@ -496,7 +547,8 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ name })
 			});
-			people = people.map((item) => (item.id === person.id ? { ...item, name } : item));
+			if (filters.group) await loadPeople(true);
+			else people = people.map((item) => (item.id === person.id ? { ...item, isUnidentified: false, name } : item));
 			editingPersonId = '';
 			await loadPersonNames();
 			notify('Person renamed.');
@@ -602,7 +654,7 @@
 </script>
 
 <svelte:window onrollcall-media-changed={mediaChanged} onpagehide={saveBrowseState} />
-<svelte:document onkeydown={closeCardMenus} onclick={closeCardMenus} />
+<svelte:document onkeydown={(event) => { closeCardMenus(event); navigatePreview(event); }} onclick={closeCardMenus} />
 
 <svelte:head>
 	<title>People · Rollcall</title>
@@ -632,10 +684,6 @@
 				</button>
 			</form>
 		{:else}
-			<header class="workspace-heading">
-				<p>Find familiar faces and explore their photos and videos.</p>
-			</header>
-
 			<section class="toolbar people-toolbar" aria-label="People filters">
 				<input
 					id="search"
@@ -645,28 +693,36 @@
 					value={filters.search}
 					oninput={handleSearchInput}
 				/>
+				<select aria-label="Sort people by" value={filters.sort} onchange={(event) => updateFilter('sort', event.currentTarget.value)}>
+					<option value="count">Most faces</option>
+					<option value="latest">Latest media</option>
+					<option value="added">Recently added</option>
+					<option value="">Default</option>
+				</select>
+				<div class="density">
+					{#each sizes as size, index}
+						{@const step = 24 / (4 - index)}
+						<button type="button" title={size + ' grid'} aria-label={size + ' grid'} aria-pressed={density === size} onclick={() => setDensity(size)}>
+							<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+								{#each Array((4 - index) ** 2) as _, cell}
+									<rect x={cell % (4 - index) * step} y={Math.floor(cell / (4 - index)) * step} width={step - 2} height={step - 2} rx="1" fill="currentColor" />
+								{/each}
+							</svg>
+						</button>
+					{/each}
+				</div>
 				<details class="control-panel people-filters" bind:open={filterPanelOpen}>
-					<summary aria-controls="people-filter-panel">Filters and sorting</summary>
+					<summary aria-controls="people-filter-panel">Filters</summary>
 				</details>
 				<div id="people-filter-panel" class="control-panel-content" hidden={!filterPanelOpen}>
 					<label class="checkbox-label">
 						<input type="checkbox" checked={filters.hideSingles} onchange={(event) => updateFilter('hideSingles', event.currentTarget.checked)} />
 						Hide people with only one match
 					</label>
-					<label class="checkbox-label">
-						<input type="checkbox" checked={filters.favoritesOnly} onchange={(event) => updateFilter('favoritesOnly', event.currentTarget.checked)} />
-						Favorites only
-					</label>
 					<select aria-label="Filter people by Vault" value={filters.vault} onchange={(event) => updateFilter('vault', event.currentTarget.value)}>
 						<option value="">Vault: show everyone</option>
 						<option value="only">Vault: only</option>
 						<option value="hide">Vault: hide</option>
-					</select>
-					<select aria-label="Sort people by" value={filters.sort} onchange={(event) => updateFilter('sort', event.currentTarget.value)}>
-						<option value="count">Sort: most faces</option>
-						<option value="latest">Sort: latest media</option>
-						<option value="added">Sort: recently added</option>
-						<option value="">Sort: default</option>
 					</select>
 					<select aria-label="Filter people by date" value={filters.date} onchange={(event) => updateFilter('date', event.currentTarget.value)}>
 						<option value="">Any date</option>
@@ -677,8 +733,22 @@
 					</select>
 				</div>
 			</section>
+			<div class="groups">
+				{#each [['', 'All'], ['favorites', 'Favorites'], ['unnamed', 'Unnamed'], ['review', 'Needs review']] as [key, label]}
+					<button type="button" aria-pressed={(filters.favoritesOnly ? 'favorites' : filters.group) === key} onclick={() => showGroup(key)}>{label}</button>
+				{/each}
+			</div>
 			<ActiveFilters id="people-active-filters" pills={activeFilters} onRemove={removeFilter} onClear={clearFilters} />
 
+			<dialog bind:this={preview} aria-label={current ? personName(current) : 'Preview'} onclose={() => previewId = ''}>
+				{#if current}
+					<img src={current.faceUrl || '/favicon.svg'} alt={personName(current)} />
+					<h2>{personName(current)}</h2>
+					<p>{mediaLabel(current)} · {current.count} {current.count === 1 ? 'face' : 'faces'}{typeof current.confidence === 'number' && current.count > 1 ? ' · ' + Math.round(current.confidence * 100) + '% look alike' : ''}</p>
+					<a href={personDetailHref(current.slug || current.id)}>View media</a>
+				{/if}
+				<button type="button" onclick={() => preview?.close()}>Close</button>
+			</dialog>
 			{#if pageError}
 				<p class="empty-state error-state" role="alert">Could not load people: {pageError}</p>
 			{:else if loading && people.length === 0}
@@ -697,10 +767,17 @@
 				</div>
 			{:else}
 				<p class="people-count" aria-live="polite">Showing {people.length} of {peopleTotal} {peopleTotal === 1 ? 'person' : 'people'}</p>
-				<section class="persons-grid" aria-label="People" aria-busy={loading || loadingMore}>
+				<section class="persons-grid" data-density={density} aria-label="People" aria-busy={loading || loadingMore}>
 					{#each people as person (person.id)}
 						<article class="person-card">
-							<a class="person-card-image-link" href={personDetailHref(person.slug || person.id)} aria-label={`View all media for ${personName(person)}`}>
+							{#if person.isUnidentified && !person.qualityReviewedAt}
+								<span class="review-flag">Review</span>
+							{/if}
+							<a class="person-card-image-link" title="Space to preview" onkeydown={(event) => {
+								if (event.key !== ' ') return;
+								event.preventDefault();
+								openPreview(person);
+							}} href={personDetailHref(person.slug || person.id)} aria-label={`View all media for ${personName(person)}`}>
 								<img src={person.faceUrl || '/favicon.svg'} alt={personName(person)} loading="lazy" />
 							</a>
 							{#if person.vaultShare}<VaultBadge of={person.vaultShare} />{/if}
@@ -729,20 +806,27 @@
 								</div>
 							{:else}
 								<div class="name-row">
-									<span class="person-card-name">{personName(person)}</span>
-									<button type="button" class="rename-btn" title={`Rename ${personName(person)}`} aria-label={`Rename ${personName(person)}`} onclick={() => beginRename(person)}>✎</button>
+									{#if person.isUnidentified || !person.name}
+										<button type="button" class="add-name" onclick={() => beginRename(person)}>Add name</button>
+									{:else}
+										<span class="person-card-name">{personName(person)}</span>
+										<button type="button" class="rename-btn" title={`Rename ${personName(person)}`} aria-label={`Rename ${personName(person)}`} onclick={() => beginRename(person)}>✎</button>
+									{/if}
 								</div>
 							{/if}
 							<div class="person-card-footer">
 								<div class="person-meta">
-									<span>{person.count} face{person.count === 1 ? '' : 's'}</span>
-									{#if typeof person.confidence === 'number' && person.count > 1}
-										<span title="The share of this person's faces that look like the largest group of them, not how sure we are this is the right person.">{Math.round(person.confidence * 100)}% look alike</span>
-									{/if}
+									<span title={person.count + (person.count === 1 ? ' face' : ' faces')}>
+										{#if person.mediaUrls}{mediaLabel(person)}{:else}{person.count} face{person.count === 1 ? '' : 's'}{/if}
+									</span>
 								</div>
 								<details class="person-actions-menu" use:positionCardMenu>
 									<summary aria-label={`More actions for ${personName(person)}`} title="More actions">⋯</summary>
 									<div class="control-panel-content">
+										<button type="button" class="secondary-action" onclick={(event) => {
+											event.currentTarget.closest('details')?.removeAttribute('open');
+											openPreview(person);
+										}}>Quick preview</button>
 										<label>
 											Merge into
 											<PersonPicker people={personNames} excludeId={person.id} loadSuggestions={() => loadMergeSuggestions(person.id)} label={`Merge ${personName(person)} into another person`} placeholder="Choose a person" bind:value={mergeDrafts[person.id]} onpick={(target) => (mergeTargets[person.id] = target.id)} />
@@ -772,6 +856,92 @@
 </div>
 
 <style>
+	.people-toolbar {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin-bottom: 12px;
+	}
+	.people-toolbar > #search { flex: 1 1 200px; max-width: none; }
+	.people-toolbar > .control-panel-content { flex-basis: 100%; }
+	.density, .groups { display: flex; gap: 3px; }
+	.density { padding: 2px; border: 1px solid var(--border); border-radius: 10px; }
+	.density button, .groups button, .add-name {
+		background: transparent;
+		color: var(--muted);
+		border: none;
+		padding: 8px;
+		border-radius: 7px;
+	}
+	.density svg { display: block; }
+	.density button[aria-pressed=true], .density button:hover, .groups button:hover {
+		background: var(--border);
+		color: var(--text);
+	}
+	.groups { flex-wrap: wrap; margin-bottom: 12px; }
+	.groups button { border-radius: 20px; padding: 8px 12px; }
+	.groups button[aria-pressed=true] {
+		background: color-mix(in srgb, var(--accent) 14%, transparent);
+		color: color-mix(in srgb, var(--accent) 65%, var(--text));
+	}
+	.persons-grid {
+		--size: 184px;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--size)), 1fr));
+		gap: 20px 14px;
+	}
+	.persons-grid[data-density=Compact] { --size: 142px; }
+	.persons-grid[data-density=Large] { --size: 260px; }
+	@media (max-width: 480px) {
+		.persons-grid[data-density=Comfortable] { --size: 145px; }
+		.persons-grid[data-density=Compact] { --size: 100px; gap: 14px 8px; }
+		.groups button { padding: 8px; }
+	}
+	.person-card { background: transparent; border: 0; padding: 0; gap: 0; min-width: 0; }
+	.person-card img { border-radius: 13px; }
+	.person-card .name-row { margin-top: 4px; min-height: 30px; flex-wrap: wrap; }
+	.person-card .name-row input { flex-basis: 100%; }
+	.person-card-name, .add-name { font-size: 15px; font-weight: 600; padding: 0; }
+	.person-card .name-row .rename-btn, .person-card .person-actions-menu summary {
+		width: 30px;
+		height: 30px;
+		min-height: 0;
+		min-width: 0;
+		background: transparent;
+		color: var(--muted);
+		border: 0;
+		padding: 0;
+	}
+	.person-meta { font-size: 12px; }
+	.person-card-footer { margin-top: -3px; }
+	.person-fav-btn { right: 8px; top: 8px; width: 32px; height: 32px; font-size: 20px; }
+	.review-flag {
+		position: absolute;
+		top: 8px;
+		left: 8px;
+		background: #ffefc7;
+		color: #824000;
+		font-size: 11px;
+		font-weight: 600;
+		border-radius: 6px;
+		padding: 4px 7px;
+		pointer-events: none;
+	}
+	.person-card:has(.review-flag) > :global(.vault-badge) { top: 38px; left: 8px; }
+	@media (hover: hover) and (pointer: fine) {
+		.person-card:not(:hover, :focus-within) :is(.rename-btn, .person-fav-btn[aria-pressed=false], .person-actions-menu:not([open]) summary) { opacity: 0; }
+	}
+	dialog {
+		width: min(400px, 92vw);
+		background: var(--card-bg);
+		color: var(--text);
+		border: 1px solid var(--border);
+		border-radius: 16px;
+	}
+	dialog::backdrop { background: #000a; }
+	dialog img { width: 100%; max-height: 55vh; object-fit: contain; border-radius: 10px; }
+	dialog a { color: var(--text); margin-right: 16px; }
+
 	.auth-panel {
 		width: min(100%, 420px);
 		margin: 48px auto;

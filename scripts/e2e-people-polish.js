@@ -7,7 +7,10 @@ const assert = require('assert');
 // person, reported bulk-favorite failures, cleared unknown "Move to" names,
 // and busy/result states on the Favorite and Download buttons.
 async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const context = await browser.newContext({
+    colorScheme: 'dark',
+    viewport: { width: 1280, height: 800 },
+  });
   try {
     await signIn(context);
     const page = await context.newPage();
@@ -29,6 +32,8 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
       name: `Person ${id.slice(1)}`,
       count: 3,
       confidence: 0.9,
+      mediaUrls: ['/media-files/a.jpg', '/media-files/b.jpg', '/media-files/a.jpg'],
+      isUnidentified: id === 'p127',
       vaultShare: vaultShare[id],
     });
     await page.route(/\/api\/media\/persons\?/, (route) => {
@@ -103,10 +108,61 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
     assert.equal((await cardBadge(1).innerText()).trim(), 'Some');
     assert.equal(await cardBadge(2).count(), 0);
 
+    const first = page.locator('.person-card').first();
+    assert.match(await first.locator('.person-meta').innerText(), /2 media items/);
+    assert.equal(
+      await first.evaluate((el) => window.getComputedStyle(el).color),
+      'rgb(240, 240, 242)',
+    );
+    const width = async () => (await first.boundingBox()).width;
+    const normal = await width();
+    await page.getByRole('button', { name: 'Compact grid' }).click();
+    assert.ok((await width()) < normal);
+    await page.reload();
+    await first.waitFor();
+    assert.equal(
+      await page.getByRole('button', { name: 'Compact grid' }).getAttribute('aria-pressed'),
+      'true',
+    );
+    await page.getByRole('button', { name: 'Comfortable grid' }).click();
+    await first.locator('a').press('Space');
+    await page.getByRole('dialog', { name: 'Person 130' }).waitFor();
+    await page.keyboard.press('ArrowRight');
+    await page.getByRole('dialog', { name: 'Person 129' }).waitFor();
+    await page.keyboard.press('Escape');
+    await first.locator('summary').click();
+    await first.getByRole('button', { name: 'Quick preview' }).click();
+    await page.getByRole('dialog', { name: 'Person 130' }).waitFor();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    // The sidebar animates out of the layout when crossing the mobile breakpoint.
+    await page.waitForFunction(
+      () => document.querySelector('#main-content').getBoundingClientRect().left === 0,
+    );
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    assert.equal(
+      await page
+        .locator('.persons-grid')
+        .evaluate((grid) => window.getComputedStyle(grid).gridTemplateColumns.split(' ').length),
+      2,
+    );
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole('button', { name: 'Add name', exact: true }).click();
+    await page.locator('.name-row input').press('Escape');
+
+    for (const label of ['Unnamed', 'Needs review', 'Favorites', 'All']) {
+      const request = page.waitForRequest((req) => req.url().includes('/api/media/persons?'));
+      await page.locator('.groups').getByRole('button', { name: label, exact: true }).click();
+      const params = new URL((await request).url()).searchParams;
+      assert.equal(params.has('unidentified'), ['Unnamed', 'Needs review'].includes(label));
+      assert.equal(params.get('qualityReview'), label === 'Needs review' ? 'unreviewed' : null);
+      assert.equal(params.has('favoritesOnly'), label === 'Favorites');
+    }
+
     // The Vault filter shows only those people, hides them, and is kept in the URL.
     const count = (text) => page.locator('.people-count', { hasText: text }).waitFor();
     const vaultFilter = page.getByRole('combobox', { name: 'Filter people by Vault' });
-    await page.getByText('Filters and sorting').click();
+    await page.locator('summary[aria-controls="people-filter-panel"]').click();
     await vaultFilter.selectOption('only');
     await count('Showing 1 of 1 person');
     await page.waitForURL((url) => url.searchParams.get('vault') === 'only');
@@ -122,7 +178,7 @@ async function runPeoplePolishScenarios(browser, signIn, baseUrl, webUrl) {
     );
     await page.getByRole('button', { name: 'Remove filter: Vault only' }).click();
     await count('Showing 60 of 130 people');
-    await page.getByText('Filters and sorting').click();
+    await page.locator('summary[aria-controls="people-filter-panel"]').click();
     assert.equal(await page.locator('.persons-grid .person-card').count(), 60);
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.waitForFunction(

@@ -25,6 +25,7 @@ const PEOPLE_DEFAULTS = {
   search: '',
   hideSingles: true,
   favoritesOnly: false,
+  group: '',
   vault: '',
   sort: 'count',
   date: '',
@@ -95,13 +96,14 @@ describe('url-filters', () => {
       search: 'amy',
       hideSingles: false,
       favoritesOnly: true,
+      group: 'review',
       vault: 'hide',
       sort: '',
       date: 'today',
     };
     const params = filtersToParams(filters, PEOPLE_URL_FILTERS);
     expect(params.toString()).toBe(
-      'search=amy&singles=show&favorites=1&vault=hide&sort=default&date=today',
+      'search=amy&singles=show&favorites=1&group=review&vault=hide&sort=default&date=today',
     );
     expect(filtersFromParams(params, PEOPLE_URL_FILTERS)).toEqual(filters);
     expect(

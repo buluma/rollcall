@@ -42,7 +42,6 @@ async function runPeopleBrowseStateScenarios(browser, signIn, baseUrl, webUrl) {
 
     await page.goto(`${baseUrl}/`);
     await page.locator('.persons-grid .person-card').first().waitFor();
-    await page.getByText('Filters and sorting').click();
     await page.getByRole('combobox', { name: 'Sort people by' }).selectOption('latest');
     const searchResponse = page.waitForResponse((response) => {
       const url = new URL(response.url());
@@ -109,7 +108,6 @@ async function runPeopleBrowseStateScenarios(browser, signIn, baseUrl, webUrl) {
       await page.getByRole('searchbox', { name: 'Search people' }).inputValue(),
       'Person',
     );
-    // The filter panel starts collapsed, so read the select without its role.
     assert.equal(await page.locator('select[aria-label="Sort people by"]').inputValue(), 'latest');
     await page.waitForFunction(() => Math.abs(window.scrollY - 2400) < 2);
     assert.ok((await cards.count()) >= 130);
