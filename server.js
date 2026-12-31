@@ -373,19 +373,73 @@ function scheduleTrashPhotos() {
   setInterval(() => trashPhotos.tick(), TRASH_CHECK_INTERVAL_MS).unref?.();
 }
 
-// Moves the oldest Hentai-Park recordings to the Vault trash when they take up
-// too much of the Vault (RC-183), only when the operator set both marks.
+// Also without a chat, to tell about recordings that wait for a copy since it
+// was switched off.
+function scheduleRecordingCopies(chat) {
+  const copies = require('./lib/recordingCopies').createRecordingCopies({
+    chat: chat || null,
+    uploads: telegram?.uploads ?? null,
+    alert: require('./lib/integrityAlerts').createNtfySender(
+      process.env.ROLLCALL_NTFY_URL,
+      'Recording copies alert',
+    ),
+  });
+  setTimeout(() => copies.tick(), BACKFILL_FIRST_RUN_MS).unref?.();
+  setInterval(() => copies.tick(), BACKFILL_INTERVAL_MS).unref?.();
+}
+
+function scheduleRecordingNotice(ageLimit, hasCopies) {
+  const notice = require('./lib/recordingNotice').createRecordingNotice({
+    ageLimit,
+    hasCopies,
+    mediaDir: ROLLCALL_MEDIA_DIR,
+    getFavorites: faceIndexer.getFavorites,
+    getUnsaved: () => trashPhotos.waiting().unsaved,
+    alert: require('./lib/integrityAlerts').createNtfySender(
+      process.env.ROLLCALL_NTFY_URL,
+      'Notice about recordings',
+      { priority: 'default', tags: 'hourglass' },
+    ),
+  });
+  setTimeout(() => notice.tick(), BACKFILL_FIRST_RUN_MS).unref?.();
+  setInterval(() => notice.tick(), BACKFILL_INTERVAL_MS).unref?.();
+}
+
+// Moves Hentai-Park recordings to the Vault trash when they take up too much of
+// the Vault (RC-183) or were no favourite in time, only when the operator set
+// both marks or the hours.
 function scheduleRecordingCleanup() {
-  const { cleanupMarks, createRecordingCleanup } = require('./lib/recordingCleanup');
+  const {
+    cleanupAge,
+    cleanupMarks,
+    copyChat,
+    createRecordingCleanup,
+    startAgeLimit,
+  } = require('./lib/recordingCleanup');
+  const chat = copyChat({
+    chat: process.env.ROLLCALL_VAULT_RECORDINGS_TELEGRAM,
+    hasTelegram: Boolean(telegram),
+  });
+  scheduleRecordingCopies(chat);
+  if (chat === null) return;
+  const trashSettings = {
+    hasTrashCleanup: config.VAULT_TRASH_CLEANUP,
+    hasTrashPhotos: Boolean(trashPhotos),
+  };
   const marks = cleanupMarks({
     start: process.env.ROLLCALL_VAULT_RECORDINGS_START_GB,
     stop: process.env.ROLLCALL_VAULT_RECORDINGS_STOP_GB,
-    hasTrashCleanup: config.VAULT_TRASH_CLEANUP,
-    hasTrashPhotos: Boolean(trashPhotos),
+    ...trashSettings,
   });
-  if (!marks) return;
+  const ageLimit = startAgeLimit(
+    cleanupAge({ hours: process.env.ROLLCALL_VAULT_RECORDINGS_HOURS, ...trashSettings }),
+  );
+  if (ageLimit) scheduleRecordingNotice(ageLimit, Boolean(chat));
+  if (!marks && !ageLimit) return;
   const cleanup = createRecordingCleanup({
     marks,
+    ageLimit,
+    needsCopy: Boolean(chat),
     mediaDir: ROLLCALL_MEDIA_DIR,
     deletion: createMediaDeletion(ROLLCALL_MEDIA_DIR, faceIndexer.deleteMediaFiles),
     getFavorites: faceIndexer.getFavorites,

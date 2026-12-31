@@ -6,6 +6,8 @@
 // Run it from the same environment as Rollcall, before switching that on:
 //   bun scripts/recording-cleanup-report.js --start-gb 100 --stop-gb 90
 // Without the options it uses ROLLCALL_VAULT_RECORDINGS_START_GB and _STOP_GB.
+// With --hours, or ROLLCALL_VAULT_RECORDINGS_HOURS, it also says what going by
+// age would do.
 // Videos with photos that wait to be saved are not known here; Rollcall leaves
 // those alone for that long.
 
@@ -13,13 +15,14 @@ const { parseArgs } = require('util');
 
 const { getFavorites } = require('../lib/faceIndexer');
 const { MEDIA_EXTS } = require('../lib/mediaScanner');
-const { GB, cleanupMarks, planCleanup } = require('../lib/recordingCleanup');
+const { GB, cleanupAge, cleanupMarks, planCleanup } = require('../lib/recordingCleanup');
 const { recordingOf, recordingsWithPhotos } = require('../lib/recordings');
+const store = require('../lib/sqliteStore');
 const vaultStore = require('../lib/vaultStore');
 
 function usage(message) {
   console.error(
-    `Error: ${message}\n\nUsage: bun scripts/recording-cleanup-report.js [--start-gb <number> --stop-gb <number>]`,
+    `Error: ${message}\n\nUsage: bun scripts/recording-cleanup-report.js [--start-gb <number> --stop-gb <number>] [--hours <number>]`,
   );
   process.exit(2);
 }
@@ -27,28 +30,35 @@ function usage(message) {
 let options;
 try {
   const text = { type: 'string' };
-  options = parseArgs({ options: { 'start-gb': text, 'stop-gb': text } }).values;
+  options = parseArgs({ options: { 'start-gb': text, 'stop-gb': text, hours: text } }).values;
 } catch (error) {
   usage(error.message);
 }
 const mediaDir = process.env.ROLLCALL_MEDIA_DIR;
 if (!mediaDir) usage('ROLLCALL_MEDIA_DIR must be set');
+// Neither matters for what would go, and this may be asked before they are on.
+const settings = { hasTrashCleanup: true, hasTrashPhotos: true, logger: { warn: usage } };
 const marks = cleanupMarks({
   start: options['start-gb'] ?? process.env.ROLLCALL_VAULT_RECORDINGS_START_GB,
   stop: options['stop-gb'] ?? process.env.ROLLCALL_VAULT_RECORDINGS_STOP_GB,
-  // Neither matters for what would go, and this may be asked before they are on.
-  hasTrashCleanup: true,
-  hasTrashPhotos: true,
-  logger: { warn: usage },
+  ...settings,
 });
-if (!marks) usage('give both marks, or set them in the environment');
+const seconds = cleanupAge({
+  hours: options.hours ?? process.env.ROLLCALL_VAULT_RECORDINGS_HOURS,
+  ...settings,
+});
+if (!marks && !seconds) usage('give both marks or the hours, or set them in the environment');
+const now = Math.floor(Date.now() / 1000);
+// Only Rollcall itself starts it, so that a dry run does not.
+const since = seconds ? store.get('recording-age', 'since') : null;
 
 const { recordings, remove } = planCleanup({
   marks,
+  ageLimit: since ? { seconds, since } : null,
   mediaDir,
   favorites: getFavorites(),
   unsaved: [],
-  now: Math.floor(Date.now() / 1000),
+  now,
 });
 
 const videos = (count) => `${count} video${count === 1 ? '' : 's'}`;
@@ -83,4 +93,15 @@ if (remove.length) {
 console.log(
   `Would be left: ${sum(recordings.filter((recording) => !remove.includes(recording)))}.`,
 );
+if (seconds) {
+  const hours = `${seconds / 3600} hours`;
+  const old = recordings.filter(({ keep, addedAt }) => !keep && addedAt <= now - seconds);
+  const exempt = since ? old.filter(({ addedAt }) => addedAt < since) : old;
+  console.log(`In the Vault for more than ${hours} and no favourite: ${sum(old)}.`);
+  console.log(
+    `Of those, added before the age limit was switched on, so left to the size marks: ${sum(exempt)}.`,
+  );
+  const lately = recordings.filter(({ addedAt }) => addedAt > now - 7 * 24 * 3600);
+  console.log(`Added in the last 7 days, to see what to expect: ${sum(lately)}.`);
+}
 console.log('Dry run: nothing was changed.');

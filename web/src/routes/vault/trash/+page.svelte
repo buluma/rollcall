@@ -10,7 +10,7 @@
 	import { trashVideoUrl } from '#lib/photo-set.js';
 	import { formatBytes } from '#lib/media-format.js';
 	import { ApiError, notifyMediaChanged, requestJson } from '#lib/rollcall-api.js';
-	/** @typedef {{id: string, name: string, type: string, size: number, deletedAt: number, expiresAt: number, available: boolean, reason?: string}} TrashItem */
+	/** @typedef {{id: string, name: string, type: string, size: number, deletedAt: number, expiresAt: number, available: boolean, reason?: string, copy?: 'waiting' | 'done'}} TrashItem */
 
 	/** @type {TrashItem[]} */
 	let items = $state.raw([]);
@@ -151,7 +151,7 @@
 	{#if locked}
 		<p role="status">The Vault is locked. <a href="/vault">Unlock it</a>, then open the trash again.</p>
 	{:else}
-		<p class="about">Deleted Vault files can be restored for {keepDays} days. {autoDelete ? 'After that, Rollcall deletes them for good within about a day.' : 'After that they stay until you or a cleanup job deletes them for good; Rollcall does not do that by itself.'}{photos ? ` On a video's last day here, Rollcall first saves up to ${photos === 1 ? '1 photo' : `${photos} photos`} from it to the Vault, leaving out pictures you already have, unless you saved photos from it here yourself. If that does not work, the video stays. Deleting a video by hand saves no photos.` : ''}{cleared ? ` Rollcall moved ${plural(cleared)} here by itself, because recordings took up too much of the Vault. Those are kept for 1 day. Restore one to keep it: Rollcall then leaves it alone for 30 days, and for good once it is a favourite.` : ''} Only Vault files come here: deleting a Library file is permanent.</p>
+		<p class="about">Deleted Vault files can be restored for {keepDays} days. {autoDelete ? 'After that, Rollcall deletes them for good within about a day.' : 'After that they stay until you or a cleanup job deletes them for good; Rollcall does not do that by itself.'}{photos ? ` On a video's last day here, Rollcall first saves up to ${photos === 1 ? '1 photo' : `${photos} photos`} from it to the Vault, leaving out pictures you already have, unless you saved photos from it here yourself. If that does not work, the video stays. Deleting a video by hand saves no photos.` : ''}{cleared ? ` Rollcall moved ${plural(cleared)} here by itself, because recordings took up too much of the Vault or were not made favourites in time. Those are kept for 1 day. Restore one to keep it: Rollcall then leaves it alone for 30 days, and for good once it is a favourite.` : ''} Only Vault files come here: deleting a Library file is permanent.</p>
 		{#if error}<p role="alert">{error}</p>{/if}
 		{#if message}<p role="status">{message}</p>{/if}
 		{#if failures.length}
@@ -179,7 +179,7 @@
 							</span>
 							<strong>{item.name}</strong>
 						</label>
-						<p>{item.type === 'video' ? 'Video' : 'Photo'} · {formatBytes(item.size)}<br />{isCleared(item) ? 'Removed by Rollcall to free up space' : 'Deleted'} {day(item.deletedAt)}<br />{item.available ? `Kept until ${isCleared(item) ? time(item.expiresAt) : day(item.expiresAt)}` : 'Its recovery copy is missing, so it cannot be restored'}</p>
+						<p>{item.type === 'video' ? 'Video' : 'Photo'} · {formatBytes(item.size)}<br />{isCleared(item) ? 'Removed by Rollcall to free up space' : 'Deleted'} {day(item.deletedAt)}<br />{item.available ? `Kept until ${isCleared(item) ? time(item.expiresAt) : day(item.expiresAt)}` : 'Its recovery copy is missing, so it cannot be restored'}{#if item.copy}<br />{item.copy === 'done' ? 'Copied to Telegram' : 'Stays until Telegram has a copy'}{/if}</p>
 						<div class="item-actions">
 							{#if item.available && item.type === 'video'}<button type="button" class="secondary" disabled={Boolean(busy)} aria-label={`Photo set of ${item.name}`} onclick={() => openPhotoSet(item)}>Photo set</button>{/if}
 							{#if item.available}<button type="button" class="secondary" disabled={Boolean(busy)} aria-label={`Restore ${item.name}`} onclick={() => restore([item])}>Restore</button>{/if}
