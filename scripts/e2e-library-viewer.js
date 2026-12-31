@@ -76,6 +76,39 @@ async function runLibraryViewerScenarios(browser, signIn, baseUrl) {
     await page.getByText('No matching media.', { exact: false }).waitFor();
     await page.locator('#media-type-filter').getByText('All', { exact: true }).click();
     await thumb.waitFor();
+    // Jump beyond the first two pages without requesting the intervening page.
+    const offsets = [];
+    await page.route('**/api/media/media-list?*', async (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      if (!params.has('gallery')) return route.continue();
+      const offset = Number(params.get('offset'));
+      offsets.push(offset);
+      const months = [
+        { createdAt: 1742040000, offset: 0 },
+        { createdAt: 1736942400, offset: 120 },
+      ];
+      const files =
+        offset === 120
+          ? [{ url: '/media-files/second.jpg', type: 'image', createdAt: months[1].createdAt }]
+          : Array.from({ length: 60 }, (_, i) => ({
+              url: '/media-files/first.jpg?i=' + i,
+              type: 'image',
+              createdAt: months[0].createdAt,
+            }));
+      await route.fulfill({
+        json: { files, total: 121, offset, months: params.has('timeZone') ? months : undefined },
+      });
+    });
+    await page.reload();
+    const rail = page.getByRole('navigation', { name: 'Library months' });
+    await rail.getByRole('button', { name: 'January 2025' }).click();
+    await page.getByRole('button', { name: 'Open image second.jpg' }).waitFor();
+    assert.deepEqual(offsets, [0, 120]);
+    await rail.getByRole('button', { name: 'March 2025' }).click();
+    await page
+      .getByRole('button', { name: 'Open image second.jpg' })
+      .waitFor({ state: 'detached' });
+    assert.deepEqual(offsets, [0, 120, 0]);
   } finally {
     await context.close();
   }

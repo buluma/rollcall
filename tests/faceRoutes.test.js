@@ -608,6 +608,34 @@ describe('media sorting', () => {
     });
   }
 
+  test('gallery months span filtered pages in local time and sort order', async () => {
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) =>
+        out.push(
+          { url: 'a', type: 'image', createdAt: 1740787200 },
+          { url: 'b', type: 'video', createdAt: 1739620800 },
+          { url: 'c', type: 'image', createdAt: 1738368000 },
+          { url: 'd', type: 'image', createdAt: 1738281600 },
+        ),
+    });
+    const path = '/api/media/media-list?gallery=1&type=image&limit=1&timeZone=America/Los_Angeles';
+    const { body } = await request(app).get(path);
+    expect(body.months).toEqual([
+      { offset: 0, createdAt: 1740787200 },
+      { offset: 1, createdAt: 1738368000 },
+    ]);
+    expect((await request(app).get(path + '&sort=date-asc')).body.months).toEqual([
+      { offset: 0, createdAt: 1738281600 },
+      { offset: 2, createdAt: 1740787200 },
+    ]);
+    expect((await request(app).get(path + '&sort=name')).body.months).toBeUndefined();
+    expect((await request(app).get(path + '&offset=1')).body.files[0].url).toBe('c');
+    expect(
+      (await request(app).get('/api/media/media-list?gallery=1&timeZone=invalid')).status,
+    ).toBe(400);
+  });
+
   test('gallery people and favorites narrow the full Library before paging', async () => {
     const url = '/media-files/a.jpg';
     const app = buildApp(jest.fn(), {

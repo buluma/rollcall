@@ -67,7 +67,7 @@
 	/** @typedef {{tag: string, count?: number}} MediaTag */
 	/** @typedef {{id: string, name?: string, filters?: Record<string, unknown>}} SavedCollection */
 	/** @typedef {{id: string, name?: string, slug?: string, fileCount?: number}} VaultPerson */
-	/** @typedef {{type: 'header', key: string, label: string, month: string, count: number, shortMonth: string}} HeaderRow */
+	/** @typedef {{type: 'header', key: string, label: string, month: string, count: number}} HeaderRow */
 	/** @typedef {{type: 'cards', key: string, files: LibraryFile[]}} CardsRow */
 	/** @typedef {HeaderRow | CardsRow} VirtualRow */
 	/** @typedef {{y: number, height: number, gridTop: number}} Viewport */
@@ -276,7 +276,6 @@
 				header = {
 					type: 'header',
 					count: 0,
-					shortMonth: headerDate.toLocaleDateString(undefined, { month: 'short', year: '2-digit' }),
 					key: `date:${day}`,
 					label: headerDate.toLocaleDateString(undefined, {
 						weekday: 'long', month: 'short', day: 'numeric', year: 'numeric'
@@ -358,16 +357,24 @@
 	// Smart results are in similarity order; date grouping would scatter them.
 	let effectiveView = $derived(smartActive ? 'grid' : filters.view);
 	let virtualRows = $derived.by(() => buildVirtualRows(mediaFiles, effectiveView, filters.sort, columns));
-	let months = $derived.by(() => {
-		const result = new Map();
-		if (gallery) virtualRows.forEach((row, index) => {
-			if (row.type === 'header' && !result.has(row.month)) result.set(row.month, { index, label: row.shortMonth });
-		});
-		return Array.from(result.entries());
-	});
+	let monthIndex = $state(/** @type {{createdAt:number, offset:number}[]} */ ([]));
+	let pageStart = $state(0);
+	let months = $derived(effectiveView === 'date' && filters.sort.startsWith('date') ? monthIndex.map(({createdAt, offset}) => {
+		const date = new Date(createdAt * 1000);
+		return {
+			offset,
+			month: date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
+			label: date.toLocaleDateString(undefined, { month: 'short', year: '2-digit' })
+		};
+	}) : []);
 
-	/** @param {number} index */
-	function jumpToMonth(index) {
+	/** @param {number} offset @param {string} month */
+	function jumpToMonth(offset, month) {
+		const index = virtualRows.findIndex((row) => row.type === 'header' && row.month === month);
+		if (offset < pageStart || index < 0) {
+			void loadMedia(true, offset);
+			return;
+		}
 		const top = scrollState.gridTop + extent(virtualRows, 0, index, rowMeasurements, filters.density, gridGap);
 		window.scrollTo({ top: Math.max(0, top - 125) });
 	}
@@ -769,9 +776,10 @@
 		vaultUnlocked = Boolean(status.unlocked);
 	}
 
-	async function loadMedia(reset = true) {
+	/** @param {boolean} [reset] @param {number} [jumpOffset] */
+	async function loadMedia(reset = true, jumpOffset) {
 		const requestId = ++mediaRequestId;
-		const offset = reset ? 0 : mediaOffset;
+		const offset = reset ? (jumpOffset ?? 0) : mediaOffset;
 		pageError = '';
 		if (reset) {
 			loading = true;
@@ -819,6 +827,9 @@
 			const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
 			if (gallery) {
 				params.set('gallery', '1');
+				if (reset && jumpOffset === undefined && filters.sort.startsWith('date')) {
+					params.set('timeZone', Intl.DateTimeFormat().resolvedOptions().timeZone);
+				}
 				if (filters.person) params.set('person', filters.person);
 				if (filters.favoritesOnly) params.set('favoritesOnly', 'true');
 			}
@@ -842,6 +853,10 @@
 			const result = await fetchMediaList(params);
 			if (requestId !== mediaRequestId) return;
 			const pageFiles = result.files || [];
+			if (reset) {
+				pageStart = offset;
+				if (jumpOffset === undefined) monthIndex = result.months || [];
+			}
 			mediaFiles = reset ? pageFiles : appendPage(mediaFiles, pageFiles);
 			if (gallery || pageFiles.some((file) => file.author?.handle)) void loadPersonNames();
 			mediaOffset = offset + pageFiles.length;
@@ -851,9 +866,11 @@
 			smartCoverage = result.smart || null;
 			outdoorsCoverage = result.outdoors || null;
 			smartError = '';
-			if (reset) await Promise.all([loadMediaTags(), isSearch && loadScreenLabels(requestId)]);
+			if (reset && jumpOffset === undefined) await Promise.all([loadMediaTags(), isSearch && loadScreenLabels(requestId)]);
 			await tick();
+			if (requestId !== mediaRequestId) return;
 			syncViewport();
+			if (jumpOffset !== undefined) window.scrollTo({ top: Math.max(0, scrollState.gridTop - 125) });
 		} catch (error) {
 			if (requestId !== mediaRequestId) return;
 			if (reset) {
@@ -1022,7 +1039,7 @@
 		resetMeasurements();
 		saveBrowseState();
 		void tick().then(syncViewport);
-		if (key === 'sort') void loadMedia(true);
+		if (key === 'sort' || (key === 'view' && pageStart > 0)) void loadMedia(true);
 	}
 
 	// A tag chosen from the search box, by exact name (any case, # optional).
@@ -1723,11 +1740,14 @@
 		{:else if !mediaFiles.length}
 			<p id="media-empty-state" class="empty-state" role="status">{activeFilters.length ? 'No matching media. Clear filters or try another search.' : filters.vault === 'vaulted' ? 'Your Vault is empty. Select media in Library and choose Add to Vault.' : 'Your library is empty. Use Add media to upload photos or videos.'}</p>
 		{:else}
+			{#if pageStart > 0}
+				<button class="load-more" type="button" disabled={loading} onclick={() => void loadMedia(true, Math.max(0, pageStart - PAGE_SIZE))}>Previous page</button>
+			{/if}
 			<div class:timeline={months.length > 1}>
 			{#if months.length > 1}
-				<nav class="month-rail" aria-label="Loaded months">
-					{#each months as [month, item]}
-						<button type="button" aria-label={month} aria-current={virtualWindow.month === month ? 'date' : undefined} onclick={() => jumpToMonth(item.index)}>{item.label}</button>
+				<nav class="month-rail" aria-label="Library months">
+					{#each months as {month, label, offset}}
+						<button type="button" aria-label={month} aria-current={virtualWindow.month === month ? 'date' : undefined} disabled={loading} onclick={() => jumpToMonth(offset, month)}>{label}</button>
 					{/each}
 				</nav>
 			{/if}

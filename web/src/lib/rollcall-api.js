@@ -47,6 +47,7 @@
 
 /**
  * @typedef {object} MediaListPage
+ * @property {{createdAt: number, offset: number}[]} [months]
  * @property {MediaFile[]} files
  * @property {number} total
  * @property {{vaulted: number, unvaulted: number}} vaultCounts
