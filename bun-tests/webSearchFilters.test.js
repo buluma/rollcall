@@ -4,6 +4,7 @@ import { activePills, resetPill, SEARCH_PILLS } from '../web/src/lib/filter-pill
 import {
   activePreset,
   LENGTH_PRESETS,
+  outdoorsNote,
   parseLength,
   rangeParams,
   SIZE_PRESETS,
@@ -20,6 +21,7 @@ const EMPTY = {
   vault: '',
   tag: null,
   label: null,
+  place: null,
   type: null,
   coverage: null,
   minMb: null,
@@ -73,6 +75,7 @@ describe('search ranges (RC-122)', () => {
       search: 'beach',
       vault: 'vaulted',
       label: '@garden_club',
+      place: 'outdoors',
       type: 'video',
       minMb: 1.5,
       maxMb: 100,
@@ -84,7 +87,7 @@ describe('search ranges (RC-122)', () => {
     };
     const params = filtersToParams(filters, SEARCH_URL_FILTERS);
     expect(params.toString()).toBe(
-      'search=beach&in=vault&label=%40garden_club&type=video&minMb=1.5&maxMb=100&minSec=90&maxSec=600&from=2026-12-01&to=2026-12-31&sort=size-desc',
+      'search=beach&in=vault&label=%40garden_club&place=outdoors&type=video&minMb=1.5&maxMb=100&minSec=90&maxSec=600&from=2026-12-01&to=2026-12-31&sort=size-desc',
     );
     expect(filtersFromParams(params, SEARCH_URL_FILTERS)).toEqual(filters);
     expect(filtersToParams(EMPTY, SEARCH_URL_FILTERS).toString()).toBe('');
@@ -98,6 +101,7 @@ describe('search ranges (RC-122)', () => {
       'from=yesterday',
       'to=2026-02-31',
       'in=x',
+      'place=indoors',
     ])
       expect(filtersFromParams(new URLSearchParams(query), SEARCH_URL_FILTERS)).toEqual(EMPTY);
   });
@@ -108,6 +112,27 @@ describe('search ranges (RC-122)', () => {
       { key: 'label', label: 'On screen: lakehouse.com' },
     ]);
     expect(resetPill(filters, 'label', SEARCH_PILLS)).toEqual(EMPTY);
+  });
+
+  test('the outdoors filter is worded as a likelihood (RC-181)', () => {
+    const filters = { ...EMPTY, place: 'outdoors' };
+    expect(activePills(filters, SEARCH_PILLS)).toEqual([
+      { key: 'place', label: 'Likely outdoors' },
+    ]);
+    expect(resetPill(filters, 'place', SEARCH_PILLS)).toEqual(EMPTY);
+  });
+
+  test('says what the outdoors filter leaves out', () => {
+    expect(outdoorsNote(null)).toBe('');
+    expect(outdoorsNote({ total: 4, embedded: 4 })).toBe(
+      'Likely outdoors is a suggestion: it is rarely wrong, but misses many outdoor files. A video is judged by its thumbnail.',
+    );
+    expect(outdoorsNote({ total: 1200, embedded: 1000 })).toEndWith(
+      ' 200 files are left out because they are not indexed yet.',
+    );
+    expect(outdoorsNote({ total: 5, embedded: 4 })).toEndWith(
+      ' 1 file is left out because it is not indexed yet.',
+    );
   });
 
   test('each bound has its own removable pill', () => {

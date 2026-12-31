@@ -12,7 +12,7 @@
 	import SizeFilter from '#lib/SizeFilter.svelte';
 	import ScreenLabels from '#lib/ScreenLabels.svelte';
 	import { deleteWarning } from '#lib/delete-warning.js';
-	import { rangeParams, savedSizes } from '#lib/search-filters.js';
+	import { outdoorsNote, rangeParams, savedSizes } from '#lib/search-filters.js';
 	import { coverageLine, quickPickTags, viewSummary } from '#lib/library-summary.js';
 	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
 	import {
@@ -53,7 +53,8 @@
 	 * @property {boolean} smart
 	 * @property {number | null} minMb
 	 * @property {number | null} maxMb
-	 * @property {string | null} label Search only, like the four below.
+	 * @property {string | null} label Search only, like the five below.
+	 * @property {string | null} place 'outdoors' or null.
 	 * @property {number | null} minSec
 	 * @property {number | null} maxSec
 	 * @property {string} from
@@ -134,6 +135,7 @@
 		vault: 'unvaulted',
 		smart: false,
 		label: null,
+		place: null,
 		minMb: null,
 		maxMb: null,
 		minSec: null,
@@ -201,6 +203,8 @@
 	/** @type {import('#lib/rollcall-api.js').MediaListPage['smart'] | null} */
 	let smartCoverage = $state(null);
 	let smartError = $state('');
+	/** @type {import('#lib/rollcall-api.js').MediaListPage['outdoors'] | null} */
+	let outdoorsCoverage = $state(null);
 	let smartActive = $derived(filters.smart && Boolean(filters.search.trim()));
 	let smartStatus = $derived.by(() => {
 		if (!smartActive) return '';
@@ -374,6 +378,7 @@
 			smart: saved.mediaSmartSearch === true,
 			...savedSizes({ minMb: saved.mediaMinMb, maxMb: saved.mediaMaxMb }),
 			label: null,
+			place: null,
 			minSec: null,
 			maxSec: null,
 			from: '',
@@ -752,6 +757,7 @@
 			if (smartActive && new URLSearchParams(window.location.search).get('scenes') === '0') params.set('scenes', '0');
 			if (filters.tag) params.set('tag', filters.tag);
 			if (isSearch && filters.label) params.set('label', filters.label);
+			if (isSearch && filters.place) params.set('place', filters.place);
 			if (filters.coverage) params.set('coverage', filters.coverage);
 			if (filters.vault) params.set('vault', filters.vault);
 			if (filters.type) params.set('type', filters.type);
@@ -771,6 +777,7 @@
 			typeCounts = result.typeCounts || {};
 			vaultCounts = result.vaultCounts || {};
 			smartCoverage = result.smart || null;
+			outdoorsCoverage = result.outdoors || null;
 			smartError = '';
 			if (reset) await Promise.all([loadMediaTags(), isSearch && loadScreenLabels(requestId)]);
 			await tick();
@@ -786,6 +793,7 @@
 			}
 			vaultLocked = false;
 			smartCoverage = null;
+			outdoorsCoverage = null;
 			// The sidecar being down only breaks smart search: say so next to
 			// the search box instead of replacing the page with an error.
 			if (smartActive && error instanceof ApiError && error.status === 503) {
@@ -1226,7 +1234,7 @@
 			// Keep the name as given when it isn't valid percent-encoding.
 		}
 		clearTimeout(searchTimer);
-		filters = { ...filters, search: name, tag: null, label: null, coverage: null, type: null, minMb: null, maxMb: null, date: '' };
+		filters = { ...filters, search: name, tag: null, label: null, place: null, coverage: null, type: null, minMb: null, maxMb: null, date: '' };
 		saveBrowseState();
 		if (urlSyncReady) syncUrl();
 		return true;
@@ -1533,6 +1541,7 @@
 		{#if showDateIndicator}<div id="media-date-indicator" class="date-sticky-indicator" aria-hidden="true">{virtualWindow.month}</div>{/if}
 		{#if coverageSummary}<section class="toolbar"><span id="coverage" class="coverage">{coverageSummary}</span></section>{/if}
 		{#if smartStatus}<p id="smart-search-status" class="coverage" role="status">{smartStatus}</p>{/if}
+		{#if isSearch && filters.place && outdoorsCoverage}<p id="search-outdoors-note" class="coverage" role="status">{outdoorsNote(outdoorsCoverage)}</p>{/if}
 		{#if isSearch && !filters.vault && vaultConfigured && !vaultUnlocked}<p id="search-vault-note" class="coverage" role="status">The Vault is locked, so its files are left out. Choose Vault to unlock it.</p>{/if}
 		<p id="media-type-summary" class="vault-summary" aria-live="polite">{typeSummary}</p>
 		{#if isVault && !vaultLocked}<p class="vault-trash-link"><a href="/vault/trash">Trash{trashCount ? ` (${trashCount})` : ''}</a></p>{/if}

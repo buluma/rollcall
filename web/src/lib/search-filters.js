@@ -104,3 +104,19 @@ export function rangeParams({ minMb, maxMb, minSec, maxSec, from, to }) {
     ...(to && { to: dayStart(to, 1) }),
   };
 }
+
+/**
+ * What to know about the results of "Likely outdoors" (RC-181), or nothing when
+ * the server did not apply it.
+ * @param {{total: number, embedded: number} | null} status
+ */
+export function outdoorsNote(status) {
+  if (!status) return '';
+  const missing = status.total - status.embedded;
+  const note =
+    'Likely outdoors is a suggestion: it is rarely wrong, but misses many outdoor files. A video is judged by its thumbnail.';
+  if (missing <= 0) return note;
+  return missing === 1
+    ? `${note} 1 file is left out because it is not indexed yet.`
+    : `${note} ${missing.toLocaleString()} files are left out because they are not indexed yet.`;
+}

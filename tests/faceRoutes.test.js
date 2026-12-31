@@ -2356,6 +2356,105 @@ describe('GET /api/media/media-list ?smart=1 (CLIP search)', () => {
     expect(res.body.files.map((f) => f.url)).toEqual(['/media-files/pool.jpg']);
     expect(clipSearch).not.toHaveBeenCalled();
   });
+
+  describe('?place=outdoors', () => {
+    const { scenes } = require('../lib/outdoorScenes.json');
+    const { decodeVector } = require('../lib/clipIndex');
+    const vectorOf = (name) => decodeVector(scenes.find((scene) => scene.name === name).vector);
+    let vectors;
+    beforeEach(() => {
+      vectors = {
+        '/media-files/pool.jpg': vectorOf('pool'),
+        '/media-files/dress.mp4': vectorOf('kitchen'),
+        '/media-files/secret.jpg': vectorOf('beach'),
+      };
+    });
+    const outdoorsApp = (overrides) =>
+      smartApp({ clipVectorFor: (url) => vectors[url] || null, ...overrides });
+    const urls = (res) => res.body.files.map((f) => f.url);
+
+    test('keeps likely outdoor files with their score, and leaves out unknown ones', async () => {
+      const res = await request(outdoorsApp()).get('/api/media/media-list?place=outdoors');
+      expect(res.status).toBe(200);
+      expect(urls(res).sort()).toEqual(['/media-files/pool.jpg', '/media-files/secret.jpg']);
+      expect(res.body.files.every((f) => f.outdoorScore >= 0.005)).toBe(true);
+      expect(res.body.total).toBe(2);
+      expect(res.body.typeCounts).toEqual({ image: 2, video: 0 });
+      // plain.jpg has no vector yet: it is counted as not looked at.
+      expect(res.body.outdoors).toEqual({ total: 4, embedded: 3 });
+    });
+
+    test('combines with text, type and smart search, whose order it keeps', async () => {
+      const text = await request(outdoorsApp()).get(
+        '/api/media/media-list?place=outdoors&search=summer',
+      );
+      expect(urls(text)).toEqual(['/media-files/pool.jpg']);
+      expect(text.body.outdoors).toEqual({ total: 1, embedded: 1 });
+      const videos = await request(outdoorsApp()).get(
+        '/api/media/media-list?place=outdoors&type=video',
+      );
+      expect(urls(videos)).toEqual([]);
+      const smart = await request(outdoorsApp({ clipSearch: fakeSearch() })).get(
+        '/api/media/media-list?place=outdoors&smart=1&search=x',
+      );
+      expect(urls(smart)).toEqual(['/media-files/secret.jpg', '/media-files/pool.jpg']);
+    });
+
+    test('follows a file that is indexed again', async () => {
+      const app = outdoorsApp();
+      await request(app).get('/api/media/media-list?place=outdoors');
+      vectors['/media-files/pool.jpg'] = vectorOf('office');
+      const res = await request(app).get('/api/media/media-list?place=outdoors');
+      expect(urls(res)).toEqual(['/media-files/secret.jpg']);
+    });
+
+    test('neither lists nor counts files in a locked Vault', async () => {
+      // Required together, as in the Vault test above.
+      const { createFaceRoutes: freshFaceRoutes } = require('../lib/faceRoutes');
+      const decorate = jest
+        .spyOn(require('../lib/vaultStore'), 'decorate')
+        .mockImplementation((files) =>
+          files.map((f) => (f.url.includes('secret') ? { ...f, vaultId: 'v1' } : f)),
+        );
+      try {
+        const app = buildApp(
+          jest.fn(),
+          {
+            mediaDataDir: tmpDir,
+            scanMediaDir: (dir, base, out) => out.push(...library.map((f) => ({ ...f }))),
+            clipVectorFor: (url) => vectors[url] || null,
+            vaultConfigured: true,
+            vaultSessionSecret: 'test-secret',
+          },
+          freshFaceRoutes,
+        );
+        const res = await request(app).get('/api/media/media-list?place=outdoors');
+        expect(urls(res)).toEqual(['/media-files/pool.jpg']);
+        expect(res.body.total).toBe(1);
+        expect(res.body.vaultCounts).toEqual({ vaulted: 0, unvaulted: 1 });
+        expect(res.body.outdoors).toEqual({ total: 3, embedded: 2 });
+      } finally {
+        decorate.mockRestore();
+      }
+    });
+
+    test('400s for another place, 503s without vectors, and is absent when off', async () => {
+      for (const query of ['place=indoors', 'place=', 'place=outdoors&place=outdoors']) {
+        const res = await request(outdoorsApp()).get(`/api/media/media-list?${query}`);
+        expect([query, res.status, res.body.error]).toEqual([
+          query,
+          400,
+          'place must be: outdoors',
+        ]);
+      }
+      const notWired = await request(smartApp()).get('/api/media/media-list?place=outdoors');
+      expect(notWired.status).toBe(503);
+      expect(notWired.body.error).toBe('outdoors_unavailable');
+      const off = await request(outdoorsApp()).get('/api/media/media-list');
+      expect(off.body.outdoors).toBeUndefined();
+      expect(off.body.files[0].outdoorScore).toBeUndefined();
+    });
+  });
 });
 
 describe('GET /api/media/similar (find more like this)', () => {

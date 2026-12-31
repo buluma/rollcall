@@ -60,6 +60,36 @@ async function runSearchPageScenarios(browser, signIn, baseUrl) {
     await chip('Any size').click();
     await first.waitFor();
 
+    // Likely outdoors: the fixture has no CLIP vectors, so the real server finds
+    // nothing and says why. Then a result, and back to everything.
+    await chip('Likely outdoors').click();
+    await waitForQuery('?place=outdoors');
+    await page.getByText('No matching media.').waitFor();
+    const outdoorsNote = page.locator('#search-outdoors-note');
+    await outdoorsNote.getByText(/files are left out because they are not indexed yet/).waitFor();
+    assert.equal(await chip('Likely outdoors').getAttribute('aria-pressed'), 'true');
+    await page.route('**/api/media/media-list?*', (route) => {
+      assert.equal(new URL(route.request().url()).searchParams.get('place'), 'outdoors');
+      return route.fulfill({
+        json: {
+          files: [{ url: '/media-files/first.jpg', type: 'image', size: 1, outdoorScore: 0.02 }],
+          total: 1,
+          typeCounts: { image: 1 },
+          outdoors: { total: 2, embedded: 2 },
+        },
+      });
+    });
+    await page.reload();
+    await first.waitFor();
+    assert.equal(await second.count(), 0);
+    await outdoorsNote.getByText('misses many outdoor files').waitFor();
+    assert.doesNotMatch(await outdoorsNote.textContent(), /not indexed/);
+    await page.unroute('**/api/media/media-list?*');
+    await page.locator('#library-active-filters .active-filter-pill').click();
+    await second.waitFor();
+    await waitForQuery('');
+    assert.equal(await outdoorsNote.count(), 0);
+
     // Lengths: photos have none, and typed text shows how it was read.
     await chip('Over 1 min').click();
     await waitForQuery('?minSec=60');
