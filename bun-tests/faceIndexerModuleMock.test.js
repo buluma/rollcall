@@ -7,6 +7,7 @@ import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
 const originalDataDir = process.env.ROLLCALL_DATA_DIR;
@@ -1021,5 +1022,93 @@ describe('faceIndexer CommonJS module mocks under bun:test', () => {
     expect(localIndexer.getPersons()).toHaveLength(1);
     expect(alice).toMatchObject({ id: 'personAlice', favorite: true });
     expect(localIndexer.getFavoritePersonIds()).toEqual(['personAlice']);
+  });
+});
+
+describe('regenerating portraits from stored detections', () => {
+  async function seed() {
+    await sharp({ create: { width: 160, height: 160, channels: 3, background: '#789abc' } })
+      .jpeg()
+      .toFile(path.join(dataDir, 'photo.jpg'));
+    await indexer.buildIndex([{ url: '/media-files/photo.jpg', type: 'image' }]);
+    const store = require('../lib/sqliteStore');
+    const [face] = store.readFaceIndex(['faces']).faces;
+    const cover = path.join(dataDir, '.rollcall', face.personId + '.jpg');
+    const crop = path.join(dataDir, '.rollcall', face.id + '.jpg');
+    store.updateFaceIndexEntity('faces', face.id, (row) => delete row.portraitScore);
+    fs.writeFileSync(cover, 'old');
+    fs.writeFileSync(crop, 'old');
+    sidecar.detectFaces.mockClear();
+    sidecar.clusterFaces.mockClear();
+    return { store, face, cover, crop };
+  }
+
+  it('plans without writing and rebuilds only the JPEGs and portrait score', async () => {
+    const { store, face, cover, crop } = await seed();
+    const before = store.readFaceIndex(['persons', 'faces']);
+    const { regenerate } = require('../scripts/regenerate-portraits');
+    expect(await regenerate({})).toMatchObject({ eligible: 1, updated: 0 });
+    expect(fs.readFileSync(cover, 'utf8')).toBe('old');
+    expect(fs.readFileSync(crop, 'utf8')).toBe('old');
+    expect(store.readFaceIndex(['persons', 'faces'])).toEqual(before);
+    expect(await regenerate({ apply: true, personId: face.personId })).toMatchObject({
+      updated: 1,
+      failed: 0,
+    });
+    expect(fs.readFileSync(cover)).toEqual(fs.readFileSync(crop));
+    expect((await sharp(cover).metadata()).width).toBe(320);
+    const after = store.readFaceIndex(['persons', 'faces']);
+    expect(after.faces[0].portraitScore).toBeGreaterThan(0);
+    delete after.faces[0].portraitScore;
+    expect(after).toEqual(before);
+    expect(sidecar.detectFaces).not.toHaveBeenCalled();
+    expect(sidecar.clusterFaces).not.toHaveBeenCalled();
+  });
+
+  const videoTest = spawnSync('ffmpeg', ['-version']).status === 0 ? it : it.skip;
+  videoTest('seeks to the stored video time without detecting faces again', async () => {
+    const { store, face, cover } = await seed();
+    const { regenerate } = require('../scripts/regenerate-portraits');
+    execFileSync('ffmpeg', [
+      '-loglevel',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=red:s=160x160:d=1',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=blue:s=160x160:d=1',
+      '-filter_complex',
+      '[0:v][1:v]concat=n=2:v=1:a=0',
+      '-c:v',
+      'mpeg4',
+      path.join(dataDir, 'sample.mp4'),
+    ]);
+    store.updateFaceIndexEntity('faces', face.id, (row) =>
+      Object.assign(row, { mediaUrl: '/media-files/sample.mp4', frameSec: 1.5 }),
+    );
+    expect(await regenerate({ apply: true })).toMatchObject({ updated: 1 });
+    const pixel = await sharp(cover).resize(1, 1).raw().toBuffer();
+    expect(pixel[2]).toBeGreaterThan(240);
+    expect(sidecar.detectFaces).not.toHaveBeenCalled();
+  });
+
+  it('preserves manual covers and leaves missing sources untouched', async () => {
+    const { store, face, cover, crop } = await seed();
+    const { regenerate } = require('../scripts/regenerate-portraits');
+    store.updateFaceIndexEntity(
+      'persons',
+      face.personId,
+      (row) => (row.pinnedCoverFaceId = face.id),
+    );
+    expect(await regenerate({ apply: true })).toMatchObject({ pinned: 1, updated: 0 });
+    store.updateFaceIndexEntity('persons', face.personId, (row) => (row.pinnedCoverFaceId = null));
+    fs.unlinkSync(path.join(dataDir, 'photo.jpg'));
+    expect(await regenerate({ apply: true })).toMatchObject({ failed: 1, updated: 0 });
+    expect(fs.readFileSync(cover, 'utf8')).toBe('old');
+    expect(fs.readFileSync(crop, 'utf8')).toBe('old');
+    await expect(regenerate({ personId: 'absent', apply: true })).rejects.toThrow('Unknown person');
   });
 });
