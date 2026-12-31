@@ -2223,15 +2223,32 @@ describe('standalone server', () => {
         }));
         const tick = jest.fn();
         const createRecordingCleanup = jest.fn(() => ({ tick }));
-        const { cleanupMarks } = jest.requireActual('../lib/recordingCleanup');
-        jest.doMock('../lib/recordingCleanup', () => ({ cleanupMarks, createRecordingCleanup }));
+        const actual = jest.requireActual('../lib/recordingCleanup');
+        const startAgeLimit = jest.fn((seconds) => (seconds ? { seconds, since: 1 } : null));
+        jest.doMock('../lib/recordingCleanup', () => ({
+          ...actual,
+          startAgeLimit,
+          createRecordingCleanup,
+        }));
+        const copies = jest.fn(() => ({ tick: jest.fn() }));
+        jest.doMock('../lib/recordingCopies', () => ({ createRecordingCopies: copies }));
+        const notice = jest.fn(() => ({ tick: jest.fn() }));
+        jest.doMock('../lib/recordingNotice', () => ({ createRecordingNotice: notice }));
         const config = require('../lib/config');
         const faceIndexer = require('../lib/faceIndexer');
         const before = { ...config };
         const warn = jest.spyOn(require('../lib/logger'), 'warn').mockImplementation(() => {});
         const warned = () =>
           warn.mock.calls.filter(([line]) => line.startsWith('Old recordings are not')).length;
-        const start = async ({ marks = ['100', '90'], cleanup = true, photos = 6 } = {}) => {
+        const start = async ({
+          marks = ['100', '90'],
+          cleanup = true,
+          photos = 6,
+          hours = '',
+          chat = '',
+        } = {}) => {
+          process.env.ROLLCALL_VAULT_RECORDINGS_HOURS = hours;
+          process.env.ROLLCALL_VAULT_RECORDINGS_TELEGRAM = chat;
           [
             process.env.ROLLCALL_VAULT_RECORDINGS_START_GB,
             process.env.ROLLCALL_VAULT_RECORDINGS_STOP_GB,
@@ -2262,7 +2279,27 @@ describe('standalone server', () => {
             mediaDir,
             photos: trashPhotos,
             alert: null,
+            ageLimit: null,
+            needsCopy: false,
           });
+          expect(notice).not.toHaveBeenCalled();
+          expect(copies.mock.calls.at(-1)[0]).toMatchObject({ chat: null });
+
+          await start({ marks: ['', ''], hours: '48' });
+          expect(createRecordingCleanup).toHaveBeenCalledTimes(2);
+          expect(createRecordingCleanup.mock.calls[1][0]).toMatchObject({
+            marks: null,
+            ageLimit: { seconds: 48 * 60 * 60, since: 1 },
+          });
+          expect(notice).toHaveBeenCalledTimes(1);
+          // Someone counts on copies that cannot be sent, so nothing is removed at all.
+          await start({ hours: '48', chat: 'me' });
+          await start({ hours: '48', chat: 'HP' });
+          expect(createRecordingCleanup).toHaveBeenCalledTimes(2);
+          expect(notice).toHaveBeenCalledTimes(1);
+          expect(
+            warn.mock.calls.filter(([line]) => line.startsWith('Recordings are neither copied')),
+          ).toHaveLength(2);
           integrity.status = jest.fn(() => ({ running: false }));
           expect(isBusy()).toBe(false);
           integrity.status.mockReturnValue({ running: true });
@@ -2283,6 +2320,8 @@ describe('standalone server', () => {
           Object.assign(config, before);
           delete process.env.ROLLCALL_VAULT_RECORDINGS_START_GB;
           delete process.env.ROLLCALL_VAULT_RECORDINGS_STOP_GB;
+          delete process.env.ROLLCALL_VAULT_RECORDINGS_HOURS;
+          delete process.env.ROLLCALL_VAULT_RECORDINGS_TELEGRAM;
           warn.mockRestore();
         }
       });

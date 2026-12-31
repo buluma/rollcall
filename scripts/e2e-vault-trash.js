@@ -200,6 +200,7 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
         type: 'video',
         expiresAt: deletedAt + day,
         reason: 'recordings',
+        copy: 'waiting',
       },
     ];
     autoDelete = true;
@@ -211,7 +212,7 @@ async function runVaultTrashScenarios(browser, signIn, baseUrl) {
     await page.getByText('Rollcall moved 1 file here by itself', { exact: false }).waitFor();
     assert.match(
       await card('recording.mp4').innerText(),
-      /Removed by Rollcall to free up space .*20.*[^]*Kept until .*21.*\d:\d\d/,
+      /Removed by Rollcall to free up space .*20.*[^]*Kept until .*21.*\d:\d\d[^]*Stays until Telegram has a copy/,
     );
     assert.match(
       await card('three.jpg').innerText(),

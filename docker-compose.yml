@@ -47,6 +47,10 @@ services:
       # STOP GB. Needs both settings above; unset is off. See docs/OPERATIONS.md.
       ROLLCALL_VAULT_RECORDINGS_START_GB: ${ROLLCALL_VAULT_RECORDINGS_START_GB:-}
       ROLLCALL_VAULT_RECORDINGS_STOP_GB: ${ROLLCALL_VAULT_RECORDINGS_STOP_GB:-}
+      # Hours that a new one has to become a favourite before it goes as well; unset is off.
+      ROLLCALL_VAULT_RECORDINGS_HOURS: ${ROLLCALL_VAULT_RECORDINGS_HOURS:-}
+      # Chat that gets a copy of each before it is deleted (me, @name or a chat id); unset for none.
+      ROLLCALL_VAULT_RECORDINGS_TELEGRAM: ${ROLLCALL_VAULT_RECORDINGS_TELEGRAM:-}
       TIKWM_API_KEY: ${TIKWM_API_KEY:-}
       TIKWM_FOLLOWING_USERNAME: ${TIKWM_FOLLOWING_USERNAME:-shadowwalker652}
       TIKTOK_FOLLOWING_EXPORT: ${TIKTOK_FOLLOWING_EXPORT:-}

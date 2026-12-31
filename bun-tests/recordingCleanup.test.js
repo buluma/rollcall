@@ -7,6 +7,7 @@ import {
   afterAll,
   afterEach,
   beforeEach,
+  describe,
   expect,
   mock,
   setSystemTime,
@@ -37,7 +38,14 @@ const { createBunRouter, staticDirectory } = require('../lib/bunRouter');
 const { createFaceRoutes } = require('../lib/faceRoutes');
 const { createMediaDeletion } = require('../lib/mediaDeletion');
 const { MEDIA_EXTS, scanMediaDir } = require('../lib/mediaScanner');
-const { cleanupMarks, createRecordingCleanup, planCleanup } = require('../lib/recordingCleanup');
+const {
+  cleanupAge,
+  cleanupMarks,
+  copyChat,
+  createRecordingCleanup,
+  planCleanup,
+  startAgeLimit,
+} = require('../lib/recordingCleanup');
 const { createVaultTrashCleanup } = require('../lib/vaultTrashCleanup');
 
 const HOUR = 60 * 60;
@@ -105,7 +113,7 @@ function routes(options = {}) {
 beforeEach(() => {
   for (const namespace of [
     ...['vault', 'media-meta', 'face-index', 'face-corrections', 'excluded-video-ids'],
-    ...['vault-trash-cleanup', 'recording-cleanup', 'recording-cleanup-kept'],
+    ...['vault-trash-cleanup', 'recording-cleanup', 'recording-cleanup-kept', 'recording-age'],
   ])
     store.remove(namespace);
   for (const { id } of store.momentAlbums.listAlbums()) store.momentAlbums.deleteAlbum(id);
@@ -839,4 +847,117 @@ test('planCleanup says what a run in progress still has to do', () => {
   expect(plan().remove).toEqual([]);
   store.set('recording-cleanup', MARKS, 'run');
   expect(plan().remove).toHaveLength(2);
+});
+
+describe('by age', () => {
+  const LIMIT = { seconds: 48 * HOUR, since: NOW - 10 * DAY };
+  const aged = (n, hours, options) => add(hp(n), { addedAt: NOW - hours * HOUR, ...options });
+
+  test('is off by default, and stays off with a clear reason for bad settings', () => {
+    const warn = mock();
+    const age = (hours, options) =>
+      cleanupAge({
+        hours,
+        hasTrashCleanup: true,
+        hasTrashPhotos: true,
+        logger: { warn },
+        ...options,
+      });
+    expect([age(), age(''), age('48')]).toEqual([null, null, 48 * HOUR]);
+    expect(warn).not.toHaveBeenCalled();
+    for (const bad of ['0', '-1', '1.5', '48h', 'Infinity']) expect(age(bad)).toBeNull();
+    expect(age('48', { hasTrashCleanup: false })).toBeNull();
+    expect(age('48', { hasTrashPhotos: false })).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(7);
+  });
+
+  test('a chat that cannot get copies is told apart from none', () => {
+    const warn = mock();
+    const chat = (value, hasTelegram = true) =>
+      copyChat({ chat: value, hasTelegram, logger: { warn } });
+    expect([chat(), chat('')]).toEqual([undefined, undefined]);
+    expect([chat('me'), chat('-5308'), chat('@some_chat')]).toEqual(['me', '-5308', '@some_chat']);
+    expect(warn).not.toHaveBeenCalled();
+    expect([chat('HP'), chat('me', false)]).toEqual([null, null]);
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
+  test('counts from when it was switched on, also after a restart, and starts over after off', () => {
+    expect(startAgeLimit(null, NOW)).toBeNull();
+    expect(startAgeLimit(100, NOW)).toEqual({ seconds: 100, since: NOW });
+    expect(startAgeLimit(50, NOW + DAY)).toEqual({ seconds: 50, since: NOW });
+    startAgeLimit(null, NOW + DAY);
+    expect(startAgeLimit(100, NOW + 2 * DAY).since).toBe(NOW + 2 * DAY);
+    // Switched on with a clock that was ahead.
+    expect(startAgeLimit(100, NOW).since).toBe(NOW);
+  });
+
+  test('takes what is no favourite after its hours, without any size mark', async () => {
+    const files = [aged(1, 49), aged(2, 48), aged(3, 47), aged(4, 60), aged(5, 1)];
+    indexer.toggleFavorite(url(files[3].name));
+    await start({ marks: null, ageLimit: LIMIT }).tick();
+    expect(gone(files)).toEqual([0, 1]);
+    expect(record(files[0]).trashRule).toEqual({ reason: 'recordings', keepDays: 1 });
+    expect(store.get('recording-cleanup', 'run')).toBeUndefined();
+    expect(alerts).toEqual([]);
+
+    at(NOW + HOUR);
+    await start({ marks: null, ageLimit: LIMIT }).tick();
+    expect(gone(files)).toEqual([0, 1, 2]);
+  });
+
+  test('leaves those from before it was switched on, restored ones and ones in review', async () => {
+    const old = aged(1, 11 * 24);
+    const restored = aged(2, 72);
+    const unsaved = aged(3, 72);
+    const other = add('holiday.mp4', { addedAt: NOW - 3 * DAY });
+    change(restored, { restoredAt: NOW - DAY });
+    queue = { isBusy: false, unsaved: [url(unsaved.name)] };
+    await start({ marks: null, ageLimit: LIMIT }).tick();
+    expect(gone([old, restored, unsaved, other])).toEqual([]);
+  });
+
+  test('works with the size marks: those past their age go first and count', async () => {
+    // Twelve are too many, but not without the two that are past their age.
+    const before = Array.from({ length: 10 }, (_, n) => aged(n, 20 * 24 - n));
+    const files = [...before, aged(20, 50), aged(21, 49)];
+    await start({ ageLimit: LIMIT }).tick();
+    expect(gone(files)).toEqual([10, 11]);
+    // One more is, so the oldest go too, down to seven.
+    files.push(aged(30, 50), aged(31, 1));
+    await start({ ageLimit: LIMIT }).tick();
+    expect(gone(files)).toEqual([0, 1, 2, 3, 10, 11, 12]);
+  });
+
+  test('the dry run counts what is past the age and what is exempt, and starts nothing', () => {
+    aged(1, 72);
+    aged(2, 1);
+    const run = () =>
+      spawnSync(process.execPath, ['scripts/recording-cleanup-report.js', '--hours', '48'], {
+        cwd: path.join(import.meta.dir, '..'),
+        env: {
+          ...process.env,
+          ROLLCALL_VAULT_RECORDINGS_START_GB: '',
+          ROLLCALL_VAULT_RECORDINGS_STOP_GB: '',
+        },
+      }).stdout.toString();
+    // The script has the real clock.
+    setSystemTime();
+    const real = Math.floor(Date.now() / 1000);
+    at(NOW);
+    const [first, second] = Object.keys(store.get('vault').items);
+    change({ id: first }, { uploadedAt: real - 3 * DAY });
+    change({ id: second }, { uploadedAt: real - HOUR });
+    const off = run();
+    expect(off).toContain('Would be moved to the Vault trash: none.');
+    expect(off).toContain('for more than 48 hours and no favourite: 1 video,');
+    expect(off).toContain('so left to the size marks: 1 video,');
+    expect(off).toContain('Added in the last 7 days, to see what to expect: 2 videos,');
+    expect(store.get('recording-age', 'since')).toBeUndefined();
+    store.set('recording-age', real - 4 * DAY, 'since');
+    const on = run();
+    expect(on).toContain('Would be moved to the Vault trash: 1 video,');
+    expect(on).toContain('so left to the size marks: 0 videos,');
+    expect(on).not.toMatch(/hp-|secret|vault_/);
+  });
 });
