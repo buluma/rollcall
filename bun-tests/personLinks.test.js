@@ -111,7 +111,7 @@ test('creates a named person from a file without faces', () => {
     id: result.person.id,
     count: 0,
     mediaUrls: [url('b.jpg')],
-    faceUrl: '/api/media/thumb/b.jpg',
+    faceUrl: '/api/media/no-face.svg',
     isUnidentified: false,
   });
   expect(indexer.getPersonWithFaces(result.person.id)).toMatchObject({ count: 0, faces: [] });
@@ -218,7 +218,7 @@ test('losing the last face keeps a person who still has linked files', () => {
   expect(byName('Ann')).toMatchObject({
     count: 0,
     mediaUrls: [url('b.jpg')],
-    faceUrl: '/api/media/thumb/b.jpg',
+    faceUrl: '/api/media/no-face.svg',
   });
 });
 
@@ -236,7 +236,7 @@ test('deleting files drops their links, and the person with their last file', ()
   indexer.deleteMediaFile(url('b.jpg'));
   expect(byName('Sassy')).toMatchObject({
     mediaUrls: [url('c.jpg')],
-    faceUrl: '/api/media/thumb/c.jpg',
+    faceUrl: '/api/media/no-face.svg',
   });
   indexer.deleteMediaFile(url('c.jpg'));
   expect(people()).toEqual(['Ann']);
@@ -261,7 +261,7 @@ test('merging carries linked files in both directions', async () => {
   expect(byName('Sassy')).toMatchObject({
     count: 0,
     mediaUrls: [url('b.jpg'), url('c.jpg')],
-    faceUrl: '/api/media/thumb/b.jpg',
+    faceUrl: '/api/media/no-face.svg',
   });
   expect(indexer.mergePerson(sassy.id, 'ann')).toBe(true);
   detections = [[1]];
@@ -361,7 +361,7 @@ test('the routes create, extend and undo a person from Vault files', async () =>
   expect(linked.status).toBe(200);
   const faces = `/media-faces?url=${encodeURIComponent(url('c.jpg'))}`;
   expect((await call('get', faces, unlocked)).body.persons).toEqual([
-    { id, name: 'Sassy', slug, faceUrl: '/api/media/thumb/b.jpg', linked: true },
+    { id, name: 'Sassy', slug, faceUrl: '/api/media/no-face.svg', linked: true },
   ]);
   // Someone made by hand is not a one-off detection, so the filter for those keeps them.
   const listed = await call('get', '/persons?minCount=2', unlocked);
@@ -404,8 +404,11 @@ test('while locked, no response names the Vault files of a visible person', asyn
     const text = JSON.stringify((await call('get', target)).body);
     expect(text).toContain('Sassy');
     expect(text).not.toContain('b.jpg');
-    expect(JSON.stringify((await call('get', target, unlocked)).body)).toContain('b.jpg');
+    if (target === '/persons' || target === '/persons-names')
+      expect(text).toContain('/api/media/no-face.svg');
   }
+  const { body } = await call('get', `/persons/${person.id}`, unlocked);
+  expect(JSON.stringify(body)).toContain('b.jpg');
 });
 
 test('while locked, a person with only Vault files cannot be opened or changed', async () => {
@@ -549,7 +552,7 @@ describe('files from a known account', () => {
       id: personId,
       count: 0,
       mediaUrls: [url('b.jpg'), url('c.jpg')],
-      faceUrl: '/api/media/thumb/b.jpg',
+      faceUrl: '/api/media/no-face.svg',
     });
 
     detections = [[1]];
