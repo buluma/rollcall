@@ -3235,7 +3235,7 @@ describe('GET /api/media/media-list plain search over on-screen text (OCR)', () 
 
 describe('Vault-locked grid thumbnails', () => {
   test('reads the faces once, and hides Vault thumbnails whatever the database gets', async () => {
-    // A fresh data dir and module set: the spies must land on the instances
+    // A fresh data dir and module set: the Vault file must be in the store that
     // the routes use, and sqliteStore must not point at a removed directory.
     const origEnv = { ...process.env };
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-locked-thumbs-data-'));
@@ -3256,9 +3256,13 @@ describe('Vault-locked grid thumbnails', () => {
     for (const name of [frameThumb(1), frameThumb(2), open, ...cards]) {
       fs.writeFileSync(path.join(thumbsDir, name), 'thumbnail bytes');
     }
-    const list = jest
-      .spyOn(vaultStore, 'list')
-      .mockReturnValue([{ id: 'v1', storageName: 'secret.mp4', type: 'video' }]);
+    vaultStore.createItem({
+      storageName: 'secret.mp4',
+      originalName: 'secret.mp4',
+      type: 'video',
+      size: 1,
+      sha256: 'secret',
+    });
     let frames = { '/media-files/secret.mp4': [{ frameSec: 1 }] };
     const getAlbumFaces = jest.fn(() => frames);
     try {
@@ -3303,7 +3307,6 @@ describe('Vault-locked grid thumbnails', () => {
       fs.writeFileSync(path.join(thumbsDir, frameThumb(3.5)), 'thumbnail bytes');
       expect((await thumb(frameThumb(3.5))).status).toBe(403);
     } finally {
-      list.mockRestore();
       process.env = origEnv;
       fs.rmSync(thumbsDir, { recursive: true, force: true });
       fs.rmSync(mediaDir, { recursive: true, force: true });

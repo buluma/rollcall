@@ -203,3 +203,51 @@ test('a file that just arrived has its thumbnail without a change to the databas
     setSystemTime();
   }
 });
+
+// Every picture is checked while the Vault is locked, and a page asks for many.
+// Reading the whole Vault for each held up the server for seconds (RC-210).
+test('a page of pictures reads the Vault once, and again after any change to it', async () => {
+  const grid = (name) => `/media-thumbs/${thumbFilename(name)}`;
+  draw(thumbFilename('open é.mp4'), thumbFilename('secret.mp4'));
+  const later = new Date(Date.now() + 60_000);
+  for (const name of fs.readdirSync(mediaMeta.THUMBS_DIR))
+    fs.utimesSync(path.join(mediaMeta.THUMBS_DIR, name), later, later);
+  fs.writeFileSync(path.join(indexer.FACES_DIR, 'mix.jpg'), 'face_open');
+  const open = encodeURIComponent('open é.mp4');
+  const page = async () => {
+    const answers = [];
+    for (const target of [
+      `/thumb/${open}`,
+      '/thumb/secret.mp4',
+      grid('open é.mp4'),
+      grid('secret.mp4'),
+      '/face/face_open.jpg',
+      '/face/face_secret.jpg',
+      '/face/mix.jpg',
+    ])
+      answers.push(await status(target));
+    return answers;
+  };
+  const before = [302, 403, 200, 403, 200, 403, 200];
+  expect(await page()).toEqual(before);
+
+  const read = store.importJson;
+  let reads = 0;
+  store.importJson = (namespace, ...rest) => {
+    if (namespace === 'vault') reads++;
+    return read(namespace, ...rest);
+  };
+  try {
+    for (let i = 0; i < 5; i++) expect(await page()).toEqual(before);
+    expect(reads).toBe(0);
+  } finally {
+    store.importJson = read;
+  }
+
+  toVault('open é.mp4');
+  expect(await page()).toEqual([403, 403, 403, 403, 403, 403, 403]);
+  vaultStore.releaseFiles(['open é.mp4']);
+  expect(await page()).toEqual(before);
+  vaultStore.setPersonMembership('mix', 'Mix', [], true);
+  expect((await page()).at(-1)).toBe(403);
+});
