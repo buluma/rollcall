@@ -127,6 +127,7 @@ async function runFilterPillScenarios(browser, signIn, baseUrl) {
       'All',
       'Photos',
       'Videos',
+      'Recently added',
     ]);
     assert.equal(await page.locator('summary', { hasText: 'Collections' }).count(), 0);
     await types.getByRole('button', { name: 'Photos' }).click();

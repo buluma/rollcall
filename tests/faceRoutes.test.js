@@ -693,6 +693,42 @@ describe('media sorting', () => {
     }
   });
 
+  test('recently added goes by arrival, also for months, days and one day', async () => {
+    const day = 86400;
+    const file = (url, createdAt, arrivedAt) => ({
+      url,
+      type: 'image',
+      createdAt,
+      ...(arrivedAt !== undefined && { provenance: { arrivedAt } }),
+    });
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) =>
+        out.push(
+          file('new', 90 * day, 100 * day),
+          file('unknown', 80 * day),
+          file('old', 2 * day, 101 * day),
+          file('null', 1 * day, null),
+          file('oldest', 1 * day, 140 * day),
+        ),
+    });
+    const list = async (query) =>
+      (await request(app).get('/api/media/media-list?gallery=1&timeZone=UTC' + query)).body;
+    const added = await list('&sort=added');
+    // Files that arrived at an unknown time go last, newest post first.
+    expect(added.files.map(({ url }) => url)).toEqual(['oldest', 'old', 'new', 'unknown', 'null']);
+    expect(added.dayCounts).toEqual({ '1970-5-21': 1, '1970-4-12': 1, '1970-4-11': 1 });
+    expect(added.months).toEqual([
+      { createdAt: 140 * day, offset: 0 },
+      { createdAt: 101 * day, offset: 1 },
+    ]);
+    const urls = async (query) => (await list(query)).files.map(({ url }) => url);
+    expect(await urls('&sort=added&day=1970-4-12')).toEqual(['old']);
+    // The same day by post date holds something else.
+    expect(await urls('&day=1970-4-1')).toEqual(['new']);
+    expect(await urls('&sort=added&day=1970-4-1')).toEqual([]);
+  });
+
   test('gallery people and favorites narrow the full Library before paging', async () => {
     const url = '/media-files/a.jpg';
     const app = buildApp(jest.fn(), {

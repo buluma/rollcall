@@ -8,6 +8,7 @@ import {
   filtersToParams,
   LIBRARY_URL_FILTERS,
   PEOPLE_URL_FILTERS,
+  SEARCH_URL_FILTERS,
   urlWithFilters,
 } from '../web/src/lib/url-filters.js';
 
@@ -154,6 +155,11 @@ describe('url-filters', () => {
     expect(
       urlWithFilters(url, { ...filters, people: ['p2'], sort: 'date-desc' }, GALLERY_URL_FILTERS),
     ).toBe('/library?collection=c&person=p2');
+  });
+
+  test('the order by arrival can be linked to', () => {
+    for (const defs of [GALLERY_URL_FILTERS, SEARCH_URL_FILTERS, FAVORITES_URL_FILTERS])
+      expect(filtersFromParams(new URLSearchParams('sort=added'), defs).sort).toBe('added');
   });
 
   test('filterParamsPresent only counts this page’s own params', () => {
