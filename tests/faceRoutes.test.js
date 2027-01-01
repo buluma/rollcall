@@ -721,6 +721,42 @@ describe('media sorting', () => {
     expect((await request(app).get('/api/media/media-list')).body.files[1].people).toBeUndefined();
   });
 
+  test('gallery filter by several people keeps the files that show all of them', async () => {
+    const day = 86400;
+    const files = ['both', 'amy', 'bob', 'three'].map((name, i) => ({
+      url: `/media-files/${name}.jpg`,
+      type: 'image',
+      createdAt: (10 - i) * day,
+    }));
+    const [both, amy, bob, three] = files.map(({ url }) => url);
+    const app = buildApp(jest.fn(), {
+      mediaDataDir: tmpDir,
+      scanMediaDir: (dir, base, out) => out.push(...files.map((item) => ({ ...item }))),
+      getPersons: () => [
+        { id: 'p1', name: '@amy', mediaUrls: [both, amy, three] },
+        { id: 'p2', name: '@bob', mediaUrls: [both, bob, three] },
+        { id: 'p3', name: '@cat', mediaUrls: [three] },
+      ],
+    });
+    const list = async (query) =>
+      (await request(app).get('/api/media/media-list?gallery=1' + query)).body;
+    const urls = async (query) => (await list(query)).files.map(({ url }) => url);
+    expect(await urls('&person=p1')).toEqual([both, amy, three]);
+    expect(await urls('&person=p1&person=p2')).toEqual([both, three]);
+    expect(await urls('&person=p2&person=%40amy&person=p3')).toEqual([three]);
+    // Someone unknown is in no file, rather than being ignored.
+    expect(await urls('&person=p1&person=gone')).toEqual([]);
+    // Counts, months and days are about what is left, not about one page.
+    const page = await list('&person=p1&person=p2&limit=1&timeZone=UTC');
+    expect(page.files).toHaveLength(1);
+    expect(page).toMatchObject({
+      total: 2,
+      typeCounts: { image: 2, video: 0 },
+      months: [{ createdAt: 10 * day, offset: 0 }],
+      dayCounts: { '1970-1-11': 1, '1970-1-8': 1 },
+    });
+  });
+
   test('gallery favorites sort by person and filter by source or a name in an old link', async () => {
     const file = (name, handle, sourceUrl) => ({
       url: `/media-files/${name}.jpg`,
@@ -799,6 +835,8 @@ describe('media sorting', () => {
       expect(vault.files[0].people).toEqual([{ id: 'p1', name: 'Alice', faceUrl: '/face/p1.jpg' }]);
       expect((await get('&favoritesOnly=true')).body.files[0].people).toEqual([]);
       expect((await get('&vault=vaulted', true)).status).toBe(403);
+      // Nor can naming them beside someone else reach their files.
+      expect((await get('&person=p1&person=p1', true)).body).toMatchObject({ total: 0, files: [] });
       const locked = (await get('&favoritesOnly=true', true)).body;
       expect(locked.files).toEqual([]);
       expect(locked.sources).toEqual([]);

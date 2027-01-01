@@ -8,6 +8,10 @@ Open **Search** in the sidebar to look through the Library and the Vault togethe
 
 Sort by **largest first** to find what takes up the most space, or by length. **Select** works as in the Library, including delete and moving files in or out of the Vault. While the Vault is locked its files are left out; choose **In → Vault** to unlock it. The address bar holds the whole search, so bookmark it to keep it.
 
+## Filtering by people
+
+In the Library, Vault and Favorites, type a name under **Filters → Filter by person**, or click a face on a card. Add more people to see only the files that show all of them. Each person is a pill above the results: click it, or that person's face again, to take them out. The address holds everyone you picked, so a bookmark brings the same view back.
+
 ## Pictures on cards
 
 Cards show the whole frame of a photo or video, so heads are no longer cut off. A video shows a moment near its start, or another one when that is dark or shows no face while the video has one. New files show a square crop at first; the full picture follows in the background.

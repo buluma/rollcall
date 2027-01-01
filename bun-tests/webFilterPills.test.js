@@ -68,8 +68,8 @@ describe('filter-pills', () => {
       activePills(
         {
           type: 'image',
-          person: 'p1',
-          personName: '@chef',
+          people: ['p1', 'gone'],
+          personNames: { p1: '@chef' },
           source: 'tiktok.com',
           minMb: 0,
           maxMb: null,
@@ -80,7 +80,8 @@ describe('filter-pills', () => {
     ).toEqual([
       { key: 'type', label: 'Type: Photos' },
       { key: 'minMb', label: 'Above 0 MB' },
-      { key: 'person', label: '@chef' },
+      { key: 'people:p1', label: '@chef' },
+      { key: 'people:gone', label: 'Selected person' },
       { key: 'source', label: 'Source: tiktok.com' },
     ]);
   });
@@ -100,5 +101,13 @@ describe('filter-pills', () => {
       hideSingles: false,
     });
     expect(filters.tag).toBe('#a');
+  });
+
+  test('resetPill takes out one person, or all of them', () => {
+    const filters = { tag: '#a', people: ['p1', 'p2:x', 'p3'] };
+    expect(resetPill(filters, 'people:p2:x', FAVORITES_PILLS).people).toEqual(['p1', 'p3']);
+    expect(resetPill(filters, 'people', FAVORITES_PILLS)).toEqual({ tag: '#a', people: [] });
+    expect(resetPill(filters, 'unknown:p1', FAVORITES_PILLS)).toBe(filters);
+    expect(filters.people).toHaveLength(3);
   });
 });
