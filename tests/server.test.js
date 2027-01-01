@@ -1722,7 +1722,13 @@ describe('standalone server', () => {
     expect((await split(locked, 'pHidden/split', { faceIds })).status).toBe(403);
     const target = { faceIds: ['face_mixed_public'], personId: 'pHidden' };
     expect((await split(locked, 'pMixed/split', target)).status).toBe(403);
-    expect((await looks(agent, 'pMixed')).body.looks[0].faces.map(({ id }) => id)).toEqual(faceIds);
+    const unlockedLooks = (await looks(agent, 'pMixed')).body;
+    expect(unlockedLooks.looks[0].faces.map(({ id }) => id)).toEqual(faceIds);
+    // Both faces are in one file, which a delete would move to the Vault trash.
+    expect(unlockedLooks.media).toEqual([
+      expect.objectContaining({ url: twins[0].mediaUrl, vaultId: expect.any(String) }),
+    ]);
+    expect(lockedLooks.body).not.toHaveProperty('media');
     const moved = await split(agent, 'pMixed/split', { faceIds });
     expect(moved.body).toMatchObject({ moved: 2, person: { name: 'Person 4' } });
     // Made from Vault files only, so the new person is hidden with them.

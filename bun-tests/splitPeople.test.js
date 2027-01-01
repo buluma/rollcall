@@ -155,7 +155,12 @@ describe('suggestions', () => {
     expect(looks.map(({ faces }) => faces.length)).toEqual([3, 2]);
     expect(looks[0]).toMatchObject({ files: 1, manual: 3, maybeSame: false });
     expect(looks[1]).toMatchObject({ files: 2, manual: 0, maybeSame: false });
-    expect(looks[1].faces[0]).toEqual({ id: 'two0', cropUrl: '/api/media/face/two0.jpg' });
+    expect(looks[1].faces[0]).toEqual({
+      id: 'two0',
+      cropUrl: '/api/media/face/two0.jpg',
+      mediaUrl: indexer._private.loadIndex().faces.find(({ id }) => id === 'two0').mediaUrl,
+    });
+    expect(looks[0].faces.map(({ mediaUrl }) => mediaUrl)).toEqual(Array(3).fill(url('video')));
     expect(looks[0].distance).toBeCloseTo(Math.SQRT2, 1);
     expect(looks[0].spread).toBeLessThan(0.01);
   });

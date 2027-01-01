@@ -832,10 +832,10 @@
 	}
 
 	const fileOf = (/** @type {string} */ url) => person?.files?.find((file) => file.url === url);
-	/** @param {string} url */
-	async function deleteMedia(url) {
+	/** @param {string} url @param {PersonFile} [file] */
+	async function deleteMedia(url, file = fileOf(url)) {
 		const filename = decodeURIComponent(url.split('/').pop() || url);
-		if (!window.confirm(`Delete ${filename}? ${deleteWarning([fileOf(url)])}`)) return false;
+		if (!window.confirm(`Delete ${filename}? ${deleteWarning([file])}`)) return false;
 		try {
 			await requestJson('/api/media/media', {
 				method: 'DELETE',
@@ -877,13 +877,27 @@
 	/** @param {PersonFile} file */
 	function openMedia(file) {
 		const index = visibleFiles.findIndex((item) => item.url === file.url);
-		openViewer(visibleFiles, Math.max(index, 0), {
+		openFiles(visibleFiles, Math.max(index, 0));
+	}
+
+	/** @param {PersonFile[]} files @param {number} [index] */
+	function openFiles(files, index = 0) {
+		openViewer(files, index, {
 			favorite: {
 				isFavorite: (/** @type {string} */ url) => favoriteUrls.includes(url),
 				onToggleFavorite: toggleFavorite
 			},
-			delete: { onDelete: deleteMedia }
+			// The grid may not have the file, as it can be filtered or still loading.
+			delete: { onDelete: (/** @type {string} */ url) => deleteMedia(url, files.find((file) => file.url === url)) }
 		});
+	}
+
+	/** @param {string[]} urls */
+	function groupDeleted(urls) {
+		for (const url of urls) selectedUrls.delete(url);
+		notifyMediaChanged(MEDIA_CHANGE_SOURCE);
+		void loadPerson();
+		void loadNames();
 	}
 
 	/** @param {string} key */
@@ -1368,7 +1382,7 @@
 			{/if}
 			<section id="person-face-review" aria-label="Face review" hidden={!facesExpanded || !person.faces?.length}>
 				{#if facesExpanded && person.faces?.length}
-					<SplitSuggestions {person} people={otherPeople} onmoved={() => { void loadPerson(); void loadNames(); }} />
+					<SplitSuggestions {person} people={otherPeople} onmoved={() => { void loadPerson(); void loadNames(); }} onopen={openFiles} ondeleted={groupDeleted} />
 					<p class="person-confidence-help">The share that look alike is measured on up to 150 of the clearest faces, against the largest group of them. It does not verify who this is.</p>
 					<div class="face-review-grid">
 						{#each person.faces as face, index (face.id)}
