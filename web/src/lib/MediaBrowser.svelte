@@ -219,6 +219,9 @@
 	let loading = $state(false);
 	let loadingMore = $state(false);
 	let mediaRequestId = 0;
+	// The load that last started the list over. Loading more keeps it, so what
+	// belongs to the whole list may still arrive after that (RC-209).
+	let listRequestId = 0;
 	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let searchTimer;
 
@@ -743,11 +746,11 @@
 	}
 
 	// Only decorates the link to the trash, so a failure just leaves out the count.
-	/** @param {number} requestId */
-	async function loadTrashCount(requestId) {
+	async function loadTrashCount() {
+		const listId = listRequestId;
 		/** @type {{total: number} | null} */
 		const trash = await requestJson('/api/media/vault/trash?summary=true').catch(() => null);
-		if (requestId === mediaRequestId) trashCount = trash?.total ?? null;
+		if (listId === listRequestId) trashCount = trash?.total ?? null;
 	}
 
 	/** @param {unknown} error */
@@ -831,8 +834,8 @@
 
 	// Follows where the search looks (Library, Vault or both), not its other
 	// filters, so the tiles stay put while a search is narrowed.
-	/** @param {number} requestId */
-	async function loadScreenLabels(requestId) {
+	async function loadScreenLabels() {
+		const listId = listRequestId;
 		/** @type {import('#lib/rollcall-api.js').ScreenLabel[]} */
 		let labels = [];
 		try {
@@ -841,7 +844,7 @@
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 401) handleApiError(error);
 		}
-		if (requestId === mediaRequestId) screenLabels = labels;
+		if (listId === listRequestId) screenLabels = labels;
 	}
 
 	function loadPersonNames() {
@@ -964,6 +967,7 @@
 		let gotFiles = false;
 		pageError = '';
 		if (reset) {
+			if (jumpOffset === undefined) listRequestId = requestId;
 			loading = true;
 			collapsed = [];
 			clearSelection();
@@ -978,6 +982,7 @@
 				if (requestId !== mediaRequestId) return;
 				if (filters.vault === 'vaulted' && vaultConfigured && !vaultUnlocked) {
 					vaultLocked = true;
+					listRequestId = requestId;
 					screenLabels = [];
 					mediaFiles = [];
 					mediaOffset = 0;
@@ -988,7 +993,7 @@
 					return;
 				}
 				if (reset && isVault) {
-					void loadTrashCount(requestId);
+					void loadTrashCount();
 					vaultPeopleError = '';
 					try {
 						/** @type {{persons?: VaultPerson[]}} */
@@ -1022,7 +1027,12 @@
 			smartCoverage = result.smart || null;
 			outdoorsCoverage = result.outdoors || null;
 			smartError = '';
-			if (reset && jumpOffset === undefined) await Promise.all([!isFavorites && loadMediaTags(), isSearch && loadScreenLabels(requestId)]);
+			// Not waited for: they can take seconds, and no more files would load
+			// until then (RC-209). Both move the grid when they show up above it.
+			if (reset && jumpOffset === undefined) {
+				if (!isFavorites) void loadMediaTags().then(tick).then(syncViewport);
+				if (isSearch) void loadScreenLabels().then(tick).then(syncViewport);
+			}
 			await tick();
 			if (requestId !== mediaRequestId) return;
 			syncViewport();
@@ -1807,7 +1817,7 @@
 			void loadMedia(true);
 			return;
 		}
-		mediaRequestId++;
+		listRequestId = ++mediaRequestId;
 		loading = false;
 		loadingMore = false;
 		clearSelection();

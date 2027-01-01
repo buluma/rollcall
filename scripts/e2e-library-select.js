@@ -204,18 +204,19 @@ async function runLibrarySelectScenarios(browser, signIn, baseUrl) {
     await toggle.click();
     let release;
     holdDay = new Promise((resolve) => (release = resolve));
+    const asking = dayQueries.length + 1;
     await dayBox(0).focus();
     await page.keyboard.press('Space');
     assert.equal(await dayBox(0).getAttribute('aria-busy'), 'true');
     // Asking again while it loads changes nothing and keeps the focus.
-    const asking = dayQueries.length;
     await page.keyboard.press('Space');
     assert.equal(await dayBox(0).evaluate((box) => box === document.activeElement), true);
-    assert.equal(dayQueries.length, asking);
     await restart();
     const late = page.waitForResponse((response) => response.url().includes('day='));
     release();
     await late;
+    // Counted only now: a request can get here later than the box turns busy.
+    assert.equal(dayQueries.length, asking);
     assert.equal(await dayBox(0).getAttribute('aria-busy'), 'false');
     await selected(0);
 
@@ -382,7 +383,8 @@ async function monthJumpClearsTheBar({ page, open, days }) {
     const top = (await header.boundingBox()).y;
     assert.ok(top >= bar.y + bar.height, `day at ${top}, bar until ${bar.y + bar.height}`);
     assert.ok(top < bar.y + bar.height + 40, `day at ${top} is right below the bar`);
-    assert.equal(await january.getAttribute('aria-current'), 'date');
+    // The mark follows the scrolling a frame later.
+    await january.and(page.locator('[aria-current=date]')).waitFor();
   }
 }
 

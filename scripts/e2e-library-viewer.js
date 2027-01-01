@@ -173,6 +173,62 @@ async function runLoadMore(browser, signIn, baseUrl) {
     await filling.context.close();
   }
 
+  // Slow extras hold up neither more files nor, once they arrive, themselves
+  // because more files were loaded in the meantime (RC-209).
+  for (const [path, extra] of [
+    ['/library', '#media-tag-list'],
+    ['/search', '#screen-labels'],
+    ['/vault', '.vault-trash-link .count-badge'],
+  ]) {
+    const context = await browser.newContext({ viewport: large });
+    try {
+      await signIn(context);
+      const page = await context.newPage();
+      let answer;
+      const held = new Promise((resolve) => (answer = resolve));
+      const late = (json) => async (route) => {
+        await held;
+        await route.fulfill({ json });
+      };
+      await page.route('**/api/media/tags', late({ tags: [{ tag: '#late', count: 3 }] }));
+      await page.route(
+        '**/api/media/screen-labels*',
+        late({ labels: [{ label: 'late.com', kind: 'site', count: 3, covers: [] }] }),
+      );
+      await page.route('**/api/media/vault/trash?summary=true', late({ total: 7 }));
+      await page.route('**/api/vault/status', (route) =>
+        route.fulfill({ json: { configured: true, unlocked: true } }),
+      );
+      await page.route('**/api/media/vault/persons', (route) =>
+        route.fulfill({ json: { persons: [] } }),
+      );
+      await page.route('**/api/media/media-list?*', (route) => {
+        const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+        const files = Array.from({ length: 60 }, (_, i) => ({
+          url: `/media-files/first.jpg?i=${offset + i}`,
+          type: 'image',
+          createdAt: 1742040000,
+        }));
+        return route.fulfill({
+          json: { files, total: 120, typeCounts: { image: 120, video: 0 }, sources: [] },
+        });
+      });
+      await page.goto(baseUrl + path);
+      await page.locator('.media-card').first().waitFor();
+      const more = page.locator('#media-load-more');
+      for (const until = Date.now() + 10_000; await more.count();) {
+        assert.ok(Date.now() < until, `${path} should load more files while the extras are late`);
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        await page.waitForTimeout(100);
+      }
+      assert.equal(await page.locator(extra).count(), 0);
+      answer();
+      await page.locator(extra).waitFor({ state: 'attached' });
+    } finally {
+      await context.close();
+    }
+  }
+
   // An error or an empty answer is not asked for over and over.
   for (const answer of [
     (offset) => offset && { status: 500, json: { error: 'index busy' } },
