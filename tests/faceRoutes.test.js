@@ -3234,7 +3234,7 @@ describe('GET /api/media/media-list plain search over on-screen text (OCR)', () 
 });
 
 describe('Vault-locked grid thumbnails', () => {
-  test('reuses the locked thumbnail set until the database changes', async () => {
+  test('reads the faces once, and hides Vault thumbnails whatever the database gets', async () => {
     // A fresh data dir and module set: the spies must land on the instances
     // the routes use, and sqliteStore must not point at a removed directory.
     const origEnv = { ...process.env };
@@ -3247,6 +3247,9 @@ describe('Vault-locked grid thumbnails', () => {
     const { thumbFilename } = require('../lib/thumbnailer');
     const thumbsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-locked-thumbs-'));
     const frameThumb = (sec) => thumbFilename(`album-frame:${sec}:secret.mp4`);
+    const mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpi-locked-media-'));
+    for (const name of ['open.mp4', 'secret.mp4'])
+      fs.writeFileSync(path.join(mediaDir, name), name);
     const open = thumbFilename('open.mp4');
     const { cardFilename } = require('../lib/cardPictures');
     const cards = [cardFilename('secret.mp4'), cardFilename('open.mp4')];
@@ -3262,6 +3265,11 @@ describe('Vault-locked grid thumbnails', () => {
       const app = buildApp(
         jest.fn(),
         {
+          mediaDataDir: mediaDir,
+          scanMediaDir: (dir, base, out) => {
+            for (const name of ['open.mp4', 'secret.mp4'])
+              out.push({ url: `/media-files/${name}`, type: 'video' });
+          },
           mediaThumbsDir: thumbsDir,
           getAlbumFaces,
           momentAlbums: sqliteStore.momentAlbums,
@@ -3279,11 +3287,11 @@ describe('Vault-locked grid thumbnails', () => {
       expect((await thumb(frameThumb(1))).status).toBe(403);
       expect(getAlbumFaces).toHaveBeenCalledTimes(1);
 
-      // A later detection adds a frame; any database write invalidates the set.
+      // A later detection adds a frame. Until that is known it stays hidden.
       frames = { '/media-files/secret.mp4': [{ frameSec: 1 }, { frameSec: 2 }] };
       sqliteStore.set('locked-thumbs-test', { bumped: true });
       expect((await thumb(frameThumb(2))).status).toBe(403);
-      expect(getAlbumFaces).toHaveBeenCalledTimes(2);
+      expect(getAlbumFaces).toHaveBeenCalledTimes(1);
 
       // A moment saved from the vaulted video is hidden the same way (RC-76).
       const album = sqliteStore.momentAlbums.createAlbum('Moments');
@@ -3298,6 +3306,7 @@ describe('Vault-locked grid thumbnails', () => {
       list.mockRestore();
       process.env = origEnv;
       fs.rmSync(thumbsDir, { recursive: true, force: true });
+      fs.rmSync(mediaDir, { recursive: true, force: true });
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });
