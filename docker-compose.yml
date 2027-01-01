@@ -32,6 +32,8 @@ services:
       ROLLCALL_PHOTO_BACKUP_URL: ${ROLLCALL_PHOTO_BACKUP_URL:-}
       # Raise this when grouping a large library takes close to 5 minutes.
       ROLLCALL_CLUSTER_TIMEOUT_MS: ${ROLLCALL_CLUSTER_TIMEOUT_MS:-300000}
+      # Faces of one person that stay in the index; 0 keeps them all. See docs/OPERATIONS.md first.
+      ROLLCALL_MAX_FACES_PER_PERSON: ${ROLLCALL_MAX_FACES_PER_PERSON:-0}
       # Pictures sent to the sidecar's CLIP model at a time, 1 to 8.
       ROLLCALL_CLIP_BATCH_SIZE: ${ROLLCALL_CLIP_BATCH_SIZE:-1}
       # Extra pictures of long videos: off, store (prepare them) or search (use them).

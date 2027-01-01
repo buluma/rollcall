@@ -139,6 +139,21 @@ This local administrator command includes Vault media. It uses stored face boxes
 
 The dry run checks index eligibility only. On apply, FFmpeg reads video frames and Rollcall stages each person's crops before replacing them. A missing or unreadable source leaves that person's portraits alone and results in a nonzero exit. Correct the source and rerun. An interrupted run can leave partially replaced JPEGs, so rerun before restarting the indexer or restore the matching data backup.
 
+## Limit the faces per person
+
+An account collects every face in its own posts, so a few people can hold most of the index, which every scan reads and writes as a whole. `ROLLCALL_MAX_FACES_PER_PERSON` sets how many faces of one person stay in the index after a scan; `0` (the default) keeps them all.
+
+What stays: every file, the person it belongs to, the number of faces that were found, covers, and the **Has faces** filter. What goes: the record and the crop of each face over the limit. Kept first are the face behind the cover and faces that someone moved, merged or confirmed, then the clearest face of each file. A fifth of the places is for other people who turn up in at least two files, so that they can still be split off; split off those you want to keep before you set a low limit. A merge can go over the limit until the next scan.
+
+To introduce a limit on an existing index:
+
+1. Back up the database, as described above. Faces that are gone come back only by scanning their files again.
+2. Count what would go: `bun scripts/limit-faces.js --limit 100`, with the same `ROLLCALL_DATA_DIR` and `ROLLCALL_MEDIA_DIR` as the server. This writes nothing.
+3. Add `--apply`. The server can keep running: it does one person at a time and can be stopped and run again.
+4. Set `ROLLCALL_MAX_FACES_PER_PERSON=100` and recreate the `indexer` container. Setting it without step 3 makes the next scan do all of this at once, and nothing else gets a turn meanwhile.
+
+The database file keeps its size, as SQLite uses the free space again. Removing the setting stops the limit, but does not bring faces back. A version without this setting reads the index as it is, but then shows files without a kept face under **No faces** and the lower number of faces.
+
 ## Face-index table migration and recovery
 
 The face index keeps its existing snapshot API, but faces, people, media favorites, person favorites, and saved collections now live in separate `rollcall_index_*` tables. A transaction migrates an existing SQLite JSON snapshot on its first read. The original `json_store` row is retained as a pre-migration recovery copy; older JSON imports retain their `.migrated` file. Only changed entity rows are updated, and failed writes roll back together.
