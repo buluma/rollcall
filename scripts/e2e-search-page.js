@@ -130,11 +130,8 @@ async function runSearchPageScenarios(browser, signIn, baseUrl) {
     await chip('Photos').click();
     await page.locator('#media-sort').selectOption('size-desc');
     await waitForQuery('?type=image&maxMb=10&from=2024-12-20&sort=size-desc');
-    assert.equal(
-      await page.locator('.media-date-header').count(),
-      0,
-      'sizes are not grouped by day',
-    );
+    // Sizes are not grouped by day; the old list keeps its dates until then.
+    await page.locator('.media-date-header').first().waitFor({ state: 'detached' });
 
     // The URL is the whole search, in a reload and in a fresh tab.
     await page.reload();

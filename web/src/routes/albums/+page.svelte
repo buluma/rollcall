@@ -569,7 +569,7 @@
 						</label>
 						<label for="smart-album-sort">Sort
 							<select id="smart-album-sort" bind:value={formFilters.sort}>
-								<option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="name">Filename A–Z</option><option value="size-desc">Largest first</option><option value="size-asc">Smallest first</option>
+								<option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="added">Recently added</option><option value="name">Filename A–Z</option><option value="size-desc">Largest first</option><option value="size-asc">Smallest first</option>
 							</select>
 						</label>
 					</div>

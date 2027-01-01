@@ -18,6 +18,7 @@ const { runDuplicatesScenarios } = require('./e2e-duplicates');
 const { runLibraryViewerScenarios } = require('./e2e-library-viewer');
 const { runLibrarySelectScenarios } = require('./e2e-library-select');
 const { runPeopleFilterScenarios } = require('./e2e-people-filter');
+const { runRecentlyAddedScenarios } = require('./e2e-recently-added');
 const { runMediaChangedScenarios } = require('./e2e-media-changed');
 const { runPeopleBrowseStateScenarios } = require('./e2e-people-browse-state');
 const { runPersonMergeScenarios } = require('./e2e-person-merge');
@@ -525,6 +526,7 @@ const SCENARIOS = [
   area('library-viewer', runLibraryViewerScenarios),
   area('library-select', runLibrarySelectScenarios),
   area('people-filter', runPeopleFilterScenarios),
+  area('recently-added', runRecentlyAddedScenarios),
   area('media-changed', runMediaChangedScenarios),
   area('face-reject', runFaceRejectScenarios),
   area('split-people', runSplitPeopleScenarios),
