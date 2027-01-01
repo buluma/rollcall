@@ -16,6 +16,7 @@ const { runTopBarScenarios } = require('./e2e-top-bar');
 const { runNarrowToolbarScenarios } = require('./e2e-narrow-toolbar');
 const { runDuplicatesScenarios } = require('./e2e-duplicates');
 const { runLibraryViewerScenarios } = require('./e2e-library-viewer');
+const { runLibraryLayoutScenarios } = require('./e2e-library-layouts');
 const { runLibrarySelectScenarios } = require('./e2e-library-select');
 const { runPeopleFilterScenarios } = require('./e2e-people-filter');
 const { runRecentlyAddedScenarios } = require('./e2e-recently-added');
@@ -528,6 +529,7 @@ const SCENARIOS = [
   area('duplicates', runDuplicatesScenarios),
   area('library-viewer', runLibraryViewerScenarios),
   area('library-select', runLibrarySelectScenarios),
+  area('library-layouts', runLibraryLayoutScenarios),
   area('people-filter', runPeopleFilterScenarios),
   area('recently-added', runRecentlyAddedScenarios),
   area('media-changed', runMediaChangedScenarios),
