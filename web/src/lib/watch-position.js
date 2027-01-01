@@ -1,13 +1,20 @@
 // Goes on with a video where it was left (RC-197), and remembers where that is.
 // Kept free of Svelte imports so the root test suite can load it.
 //
-// Short clips are left alone: nobody needs to go on with one, and the library is
-// full of them. Where a video counts as begun or finished is up to the server.
+// Short clips always start from the beginning: nobody needs to go on with one,
+// and the library is full of them. Only that one was watched is saved (RC-199),
+// once. Where a video counts as begun or finished is up to the server.
 
 export const MIN_DURATION = 60;
 /** Seconds between two saves while it plays, and how far in a video has begun. */
 const STEP = 10;
 const HAVE_METADATA = 1;
+/**
+ * How much of a short clip may be left when it counts as watched: this share, and
+ * no more seconds than that. The server has the same in lib/watchPositionStore.js.
+ */
+const SHORT_TAIL = 0.1;
+const MAX_SHORT_TAIL = 5;
 
 /**
  * @param {HTMLVideoElement} video
@@ -23,13 +30,19 @@ export function rememberPosition(video, { load, save, onResume }) {
   let ready = false;
   let resumed = false;
   let moved = false;
+  // A short clip that was not watched yet since it was opened.
+  let short = false;
   /** @type {number | null} */
   let saved = null;
 
   async function start() {
     video.removeEventListener('loadedmetadata', start);
     // Also not for a stream, which has no end.
-    if (!Number.isFinite(video.duration) || video.duration < MIN_DURATION) return;
+    if (!Number.isFinite(video.duration)) return;
+    if (video.duration < MIN_DURATION) {
+      short = true;
+      return;
+    }
     /** @type {number | null} */
     let position = null;
     try {
@@ -59,14 +72,22 @@ export function rememberPosition(video, { load, save, onResume }) {
   const keepSometimes = () => {
     if (Math.abs(video.currentTime - (saved ?? 0)) >= STEP) keep();
   };
+  const noteWatched = () => {
+    const { currentTime, duration } = video;
+    if (!short || duration - currentTime > Math.min(MAX_SHORT_TAIL, duration * SHORT_TAIL)) return;
+    short = false;
+    save(currentTime, duration);
+  };
   const noteMove = () => {
     if (!ready) moved = true;
   };
 
   video.addEventListener('seeking', noteMove);
   video.addEventListener('timeupdate', keepSometimes);
+  video.addEventListener('timeupdate', noteWatched);
   video.addEventListener('pause', keep);
   video.addEventListener('ended', keep);
+  video.addEventListener('ended', noteWatched);
   if (video.readyState >= HAVE_METADATA) void start();
   else video.addEventListener('loadedmetadata', start);
 
@@ -80,8 +101,10 @@ export function rememberPosition(video, { load, save, onResume }) {
       video.removeEventListener('loadedmetadata', start);
       video.removeEventListener('seeking', noteMove);
       video.removeEventListener('timeupdate', keepSometimes);
+      video.removeEventListener('timeupdate', noteWatched);
       video.removeEventListener('pause', keep);
       video.removeEventListener('ended', keep);
+      video.removeEventListener('ended', noteWatched);
     },
   };
 }

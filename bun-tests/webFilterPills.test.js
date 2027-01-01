@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   activePills,
   FAVORITES_PILLS,
+  GALLERY_PILLS,
   LIBRARY_PILLS,
   PEOPLE_PILLS,
   resetPill,
@@ -30,6 +31,19 @@ describe('filter-pills', () => {
       { key: 'minMb', label: 'Above 10 MB' },
       { key: 'maxMb', label: 'Below 50 MB' },
     ]);
+  });
+
+  test('the filters behind the ready-made collections can be seen and removed', () => {
+    const filters = { date: 'on-this-day', unwatched: true, minSec: 180, maxSec: null, minMb: 50 };
+    const pills = activePills(filters, GALLERY_PILLS);
+    expect(pills).toEqual([
+      { key: 'date', label: 'Date: On this day' },
+      { key: 'minMb', label: 'Above 50 MB' },
+      { key: 'unwatched', label: 'Unwatched videos' },
+      { key: 'minSec', label: 'Longer than 3:00' },
+    ]);
+    const left = pills.reduce((rest, { key }) => resetPill(rest, key, GALLERY_PILLS), filters);
+    expect(left).toEqual({ date: '', unwatched: false, minSec: null, maxSec: null, minMb: null });
   });
 
   test('a smart search is labelled as such', () => {

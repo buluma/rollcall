@@ -7,6 +7,7 @@
 	import AddToAlbum from '#lib/AddToAlbum.svelte';
 	import { countFiles, removeFromAlbum } from '#lib/file-albums.js';
 	import FileAlbumHeader from '#lib/FileAlbumHeader.svelte';
+	import LengthFilter from '#lib/LengthFilter.svelte';
 	import PersonPicker from '#lib/PersonPicker.svelte';
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
 	import { refreshPhotoSetJob } from '#lib/photo-set-job.svelte.js';
@@ -64,10 +65,11 @@
 	 * @property {boolean} smart
 	 * @property {number | null} minMb
 	 * @property {number | null} maxMb
-	 * @property {string | null} label Search only, like the five below.
-	 * @property {string | null} place 'outdoors' or null.
+	 * @property {boolean} unwatched Not on Search or Favorites, and lengths not on Favorites.
 	 * @property {number | null} minSec
 	 * @property {number | null} maxSec
+	 * @property {string | null} label Search only, like the three below.
+	 * @property {string | null} place 'outdoors' or null.
 	 * @property {string} from
 	 * @property {string} to
 	 */
@@ -129,7 +131,8 @@
 		{ value: 'today', label: 'Today' },
 		{ value: 'week', label: 'Last 7 days' },
 		{ value: 'month', label: 'Last 30 days' },
-		{ value: 'older', label: 'Older' }
+		{ value: 'older', label: 'Older' },
+		{ value: 'on-this-day', label: 'On this day' }
 	];
 	const TYPE_OPTIONS = [
 		{ value: '', label: 'All' },
@@ -175,7 +178,7 @@
 
 	/** @type {LibraryFilters} */
 	let filters = $state({
-		people: [], favoritesOnly: false, source: null,
+		people: [], favoritesOnly: false, source: null, unwatched: false,
 		search: '',
 		tag: null,
 		coverage: null,
@@ -581,10 +584,11 @@
 			vault: isVault ? 'vaulted' : bothSides ? '' : 'unvaulted',
 			smart: saved.mediaSmartSearch === true,
 			...savedSizes({ minMb: saved.mediaMinMb, maxMb: saved.mediaMaxMb }),
+			unwatched: saved.mediaUnwatched === true,
+			minSec: typeof saved.mediaMinSec === 'number' ? saved.mediaMinSec : null,
+			maxSec: typeof saved.mediaMaxSec === 'number' ? saved.mediaMaxSec : null,
 			label: null,
 			place: null,
-			minSec: null,
-			maxSec: null,
 			from: '',
 			to: ''
 		};
@@ -595,7 +599,7 @@
 		if (isFavorites) {
 			// Shares the layout with the Library, but not its filters.
 			const query = new URLSearchParams(typeof saved.favoritesQuery === 'string' ? saved.favoritesQuery : '');
-			filters = { ...filters, favoritesOnly: false, ...filtersFromParams(query, FAVORITES_URL_FILTERS) };
+			filters = { ...filters, favoritesOnly: false, unwatched: false, minSec: null, maxSec: null, ...filtersFromParams(query, FAVORITES_URL_FILTERS) };
 		}
 		// An album opens with all its files. Its filters are only in the address.
 		if (isAlbum) filters = { ...filters, ...filtersFromParams(new URLSearchParams(), urlFilters) };
@@ -617,6 +621,9 @@
 				mediaDateFilter: filters.date,
 				mediaMinMb: filters.minMb,
 				mediaMaxMb: filters.maxMb,
+				mediaUnwatched: filters.unwatched,
+				mediaMinSec: filters.minSec,
+				mediaMaxSec: filters.maxSec,
 				mediaSort: filters.sort,
 				...(gallery && { libraryPerson: filters.people, libraryFavorites: filters.favoritesOnly })
 			}),
@@ -991,10 +998,12 @@
 		if (filters.coverage) params.set('coverage', filters.coverage);
 		if (filters.vault) params.set('vault', filters.vault);
 		if (filters.type) params.set('type', filters.type);
+		if (filters.unwatched) params.set('unwatched', '1');
 		if (filters.sort !== 'date-desc' && !smartActive) params.set('sort', filters.sort);
 		if (filters.date) {
 			params.set('date', filters.date);
 			if (filters.date === 'today') params.set('dateOffset', String(new Date().getTimezoneOffset()));
+			if (filters.date === 'on-this-day') params.set('timeZone', Intl.DateTimeFormat().resolvedOptions().timeZone);
 		}
 		for (const [name, value] of Object.entries(rangeParams(filters))) params.set(name, String(value));
 		return params;
@@ -1014,7 +1023,7 @@
 		dayCounts = result.dayCounts || {};
 	}
 
-	// Reads what is on screen again after a star changed what belongs there,
+	// Reads what is on screen again after a star or a watched video changed what belongs there,
 	// without going back to the top.
 	async function refreshShown() {
 		if (loading) return loadMedia(true);
@@ -1401,7 +1410,7 @@
 		}
 		filters = {
 			...filters,
-			people: [], favoritesOnly: false,
+			people: [], favoritesOnly: false, unwatched: false, minSec: null, maxSec: null,
 			search: saved.search || '',
 			tag: typeof saved.tag === 'string' ? saved.tag : null,
 			coverage: COVERAGE_OPTIONS.some((item) => item.value === saved.coverage && item.value) ? saved.coverage : null,
@@ -1788,7 +1797,7 @@
 			// Keep the name as given when it isn't valid percent-encoding.
 		}
 		clearTimeout(searchTimer);
-		filters = { ...filters, people: [], favoritesOnly: false, search: name, tag: null, label: null, place: null, coverage: null, type: null, minMb: null, maxMb: null, date: '' };
+		filters = { ...filters, people: [], favoritesOnly: false, search: name, tag: null, label: null, place: null, coverage: null, type: null, minMb: null, maxMb: null, unwatched: false, minSec: null, maxSec: null, date: '' };
 		saveBrowseState();
 		if (urlSyncReady) syncUrl();
 		return true;
@@ -1979,6 +1988,10 @@
 			void loadFavorites();
 		};
 		window.addEventListener('rollcall-media-changed', mediaChanged);
+		const videoFinished = () => {
+			if (filters.unwatched && !vaultLocked) void refreshShown();
+		};
+		window.addEventListener('rollcall-video-finished', videoFinished);
 		void initialize(restoreScrollY, requestedCollectionId);
 		return () => {
 			mediaRequestId++;
@@ -1990,6 +2003,7 @@
 			window.removeEventListener('resize', onResize);
 			window.removeEventListener('rollcall-vault-locked', handleVaultLocked);
 			window.removeEventListener('rollcall-media-changed', mediaChanged);
+			window.removeEventListener('rollcall-video-finished', videoFinished);
 			saveBrowseState();
 		};
 	});
@@ -2175,6 +2189,13 @@
 					{#each DATE_OPTIONS as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
 				</select>
 				{#if isSearch}<SearchFilters {filters} onchange={changeSearch} />{:else}<SizeFilter range={filters} onchange={changeSearch} />{/if}
+				{#if !isSearch && !isFavorites}
+					<LengthFilter range={filters} onchange={changeSearch} />
+					<div class="tag-list-bar" role="group" aria-label="Watched">
+						<span class="filter-group-label" aria-hidden="true">Watched</span>
+						{#each [false, true] as unwatched}<button class="tag-chip" class:active={filters.unwatched === unwatched} type="button" aria-pressed={filters.unwatched === unwatched} onclick={() => changeSearch({ unwatched })}>{unwatched ? 'Unwatched videos' : 'All'}</button>{/each}
+					</div>
+				{/if}
 				{#if gallery}
 					<PersonPicker people={otherPeople} label="Filter by person" placeholder={filters.people.length ? 'Add another person…' : 'Filter by person…'} class="person-filter" bind:value={personQuery} onpick={(person) => { personQuery = ''; togglePerson(person.id); }} />
 					<!-- Only worth offering when favorites come from more than one place. -->
@@ -2227,7 +2248,7 @@
 					<option value="">Saved collections</option>
 					{#each savedCollections as collection (collection.id)}<option value={collection.id}>{collection.name}</option>{/each}
 				</select>
-				{#if filters.people.length || filters.favoritesOnly}<span>Clear person and favorite filters to save a collection.</span>
+				{#if filters.people.length || filters.favoritesOnly || filters.unwatched || filters.minSec !== null || filters.maxSec !== null}<span>Clear person, favorite, length and unwatched filters to save a collection.</span>
 				{:else if activeFilters.length}<button id="save-collection-btn" type="button" onclick={saveCollection}>Save these filters</button>{/if}
 				{#if selectedCollectionId}<button id="delete-collection-btn" type="button" onclick={deleteCollection}>Delete collection</button>{/if}
 			</div>

@@ -68,7 +68,10 @@ describe('the server', () => {
   test('remembers where a video was left, without touching what is kept in memory', async () => {
     expect((await ask('long é.mp4')).body).toEqual({ position: null });
     const token = store.changeToken();
-    expect(await put('long é.mp4', 192.5)).toEqual({ status: 200, body: { ok: true } });
+    expect(await put('long é.mp4', 192.5)).toEqual({
+      status: 200,
+      body: { ok: true, finished: false },
+    });
     expect((await ask('long é.mp4')).body).toEqual({ position: 192.5 });
     expect(store.changeToken()).toBe(token);
   });
@@ -85,6 +88,32 @@ describe('the server', () => {
     await put('long é.mp4', 300);
     await put('long é.mp4', position, duration);
     expect((await ask('long é.mp4')).body).toEqual({ position: expected });
+  });
+
+  test.each([
+    [6, 5.3, false],
+    [6, 5.4, true],
+    [40, 35.9, false],
+    [40, 36, true],
+    [60, 54, false],
+    [60, 55, true],
+  ])('one of %d s counts as watched near its end only (RC-199)', async (duration, position, is) => {
+    expect((await put('long é.mp4', position, duration)).body.finished).toBe(is);
+    expect(store.watchPositions.watched().has('long é.mp4')).toBe(is);
+  });
+
+  test('one that was watched stays watched when it is started again', async () => {
+    const watched = () => [...store.watchPositions.watched()];
+    await put('long é.mp4', 590);
+    expect(watched()).toEqual(['long é.mp4']);
+    await put('long é.mp4', 2);
+    expect(watched()).toEqual(['long é.mp4']);
+    expect((await ask('long é.mp4')).body).toEqual({ position: null });
+    await put('long é.mp4', 200);
+    expect(watched()).toEqual(['long é.mp4']);
+    expect((await ask('long é.mp4')).body).toEqual({ position: 200 });
+    store.watchPositions.remove(['long é.mp4']);
+    expect(watched()).toEqual([]);
   });
 
   test('refuses what is not a video of the library, and times that are none', async () => {
@@ -191,13 +220,42 @@ describe('the viewer', () => {
     expect(again.saves().at(-1)).toBe(2);
   });
 
-  test('leaves short clips and streams alone', async () => {
+  test('leaves streams alone, and short clips that are not played to near their end', async () => {
     for (const duration of [59, Infinity, NaN]) {
       const { video, memory, load, saves } = await open({ duration, left: 30 });
       video.playTo(40);
+      video.tell('pause');
       memory.destroy();
       expect(load).not.toHaveBeenCalled();
       expect(saves()).toEqual([]);
+    }
+  });
+
+  test('says once that a short clip was watched, however often it loops (RC-199)', async () => {
+    const { video, memory, load, save } = await open({ duration: 6, left: 3 });
+    for (const time of [1, 5.3]) video.playTo(time);
+    expect(save).not.toHaveBeenCalled();
+    for (const time of [5.5, 5.8, 0.1, 5.6]) video.playTo(time);
+    video.tell('pause', 'ended');
+    memory.destroy();
+    expect(save.mock.calls).toEqual([[5.5, 6]]);
+    expect([load.mock.calls.length, video.currentTime]).toEqual([0, 5.6]);
+  });
+
+  test('a clip too short for a look at the time before its end counts when it ends', async () => {
+    const { video, save } = await open({ duration: 1 });
+    video.time = 1;
+    video.tell('ended');
+    expect(save.mock.calls).toEqual([[1, 1]]);
+  });
+
+  test('the server takes every short clip that is reported for watched', async () => {
+    for (let duration = 0.5; duration < 60; duration += 0.7) {
+      const { video, save } = await open({ duration });
+      for (let time = 0; time <= duration; time += duration / 300) video.playTo(time);
+      expect(save).toHaveBeenCalledTimes(1);
+      const [position] = save.mock.calls[0];
+      expect(store.watchPositions.set('long é.mp4', position, duration)).toBe(true);
     }
   });
 

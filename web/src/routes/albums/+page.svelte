@@ -13,6 +13,7 @@
 	import { activePills, SIZE_PILLS } from '#lib/filter-pills.js';
 	import FileAlbumsSection from '#lib/FileAlbumsSection.svelte';
 	import MomentAlbumsSection from '#lib/MomentAlbumsSection.svelte';
+	import ReadyMadeSection from '#lib/ReadyMadeSection.svelte';
 	import { formatBytes } from '#lib/media-format.js';
 	import { savedSizes } from '#lib/search-filters.js';
 
@@ -51,7 +52,8 @@
 		{ value: 'today', label: 'Today' },
 		{ value: 'week', label: 'Last 7 days' },
 		{ value: 'month', label: 'Last 30 days' },
-		{ value: 'older', label: 'Older' }
+		{ value: 'older', label: 'Older' },
+		{ value: 'on-this-day', label: 'On this day' }
 	];
 	const DEFAULT_FILTERS = {
 		search: '',
@@ -160,7 +162,7 @@
 		if (filters.type) parts.push(filters.type === 'image' ? 'Photos' : 'Videos');
 		if (filters.coverage) parts.push(filters.coverage.replaceAll('-', ' '));
 		if (filters.date) {
-			parts.push(/** @type {Record<string, string>} */ ({ today: 'Today', week: 'Last 7 days', month: 'Last 30 days', older: 'Older' })[filters.date]);
+			parts.push(/** @type {Record<string, string>} */ ({ today: 'Today', week: 'Last 7 days', month: 'Last 30 days', older: 'Older', 'on-this-day': 'On this day' })[filters.date]);
 		}
 		parts.push(...activePills(filters, SIZE_PILLS).map(({ label }) => label));
 		return parts.join(' · ') || 'All visible media';
@@ -251,8 +253,9 @@
 		collectionError = '';
 		tagError = '';
 		const dateOffset = new Date().getTimezoneOffset();
+		const timeZone = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);
 		const [collectionResult, tagResult] = await Promise.allSettled([
-			/** @type {Promise<CollectionsResponse | null>} */ (requestJson(`/api/media/collections?withCounts=1&dateOffset=${dateOffset}`)),
+			/** @type {Promise<CollectionsResponse | null>} */ (requestJson(`/api/media/collections?withCounts=1&dateOffset=${dateOffset}&timeZone=${timeZone}`)),
 			/** @type {Promise<{tags?: TagAlbum[]} | null>} */ (requestJson('/api/media/tags'))
 		]);
 		if (requestId !== collectionRequestId) return;
@@ -487,7 +490,7 @@
 
 <svelte:head>
 	<title>Albums · Rollcall</title>
-	<meta name="description" content="Browse your own, moment, smart and hashtag albums in Rollcall." />
+	<meta name="description" content="Browse ready-made collections and your own, moment, smart and hashtag albums in Rollcall." />
 </svelte:head>
 
 <main class="albums-page" id="tab-albums">
@@ -523,6 +526,7 @@
 			</label>
 		</div>
 
+		<ReadyMadeSection search={searchTerm} />
 		<FileAlbumsSection search={searchTerm} />
 		<MomentAlbumsSection />
 

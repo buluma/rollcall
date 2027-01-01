@@ -37,6 +37,7 @@ const { runFollowingScenarios } = require('./e2e-following');
 const { runMaintenanceScenarios } = require('./e2e-maintenance');
 const { runMediaViewerScenarios } = require('./e2e-media-viewer');
 const { runResumeVideoScenarios } = require('./e2e-resume-video');
+const { runReadyMadeScenarios } = require('./e2e-ready-made');
 const { runMediaViewerActionScenarios } = require('./e2e-media-viewer-actions');
 const { runMediaViewerPageScenarios } = require('./e2e-media-viewer-pages');
 const { runMediaViewerDetailScenarios } = require('./e2e-media-viewer-details');
@@ -559,6 +560,7 @@ const SCENARIOS = [
   area('text-match', runTextMatchScenarios),
   area('moment-albums', runMomentAlbumScenarios),
   area('file-albums', runFileAlbumScenarios),
+  area('ready-made', runReadyMadeScenarios),
   area('photo-set', runPhotoSetScenarios),
   area('sound', runSoundScenarios),
   area('filter-pills', runFilterPillScenarios),

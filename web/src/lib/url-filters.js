@@ -107,6 +107,7 @@ function day(key) {
 }
 
 const DATES = ['today', 'week', 'month', 'older'];
+const MEDIA_DATES = [...DATES, 'on-this-day'];
 
 /** @type {UrlFilterDef[]} What the Library and Vault filters share. */
 export const LIBRARY_URL_FILTERS = [
@@ -117,13 +118,16 @@ export const LIBRARY_URL_FILTERS = [
   choice('coverage', null, ['faces', 'no-faces', 'unscanned']),
   amount('minMb'),
   amount('maxMb'),
-  choice('date', '', DATES),
+  choice('date', '', MEDIA_DATES),
   choice('sort', 'date-desc', ['date-desc', 'date-asc', 'added', 'name', 'size-desc', 'size-asc']),
 ];
 
-/** @type {UrlFilterDef[]} Library and Vault, with the people and favorites filters. */
+/** @type {UrlFilterDef[]} Library and Vault, with the unwatched, length, people and favorites filters. */
 export const GALLERY_URL_FILTERS = [
   ...LIBRARY_URL_FILTERS,
+  flag('unwatched', 'unwatched', false, '1'),
+  amount('minSec'),
+  amount('maxSec'),
   list('people', 'person'),
   flag('favoritesOnly', 'favorites', false, '1'),
 ];
@@ -142,7 +146,7 @@ export const SEARCH_URL_FILTERS = [
   amount('maxMb'),
   amount('minSec'),
   amount('maxSec'),
-  choice('date', '', DATES),
+  choice('date', '', MEDIA_DATES),
   day('from'),
   day('to'),
   choice('sort', 'date-desc', [
@@ -180,7 +184,7 @@ export const FAVORITES_URL_FILTERS = [
   text('source', null),
   amount('minMb'),
   amount('maxMb'),
-  choice('date', '', DATES),
+  choice('date', '', MEDIA_DATES),
   choice('sort', 'date-desc', [
     'date-desc',
     'date-asc',
