@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { setImmediate } from 'node:timers/promises';
+import { setImmediate, setTimeout as sleepFor } from 'node:timers/promises';
 
 const require = createRequire(import.meta.url);
 const telegram = require('../lib/telegramUpload');
@@ -651,6 +651,205 @@ describe('createTelegramUploads', () => {
     await queue.idle();
     expect(sleeps).toEqual([2000, 4000, 8000]);
     expect(queue.job(job.id)).toMatchObject({ status: 'failed', code: 'TELEGRAM_UNREACHABLE' });
+  });
+
+  // GramJS gives up on a lost connection without telling whoever waits for it.
+  describe('when a connection is lost for good', () => {
+    const STALL_MS = 40;
+    const hang = () => new Promise(() => {});
+    let clients;
+    /** Clients whose calls do what `plan` says for each in turn, then work. */
+    const flaky = (plan, overrides) => {
+      clients = [];
+      return uploads({
+        stallMs: STALL_MS,
+        client: () => {
+          const client = { ...sendingClient(), destroyed: 0, ...plan[clients.length] };
+          client.destroy = async () => void client.destroyed++;
+          clients.push(client);
+          return client;
+        },
+        ...overrides,
+      });
+    };
+    const copies = (files) => {
+      const left = [...files];
+      const result = { sent: [], failed: [] };
+      return {
+        result,
+        options: {
+          destination: 'me',
+          next: () => left[0] || null,
+          onSent: (file) => void (left.shift(), result.sent.push(file.name)),
+          onFailed: (file, code) => void (left.shift(), result.failed.push([file.name, code])),
+        },
+      };
+    };
+    const file = (name) => {
+      add(name, JPEG);
+      return { path: path.join(mediaDir, name), kind: 'image', name };
+    };
+
+    test('a send that hangs is tried again on a new connection', async () => {
+      const logged = [];
+      const queue = flaky([{ sendFile: hang }], { log: (event) => logged.push(event) });
+      await queue.start();
+      const { options, result } = copies([file('a.jpg'), file('b.jpg')]);
+      expect(await queue.sendFiles(options)).toBeNull();
+      expect(result).toEqual({ sent: ['a.jpg', 'b.jpg'], failed: [] });
+      expect(clients.map(({ destroyed }) => destroyed)).toEqual([1, 1]);
+      expect(logged).toEqual([{ event: 'telegram.stalled', code: 'TELEGRAM_UNREACHABLE' }]);
+    });
+
+    test('so is connecting, and what comes of it later is not used', async () => {
+      let connected;
+      const late = { connect: () => new Promise((resolve) => (connected = resolve)) };
+      const queue = flaky([late]);
+      await queue.start();
+      const { options, result } = copies([file('a.jpg')]);
+      const code = await queue.sendFiles(options);
+      connected();
+      await setImmediate();
+      expect([code, result.sent]).toEqual([null, ['a.jpg']]);
+      const more = copies([file('b.jpg')]);
+      expect(await queue.sendFiles(more.options)).toBeNull();
+      expect(clients).toHaveLength(3);
+    });
+
+    test('a client that says it could not connect is not sent anything', async () => {
+      const logged = [];
+      const refused = { connect: async () => false, sendFile: hang, getDialogs: hang };
+      const options = { stallMs: 60_000, log: (event) => logged.push(event) };
+      const queue = flaky([refused, refused, {}, refused], options);
+      await queue.start();
+      const round = copies([file('a.jpg')]);
+      expect(await queue.sendFiles(round.options)).toBeNull();
+      expect(round.result.sent).toEqual(['a.jpg']);
+      expect(sleeps).toEqual([2000, 4000]);
+      expect(clients.map(({ destroyed }) => destroyed)).toEqual([1, 1, 1]);
+      await expect(queue.chats()).rejects.toThrow('TELEGRAM_UNREACHABLE');
+      expect(logged).toEqual([]);
+    });
+
+    test('it gives up after the retries, keeps the file, and the next round works', async () => {
+      const queue = flaky(Array.from({ length: 4 }, () => ({ sendFile: hang })));
+      await queue.start();
+      const { options, result } = copies([file('a.jpg')]);
+      expect(await queue.sendFiles(options)).toBe('TELEGRAM_UNREACHABLE');
+      expect(result).toEqual({ sent: [], failed: [] });
+      expect(sleeps).toEqual([2000, 4000, 8000]);
+      expect(await queue.sendFiles(options)).toBeNull();
+      expect(result.sent).toEqual(['a.jpg']);
+    });
+
+    test('a slow upload that keeps moving is not cut off', async () => {
+      const queue = flaky([
+        {
+          sendFile: async (destination, { progressCallback }) => {
+            for (let part = 1; part <= 8; part++) {
+              await sleepFor(STALL_MS / 2);
+              progressCallback(part / 8);
+            }
+            sent.push({ destination });
+          },
+        },
+      ]);
+      await queue.start();
+      const { options, result } = copies([file('big.jpg')]);
+      expect(await queue.sendFiles(options)).toBeNull();
+      expect(result.sent).toEqual(['big.jpg']);
+      expect(clients).toHaveLength(1);
+    });
+
+    test('a wait that Telegram asks for is no stall, and is logged once per send', async () => {
+      const logged = [];
+      let throttle;
+      const throttled = uploads({
+        stallMs: STALL_MS,
+        log: (event) => logged.push(event),
+        client: (session, options, { onThrottled }) => {
+          throttle = onThrottled;
+          return {
+            ...sendingClient(),
+            sendFile: async () => {
+              for (const seconds of [0.1, 0.2]) {
+                onThrottled(seconds);
+                await sleepFor(seconds * 1000);
+              }
+            },
+          };
+        },
+      });
+      await throttled.start();
+      const { options, result } = copies([file('a.jpg')]);
+      expect(await throttled.sendFiles(options)).toBeNull();
+      expect(result.sent).toEqual(['a.jpg']);
+      expect(logged).toHaveLength(1);
+      expect(logged[0].event).toBe('telegram.throttled');
+      expect(logged[0].code).toMatch(
+        /^Telegram asked 2 time\(s\) to wait, up to 0.2 s, in \d+ s for 0 MB$/,
+      );
+      // After the send nobody listens any more.
+      throttle(5);
+      expect(logged).toHaveLength(1);
+    });
+
+    test('the real client reports waits and still passes them on', async () => {
+      const waits = [];
+      const client = telegram.gramjsClient('', config, { onThrottled: (s) => waits.push(s) });
+      const flood = rpcError('FLOOD_PREMIUM_WAIT_X', { seconds: 7 });
+      const answers = [flood, new Error('socket hang up'), 'saved'];
+      const sender = {
+        isConnected: () => true,
+        send: async () => {
+          const answer = answers.shift();
+          if (answer instanceof Error) throw answer;
+          return answer;
+        },
+      };
+      client._sender = sender;
+      client.getSender = async () => sender;
+      telegram.watchThrottling(client, (seconds) => waits.push(seconds));
+      const watched = await client.getSender(2);
+      expect(watched.isConnected()).toBe(true);
+      await expect(watched.send()).rejects.toBe(flood);
+      await expect(watched.send()).rejects.toThrow('socket hang up');
+      expect(await watched.send()).toBe('saved');
+      expect(waits).toEqual([7]);
+      await client.destroy().catch(() => {});
+    });
+
+    test('a job fails instead of staying on uploading, and closing cannot hang', async () => {
+      const stuck = { sendFile: hang, destroy: hang };
+      clients = [];
+      const queue = uploads({
+        stallMs: STALL_MS,
+        closeMs: 5,
+        client: () => ({ ...sendingClient(), ...stuck }),
+      });
+      await queue.start();
+      const job = queue.enqueue([add('a.jpg', JPEG)]);
+      await setImmediate();
+      await queue.idle();
+      expect(queue.job(job.id)).toMatchObject({ status: 'failed', code: 'TELEGRAM_UNREACHABLE' });
+    });
+
+    test('stopping does not wait for it', async () => {
+      const queue = flaky([{ sendFile: hang }], { stallMs: 60_000 });
+      await queue.start();
+      const { options } = copies([file('a.jpg')]);
+      const round = queue.sendFiles(options);
+      await sleepFor(10);
+      await queue.stop();
+      expect(await round).toBe('TELEGRAM_STOPPED');
+    });
+
+    test('the list of chats fails and can be asked for again', async () => {
+      const dialogs = [{ id: '-1001', title: 'Mine', entity: { className: 'Chat' } }];
+      const queue = flaky([{ getDialogs: hang }, { getDialogs: async () => dialogs }]);
+      await expect(queue.chats()).rejects.toThrow('TELEGRAM_UNREACHABLE');
+      expect((await queue.chats()).chats.map(({ title }) => title)).toContain('Mine');
+    });
   });
 
   test('a revoked session fails the job and signs out', async () => {
