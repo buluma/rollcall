@@ -9,12 +9,15 @@ async function runSplitPeopleScenarios(browser, signIn, baseUrl) {
   try {
     await signIn(context);
     const page = await context.newPage();
-    const face = (id) => ({ id, cropUrl: '/favicon.svg' });
+    // Faces 0 and 1 of a group share a file.
+    const fileOf = (id) => `/media-files/${id.replace(/1$/, '0')}.jpg`;
+    const face = (id) => ({ id, cropUrl: '/favicon.svg', mediaUrl: fileOf(id) });
     const ids = (prefix, count) => Array.from({ length: count }, (_, i) => face(`${prefix}${i}`));
     let faces = [...ids('main', 4), ...ids('ann', 3), ...ids('side', 2)];
     let kept = [];
     let files = [];
     let status = 200;
+    let dropped = 0;
     const has = (prefix) => faces.filter(({ id }) => id.startsWith(prefix));
     await page.route(/\/api\/media\/persons\/p1(\?|$)/, async (route) => {
       const { searchParams } = new URL(route.request().url());
@@ -45,7 +48,20 @@ async function runSplitPeopleScenarios(browser, signIn, baseUrl) {
         status,
         json:
           status === 200
-            ? { faces: faces.length, kept, main: { count: 4, examples: ids('main', 3) }, looks }
+            ? {
+                faces: faces.length,
+                dropped,
+                kept,
+                main: { count: 4, examples: ids('main', 3) },
+                looks,
+                media: [...new Set(looks.flatMap((look) => look.faces.map((f) => f.mediaUrl)))].map(
+                  (url) => ({
+                    url,
+                    type: 'image',
+                    ...(url.includes('ann0') && { vaultId: 'v1' }),
+                  }),
+                ),
+              }
             : { error: 'index busy' },
       });
     });
@@ -121,6 +137,62 @@ async function runSplitPeopleScenarios(browser, signIn, baseUrl) {
     assert.match(confirms.at(-1), /^Move 2 faces from Alice to Bob, who is already in Rollcall\?/);
     assert.deepEqual(splits.at(-1), { faceIds: ['side0', 'side1'], personId: 'p2' });
     await panel.waitFor({ state: 'detached' });
+
+    // Deleting a group counts its files, not its faces, and says where they go.
+    faces = [...ids('main', 4), ...ids('ann', 3)];
+    dropped = 20;
+    const deletes = [];
+    let keepOnDisk = [];
+    await page.route('**/api/media/batch', (route) => {
+      const { urls } = route.request().postDataJSON();
+      deletes.push(urls);
+      const results = urls.map((url) => ({ url, ok: !keepOnDisk.includes(url) }));
+      const gone = results.filter(({ ok }) => ok).map(({ url }) => url);
+      faces = faces.filter(({ mediaUrl }) => !gone.includes(mediaUrl));
+      return route.fulfill({ json: { ok: true, deleted: gone.length, results } });
+    });
+    await page.reload();
+    await panel
+      .getByText('so a group can have more files than it shows', { exact: false })
+      .waitFor();
+    await ann.getByRole('button', { name: 'View 2 files' }).click();
+    const viewer = page.getByRole('dialog').first();
+    await viewer.waitFor();
+    await page.keyboard.press('Escape');
+    await viewer.waitFor({ state: 'hidden' });
+
+    // One left out changes the count only when its file has no other face.
+    const include = ann.getByRole('button', { name: 'Include this face' });
+    await include.nth(2).click();
+    await ann.getByRole('button', { name: 'Delete 1 file' }).waitFor();
+    await include.nth(2).click();
+    await include.nth(1).click();
+    accept = false;
+    const remove = ann.getByRole('button', { name: 'Delete 2 files' });
+    await remove.click();
+    assert.equal(
+      confirms.at(-1),
+      'Delete 2 files of Alice with 2 faces of this group? 1 face you left out is in them too. 1 from the Vault goes to its trash and can be restored. The other 1 is removed from disk, which cannot be undone.',
+    );
+    assert.deepEqual(deletes, []);
+
+    // What could not be deleted is said, and stays after the page has refreshed.
+    accept = true;
+    keepOnDisk = [fileOf('ann0')];
+    await remove.click();
+    await page.getByText('Deleted 1 file.').waitFor();
+    await page.getByText('6 detected faces').waitFor();
+    await page
+      .getByRole('alert')
+      .getByText('1 file could not be deleted and stays here.')
+      .waitFor();
+    keepOnDisk = [];
+    const pair = panel.getByRole('article', { name: 'Group of 2 faces' });
+    await pair.getByRole('button', { name: 'Delete 1 file' }).click();
+    await panel.waitFor({ state: 'detached' });
+    assert.equal(await page.getByRole('alert').count(), 0);
+    assert.deepEqual(deletes, [[fileOf('ann0'), fileOf('ann2')], [fileOf('ann0')]]);
+    dropped = 0;
 
     // With many files still loading above it, the section stays in view.
     files = Array.from({ length: 700 }, (_, i) => ({
