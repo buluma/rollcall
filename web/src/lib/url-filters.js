@@ -118,7 +118,7 @@ export const LIBRARY_URL_FILTERS = [
   amount('minMb'),
   amount('maxMb'),
   choice('date', '', DATES),
-  choice('sort', 'date-desc', ['date-desc', 'date-asc', 'name', 'size-desc', 'size-asc']),
+  choice('sort', 'date-desc', ['date-desc', 'date-asc', 'added', 'name', 'size-desc', 'size-asc']),
 ];
 
 /** @type {UrlFilterDef[]} Library and Vault, with the people and favorites filters. */
@@ -148,6 +148,7 @@ export const SEARCH_URL_FILTERS = [
   choice('sort', 'date-desc', [
     'date-desc',
     'date-asc',
+    'added',
     'name',
     'size-desc',
     'size-asc',
@@ -180,7 +181,15 @@ export const FAVORITES_URL_FILTERS = [
   amount('minMb'),
   amount('maxMb'),
   choice('date', '', DATES),
-  choice('sort', 'date-desc', ['date-desc', 'date-asc', 'name', 'person', 'size-desc', 'size-asc']),
+  choice('sort', 'date-desc', [
+    'date-desc',
+    'date-asc',
+    'added',
+    'name',
+    'person',
+    'size-desc',
+    'size-asc',
+  ]),
 ];
 
 /**
