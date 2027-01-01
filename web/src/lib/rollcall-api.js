@@ -25,7 +25,7 @@
  * @property {'image' | 'video'} type
  * @property {number} [size] In bytes.
  * @property {number} [duration] A video's length in seconds.
- * @property {number} [ratio] Width / height of its card picture, in a gallery. Missing while it has none.
+ * @property {number} [ratio] Width / height of its card picture, in a gallery or on a person's page. Missing while it has none.
  * @property {number} [createdAt]
  * @property {{name?: string | null, handle?: string | null, avatarUrl?: string | null}} [author]
  * @property {string} [coverUrl]

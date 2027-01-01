@@ -6,6 +6,7 @@
 	import PersonPicker from '#lib/PersonPicker.svelte';
 	import { deleteWarning } from '#lib/delete-warning.js';
 	import { hasSize, sizePreset, sortBySize } from '#lib/file-size.js';
+	import { placeMasonry } from '#lib/masonry.js';
 	import { cardPicture, formatBytes } from '#lib/media-format.js';
 	import { SIZE_PRESETS } from '#lib/search-filters.js';
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
@@ -68,6 +69,17 @@
 	const PAGE_SIZE = 200;
 	const TAG_COLLAPSE_LIMIT = 4;
 	const BROWSE_CONTEXT_KEY = 'rollcall-browse-context-v1';
+	// The masonry layout places every card itself, so it has to know its height.
+	// The styles below use the same numbers; the columns are those of .media-grid.
+	const MASONRY_COLUMNS = /** @type {Record<string, {minWidth: number, gap: number}>} */ ({
+		compact: { minWidth: 150, gap: 10 },
+		standard: { minWidth: 200, gap: 14 },
+		comfortable: { minWidth: 260, gap: 18 }
+	});
+	const CARD_EDGES = 18;
+	const CARD_TEXT = 32;
+	const CARD_DETAILS = 22;
+	const CARD_TOGGLE = 36;
 
 	/** @type {{ data: import('./$types').PageData }} */
 	let { data } = $props();
@@ -181,6 +193,25 @@
 		personIndex >= 0 && personIndex < orderedPeople.length - 1 ? orderedPeople[personIndex + 1] : null
 	);
 	let galleryEntries = $derived.by(() => buildGalleryEntries(visibleFiles));
+	let gridWidth = $state(0);
+	let masonry = $derived.by(() => {
+		if (mediaView !== 'masonry') return null;
+		const { minWidth, gap } = MASONRY_COLUMNS[mediaDensity];
+		const columns = Math.max(1, Math.floor((gridWidth + gap) / (minWidth + gap)));
+		const width = (gridWidth - gap * (columns - 1)) / columns;
+		const cards = galleryEntries.flatMap((entry) => entry.displayedFiles.map((file, index) => ({
+			url: file.url,
+			// Without a picture of its own a file shows its square thumbnail.
+			height: Math.round(Math.max(0, width - CARD_EDGES) / (file.ratio || 1)) + CARD_EDGES + CARD_TEXT +
+				(hasDetails(file) ? CARD_DETAILS : 0) + (entry.stacked && index === 0 ? CARD_TOGGLE : 0)
+		})));
+		const { places, height } = placeMasonry(cards.map((card) => card.height), columns, gap);
+		const styles = Object.fromEntries(cards.map((card, index) => [
+			card.url,
+			`left:${places[index].column * (width + gap)}px;top:${places[index].top}px;width:${width}px;height:${card.height}px`
+		]));
+		return { styles, height };
+	});
 	let visibleTags = $derived.by(() => {
 		const tags = person?.tags || [];
 		if (tagsExpanded || tags.length <= TAG_COLLAPSE_LIMIT) return tags;
@@ -296,7 +327,7 @@
 		mediaDensity = ['compact', 'standard', 'comfortable'].includes(state.personMediaDensity)
 			? state.personMediaDensity
 			: 'standard';
-		mediaView = ['timeline', 'grid'].includes(state.personMediaView) ? state.personMediaView : 'grid';
+		mediaView = ['timeline', 'grid', 'masonry'].includes(state.personMediaView) ? state.personMediaView : 'grid';
 		groupPosts = state.personGroupPosts !== false;
 	}
 
@@ -1098,6 +1129,9 @@
 	}
 
 	/** @param {PersonFile} file */
+	const hasDetails = (file) => Boolean(file.description || file.author || file.stats);
+
+	/** @param {PersonFile} file */
 	function postKey(file) {
 		try {
 			// A missing sourceUrl throws here and falls through to the file's own group.
@@ -1308,7 +1342,7 @@
 
 			<div class="person-gallery-controls">
 				<select aria-label="Profile media layout" value={mediaView} onchange={(event) => { mediaView = event.currentTarget.value; saveBrowseState(); }}>
-					<option value="timeline">Timeline</option><option value="grid">Grid</option>
+					<option value="timeline">Timeline</option><option value="grid">Grid</option><option value="masonry">Masonry</option>
 				</select>
 				<select aria-label="Sort profile media" value={mediaSort} onchange={(event) => setSort(event.currentTarget.value)}>
 					<option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="name">Filename A–Z</option><option value="size-desc">Largest first</option><option value="size-asc">Smallest first</option>
@@ -1342,13 +1376,13 @@
 			{:else if !visibleFiles.length}
 				<p class="empty-state">{person.files?.length ? sizeFilter === SIZE_PRESETS[0] ? 'No media matches the selected type filter.' : 'No media matches the selected filters.' : tagFilter ? `No media matches ${tagFilter}.` : 'No media found for this person.'}</p>
 			{:else}
-				<section class="media-grid" id="person-media-grid" data-density={mediaDensity} aria-label="Person media">
+				<section class="media-grid" class:masonry id="person-media-grid" data-density={mediaDensity} aria-label="Person media" style:height={masonry ? `${masonry.height}px` : undefined} bind:clientWidth={gridWidth}>
 					{#each galleryEntries as entry (entry.key)}
 						{#if entry.showMonth}<div class="media-date-header">{entry.showMonth}</div>{/if}
 						{#each entry.displayedFiles as file, index (file.url)}
 							{@const selectionFiles = entry.stacked && !entry.expanded ? entry.files : [file]}
 							{@const selected = selectionFiles.every((item) => selectedUrls.has(item.url))}
-							<article class="media-card" class:selected data-url={file.url}>
+							<article class="media-card" class:selected data-url={file.url} style={masonry?.styles[file.url]}>
 								<div class="media-thumb-wrap">
 									{#if selectMode}
 										<input class="media-select-checkbox" type="checkbox" checked={selected} aria-label={`Select ${selectionFiles.length} file(s) from ${filename(file.url)}`} onchange={() => toggleSelected(selectionFiles)} />
@@ -1365,7 +1399,7 @@
 								</div>
 								<div class="media-card-meta">
 									<span>{file.type === 'video' ? 'Video' : 'Photo'} · {readableDate(file.createdAt)}{#if file.size !== undefined && (sortsBySize || sizeFilter !== SIZE_PRESETS[0])}{` · ${formatBytes(file.size)}`}{/if}</span>
-									{#if file.description || file.author || file.stats}
+									{#if hasDetails(file)}
 										<details class="person-card-details"><summary>Details &amp; tags</summary>
 											{#if file.author}<div class="media-author">{#if file.author.avatarUrl}<img class="media-author-avatar" src={file.author.avatarUrl} alt="" loading="lazy" />{/if}{#if file.author.handle}<a href={`https://www.tiktok.com/${file.author.handle.startsWith('@') ? file.author.handle : `@${file.author.handle}`}`} target="_blank" rel="noopener noreferrer">{file.author.handle}</a>{:else}<span>{file.author.name}</span>{/if}</div>{/if}
 											{#if file.stats}<div class="media-stats">{#if file.stats.likes != null}❤ {file.stats.likes} {/if}{#if file.stats.comments != null}💬 {file.stats.comments} {/if}{#if file.stats.shares != null}↻ {file.stats.shares}{/if}</div>{/if}
@@ -1473,6 +1507,19 @@
 		aspect-ratio: 9 / 16;
 		object-fit: cover;
 	}
+
+	/* The heights here add up to the CARD_ numbers above. */
+	#person-media-grid.masonry { display: block; position: relative; }
+	#person-media-grid.masonry .media-card { position: absolute; box-sizing: border-box; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); grid-auto-rows: auto; gap: 6px; }
+	.masonry :is(.media-thumb-wrap, .media-thumb) { height: 100%; min-height: 0; }
+	.masonry .media-thumb { grid-template-rows: minmax(0, 1fr); }
+	.person-page-view .masonry .media-thumb :is(img, video) { height: 100%; aspect-ratio: auto; }
+	#person-media-grid.masonry .media-card-meta { position: relative; box-sizing: border-box; height: 26px; line-height: 16px; }
+	#person-media-grid.masonry .media-card-meta:has(details) { height: 48px; }
+	.masonry .media-card-meta > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.masonry .person-stack-toggle { box-sizing: border-box; height: 30px; margin: 0; padding-block: 0; }
+	/* Opens over the cards below it, which must not move. */
+	.masonry .person-card-details[open] { position: absolute; z-index: 3; top: 30px; left: -4px; right: -4px; padding: 0 6px 6px; border-radius: 8px; background: var(--card-bg); box-shadow: 0 4px 14px #0006; }
 
 	.person-page-view .media-tags {
 		display: flex;

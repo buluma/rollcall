@@ -2249,7 +2249,8 @@ describe('GET /api/media/thumb/*', () => {
         renamePerson: () => true,
         mergePerson: () => true,
         deletePerson: () => true,
-        getPersonWithFaces: () => null,
+        getPersonWithFaces: (id) =>
+          id === 'p1' ? { id, name: 'P', faces: [], mediaUrls: ['/media-files/sub/a.jpg'] } : null,
         rejectFace: () => true,
         reassignFace: () => true,
         unpinFace: () => true,
@@ -2291,7 +2292,7 @@ describe('GET /api/media/thumb/*', () => {
     expect(await locate('')).toBe(thumbFilename('sub/a.jpg'));
   });
 
-  test('gives the gallery the shape of each card picture that exists', async () => {
+  test('gives galleries the shape of each card picture that exists', async () => {
     const { cardFilename } = require('../lib/cardPictures');
     const sharp = require('sharp');
     const ratioOf = async (query) =>
@@ -2304,6 +2305,7 @@ describe('GET /api/media/thumb/*', () => {
       .jpeg()
       .toFile(path.join(dataDir, '.media-thumbs', cardFilename('sub/a.jpg')));
     expect(await ratioOf('?gallery=1')).toBe(0.8);
+    expect((await request(app).get('/api/media/persons/p1')).body.files[0].ratio).toBe(0.8);
     expect(await ratioOf('')).toBeUndefined();
   });
 
