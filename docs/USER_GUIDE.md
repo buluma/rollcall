@@ -108,6 +108,10 @@ A short clip gives about one photo per two seconds, and any video at most 20. Up
 
 Hentai-Park can also send its recordings here for photos. Rollcall keeps only the photos, puts them in the Vault under the recording's account, and lists them in the Vault Inbox because nobody has reviewed them. These wait until your own sets are made.
 
+## Going on with a video
+
+The viewer remembers where you left a video of a minute or longer and goes on from there the next time, in any browser. It says so for a moment, with **Start over** next to it. A video you left in its first 10 seconds or near its end starts from the beginning. Opening a video at a moment, such as a scene, a text match or an album entry, still starts there and does not change where you left the whole video, and neither do previews in the gallery. Deleting a video forgets its place, and videos in a locked Vault keep theirs to themselves.
+
 ## Send to Telegram
 
 When the server has Telegram configured, **Maintenance → Telegram** signs in with your phone number, the code Telegram sends (usually a message from “Telegram” in your Telegram app, not an SMS; the form says where it went) and, if set, your two-step verification password. If the code never arrives, choose **Sign in with a QR code instead** and scan it in Telegram on your phone under Settings → Devices → Link Desktop Device. Then use **✈** in the media viewer, or **Select → Send to Telegram** in the Library, to send files to your Saved Messages. Photos and videos arrive as albums of up to 10 with the person, handle and source as captions; files stay in Rollcall. Files already sent are not sent again. Unlock the Vault first if it is locked. **Recent sends** on the Maintenance panel shows progress and failures.
