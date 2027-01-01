@@ -4,6 +4,9 @@
 	import { onMount, tick } from 'svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { cardPicture, formatBytes, formatTimestamp } from '#lib/media-format.js';
+	import AddToAlbum from '#lib/AddToAlbum.svelte';
+	import { countFiles, removeFromAlbum } from '#lib/file-albums.js';
+	import FileAlbumHeader from '#lib/FileAlbumHeader.svelte';
 	import PersonPicker from '#lib/PersonPicker.svelte';
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
 	import { refreshPhotoSetJob } from '#lib/photo-set-job.svelte.js';
@@ -84,7 +87,7 @@
 
 	const LIBRARY_SORTS = ['date-desc', 'date-asc', 'added', 'name', 'size-desc', 'size-asc'];
 
-	let { scope = 'library' } = $props();
+	let { scope = 'library', albumId = '' } = $props();
 	let layout = $state(/** @type {Layout} */ ('portrait'));
 	let collapsed = $state(/** @type {string[]} */ ([]));
 	let roster = $state(/** @type {PickerPerson[]} */ ([]));
@@ -95,12 +98,16 @@
 	let isSearch = $derived(scope === 'search');
 	// Starred files from both sides of the Vault, with their own filters.
 	let isFavorites = $derived(scope === 'favorites');
-	// The shared look of the Library, Vault and Favorites.
+	// An album of picked files (RC-196), also from both sides of the Vault.
+	let isAlbum = $derived(scope === 'album');
+	let albumName = $state('');
+	let bothSides = $derived(isFavorites || isAlbum);
+	// The shared look of the Library, Vault, Favorites and albums.
 	let gallery = $derived(!isSearch);
-	let scopeName = $derived(isSearch ? 'Search' : isVault ? 'Vault' : isFavorites ? 'Favorites' : 'Library');
+	let scopeName = $derived(isSearch ? 'Search' : isVault ? 'Vault' : isFavorites ? 'Favorites' : isAlbum ? albumName || 'Album' : 'Library');
 	let urlFilters = $derived(isSearch ? SEARCH_URL_FILTERS : isFavorites ? FAVORITES_URL_FILTERS : GALLERY_URL_FILTERS);
 	let pills = $derived(isSearch ? SEARCH_PILLS : isFavorites ? FAVORITES_PILLS : GALLERY_PILLS);
-	let browseTab = $derived(isSearch ? 'search' : isVault ? 'vault' : isFavorites ? 'favorites' : 'photos');
+	let browseTab = $derived(isSearch ? 'search' : isVault ? 'vault' : isFavorites ? 'favorites' : isAlbum ? `album:${albumId}` : 'photos');
 	let browseContextKey = $derived(isSearch ? 'rollcall-search-context-v1' : 'rollcall-browse-context-v1');
 
 	const PAGE_SIZE = 60;
@@ -335,7 +342,7 @@
 			typeCounts,
 			// vaultCounts ignore the type filter, so only name the other side
 			// when no type is picked.
-			elsewhere: filters.type || isSearch || isFavorites ? 0 : (filters.vault === 'vaulted' ? vaultCounts.unvaulted : vaultCounts.vaulted) || 0,
+			elsewhere: filters.type || isSearch || bothSides ? 0 : (filters.vault === 'vaulted' ? vaultCounts.unvaulted : vaultCounts.vaulted) || 0,
 			scope: filters.vault === 'vaulted' ? 'vault' : 'library'
 		})
 	);
@@ -571,7 +578,7 @@
 			view: ['date', 'grid'].includes(saved.mediaView) ? saved.mediaView : 'date',
 			sort: LIBRARY_SORTS.includes(saved.mediaSort) ? saved.mediaSort : 'date-desc',
 			density: ['compact', 'standard', 'comfortable'].includes(saved.mediaDensity) ? saved.mediaDensity : 'standard',
-			vault: isVault ? 'vaulted' : isFavorites ? '' : 'unvaulted',
+			vault: isVault ? 'vaulted' : bothSides ? '' : 'unvaulted',
 			smart: saved.mediaSmartSearch === true,
 			...savedSizes({ minMb: saved.mediaMinMb, maxMb: saved.mediaMaxMb }),
 			label: null,
@@ -590,6 +597,8 @@
 			const query = new URLSearchParams(typeof saved.favoritesQuery === 'string' ? saved.favoritesQuery : '');
 			filters = { ...filters, favoritesOnly: false, ...filtersFromParams(query, FAVORITES_URL_FILTERS) };
 		}
+		// An album opens with all its files. Its filters are only in the address.
+		if (isAlbum) filters = { ...filters, ...filtersFromParams(new URLSearchParams(), urlFilters) };
 		return saved;
 	}
 
@@ -598,7 +607,7 @@
 			...readBrowseState(),
 			activeTab: browseTab,
 			...(isSearch && { searchQuery: urlFilterKey(filters) }),
-			...(isFavorites ? { favoritesQuery: urlFilterKey(filters) } : {
+			...(isFavorites ? { favoritesQuery: urlFilterKey(filters) } : !isAlbum && {
 				photoSearchTerm: filters.search,
 				mediaSmartSearch: filters.smart,
 				mediaTagFilter: filters.tag,
@@ -969,6 +978,7 @@
 			for (const person of filters.people) params.append('person', person);
 			if (onlyFavorites) params.set('favoritesOnly', 'true');
 			if (isFavorites && filters.source) params.set('source', filters.source);
+			if (isAlbum) params.set('album', albumId);
 		}
 		if (filters.search.trim()) params.set('search', filters.search.trim());
 		if (smartActive) params.set('smart', '1');
@@ -1105,7 +1115,7 @@
 			// Not waited for: they can take seconds, and no more files would load
 			// until then (RC-209). Both move the grid when they show up above it.
 			if (reset && jumpOffset === undefined) {
-				if (!isFavorites) void loadMediaTags().then(tick).then(syncViewport);
+				if (!bothSides) void loadMediaTags().then(tick).then(syncViewport);
 				if (isSearch) void loadScreenLabels().then(tick).then(syncViewport);
 			}
 			await tick();
@@ -1153,8 +1163,8 @@
 	}
 
 	async function loadSavedCollections() {
-		// A collection cannot hold the favorites filter.
-		if (isFavorites) return;
+		// A collection cannot hold the favorites filter, nor an album.
+		if (bothSides) return;
 		try {
 			/** @type {{collections?: SavedCollection[]}} */
 			const result = await requestJson('/api/media/collections');
@@ -1166,8 +1176,8 @@
 	}
 
 	async function loadCoverageSummary() {
-		// The totals describe the whole library, not a search or the favorites.
-		if (isSearch || isFavorites) return;
+		// The totals describe the whole library, not a search, the favorites or an album.
+		if (isSearch || bothSides) return;
 		try {
 			const [coverage, totals] = await Promise.all([
 				/** @type {Promise<{indexed?: string[], detected?: string[]}>} */ (requestJson('/api/media/face-coverage')),
@@ -1424,6 +1434,7 @@
 		selectionAnchor = '';
 		selectionId++;
 		drag = null;
+		urlsForAlbum = null;
 	}
 
 	// A drag works from the selection it began with, so that has to follow too.
@@ -1619,6 +1630,33 @@
 		}
 		if (remove && onlyFavorites) await refreshShown();
 		if (failed.length) notify(`${failed.length} file(s) could not be ${remove ? 'unstarred' : 'favorited'}${id === selectionId ? ' and remain selected' : ''}.`, true);
+	}
+
+	// The files to choose an album for, while that dialog is open.
+	let urlsForAlbum = $state.raw(/** @type {string[] | null} */ (null));
+	/** @param {string} message */
+	function addedToAlbum(message) {
+		// It closes with its selection, and the next one is not touched.
+		if (urlsForAlbum) setSelectMode(false);
+		notify(message);
+	}
+
+	let removingFromAlbum = $state(false);
+	async function bulkRemoveFromAlbum() {
+		const urls = [...selectedUrls];
+		if (!window.confirm(`Take ${countFiles(urls.length)} out of this album? ${urls.length === 1 ? 'The file itself is' : 'The files themselves are'} not deleted.`)) return;
+		removingFromAlbum = true;
+		try {
+			const { removed, error } = await removeFromAlbum(albumId, urls);
+			setSelectMode(false);
+			await refreshShown();
+			notify(`Took ${countFiles(removed)} out of this album.${error ? ` ${errorText(error)}` : ''}`, Boolean(error));
+		} catch (error) {
+			handleApiError(error);
+			notify(/** @type {Error} */ (error).message, true);
+		} finally {
+			removingFromAlbum = false;
+		}
 	}
 
 	// Send to Telegram (RC-114): offered once the server has a signed-in session.
@@ -1882,7 +1920,7 @@
 		personPathsByName = {};
 		roster = [];
 		personQuery = '';
-		if ((isSearch || isFavorites) && filters.vault !== 'vaulted') {
+		if ((isSearch || bothSides) && filters.vault !== 'vaulted') {
 			// Vault files may be among the results; the reload leaves them out.
 			mediaFiles = [];
 			void loadMedia(true);
@@ -1959,7 +1997,7 @@
 
 <svelte:head>
 	<title>{scopeName} · Rollcall</title>
-	<meta name="description" content={isSearch ? 'Search your Rollcall photos and videos by text, type, size, length and date.' : isVault ? 'Browse your Rollcall Vault.' : isFavorites ? 'Browse your saved photos and videos in Rollcall.' : 'Browse photos and videos in your Rollcall media library.'} />
+	<meta name="description" content={isSearch ? 'Search your Rollcall photos and videos by text, type, size, length and date.' : isVault ? 'Browse your Rollcall Vault.' : isFavorites ? 'Browse your saved photos and videos in Rollcall.' : isAlbum ? 'Browse an album of photos and videos you picked.' : 'Browse photos and videos in your Rollcall media library.'} />
 </svelte:head>
 
 {#snippet sortControl()}
@@ -2052,9 +2090,10 @@
 		</section>
 	{:else}
 		<header class="workspace-heading" class:sr-only={gallery}>
-			<span id="media-scope-label" class="sr-only">{isSearch ? 'Search · Library and Vault' : filters.vault === 'vaulted' ? 'Vault · Vaulted' : isFavorites ? 'Favorites · Library and Vault' : 'Library · Unvaulted'}</span>
-			<p>{isSearch ? 'Find photos and videos anywhere in Rollcall by text, type, size, length and date.' : filters.vault === 'vaulted' ? 'Media you have moved out of your main library.' : isFavorites ? 'Your saved photos and videos, together in one place.' : 'Your photos and videos, organized around the people in them.'}</p>
+			<span id="media-scope-label" class="sr-only">{isSearch ? 'Search · Library and Vault' : filters.vault === 'vaulted' ? 'Vault · Vaulted' : isFavorites ? 'Favorites · Library and Vault' : isAlbum ? 'Album · Library and Vault' : 'Library · Unvaulted'}</span>
+			<p>{isSearch ? 'Find photos and videos anywhere in Rollcall by text, type, size, length and date.' : filters.vault === 'vaulted' ? 'Media you have moved out of your main library.' : isFavorites ? 'Your saved photos and videos, together in one place.' : isAlbum ? 'Photos and videos you picked.' : 'Your photos and videos, organized around the people in them.'}</p>
 		</header>
+		{#if isAlbum}<FileAlbumHeader id={albumId} bind:name={albumName} />{/if}
 
 		<div class="tab-toolbar library-primary-toolbar">
 			<input
@@ -2116,7 +2155,7 @@
 				<summary aria-controls="library-panel-1">View</summary>
 			</details>
 			<!-- Collections cannot hold lengths and date ranges; a search is kept as a bookmark. -->
-			{#if !isSearch && !isFavorites}<details class="control-panel" bind:open={collectionsPanelOpen} ontoggle={scheduleViewportSync}>
+			{#if !isSearch && !bothSides}<details class="control-panel" bind:open={collectionsPanelOpen} ontoggle={scheduleViewportSync}>
 				<summary aria-controls="library-panel-2">Collections</summary>
 			</details>{/if}
 			{#if isVault && !vaultLocked && vaultPeople.length}<details class="control-panel" bind:open={vaultPeoplePanelOpen} ontoggle={scheduleViewportSync}>
@@ -2229,6 +2268,8 @@
 				{:else}
 				<button id="media-bulk-favorite" type="button" disabled={starring} onclick={() => bulkFavorite()}>★ Favorite</button>
 				{#if gallery && selectedUrls.some((url) => favoriteUrls.includes(url))}<button type="button" disabled={starring} onclick={() => bulkFavorite(true)}>Unstar</button>{/if}
+				<button id="media-bulk-album" type="button" onclick={() => (urlsForAlbum = [...selectedUrls])}>Add to album</button>
+				{#if isAlbum}<button id="media-bulk-album-remove" type="button" disabled={removingFromAlbum} onclick={bulkRemoveFromAlbum}>Take out of album</button>{/if}
 				{#if selectedHasLibraryFiles}<button id="media-bulk-vault" type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(true)}>Add to Vault</button>{/if}
 				{#if selectedFiles.some((file) => file.vaultId)}<button type="button" disabled={vaultMoving} onclick={() => bulkMoveVault(false)}>Move to Library</button>{/if}
 				{#if telegramReady}<button id="media-bulk-telegram" type="button" disabled={telegramSending} onclick={bulkSendToTelegram}>Send to Telegram</button>{/if}
@@ -2257,8 +2298,8 @@
 			<p class="empty-state" role="alert">Could not load media: {pageError}</p>
 			<div class="empty-state-actions"><button type="button" onclick={() => void loadMedia(true)}>Try again</button></div>
 		{:else if !mediaFiles.length}
-			<p id="media-empty-state" class="empty-state" role="status">{activeFilters.length ? 'No matching media. Clear filters or try another search.' : filters.vault === 'vaulted' ? 'Your Vault is empty. Select media in Library and choose Add to Vault.' : isFavorites ? 'No favorites yet — click the star on any media card.' : 'Your library is empty. Use Add media to upload photos or videos.'}</p>
-			{#if isFavorites && !activeFilters.length}<div class="empty-state-actions"><a href="/library">Browse Library</a></div>{/if}
+			<p id="media-empty-state" class="empty-state" role="status">{activeFilters.length ? 'No matching media. Clear filters or try another search.' : filters.vault === 'vaulted' ? 'Your Vault is empty. Select media in Library and choose Add to Vault.' : isFavorites ? 'No favorites yet — click the star on any media card.' : isAlbum ? 'Nothing to show here. Select files in the Library and choose Add to album. Files in the Vault show only while it is unlocked.' : 'Your library is empty. Use Add media to upload photos or videos.'}</p>
+			{#if bothSides && !activeFilters.length}<div class="empty-state-actions"><a href="/library">Browse Library</a></div>{/if}
 		{:else}
 			{#if pageStart > 0}
 				<button class="load-more" type="button" disabled={loading} onclick={() => void loadMedia(true, Math.max(0, pageStart - pageSize))}>Previous page</button>
@@ -2320,6 +2361,7 @@
 	<button class="back-to-top" type="button" aria-label="Back to top" title="Back to top" hidden={!showBackToTop} onclick={() => void backToTop()}>
 		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
 	</button>
+	{#if urlsForAlbum}<AddToAlbum urls={urlsForAlbum} onclose={() => (urlsForAlbum = null)} onadded={addedToAlbum} />{/if}
 	{#if toastMessage}<div class="toast-container"><div class:toast-error={toastIsError} class="toast" role={toastIsError ? 'alert' : 'status'}><span>{toastMessage}</span><button type="button" class="toast-dismiss" aria-label="Dismiss" onclick={() => (toastMessage = '')}>×</button></div></div>{/if}
 </main>
 

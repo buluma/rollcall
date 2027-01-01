@@ -18,6 +18,7 @@ const { runDuplicatesScenarios } = require('./e2e-duplicates');
 const { runLibraryViewerScenarios } = require('./e2e-library-viewer');
 const { runLibraryLayoutScenarios } = require('./e2e-library-layouts');
 const { runLibrarySelectScenarios } = require('./e2e-library-select');
+const { runFileAlbumScenarios } = require('./e2e-file-albums');
 const { runPeopleFilterScenarios } = require('./e2e-people-filter');
 const { runRecentlyAddedScenarios } = require('./e2e-recently-added');
 const { runMediaChangedScenarios } = require('./e2e-media-changed');
@@ -557,6 +558,7 @@ const SCENARIOS = [
   area('similar', runSimilarScenarios),
   area('text-match', runTextMatchScenarios),
   area('moment-albums', runMomentAlbumScenarios),
+  area('file-albums', runFileAlbumScenarios),
   area('photo-set', runPhotoSetScenarios),
   area('sound', runSoundScenarios),
   area('filter-pills', runFilterPillScenarios),

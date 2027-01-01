@@ -30,6 +30,14 @@ The Library, Vault and Favorites have four layouts, next to the grid sizes in th
 
 Choose **Select** in the Library, Vault, Favorites or Search, then click files, or hold **Shift** and click to select everything between the last file you clicked and this one. With a mouse you can also drag across the cards, and scroll with the wheel while you drag; a drag that starts on a selected file clears instead. With the keyboard, **Space** selects the focused file and **Shift+Space** everything up to it. In the Library, Vault and Favorites, the box next to a date selects or clears that whole day, including files further down that are not loaded yet; the current filters still apply. The bar at the top shows how many files are selected. Changing a filter or the sort clears the selection, and so does jumping to a month that is not loaded yet.
 
+## Albums of your own
+
+Select files in the Library, Vault, Favorites or Search and choose **Add to album**, then pick an album or name a new one. Everything you selected goes in, also files further down that are not loaded. A file is in an album only once: adding it again changes nothing, and the message says how many were already in it or could not be found.
+
+**Albums → Your albums** lists them. An album opens like the Library, with the same filters, sorting, layouts and selection. There you can rename or delete it, and **Take out of album** removes the selected files from it. Neither deletes the files themselves.
+
+Files that are deleted disappear from their albums, and are back in them when they are restored from the Vault trash or downloaded again under the same name. Moving a file in or out of the Vault does not change its albums. While the Vault is locked, an album shows and counts only its Library files and does not say that there are others. Albums can then be renamed but not deleted, whatever is in them, so that none disappears with files you cannot see. Names of albums are always shown. An album does not protect files: old recordings that Rollcall removes by itself go all the same, unless they are favourites.
+
 ## New-media Inbox
 
 The Inbox shows media with a known arrival time. Older media without arrival provenance stays in Library or Vault until a later import records it. Opening an Inbox item does not mark it reviewed; use the card action or **Mark displayed items reviewed**. The Inbox has separate Library and Vault scopes. Vault items require an unlocked Vault and are excluded from the public sidebar badge. Review state persists in the media metadata store.
