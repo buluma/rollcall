@@ -715,16 +715,31 @@
 		};
 	}
 
+	/** @type {(() => void) | null} */
+	let recheckLoadMore = null;
 	/** @param {HTMLElement} node */
 	function observeLoadMore(node) {
 		if (typeof IntersectionObserver === 'undefined') return;
-		const observer = new IntersectionObserver(([entry]) => {
-			if (entry.isIntersecting && hasMore && !loading && !loadingMore && !vaultLocked) {
+		const observer = new IntersectionObserver((entries) => {
+			// A busy page can get several at once; only the newest says where it is now.
+			if (entries[entries.length - 1].isIntersecting && hasMore && !loading && !loadingMore && !vaultLocked) {
 				void loadMedia(false);
 			}
 		}, { rootMargin: '400px' });
 		observer.observe(node);
-		return { destroy: () => observer.disconnect() };
+		// It only reports changes, so a button that is still in view after a load,
+		// as in a large window, would never load more. Observing it afresh reports
+		// where it is now.
+		recheckLoadMore = () => {
+			observer.unobserve(node);
+			observer.observe(node);
+		};
+		return {
+			destroy: () => {
+				recheckLoadMore = null;
+				observer.disconnect();
+			}
+		};
 	}
 
 	// Only decorates the link to the trash, so a failure just leaves out the count.
@@ -933,6 +948,7 @@
 			selectedUrls = selectedUrls.filter((url) => pickedFiles[url] || files.some((file) => file.url === url));
 			showCounts(pages[0]);
 			showDateIndex(pages[0]);
+			if (files.length) void tick().then(() => recheckLoadMore?.());
 		} catch (error) {
 			if (requestId === mediaRequestId) handleApiError(error);
 		} finally {
@@ -945,6 +961,7 @@
 		const requestId = ++mediaRequestId;
 		const offset = reset ? (jumpOffset ?? 0) : mediaOffset;
 		const date = chosenDate;
+		let gotFiles = false;
 		pageError = '';
 		if (reset) {
 			loading = true;
@@ -1000,6 +1017,7 @@
 			mediaFiles = reset ? pageFiles : appendPage(mediaFiles, pageFiles);
 			if (gallery || pageFiles.some((file) => file.author?.handle)) void loadPersonNames();
 			mediaOffset = offset + pageFiles.length;
+			gotFiles = pageFiles.length > 0;
 			showCounts(result);
 			smartCoverage = result.smart || null;
 			outdoorsCoverage = result.outdoors || null;
@@ -1032,6 +1050,8 @@
 			if (requestId === mediaRequestId) {
 				loading = false;
 				loadingMore = false;
+				// Not after an error or an empty page, which would only repeat it.
+				if (gotFiles) void tick().then(() => recheckLoadMore?.());
 			}
 		}
 	}

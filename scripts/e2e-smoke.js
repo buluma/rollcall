@@ -267,16 +267,17 @@ async function runCoreScenarios({ browser, baseUrl }) {
   await people.click();
   await page.waitForURL(`${baseUrl}/`);
 
-  // Fail the profile data request once, then let the retry reach the real page.
+  // Fail the profile data request, then let the retry reach the real page.
   const profile = page.locator('.person-card-image-link').first();
   await profile.waitFor();
   const target = `${baseUrl}/person/smoke-person?from=bookmark&view=grid`;
-  await page.route(
-    '**/person/smoke-person/__data.json**',
-    (route) => route.fulfill({ status: 503, json: { message: 'Service unavailable' } }),
-    { times: 1 },
+  const profileData = '**/person/smoke-person/__data.json**';
+  // Not with { times: 1 }: Playwright then stops intercepting while the page is
+  // still loading, and now and then a request of it never got an answer (RC-207).
+  await page.route(profileData, (route) =>
+    route.fulfill({ status: 503, json: { message: 'Service unavailable' } }),
   );
-  // Follow the link without hover or focus preloading the one-off failure.
+  // Follow the link without hover or focus preloading the failure.
   await profile.evaluate((link, href) => {
     link.setAttribute('href', href);
     link.click();
@@ -285,6 +286,7 @@ async function runCoreScenarios({ browser, baseUrl }) {
   assert.equal(await people.getAttribute('href'), '/');
   assert.equal(await library.getAttribute('href'), '/library');
   assert.equal(await retry.count(), 1);
+  await page.unroute(profileData);
   await retry.click();
   await page.getByRole('heading', { name: 'Smoke Person' }).waitFor();
   assert.equal(page.url(), target);

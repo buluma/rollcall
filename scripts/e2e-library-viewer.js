@@ -128,6 +128,96 @@ async function runLibraryViewerScenarios(browser, signIn, baseUrl) {
   } finally {
     await context.close();
   }
+  await runLoadMore(browser, signIn, baseUrl);
+}
+
+// More files load by themselves as long as the end of the list is near (RC-207).
+async function runLoadMore(browser, signIn, baseUrl) {
+  const open = async (viewport, answer) => {
+    const context = await browser.newContext({ viewport });
+    await signIn(context);
+    const page = await context.newPage();
+    const offsets = [];
+    await page.route('**/api/media/media-list?*', (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      if (!params.has('gallery')) return route.continue();
+      const offset = Number(params.get('offset'));
+      offsets.push(offset);
+      const files = Array.from({ length: 60 }, (_, i) => ({
+        url: `/media-files/first.jpg?i=${offset + i}`,
+        type: 'image',
+        createdAt: 1742040000,
+      }));
+      const json = { files, total: 900, typeCounts: { image: 900, video: 0 }, sources: [] };
+      return route.fulfill(answer?.(offset, json) || { json });
+    });
+    return { context, page, offsets };
+  };
+  const large = { width: 3840, height: 2160 };
+
+  // A large window fills up without scrolling, and then it stops.
+  const filling = await open(large);
+  try {
+    const { page, offsets } = filling;
+    await page.goto(`${baseUrl}/library`);
+    await page.waitForFunction(() => {
+      const more = document.querySelector('#media-load-more');
+      return more && more.getBoundingClientRect().top > window.innerHeight + 400;
+    });
+    await page.waitForTimeout(500);
+    const loaded = offsets.length;
+    assert.ok(loaded > 1 && loaded < 8, `loaded ${loaded} times`);
+    await page.waitForTimeout(500);
+    assert.equal(offsets.length, loaded);
+  } finally {
+    await filling.context.close();
+  }
+
+  // An error or an empty answer is not asked for over and over.
+  for (const answer of [
+    (offset) => offset && { status: 500, json: { error: 'index busy' } },
+    (offset, json) => offset && { json: { ...json, files: [] } },
+  ]) {
+    const { context, page, offsets } = await open(large, answer);
+    try {
+      await page.goto(`${baseUrl}/library`);
+      for (const until = Date.now() + 10_000; offsets.length < 2;) {
+        assert.ok(Date.now() < until, 'the next files should be asked for');
+        await page.waitForTimeout(50);
+      }
+      await page.waitForTimeout(1500);
+      assert.deepEqual(offsets, [0, 60]);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // A busy page reports leaving and coming back into view at once.
+  const batched = await open({ width: 1280, height: 720 });
+  try {
+    const { page, offsets } = batched;
+    await page.addInitScript(() => {
+      const Real = window.IntersectionObserver;
+      window.IntersectionObserver = class extends Real {
+        constructor(callback, options) {
+          super(
+            (entries, self) =>
+              callback([{ target: entries[0].target, isIntersecting: false }, ...entries], self),
+            options,
+          );
+        }
+      };
+    });
+    await page.goto(`${baseUrl}/library`);
+    await page.locator('.media-card').first().waitFor();
+    for (const until = Date.now() + 10_000; offsets.length < 2;) {
+      assert.ok(Date.now() < until, 'the newest report should count');
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await page.waitForTimeout(100);
+    }
+  } finally {
+    await batched.context.close();
+  }
 }
 
 // Vault and Favorites (RC-200) show the same gallery and layout choices as the
@@ -229,15 +319,18 @@ async function runSharedLook(page, baseUrl) {
   await page.waitForURL((url) => !url.search);
 
   // Taking a star away far down the page neither scrolls back nor loses files.
-  for (const offset of [60, 120]) {
-    const next = page.waitForResponse((response) => response.url().includes(`offset=${offset}&`));
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.locator('.media-card[data-url$="?i=0"]').waitFor();
+  // The end moves while rows get their real height, so scrolling there once is
+  // not always enough to load the next files (RC-207).
+  const more = page.locator('#media-load-more');
+  for (const until = Date.now() + 30_000; await more.count();) {
+    assert.ok(Date.now() < until, 'scrolling down should load every file');
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    await next;
-    await page.locator('#media-grid[aria-busy=false]').waitFor();
+    await page.waitForTimeout(100);
   }
-  await page.locator('#media-load-more').waitFor({ state: 'detached' });
+  assert.deepEqual(
+    [...new Set(queries.map((params) => params.get('offset')))].filter((offset) => offset !== '0'),
+    ['60', '120'],
+  );
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await page.locator('.media-card[data-url$="?i=129"]').waitFor();
   const scrolled = await page.evaluate(() => window.scrollY);
