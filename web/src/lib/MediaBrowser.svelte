@@ -2475,7 +2475,7 @@
 	.gallery .person-card-details[open] { padding: 6px; background: var(--card-bg); border-radius: 8px; }
 	/* The heights of MASONRY_META and MASONRY_MATCH: a gap of 5px, then these. */
 	.library-masonry { position: relative; }
-	.library-masonry .media-card { position: absolute; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+	.library-masonry .media-card { position: absolute; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
 	.library-masonry :is(.media-thumb-wrap, .media-thumb) { height: 100%; min-height: 0; }
 	.masonry .media-thumb { grid-template-rows: minmax(0, 1fr); }
 	.masonry .media-thumb :is(img,video) { height: 100%; aspect-ratio: auto; }
