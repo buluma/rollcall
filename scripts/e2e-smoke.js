@@ -34,6 +34,7 @@ const { runDownloadScenarios } = require('./e2e-downloads');
 const { runFollowingScenarios } = require('./e2e-following');
 const { runMaintenanceScenarios } = require('./e2e-maintenance');
 const { runMediaViewerScenarios } = require('./e2e-media-viewer');
+const { runResumeVideoScenarios } = require('./e2e-resume-video');
 const { runMediaViewerActionScenarios } = require('./e2e-media-viewer-actions');
 const { runMediaViewerPageScenarios } = require('./e2e-media-viewer-pages');
 const { runMediaViewerDetailScenarios } = require('./e2e-media-viewer-details');
@@ -544,6 +545,7 @@ const SCENARIOS = [
   area('downloads', runDownloadScenarios),
   area('maintenance', runMaintenanceScenarios),
   area('media-viewer', runMediaViewerScenarios),
+  area('resume-video', runResumeVideoScenarios),
   area('media-viewer-actions', runMediaViewerActionScenarios),
   area('media-viewer-details', runMediaViewerDetailScenarios),
   area('media-viewer-pages', runMediaViewerPageScenarios),

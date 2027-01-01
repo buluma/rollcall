@@ -8,6 +8,8 @@
 	import PhotoSetPanel from '#lib/PhotoSetPanel.svelte';
 	import AddPerson from '#lib/AddPerson.svelte';
 	import { videoRange } from '#lib/video-range.js';
+	import { rememberPosition } from '#lib/watch-position.js';
+	import { formatClock } from '#lib/moment-albums.js';
 	import { seekByArrow, seekByDigit } from '#lib/video-seek-keys.js';
 	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
 
@@ -66,6 +68,8 @@
 	let photoSetOpen = $state(false);
 	// Opened by the page to show a set, not by the user to make one.
 	let photoSetExisting = $state(false);
+	// Where this video goes on from, while that is offered to be undone (RC-197).
+	let resumedAt = $state(/** @type {number | null} */ (null));
 	// Per-open state.
 	let metaOpen = $state(false);
 	let deleteInFlight = $state(false);
@@ -83,6 +87,7 @@
 		speed = 1;
 		zoomMessage = '';
 		momentOpen = false;
+		resumedAt = null;
 		photoSetOpen = photoSetExisting = Boolean(viewer.options.photoSet);
 	});
 	$effect(() => {
@@ -275,6 +280,15 @@
 		const range = videoRange(video, item, () => {
 			if (live && viewer.options.playThrough) navigate(1);
 		});
+		// One that is opened at a moment stays there, and does not change where the
+		// whole video was left.
+		const position = item.startTime == null && item.endTime == null ? rememberPosition(video, {
+			load: async () => (await requestJson(`/api/media/watch-position?url=${encodeURIComponent(item.url)}`)).position,
+			save: (at, duration) => void savePosition(item.url, at, duration),
+			onResume: (at) => (resumedAt = at)
+		}) : null;
+		const leaving = () => position?.keep();
+		window.addEventListener('pagehide', leaving);
 		video.play()?.catch?.(() => {
 			if (!live) return;
 			video.muted = true;
@@ -283,6 +297,8 @@
 		return {
 			destroy() {
 				live = false;
+				window.removeEventListener('pagehide', leaving);
+				position?.destroy();
 				range.destroy();
 				video.pause();
 				video.removeAttribute('src');
@@ -290,6 +306,37 @@
 			}
 		};
 	}
+
+	/** @param {string} url @param {number} position @param {number} duration */
+	async function savePosition(url, position, duration) {
+		try {
+			await requestJson('/api/media/watch-position', {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ url, position, duration }),
+				// It may be the last thing this page does.
+				keepalive: true
+			});
+		} catch {
+			// The next save may work, and watching goes on without it.
+		}
+	}
+
+	function startOver() {
+		const video = stage?.querySelector('video');
+		resumedAt = null;
+		if (!video) return;
+		video.currentTime = 0;
+		video.play()?.catch?.(() => {});
+		closeButton?.focus();
+	}
+
+	// Long enough to read and use, and then out of the way.
+	$effect(() => {
+		if (resumedAt === null) return;
+		const timer = setTimeout(() => (resumedAt = null), 12_000);
+		return () => clearTimeout(timer);
+	});
 
 	function togglePlay() {
 		const video = stage?.querySelector('video');
@@ -461,6 +508,7 @@
 		<button type="button" class="lightbox-action-btn lightbox-close" aria-label="Close" bind:this={closeButton} onclick={closeViewer}>×</button>
 	</div>
 	<div class="sr-only" aria-live="polite">{zoomMessage || announcement}</div>
+	{#if file && isVideo && resumedAt !== null}<div class="lightbox-resumed" role="status">Continuing from {formatClock(Math.floor(resumedAt))} <button type="button" onclick={startOver}>Start over</button></div>{/if}
 	{#if telegramStatus}<p class="lightbox-telegram-status" role="status">{telegramStatus}</p>{/if}
 	{#if file && isVideo && momentOpen}
 		{#key itemKey}<div class="lightbox-meta lightbox-moment"><MomentCapture {file} getVideo={() => stage?.querySelector('video')} /></div>{/key}
@@ -499,4 +547,5 @@
 <style>
 	.timeline-stage { flex-direction: column; gap: 8px; }
 	.timeline-stage video { min-height: 0; }
+	.lightbox-resumed { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 12px; max-width: calc(100% - 32px); padding: 6px 6px 6px 14px; border-radius: 999px; background: rgba(0, 0, 0, 0.75); color: #fff; font-size: 13px; }
 </style>
