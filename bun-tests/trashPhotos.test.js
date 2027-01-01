@@ -475,11 +475,12 @@ test('a video that cannot be read is given up on after some tries and kept', asy
 
 test('a save that fails halfway leaves nothing behind and is tried again', async () => {
   const video = trashed();
-  const { recordImport } = mediaMeta;
+  const { renameSync } = fs;
   let calls = 0;
-  const spy = spyOn(mediaMeta, 'recordImport').mockImplementation((...args) => {
-    if (++calls === 2) throw Object.assign(new Error('disk full: secret'), { code: 'ENOSPC' });
-    return recordImport(...args);
+  const spy = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    if (String(from).endsWith('.partial') && ++calls === 2)
+      throw Object.assign(new Error('disk full: secret'), { code: 'ENOSPC' });
+    return renameSync(from, to);
   });
   await server.check();
   spy.mockRestore();
