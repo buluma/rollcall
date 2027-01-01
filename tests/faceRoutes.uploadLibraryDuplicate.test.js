@@ -21,6 +21,7 @@ describe('POST /upload of a file already in the Library', () => {
   let onInboxReviewed;
   let indexed;
   let api;
+  let scans;
 
   beforeEach(() => {
     jest.resetModules();
@@ -31,6 +32,7 @@ describe('POST /upload of a file already in the Library', () => {
     vaultStore = require('../lib/vaultStore');
     mediaMeta = require('../lib/mediaMeta');
     const { scanMediaDir, MEDIA_EXTS } = require('../lib/mediaScanner');
+    scans = jest.fn(scanMediaDir);
     const express = require('express');
     const request = require('./helpers/nativeFetchRequest');
     const { createFaceRoutes } = require('../lib/faceRoutes');
@@ -41,7 +43,7 @@ describe('POST /upload of a file already in the Library', () => {
     app.use(
       createFaceRoutes({
         mediaDataDir: mediaDir,
-        scanMediaDir,
+        scanMediaDir: scans,
         mediaExts: MEDIA_EXTS,
         onInboxReviewed,
         facesBuildIndex,
@@ -75,6 +77,17 @@ describe('POST /upload of a file already in the Library', () => {
   });
 
   const addToLibrary = (name, contents) => fs.writeFileSync(path.join(mediaDir, name), contents);
+
+  // A scan of the whole library holds up every other request (RC-208).
+  it('looks for a copy without a scan, and not among hidden files', async () => {
+    addToLibrary('.hidden.mp4', clip(1));
+    addToLibrary('other.mp4', clip(2));
+    scans.mockClear();
+    const res = await api.post('/upload').attach('files', clip(1), 'new.mp4');
+    expect(res.status).toBe(201);
+    expect(res.body.uploaded[0]).not.toHaveProperty('duplicate');
+    expect(scans).not.toHaveBeenCalled();
+  });
 
   it('moves the existing file into the Vault and drops the uploaded copy', async () => {
     addToLibrary('my clip.mp4', clip(1));
