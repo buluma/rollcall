@@ -16,7 +16,9 @@ const filesOf = (name, createdAt, count) =>
     type: i % 3 ? 'video' : 'image',
     duration: i % 3 ? 15 + i : undefined,
     createdAt,
-    author: { handle: `author${i % 9}` },
+    author: {
+      handle: i % 9 ? `author${i % 9}` : 'someone.with.a.name.that.is.longer.than.the.card',
+    },
     description: 'A caption #one #two',
     // One file has no picture of its own yet.
     ...(i === 4 && { textMatch: { t: 3, snippet: 'seen on the screen' } }),
@@ -96,7 +98,8 @@ async function runLibraryLayoutScenarios(browser, signIn, baseUrl) {
                 ratio: picture.width / picture.height,
                 fills:
                   Math.abs(picture.top - frame.top) < 1 &&
-                  Math.abs(picture.bottom - frame.bottom) < 1,
+                  Math.abs(picture.bottom - frame.bottom) < 1 &&
+                  picture.right <= box.right + 0.5,
                 // What is below the picture has to fit in the height set aside for it.
                 fits: !match || match.getBoundingClientRect().bottom <= box.bottom + 0.5,
               },
@@ -217,6 +220,18 @@ async function runLibraryLayoutScenarios(browser, signIn, baseUrl) {
     await shot('masonry-size');
     await page.locator('#media-sort').selectOption('date-desc');
     await grid.locator('.media-date-header').first().waitFor();
+    await page.getByRole('button', { name: 'Compact grid' }).click();
+    await page.waitForTimeout(300);
+    for (const [name, { ratio, fills }] of Object.entries(await places())) {
+      const i = Number(name.slice(2));
+      assert.ok(fills, `${name} should fill its card, not more`);
+      assert.ok(
+        Math.abs(ratio - (i === 5 ? 1 : RATIOS[i % RATIOS.length])) < 0.03,
+        `${name}: ${ratio}`,
+      );
+    }
+    await shot('masonry-compact');
+    await page.getByRole('button', { name: 'Standard grid' }).click();
 
     // A contact sheet: many small squares, no players and no text below.
     const inView = () =>
