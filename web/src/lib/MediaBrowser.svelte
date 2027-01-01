@@ -197,6 +197,8 @@
 	let urlSyncReady = $state(false);
 	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let urlSyncTimer;
+	// Where our own URL sync is going; filters may change again on the way.
+	let syncingTo = '';
 	/** @type {string[]} */
 	let selectedUrls = $state([]);
 	let selectMode = $state(false);
@@ -589,7 +591,10 @@
 		const next = urlWithFilters(current, filters, urlFilters, ['reveal']);
 		if (next === `${window.location.pathname}${window.location.search}${window.location.hash}`) return;
 		// SvelteKit 3 replaced keepFocus/noScroll with reset: false.
-		void goto(next, { replace: true, reset: false });
+		const target = (syncingTo = new URL(next, current).href);
+		void goto(next, { replace: true, reset: false }).finally(() => {
+			if (syncingTo === target) syncingTo = '';
+		});
 	}
 
 	$effect(() => {
@@ -1664,13 +1669,16 @@
 	// so the mount-time check in onMount doesn't see the new URL.
 	afterNavigate(({ from, to, type }) => {
 		if (!from || !to || from.url.pathname !== to.url.pathname) return;
+		// The filters are right, also when they have changed since: then the next
+		// sync is due. Taking them from this URL would undo that change.
+		if (type === 'goto' && to.url.href === syncingTo) return;
 		if (applyReveal(to.url)) {
 			void loadMedia(true);
 			return;
 		}
 		const params = to.url.searchParams;
 		const collection = params.get('collection') || '';
-		// Our own URL sync, or a link to what is already showing.
+		// A link to what is already showing.
 		if (urlFilterKey(filtersFromParams(params, urlFilters)) === urlFilterKey(filters) && collection === selectedCollectionId) return;
 		if (type !== 'popstate') {
 			// A plain /library link (the sidebar) keeps the current filters.

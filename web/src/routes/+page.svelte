@@ -247,6 +247,8 @@
 	let urlSyncReady = $state(false);
 	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let urlSyncTimer;
+	// Where our own URL sync is going; filters may change again on the way.
+	let syncingTo = '';
 
 	// A URL with filter params is the whole filtered view: filters it doesn't
 	// name go back to their defaults.
@@ -269,7 +271,10 @@
 		if (navigating.to && navigating.to.url.pathname !== window.location.pathname) return;
 		const next = urlWithFilters(new URL(window.location.href), filters, PEOPLE_URL_FILTERS);
 		if (next === `${window.location.pathname}${window.location.search}${window.location.hash}`) return;
-		void goto(next, { replace: true, reset: false });
+		const target = (syncingTo = new URL(next, window.location.href).href);
+		void goto(next, { replace: true, reset: false }).finally(() => {
+			if (syncingTo === target) syncingTo = '';
+		});
 	}
 
 	$effect(() => {
@@ -282,8 +287,11 @@
 	// Links and back/forward to People keep this page mounted.
 	afterNavigate(({ from, to, type }) => {
 		if (!from || !to || from.url.pathname !== to.url.pathname) return;
+		// The filters are right, also when they have changed since: then the next
+		// sync is due. Taking them from this URL would undo that change.
+		if (type === 'goto' && to.url.href === syncingTo) return;
 		const params = to.url.searchParams;
-		// Our own URL sync, or a link to what is already showing.
+		// A link to what is already showing.
 		if (urlFilterKey(filtersFromParams(params, PEOPLE_URL_FILTERS)) === urlFilterKey(filters)) return;
 		// A plain / link (the sidebar) keeps the current filters; back/forward
 		// restores the whole view the entry showed.
