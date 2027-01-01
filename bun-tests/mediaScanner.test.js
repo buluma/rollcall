@@ -6,9 +6,11 @@ import process from 'node:process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setImmediate } from 'node:timers';
 import { MEDIA_EXTS } from '../lib/mediaScanner.js';
 let scanMediaDir;
 let listMediaDir;
+let findMediaFiles;
 
 const require = createRequire(import.meta.url);
 
@@ -29,7 +31,7 @@ describe('mediaScanner.scanMediaDir', () => {
       '../lib/config',
     ])
       delete require.cache[require.resolve(modulePath)];
-    ({ scanMediaDir, listMediaDir } = require('../lib/mediaScanner'));
+    ({ scanMediaDir, listMediaDir, findMediaFiles } = require('../lib/mediaScanner'));
   });
 
   afterEach(() => {
@@ -153,6 +155,61 @@ describe('mediaScanner.scanMediaDir', () => {
 
   // RC-134: listMediaDir() answers like scanMediaDir() but only re-reads
   // folders that changed.
+  describe('findMediaFiles', () => {
+    test('finds the files that a scan does, with their sizes, across batches', async () => {
+      const names = Array.from({ length: 150 }, (_, i) => `many ${i}.jpg`);
+      names.push(
+        'clip é.MP4',
+        'notes.txt',
+        'sub/deep/one.webp',
+        '.hidden/no.jpg',
+        'sub/.no/no.jpg',
+      );
+      names.forEach((name, i) => {
+        fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+        fs.writeFileSync(path.join(dir, name), 'x'.repeat(i + 1));
+      });
+      const scanned = [];
+      scanMediaDir(dir, dir, scanned);
+      const found = await findMediaFiles(dir);
+      const bySize = (a, b) => a.size - b.size;
+      expect(found.toSorted(bySize)).toEqual(
+        scanned
+          .map(({ url, type, size }) => ({
+            rel: decodeURIComponent(url.slice('/media-files/'.length)),
+            type,
+            size,
+          }))
+          .sort(bySize),
+      );
+      expect(found).toHaveLength(152);
+    });
+
+    test('leaves out what is hidden, gone or cannot be read', async () => {
+      fs.writeFileSync(path.join(dir, 'here.jpg'), 'x');
+      fs.writeFileSync(path.join(dir, '.hidden.jpg'), 'x');
+      fs.writeFileSync(path.join(dir, 'gone.jpg'), 'x');
+      const { stat } = fs.promises;
+      const spy = spyOn(fs.promises, 'stat').mockImplementation(async (file) => {
+        if (String(file).endsWith('gone.jpg')) throw new Error('ENOENT');
+        return stat(file);
+      });
+      const found = await findMediaFiles(dir);
+      spy.mockRestore();
+      expect(found).toEqual([{ rel: 'here.jpg', type: 'image', size: 1 }]);
+      expect(await findMediaFiles(path.join(dir, 'missing'))).toEqual([]);
+    });
+
+    test('lets other work go on in between', async () => {
+      for (let i = 0; i < 200; i++) fs.writeFileSync(path.join(dir, `${i}.jpg`), 'x');
+      const order = [];
+      const search = findMediaFiles(dir).then(() => order.push('found'));
+      setImmediate(() => order.push('other'));
+      await search;
+      expect(order).toEqual(['other', 'found']);
+    });
+  });
+
   describe('listMediaDir', () => {
     const MINUTE = 60;
     let readdir;
