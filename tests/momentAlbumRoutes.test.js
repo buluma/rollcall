@@ -180,6 +180,19 @@ describe('moment album routes', () => {
     ]);
   });
 
+  test('the cover is the first moment whose file is there', async () => {
+    const album = await albumWith([
+      { mediaUrl: '/media-files/gone.mp4' },
+      { mediaUrl: '/media-files/b.mp4', start: 2 },
+    ]);
+    const only = await albumWith([{ mediaUrl: '/media-files/gone.mp4' }]);
+    const { albums } = (await request(app()).get('/api/media/moment-albums')).body;
+    expect(albums.map(({ id, entryCount, cover }) => [id, entryCount, cover])).toEqual([
+      [album.id, 2, { mediaUrl: '/media-files/b.mp4', start: 2 }],
+      [only.id, 1, null],
+    ]);
+  });
+
   test('reorders entries', async () => {
     const album = await albumWith([
       { mediaUrl: '/media-files/a.mp4' },
@@ -218,6 +231,57 @@ describe('moment album routes', () => {
         .get(`/api/media/moment-albums/${album.id}`)
         .set('Cookie', unlockedCookie());
       expect(open.body.album.entries).toHaveLength(2);
+    });
+
+    // Nothing says any more whether a file that is gone was in the Vault (RC-212).
+    test('an entry whose file is gone is treated as a Vault entry', async () => {
+      const album = await albumWith([
+        { mediaUrl: '/media-files/gone.mp4', title: 'private title' },
+        { mediaUrl: '/media-files/a.mp4' },
+        { mediaUrl: '/media-files/b.mp4' },
+      ]);
+      const [gone, a, b] = album.entries.map((e) => e.id);
+      const server = app({ vault: true });
+      const url = `/api/media/moment-albums/${album.id}`;
+
+      const list = await request(server).get('/api/media/moment-albums');
+      expect(list.body.albums[0]).toMatchObject({
+        entryCount: 2,
+        cover: { mediaUrl: '/media-files/a.mp4', start: 1 },
+      });
+      const detail = await request(server).get(url);
+      expect(detail.body.album.entries.map((e) => e.id)).toEqual([a, b]);
+      for (const body of [list.body, detail.body])
+        expect(JSON.stringify(body)).not.toMatch(/gone|private/);
+
+      const entry = `${url}/entries/${gone}`;
+      expect((await request(server).patch(entry).send({ end: 9 })).status).toBe(404);
+      expect((await request(server).delete(entry)).status).toBe(404);
+      expect((await request(server).delete(url)).status).toBe(403);
+      const order = await request(server)
+        .put(`${url}/order`)
+        .send({ entryIds: [b, a] });
+      expect(order.body.album.entries.map((e) => e.id)).toEqual([b, a]);
+      expect(store.getAlbum(album.id).entries.map((e) => e.id)).toEqual([gone, b, a]);
+
+      // Adding says the same about a file that is gone and one in the Vault.
+      const answers = [];
+      for (const name of ['gone', 'secret']) {
+        const { status, body } = await request(server)
+          .post(`${url}/entries`)
+          .send({ mediaUrl: `/media-files/${name}.mp4`, start: 0, end: 1 });
+        answers.push([status, body]);
+      }
+      expect(answers[0]).toEqual(answers[1]);
+
+      const open = await request(server).get(url).set('Cookie', unlockedCookie());
+      expect(open.body.album.entries.map((e) => [e.id, e.missing])).toEqual([
+        [gone, true],
+        [b, false],
+        [a, false],
+      ]);
+      const removed = await request(server).delete(entry).set('Cookie', unlockedCookie());
+      expect(removed.status).toBe(200);
     });
 
     test('vaulted media cannot be added, and hidden entries cannot be edited or removed', async () => {
