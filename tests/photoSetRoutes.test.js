@@ -183,22 +183,53 @@ describe('photo set routes', () => {
     expect(await current()).toMatchObject({ id, state: 'ready' });
   });
 
-  test('a failed save removes what it wrote and can be tried again', async () => {
+  // The last step of a save, after the Vault and the metadata, fails for the second photo.
+  function breakSecondRename() {
+    const { renameSync } = fs;
+    let calls = 0;
+    return jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (String(from).endsWith('.partial') && ++calls === 2) throw new Error('disk full');
+      return renameSync(from, to);
+    });
+  }
+
+  test('saves a whole set in one write of the Vault and one of the metadata', async () => {
     await start();
     const { id } = await settled();
-    const recordImport = jest.spyOn(mediaMeta, 'recordImport');
-    let calls = 0;
-    recordImport.mockImplementation(() => {
-      if (++calls === 2) throw new Error('disk full');
-    });
+    const set = jest.spyOn(require('../lib/sqliteStore'), 'set');
+    const answer = await request(api)
+      .post(`/photo-sets/${id}/save`)
+      .send({ photos: [0, 1] });
+    const written = set.mock.calls.map(([namespace]) => namespace);
+    set.mockRestore();
+    expect(answer.body.saved).toHaveLength(2);
+    expect(written.filter((namespace) => namespace === 'media-meta')).toHaveLength(1);
+    expect(written.filter((namespace) => namespace === 'vault').length).toBeLessThanOrEqual(1);
+  });
+
+  test.each([
+    ['moving a file', breakSecondRename],
+    [
+      'the metadata',
+      () =>
+        jest.spyOn(mediaMeta, 'recordImports').mockImplementation(() => {
+          throw new Error('disk full');
+        }),
+    ],
+  ])('a save that fails at %s removes what it wrote and can be tried again', async (_, fail) => {
+    await start();
+    const { id } = await settled();
+    const broken = fail();
 
     const failed = await request(api)
       .post(`/photo-sets/${id}/save`)
       .send({ photos: [0, 1] });
-    recordImport.mockRestore();
+    broken.mockRestore();
 
     expect(failed.status).toBe(500);
     expect(savedFiles()).toEqual([]);
+    const left = Object.keys(mediaMeta.getAllMediaMeta()).filter((rel) => rel.endsWith('.jpg'));
+    expect(left).toEqual([]);
     expect(fs.readdirSync(path.join(mediaDir, 'clips'))).toEqual(['dance one.mp4']);
     const retried = await request(api)
       .post(`/photo-sets/${id}/save`)
@@ -722,13 +753,9 @@ describe('photo set routes', () => {
       const picked = await finished((await send()).body.import.id);
       expect(picked).toMatchObject({ state: 'failed', error: 'person detection failed: timeout' });
 
-      const recordImport = jest.spyOn(mediaMeta, 'recordImport');
-      let calls = 0;
-      recordImport.mockImplementation(() => {
-        if (++calls === 2) throw new Error('disk full');
-      });
+      const broken = breakSecondRename();
       const stored = await finished((await send()).body.import.id);
-      recordImport.mockRestore();
+      broken.mockRestore();
       expect(stored).toMatchObject({ state: 'failed', saved: 0, error: 'disk full' });
       expect(photos()).toEqual([]);
       expect(vaultStore.list()).toEqual([]);

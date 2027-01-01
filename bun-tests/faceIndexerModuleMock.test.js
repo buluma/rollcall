@@ -586,10 +586,16 @@ describe('faceIndexer CommonJS module mocks under bun:test', () => {
     const localIndexer = seedRaceIndex(raceFixture('a.jpg'));
     useOneClusterPerFace();
     const store = require('../lib/sqliteStore');
-    const reads = [spyOn(store, 'get'), spyOn(store, 'readFaceIndex')];
+    const reads = [
+      spyOn(store, 'get'),
+      spyOn(store, 'readFaceIndex'),
+      spyOn(store, 'readSharedFaceIndex'),
+    ];
     const facesRead = () =>
       reads[0].mock.calls.some(([namespace]) => namespace === 'face-index') ||
-      reads[1].mock.calls.some(([fields]) => !fields || fields.includes('faces'));
+      reads
+        .slice(1)
+        .some(({ mock }) => mock.calls.some(([fields]) => !fields || fields.includes('faces')));
     let readBeforeDetection;
     const detect = sidecar.detectFaces.getMockImplementation();
     sidecar.detectFaces.mockImplementation(async (...args) => {
