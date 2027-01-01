@@ -11,6 +11,7 @@
 		setStoredToken
 	} from '#lib/rollcall-api.js';
 	import { activePills, SIZE_PILLS } from '#lib/filter-pills.js';
+	import FileAlbumsSection from '#lib/FileAlbumsSection.svelte';
 	import MomentAlbumsSection from '#lib/MomentAlbumsSection.svelte';
 	import { formatBytes } from '#lib/media-format.js';
 	import { savedSizes } from '#lib/search-filters.js';
@@ -486,7 +487,7 @@
 
 <svelte:head>
 	<title>Albums · Rollcall</title>
-	<meta name="description" content="Browse moment, smart and hashtag albums in Rollcall." />
+	<meta name="description" content="Browse your own, moment, smart and hashtag albums in Rollcall." />
 </svelte:head>
 
 <main class="albums-page" id="tab-albums">
@@ -522,6 +523,7 @@
 			</label>
 		</div>
 
+		<FileAlbumsSection search={searchTerm} />
 		<MomentAlbumsSection />
 
 		<section class="album-section" aria-labelledby="smart-albums-heading">

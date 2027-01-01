@@ -34,6 +34,7 @@
 		'/vault/trash': 'Vault trash',
 		'/search': 'Search',
 		'/albums': 'Albums',
+		'/albums/files/[id]': 'Album',
 		'/albums/moments/[id]': 'Moment album',
 		'/favorites': 'Favorites',
 		'/overview': 'Slideshow',

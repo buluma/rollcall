@@ -51,6 +51,7 @@ beforeAll(() => {
     });
     store.set('counter', 1);
     store.set('album', store.momentAlbums.createAlbum('Clips').id);
+    store.set('file-album', store.fileAlbums.create('Trip').id);
     store.close();
   `);
 });
@@ -81,6 +82,10 @@ test.each([
   [
     'reordering moments',
     "const id = store.get('album'); store.momentAlbums.reorderEntries(id, store.momentAlbums.getAlbum(id).entries.map((entry) => entry.id))",
+  ],
+  [
+    'adding files to an album',
+    "if (store.fileAlbums.addFiles(store.get('file-album'), ['a.jpg']) !== 1) throw new Error('not added')",
   ],
 ])('%s waits for another process to release the write lock', (_name, operation) => {
   runBun(PROBE, { HOLDER, OPERATION: operation });

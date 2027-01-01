@@ -599,6 +599,7 @@ function faceRouteOptions() {
     deleteSavedCollection: faceIndexer.deleteSavedCollection,
     momentAlbums: sqliteStore.momentAlbums,
     watchPositions: sqliteStore.watchPositions,
+    fileAlbums: sqliteStore.fileAlbums,
     pickPhotos: foregroundWork.track(pickPhotos),
     pickImportPhotos: photoImports.track(pickPhotos),
     trashPhotos,
