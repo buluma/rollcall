@@ -38,7 +38,7 @@ Choose **Select** in the Library, Vault, Favorites or Search, then click files, 
 
 - **Unwatched videos**: every video that was not played to near its end in the viewer, however short. Rollcall does not know what you watched before it began to keep track, so nearly all videos start here. To see only longer ones, open the Library's **Filters** and choose **Over 1 min** next to Length. A watched video leaves the list and stays watched when you start it again. What you play from a moment inside it, such as a scene, a text match or an album entry, does not count.
 - **On this day**: files posted on today's day and month in earlier years, by your own clock. In years without a 29 February, files from that day show up on the 28th. Smart albums can use this date too.
-- **Largest files**: above 50 MB, largest first.
+- **Largest files**: above 10 MB, largest first.
 - **Long videos**: 3 minutes or longer.
 
 **Frequently appearing people** lists up to 12 people who are in the most Library files, with at least 5 each, and opens the Library with only their files.

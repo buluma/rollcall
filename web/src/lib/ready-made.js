@@ -34,8 +34,8 @@ export const READY_MADE = [
   {
     id: 'largest',
     name: 'Largest files',
-    about: 'Above 50 MB, largest first',
-    filters: { minMb: 50, sort: 'size-desc' },
+    about: 'Above 10 MB, largest first',
+    filters: { minMb: 10, sort: 'size-desc' },
   },
   {
     id: 'long',

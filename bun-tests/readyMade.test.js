@@ -269,10 +269,10 @@ describe('the collections', () => {
     lastYear.setMonth(lastYear.getMonth(), Math.min(lastYear.getDate(), 28));
     setSystemTime(lastYear);
     lastYear.setFullYear(lastYear.getFullYear() - 1);
-    add('big.mp4', { size: 50 * MB, duration: 20 });
-    add('bigger.jpg', { size: 51 * MB });
+    add('big.mp4', { size: 10 * MB, duration: 20 });
+    add('bigger.jpg', { size: 11 * MB });
     add('biggest.mp4', { size: 90 * MB, duration: 999, createdAt: lastYear.toISOString() });
-    add('nearly.mp4', { size: 50 * MB - 1, duration: 179.9 });
+    add('nearly.mp4', { size: 10 * MB - 1, duration: 179.9 });
     add('long.mp4', { duration: 180 });
     add('back then.jpg', { createdAt: lastYear.toISOString() });
     store.watchPositions.remove(['big.mp4', 'biggest.mp4', 'nearly.mp4', 'long.mp4']);
@@ -289,7 +289,7 @@ describe('the collections', () => {
     expect(READY_MADE.map(({ filters }) => libraryHref(filters))).toEqual([
       '/library?unwatched=1',
       '/library?date=on-this-day',
-      '/library?minMb=50&sort=size-desc',
+      '/library?minMb=10&sort=size-desc',
       '/library?minSec=180',
     ]);
     expect(personHref('p 1')).toBe('/library?person=p+1');

@@ -19,7 +19,7 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
     const card = (name) => page.locator(`.media-card[data-url="/media-files/${name}"]`);
 
     // The fixture has two small photos, so on the real server these are empty.
-    const counted = ['unwatched=1', 'date=on-this-day', 'minSize=52428800', 'minDuration=180'].map(
+    const counted = ['unwatched=1', 'date=on-this-day', 'minSize=10485760', 'minDuration=180'].map(
       (part) =>
         page.waitForResponse(
           (response) => response.url().includes('/media-list?') && response.url().includes(part),
