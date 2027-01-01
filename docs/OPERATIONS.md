@@ -145,7 +145,7 @@ The dry run checks index eligibility only. On apply, FFmpeg reads video frames a
 
 An account collects every face in its own posts, so a few people can hold most of the index, which every scan reads and writes as a whole. `ROLLCALL_MAX_FACES_PER_PERSON` sets how many faces of one person stay in the index after a scan; `0` (the default) keeps them all.
 
-What stays: every file, the person it belongs to, the number of faces that were found, covers, and the **Has faces** filter. What goes: the record and the crop of each face over the limit. Kept first are the face behind the cover and faces that someone moved, merged or confirmed, then the clearest face of each file. A fifth of the places is for other people who turn up in at least two files, so that they can still be split off; split off those you want to keep before you set a low limit. A merge can go over the limit until the next scan.
+What stays: every file, the person it belongs to, the number of faces that were found, covers, and the **Has faces** filter. What goes: the record and the crop of each face over the limit, and the small picture of its moment in a video. Kept first are the face behind the cover and faces that someone moved, merged or confirmed, then the clearest face of each file. A fifth of the places is for other people who turn up in at least two files, so that they can still be split off; split off those you want to keep before you set a low limit. A merge can go over the limit until the next scan.
 
 To introduce a limit on an existing index:
 

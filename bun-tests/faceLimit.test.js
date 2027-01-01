@@ -18,6 +18,8 @@ const store = require('../lib/sqliteStore');
 const sidecar = require('../lib/faceSidecarClient');
 const indexer = require('../lib/faceIndexer');
 const { chooseFaces } = require('../lib/faceLimit');
+const { THUMBS_DIR } = require('../lib/mediaMeta');
+const { thumbFilename } = require('../lib/thumbnailer');
 const { loadIndex, saveIndex } = indexer._private;
 
 const ACCOUNT = '@ann';
@@ -319,6 +321,39 @@ describe('limiting an index that grew without one', () => {
     await scanFiles(names(2, 'more-'));
     expect(ann()).toMatchObject({ id, count: 27 });
     expect(Math.max(...clusterFaces.mock.calls.map(([faces]) => faces.length))).toBe(12);
+  });
+
+  // While the Vault is locked, only faces in the index say that such a thumbnail
+  // shows one of its videos.
+  test.each([
+    ['the script', (id) => indexer.limitPersonFaces(id, 10)],
+    ['a scan', () => scanFiles(['new.jpg'])],
+  ])('%s also removes the frames of dropped faces in videos', async (_, limit) => {
+    const id = await grow(25);
+    const index = loadIndex();
+    const thumb = ({ frameSec, mediaUrl }) =>
+      path.join(
+        THUMBS_DIR,
+        thumbFilename(`album-frame:${frameSec}:${decodeURIComponent(mediaUrl.slice(13))}`),
+      );
+    fs.mkdirSync(THUMBS_DIR, { recursive: true });
+    for (const [i, face] of index.faces.entries()) {
+      const name = `clip é ${i}.mp4`;
+      fs.writeFileSync(path.join(root, name), image);
+      face.mediaUrl = url(encodeURIComponent(name));
+      face.frameSec = i + 0.5;
+      fs.writeFileSync(thumb(face), image);
+    }
+    index.persons[0].mediaUrls = index.faces.map(({ mediaUrl }) => mediaUrl);
+    index.indexedUrls = [...index.persons[0].mediaUrls];
+    saveIndex(index);
+    indexer.limitPersonFaces(id, 10, { dryRun: true });
+    expect(index.faces.every((face) => fs.existsSync(thumb(face)))).toBe(true);
+
+    await limit(id);
+    const kept = new Set(facesOf(id).map((face) => face.id));
+    expect(kept.size).toBe(10);
+    for (const face of index.faces) expect(fs.existsSync(thumb(face))).toBe(kept.has(face.id));
   });
 
   test('asks for a limit', () => {
