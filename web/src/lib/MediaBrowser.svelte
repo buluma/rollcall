@@ -17,6 +17,7 @@
 	import { appendPage } from '#lib/media-pages.js';
 	import { localDay, urlsBetween, withUrls } from '#lib/media-selection.js';
 	import { coverageLine, quickPickTags, viewSummary } from '#lib/library-summary.js';
+	import { placeMasonry } from '#lib/masonry.js';
 	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
 	import {
 		filterParamsPresent,
@@ -73,7 +74,10 @@
 	/** @typedef {import('#lib/person-picker.js').PickerPerson} PickerPerson */
 	/** @typedef {{type: 'header', key: string, day: string, label: string, month: string, count: number}} HeaderRow */
 	/** @typedef {{type: 'cards', key: string, files: LibraryFile[]}} CardsRow */
-	/** @typedef {HeaderRow | CardsRow} VirtualRow */
+	/** @typedef {{column: number, top: number, height: number}} Place */
+	/** @typedef {{type: 'masonry', key: string, files: LibraryFile[], places: Place[], height: number}} MasonryRow */
+	/** @typedef {HeaderRow | CardsRow | MasonryRow} VirtualRow */
+	/** @typedef {'portrait' | 'square' | 'masonry' | 'contact'} Layout */
 	/** @typedef {{y: number, height: number, gridTop: number}} Viewport */
 	/** @typedef {'posted' | 'added' | null} ListDate */
 	/** @typedef {Record<string, number>} RowMeasurements */
@@ -81,7 +85,7 @@
 	const LIBRARY_SORTS = ['date-desc', 'date-asc', 'added', 'name', 'size-desc', 'size-asc'];
 
 	let { scope = 'library' } = $props();
-	let square = $state(false);
+	let layout = $state(/** @type {Layout} */ ('portrait'));
 	let collapsed = $state(/** @type {string[]} */ ([]));
 	let roster = $state(/** @type {PickerPerson[]} */ ([]));
 	let personQuery = $state('');
@@ -102,6 +106,13 @@
 	const PAGE_SIZE = 60;
 	// The most files the server gives in one request.
 	const MAX_PAGE_SIZE = 200;
+	/** @type {{value: Layout, label: string, rects: number[][]}[]} The rects draw the icon, on a 20 by 20 grid. */
+	const LAYOUTS = [
+		{ value: 'portrait', label: 'Portrait thumbnails', rects: [[5, 2, 10, 16]] },
+		{ value: 'square', label: 'Square thumbnails', rects: [[3, 3, 14, 14]] },
+		{ value: 'masonry', label: 'Masonry, original shapes', rects: [[2, 2, 7, 10], [2, 14, 7, 4], [11, 2, 7, 5], [11, 9, 7, 9]] },
+		{ value: 'contact', label: 'Contact sheet', rects: [2, 8, 14].flatMap((y) => [2, 8, 14].map((x) => [x, y, 4, 4])) }
+	];
 	// Each star saves the whole list of favorites, so a selection goes in groups.
 	const FAVORITES_AT_ONCE = 5;
 	// Tags this instance's media-changed announcements; it reloads itself.
@@ -130,6 +141,17 @@
 		standard: { minWidth: 200, gap: 14, rowHeight: 405 },
 		comfortable: { minWidth: 260, gap: 18, rowHeight: 510 }
 	};
+	// Tiles of a contact sheet are square and have nothing below them.
+	/** @type {Record<Density, {minWidth: number, gap: number}>} */
+	const CONTACT_DENSITY = {
+		compact: { minWidth: 72, gap: 3 },
+		standard: { minWidth: 100, gap: 4 },
+		comfortable: { minWidth: 140, gap: 5 }
+	};
+	// What is below a masonry card, and the line that says where a search matched.
+	// The styles use the same heights, so that no card has to be measured.
+	const MASONRY_META = 29;
+	const MASONRY_MATCH = 20;
 
 	/** @type {{loading: boolean, configured: boolean, authenticated: boolean, required?: boolean, via: 'token' | 'session' | null}} */
 	let auth = $state({ loading: true, configured: false, authenticated: false, via: null });
@@ -263,7 +285,12 @@
 	/** @type {RowMeasurements} */
 	let rowMeasurements = $state({});
 	let scrollRaf = 0;
-	let gridGap = $derived(DENSITY[/** @type {Density} */ (filters.density)]?.gap || DENSITY.standard.gap);
+	let gridWidth = $state(900);
+	let gridSize = $derived((layout === 'contact' ? CONTACT_DENSITY : DENSITY)[/** @type {Density} */ (filters.density)] || DENSITY.standard);
+	let gridGap = $derived(gridSize.gap);
+	let columnWidth = $derived((gridWidth - gridGap * (columns - 1)) / columns);
+	// A screen of a contact sheet shows hundreds of files.
+	let pageSize = $derived(layout === 'contact' ? MAX_PAGE_SIZE : PAGE_SIZE);
 	let hasMore = $derived(mediaOffset < mediaTotal);
 	let recentlyAdded = $derived(filters.sort === 'added');
 	// The date the chosen order goes by; null when it is not by date.
@@ -328,7 +355,7 @@
 		let loadedCount = 0;
 		const flush = () => {
 			if (!currentFiles.length) return;
-			rows.push({ type: 'cards', key: `cards:${currentFiles[0].url}`, files: currentFiles });
+			rows.push(layout === 'masonry' ? masonryRow(currentFiles) : { type: 'cards', key: `cards:${currentFiles[0].url}`, files: currentFiles });
 			currentFiles = [];
 		};
 		for (const file of files) {
@@ -358,16 +385,35 @@
 				if (collapsed.includes(header.key)) continue;
 			}
 			currentFiles.push(file);
-			if (currentFiles.length >= columnCount) flush();
+			// A day of masonry is one row, as its columns end at different heights.
+			if (layout !== 'masonry' && currentFiles.length >= columnCount) flush();
 		}
 		flush();
 		return rows;
 	}
 
+	/** @param {LibraryFile[]} files @returns {MasonryRow} */
+	function masonryRow(files) {
+		const heights = files.map((file) =>
+			// Without a picture of its own a file shows its square thumbnail.
+			Math.round(columnWidth / (file.ratio || 1)) + MASONRY_META + (file.textMatch || file.sceneMatch ? MASONRY_MATCH : 0)
+		);
+		const { places, height } = placeMasonry(heights, columns, gridGap);
+		return {
+			type: 'masonry',
+			key: `masonry:${files[0].url}`,
+			files,
+			places: places.map((place, index) => ({ ...place, height: heights[index] })),
+			height
+		};
+	}
+
 	/** @param {VirtualRow} row @param {RowMeasurements} measured @param {string} density */
 	function rowEstimate(row, measured, density) {
+		if (row.type === 'masonry') return row.height;
+		if (layout === 'contact' && row.type === 'cards') return columnWidth;
 		if (measured[row.key]) return measured[row.key];
-		if (square && row.type === 'cards') return (gridElement?.clientWidth || 900) / columns + 30;
+		if (layout === 'square' && row.type === 'cards') return columnWidth + 30;
 		return row.type === 'header' ? 50 : (DENSITY[/** @type {Density} */ (density)]?.rowHeight || DENSITY.standard.rowHeight);
 	}
 
@@ -386,10 +432,11 @@
 	 * @param {string} density @param {number} gap
 	 */
 	function findVisibleWindow(rows, measured, viewport, density, gap) {
-		if (!rows.length) return { start: 0, end: -1, top: 0, bottom: 0, month: '' };
+		if (!rows.length) return { start: 0, end: -1, top: 0, bottom: 0, month: '', startAt: 0, endAt: 0 };
 		const visibleTop = Math.max(0, viewport.y - viewport.gridTop);
-		const startAt = Math.max(0, visibleTop - viewport.height * 1.25);
-		const endAt = visibleTop + viewport.height * 2.25;
+		const margin = viewport.height * (layout === 'contact' ? 0.5 : 1.25);
+		const startAt = Math.max(0, visibleTop - margin);
+		const endAt = visibleTop + viewport.height + margin;
 		let first = 0;
 		let cursor = 0;
 		while (first < rows.length && cursor + rowEstimate(rows[first], measured, density) + gap < startAt) {
@@ -417,7 +464,9 @@
 			end,
 			top: extent(rows, 0, start, measured, density, gap),
 			bottom: extent(rows, end + 1, rows.length, measured, density, gap),
-			month
+			month,
+			startAt,
+			endAt
 		};
 	}
 
@@ -459,11 +508,13 @@
 		if (fromStart) await loadMedia(true);
 	}
 
-	function toggleShape() {
-		square = !square;
+	/** @param {Layout} value */
+	function changeLayout(value) {
+		layout = value;
 		resetMeasurements();
 		saveBrowseState();
-		scheduleViewportSync();
+		// The button to load more can still be in view, and is only asked about when it moves.
+		void tick().then(syncViewport).then(tick).then(() => recheckLoadMore?.());
 	}
 
 	let virtualWindow = $derived.by(() => findVisibleWindow(
@@ -474,6 +525,21 @@
 		gridGap
 	));
 	let visibleRows = $derived(virtualRows.slice(virtualWindow.start, virtualWindow.end + 1));
+	// A day can hold thousands of files, so only the masonry cards near the screen are drawn.
+	let shownPlaces = $derived.by(() => {
+		/** @type {Record<string, {file: LibraryFile, place: Place}[]>} */
+		const shown = {};
+		let top = virtualWindow.top;
+		for (const row of visibleRows) {
+			const rowTop = top;
+			top += rowEstimate(row, rowMeasurements, filters.density) + gridGap;
+			if (row.type !== 'masonry') continue;
+			shown[row.key] = row.files
+				.map((file, index) => ({ file, place: row.places[index] }))
+				.filter(({ place }) => rowTop + place.top + place.height > virtualWindow.startAt && rowTop + place.top < virtualWindow.endAt);
+		}
+		return shown;
+	});
 	let showDateIndicator = $derived(groupsByDay && Boolean(virtualWindow.month));
 
 	function readBrowseState() {
@@ -487,7 +553,8 @@
 
 	function restoreBrowseState() {
 		const saved = readBrowseState();
-		square = gallery && saved.librarySquare === true;
+		// A tab from before there were more layouts only says whether it was square.
+		layout = (gallery && LAYOUTS.find(({ value }) => value === (saved.libraryLayout ?? (saved.librarySquare === true ? 'square' : '')))?.value) || 'portrait';
 		filters = {
 			source: null,
 			// One id before the filter took several.
@@ -546,7 +613,7 @@
 			}),
 			mediaView: filters.view,
 			mediaDensity: filters.density,
-			...(gallery && { librarySquare: square }),
+			...(gallery && { libraryLayout: layout }),
 			scrollY: window.scrollY || 0
 		};
 		try {
@@ -615,9 +682,10 @@
 	function syncViewport() {
 		if (typeof window === 'undefined') return;
 		const width = gridElement?.clientWidth || document.querySelector('.main-content')?.clientWidth || window.innerWidth;
-		const size = DENSITY[/** @type {Density} */ (filters.density)] || DENSITY.standard;
-		const minWidth = gallery && width < 440 && filters.density !== 'comfortable' ? (filters.density === 'compact' ? 96 : 135) : size.minWidth;
+		const size = gridSize;
+		const minWidth = gallery && layout !== 'contact' && width < 440 && filters.density !== 'comfortable' ? (filters.density === 'compact' ? 96 : 135) : size.minWidth;
 		const nextColumns = Math.max(1, Math.floor((width + size.gap) / (minWidth + size.gap)));
+		gridWidth = width;
 		if (nextColumns !== columns) {
 			columns = nextColumns;
 			resetMeasurements();
@@ -652,6 +720,8 @@
 		if (typeof ResizeObserver === 'undefined') return;
 		let rowKey = key;
 		const measure = () => {
+			// These rows have a known height, and there are many of them.
+			if (layout === 'contact' && rowKey.startsWith('cards:')) return;
 			const height = Math.ceil(node.getBoundingClientRect().height);
 			if (!height || Math.abs((rowMeasurements[rowKey] || 0) - height) < 2) return;
 			rowMeasurements = { ...rowMeasurements, [rowKey]: height };
@@ -817,6 +887,11 @@
 			: `https://www.tiktok.com/${handle.startsWith('@') ? handle : `@${handle}`}`;
 	}
 
+	/** @param {LibraryFile} file */
+	function byline(file) {
+		return file.author?.handle ? '@' + file.author.handle.replace(/^@/, '') : file.author?.name || filename(file.url);
+	}
+
 	function rowStyle() {
 		return `--library-columns:${columns};--library-gap:${gridGap}px`;
 	}
@@ -934,7 +1009,7 @@
 	async function refreshShown() {
 		if (loading) return loadMedia(true);
 		const requestId = ++mediaRequestId;
-		const count = Math.max(PAGE_SIZE, mediaOffset - pageStart);
+		const count = Math.max(pageSize, mediaOffset - pageStart);
 		const starts = Array.from({ length: Math.ceil(count / MAX_PAGE_SIZE) }, (_, index) => index * MAX_PAGE_SIZE);
 		// Keeps scrolling from asking for the next page at an outdated position.
 		loadingMore = true;
@@ -1011,7 +1086,7 @@
 				vaultUnlocked = false;
 			}
 			vaultLocked = false;
-			const result = await fetchMediaList(mediaParams(offset, PAGE_SIZE, reset && jumpOffset === undefined));
+			const result = await fetchMediaList(mediaParams(offset, pageSize, reset && jumpOffset === undefined));
 			if (requestId !== mediaRequestId) return;
 			const pageFiles = result.files || [];
 			if (reset) {
@@ -1897,7 +1972,66 @@
 				</select>
 {/snippet}
 
-<main class="library-page" class:gallery class:square style:--bar-space={`${barSpace}px`}>
+{#snippet mediaCard(/** @type {LibraryFile} */ file, /** @type {Place | undefined} */ place = undefined)}
+	<article class="media-card" class:selected={selectedSet.has(file.url)} data-url={file.url} title={layout === 'contact' ? byline(file) : undefined} style={place ? `left:${place.column * (columnWidth + gridGap)}px;top:${place.top}px;width:${columnWidth}px;height:${place.height}px` : undefined}>
+		<div class="media-thumb-wrap">
+			{#if selectMode}<input class="media-select-checkbox" type="checkbox" checked={selectedSet.has(file.url)} aria-label={`Select ${filename(file.url)}`} onclick={(event) => { toggleSelected(file.url, event.shiftKey); event.currentTarget.checked = selectedSet.has(file.url); }} />{/if}
+			<div class="media-thumb" class:is-video={file.type === 'video'} role="button" tabindex="0" aria-label={selectMode ? `Select ${filename(file.url)}` : `Open ${file.type} ${filename(file.url)}`} onclick={(event) => selectMode ? toggleSelected(file.url, event.shiftKey) : void openMedia(file)} onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectMode ? toggleSelected(file.url, event.shiftKey) : void openMedia(file); } }}>
+				<!-- A contact sheet has too many files for that many players. -->
+				{#if file.type === 'video' && layout !== 'contact'}<video src={file.url} poster={cardPicture(file.url)} preload="metadata" muted playsinline use:previewVideo></video>
+				{:else}<img src={cardPicture(file.url)} alt={filename(file.url)} loading="lazy" />{/if}
+			</div>
+			{#if gallery}
+				{#if file.type === 'video'}
+					<span class="duration">▶ {formatTimestamp(file.duration) || ''}</span>
+					<span class="playhead"></span>
+				{/if}
+				{#if !selectMode && layout !== 'contact' && file.people?.length}
+					<div class="faces">
+						{#each file.people as face}
+							{@const isChosen = chosenPeople.some((item) => item?.id === face.id)}
+							<button type="button" aria-label={'Filter by ' + face.name} aria-pressed={isChosen} title={isChosen ? `Stop filtering by ${face.name}` : filters.people.length ? `Also show ${face.name}` : face.name} onclick={() => togglePerson(face.id)}>
+								{#if face.faceUrl}<img src={face.faceUrl} alt="" loading="lazy" />{:else}{face.name.slice(0,1)}{/if}
+							</button>
+						{/each}
+					</div>
+				{/if}
+			{/if}
+			<PhotoSetBadge url={file.url} />
+		</div>
+		<div class="media-card-actions">
+			<button class="fav-btn" type="button" aria-label={favoriteUrls.includes(file.url) ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={favoriteUrls.includes(file.url)} onclick={() => void toggleFavorite(file.url)}>{favoriteUrls.includes(file.url) ? '★' : '☆'}</button>
+		</div>
+		{#if layout !== 'contact'}
+			<div class="media-card-meta">
+				{#if gallery && !showsSize}
+					<button type="button" class="byline" onclick={() => openMedia(file)}>{byline(file)}</button>
+				{:else}
+				<span>{file.type === 'video' ? 'Video' : 'Photo'} · {formatDate(file.createdAt)}{#if showsSize && file.size !== undefined}{` · ${formatBytes(file.size)}`}{/if}{#if isSearch && file.duration}{` · ${formatTimestamp(file.duration)}`}{/if}</span>
+				{/if}
+				{#if file.textMatch}
+					{@const at = file.type === 'video' ? formatTimestamp(file.textMatch.t) : null}
+					<div class="media-text-match"><span class="media-text-match-snippet" title={`On screen: ${file.textMatch.snippet}`}>“{file.textMatch.snippet}”</span>{#if at}<button class="media-text-match-jump" type="button" aria-label={`Play ${filename(file.url)} from ${at}, where this text appears`} onclick={() => void openMedia(file, file.textMatch?.t)}>▶ {at}</button>{/if}</div>
+				{/if}
+				<!-- A smart search ranks by what is in the picture, so it never has a textMatch as well. -->
+				{#if file.sceneMatch}
+					{@const at = formatTimestamp(file.sceneMatch.t)}
+					{#if at}<div class="media-text-match"><button class="media-text-match-jump" type="button" aria-label={`Play ${filename(file.url)} from ${at}, the scene that matches`} onclick={() => void openMedia(file, file.sceneMatch?.t)}>▶ {at}</button></div>{/if}
+				{/if}
+				{#if file.author || file.stats || file.description}
+					<details class="person-card-details"><summary title="Details &amp; tags" aria-label="Details and tags">{gallery ? 'ⓘ' : 'Details & tags'}</summary>
+						{#if file.author}<div class="media-author">{#if file.author.avatarUrl}<img class="media-author-avatar" src={file.author.avatarUrl} alt="" loading="lazy" />{/if}{#if file.author.handle}<a href={authorHref(file.author.handle)} target="_blank" rel="noopener noreferrer">{file.author.handle}</a>{:else}<span>{file.author.name}</span>{/if}</div>{/if}
+						{#if file.stats}<div class="media-stats">{#if formatCount(file.stats.likes)}❤ {formatCount(file.stats.likes)} {/if}{#if formatCount(file.stats.comments)}💬 {formatCount(file.stats.comments)} {/if}{#if formatCount(file.stats.shares)}↻ {formatCount(file.stats.shares)} {/if}{#if formatCount(file.stats.plays)}▶ {formatCount(file.stats.plays)}{/if}</div>{/if}
+						{#if file.description}<div class="media-description" title={file.description}>{plainCaption(file.description)}</div>{/if}
+						{#if fileHashtags(file.description).length}<div class="media-tags">{#each fileHashtags(file.description) as tag (tag)}<button class="tag-chip" type="button" title={tag} onclick={(event) => { event.stopPropagation(); setTagFilter(tag); }}>{tag}</button>{/each}</div>{/if}
+					</details>
+				{/if}
+			</div>
+		{/if}
+	</article>
+{/snippet}
+
+<main class="library-page" class:gallery class:square={layout === 'square'} class:masonry={layout === 'masonry'} class:contact={layout === 'contact'} style:--bar-space={`${barSpace}px`}>
 	{#if auth.loading}
 		<p class="empty-state" role="status">Connecting to Rollcall…</p>
 	{:else if authRequired}
@@ -1949,9 +2083,15 @@
 						</button>
 					{/each}
 				</div>
-				<button class="shape" type="button" aria-label="Square thumbnails" title={square ? 'Switch to portrait' : 'Switch to square'} aria-pressed={square} onclick={toggleShape}>
-					<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><rect x={square ? 3 : 5} y="3" width={square ? 14 : 10} height="14" fill="none" stroke="currentColor" stroke-width="1.8" rx="2"/></svg>
-				</button>
+				<div class="layouts" role="group" aria-label="Layout">
+					{#each LAYOUTS as { value, label, rects } (value)}
+						<button type="button" title={label} aria-label={label} aria-pressed={layout === value} onclick={() => changeLayout(value)}>
+							<svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true">
+								{#each rects as [x, y, width, height]}<rect {x} {y} {width} {height} fill="none" stroke="currentColor" stroke-width="1.8" rx="1" />{/each}
+							</svg>
+						</button>
+					{/each}
+				</div>
 			{/if}
 			<div class="tab-toolbar-right">
 				{#if filters.vault === 'vaulted' && vaultUnlocked}<button id="vault-lock-btn" type="button" onclick={lockVault}>Lock Vault</button>{/if}
@@ -2035,7 +2175,10 @@
 					<option value="compact">Density: compact</option><option value="standard">Density: standard</option><option value="comfortable">Density: comfortable</option>
 				</select>
 				{:else}
-					<button type="button" class="secondary-action" onclick={toggleShape}>{square ? 'Use portrait thumbnails' : 'Use square thumbnails'}</button>
+					<label class="sr-only" for="media-layout">Thumbnail layout</label>
+					<select id="media-layout" value={layout} onchange={(event) => changeLayout(/** @type {Layout} */ (event.currentTarget.value))}>
+						{#each LAYOUTS as { value, label } (value)}<option {value}>{label}</option>{/each}
+					</select>
 					{#if coverageSummary}<span id="coverage" class="coverage">{coverageSummary}</span>{/if}
 				{/if}
 			</div>
@@ -2118,7 +2261,7 @@
 			{#if isFavorites && !activeFilters.length}<div class="empty-state-actions"><a href="/library">Browse Library</a></div>{/if}
 		{:else}
 			{#if pageStart > 0}
-				<button class="load-more" type="button" disabled={loading} onclick={() => void loadMedia(true, Math.max(0, pageStart - PAGE_SIZE))}>Previous page</button>
+				<button class="load-more" type="button" disabled={loading} onclick={() => void loadMedia(true, Math.max(0, pageStart - pageSize))}>Previous page</button>
 			{/if}
 			<div class:timeline={months.length > 1}>
 			{#if months.length > 1}
@@ -2153,62 +2296,16 @@
 								</button>
 							{:else}{row.label}{/if}
 						</div>
+					{:else if row.type === 'masonry'}
+						<div class="library-masonry library-virtual-item" style={`height:${row.height}px`}>
+							{#each shownPlaces[row.key] as { file, place } (file.url)}
+								{@render mediaCard(file, place)}
+							{/each}
+						</div>
 					{:else}
 						<div class="library-media-row library-virtual-item" style={rowStyle()} use:measureRow={row.key}>
 							{#each row.files as file (file.url)}
-								<article class="media-card" class:selected={selectedSet.has(file.url)} data-url={file.url}>
-									<div class="media-thumb-wrap">
-										{#if selectMode}<input class="media-select-checkbox" type="checkbox" checked={selectedSet.has(file.url)} aria-label={`Select ${filename(file.url)}`} onclick={(event) => { toggleSelected(file.url, event.shiftKey); event.currentTarget.checked = selectedSet.has(file.url); }} />{/if}
-										<div class="media-thumb" class:is-video={file.type === 'video'} role="button" tabindex="0" aria-label={selectMode ? `Select ${filename(file.url)}` : `Open ${file.type} ${filename(file.url)}`} onclick={(event) => selectMode ? toggleSelected(file.url, event.shiftKey) : void openMedia(file)} onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectMode ? toggleSelected(file.url, event.shiftKey) : void openMedia(file); } }}>
-											{#if file.type === 'video'}<video src={file.url} poster={cardPicture(file.url)} preload="metadata" muted playsinline use:previewVideo></video>
-											{:else}<img src={cardPicture(file.url)} alt={filename(file.url)} loading="lazy" />{/if}
-										</div>
-										{#if gallery}
-											{#if file.type === 'video'}
-												<span class="duration">▶ {formatTimestamp(file.duration) || ''}</span>
-												<span class="playhead"></span>
-											{/if}
-											{#if !selectMode && file.people?.length}
-												<div class="faces">
-													{#each file.people as face}
-														{@const isChosen = chosenPeople.some((item) => item?.id === face.id)}
-														<button type="button" aria-label={'Filter by ' + face.name} aria-pressed={isChosen} title={isChosen ? `Stop filtering by ${face.name}` : filters.people.length ? `Also show ${face.name}` : face.name} onclick={() => togglePerson(face.id)}>
-															{#if face.faceUrl}<img src={face.faceUrl} alt="" loading="lazy" />{:else}{face.name.slice(0,1)}{/if}
-														</button>
-													{/each}
-												</div>
-											{/if}
-										{/if}
-										<PhotoSetBadge url={file.url} />
-									</div>
-									<div class="media-card-actions">
-										<button class="fav-btn" type="button" aria-label={favoriteUrls.includes(file.url) ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={favoriteUrls.includes(file.url)} onclick={() => void toggleFavorite(file.url)}>{favoriteUrls.includes(file.url) ? '★' : '☆'}</button>
-									</div>
-									<div class="media-card-meta">
-										{#if gallery && !showsSize}
-											<button type="button" class="byline" onclick={() => openMedia(file)}>{file.author?.handle ? '@' + file.author.handle.replace(/^@/, '') : file.author?.name || filename(file.url)}</button>
-										{:else}
-										<span>{file.type === 'video' ? 'Video' : 'Photo'} · {formatDate(file.createdAt)}{#if showsSize && file.size !== undefined}{` · ${formatBytes(file.size)}`}{/if}{#if isSearch && file.duration}{` · ${formatTimestamp(file.duration)}`}{/if}</span>
-										{/if}
-										{#if file.textMatch}
-											{@const at = file.type === 'video' ? formatTimestamp(file.textMatch.t) : null}
-											<div class="media-text-match"><span class="media-text-match-snippet" title={`On screen: ${file.textMatch.snippet}`}>“{file.textMatch.snippet}”</span>{#if at}<button class="media-text-match-jump" type="button" aria-label={`Play ${filename(file.url)} from ${at}, where this text appears`} onclick={() => void openMedia(file, file.textMatch?.t)}>▶ {at}</button>{/if}</div>
-										{/if}
-										<!-- A smart search ranks by what is in the picture, so it never has a textMatch as well. -->
-										{#if file.sceneMatch}
-											{@const at = formatTimestamp(file.sceneMatch.t)}
-											{#if at}<div class="media-text-match"><button class="media-text-match-jump" type="button" aria-label={`Play ${filename(file.url)} from ${at}, the scene that matches`} onclick={() => void openMedia(file, file.sceneMatch?.t)}>▶ {at}</button></div>{/if}
-										{/if}
-										{#if file.author || file.stats || file.description}
-											<details class="person-card-details"><summary title="Details &amp; tags" aria-label="Details and tags">{gallery ? 'ⓘ' : 'Details & tags'}</summary>
-												{#if file.author}<div class="media-author">{#if file.author.avatarUrl}<img class="media-author-avatar" src={file.author.avatarUrl} alt="" loading="lazy" />{/if}{#if file.author.handle}<a href={authorHref(file.author.handle)} target="_blank" rel="noopener noreferrer">{file.author.handle}</a>{:else}<span>{file.author.name}</span>{/if}</div>{/if}
-												{#if file.stats}<div class="media-stats">{#if formatCount(file.stats.likes)}❤ {formatCount(file.stats.likes)} {/if}{#if formatCount(file.stats.comments)}💬 {formatCount(file.stats.comments)} {/if}{#if formatCount(file.stats.shares)}↻ {formatCount(file.stats.shares)} {/if}{#if formatCount(file.stats.plays)}▶ {formatCount(file.stats.plays)}{/if}</div>{/if}
-												{#if file.description}<div class="media-description" title={file.description}>{plainCaption(file.description)}</div>{/if}
-												{#if fileHashtags(file.description).length}<div class="media-tags">{#each fileHashtags(file.description) as tag (tag)}<button class="tag-chip" type="button" title={tag} onclick={(event) => { event.stopPropagation(); setTagFilter(tag); }}>{tag}</button>{/each}</div>{/if}
-											</details>
-										{/if}
-									</div>
-								</article>
+								{@render mediaCard(file)}
 							{/each}
 						</div>
 					{/if}
@@ -2237,7 +2334,7 @@
 		margin: 0;
 	}
 	.gallery .search-input { flex: 1 1 190px; min-width: 0; max-width: none; }
-	.gallery .density, .gallery .shape {
+	.gallery .density, .layouts {
 		display: flex;
 		align-items: center;
 		padding: 3px;
@@ -2246,8 +2343,7 @@
 		background: var(--card-bg);
 		border: 1px solid var(--border);
 	}
-	.gallery .shape { padding: 10px; color: var(--muted); }
-	.density button, .quick-types button, .gallery .media-date-header button, .byline, .month-rail button {
+	.density button, .layouts button, .quick-types button, .gallery .media-date-header button, .byline, .month-rail button {
 		display: flex;
 		align-items: center;
 		background: transparent;
@@ -2257,7 +2353,8 @@
 		border-radius: 7px;
 		font-size: 12px;
 	}
-	.density button:is(:hover,[aria-pressed=true]), .gallery .shape:is(:hover,[aria-pressed=true]), .quick-types button:hover {
+	.layouts button { padding: 8px 6px; }
+	:is(.density, .layouts) button:is(:hover,[aria-pressed=true]), .quick-types button:hover {
 		color: var(--text);
 		background: var(--border);
 	}
@@ -2287,7 +2384,7 @@
 	.gallery .media-date-header small { color: var(--muted); font-size: 12px; font-weight: 400; }
 	.gallery .media-card { min-width: 0; border: 0; background: transparent; padding: 0; gap: 5px; }
 	.gallery .media-thumb, .gallery .media-thumb :is(img,video) { border-radius: 12px; }
-	.gallery.square .media-thumb :is(img,video) { aspect-ratio: 1; }
+	.gallery:is(.square,.contact) .media-thumb :is(img,video) { aspect-ratio: 1; }
 	.gallery .media-card-actions { right: 7px; top: 7px; }
 	.gallery .fav-btn { width: 31px; height: 31px; font-size: 19px; }
 	@media (hover:hover) and (pointer:fine) {
@@ -2313,6 +2410,27 @@
 	.byline { padding: 3px 24px 3px 1px; width: 100%; display: block; color: var(--text); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.gallery .person-card-details summary { position: absolute; top: 0; right: 0; font-size: 15px; list-style: none; cursor: pointer; }
 	.gallery .person-card-details[open] { padding: 6px; background: var(--card-bg); border-radius: 8px; }
+	/* The heights of MASONRY_META and MASONRY_MATCH: a gap of 5px, then these. */
+	.library-masonry { position: relative; }
+	.library-masonry .media-card { position: absolute; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+	.library-masonry :is(.media-thumb-wrap, .media-thumb) { height: 100%; min-height: 0; }
+	.masonry .media-thumb { grid-template-rows: minmax(0, 1fr); }
+	.masonry .media-thumb :is(img,video) { height: 100%; aspect-ratio: auto; }
+	.masonry .media-card-meta { height: 24px; white-space: nowrap; }
+	.masonry .media-card-meta:has(.media-text-match) { height: 44px; }
+	.masonry .media-card-meta > span { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 24px; padding-right: 24px; }
+	.masonry .media-text-match { height: 20px; }
+	/* Opens over the cards below it, which must not move. */
+	.gallery.masonry .person-card-details[open] { position: absolute; z-index: 3; inset: 24px 0 auto; white-space: normal; box-shadow: 0 4px 14px #0006; }
+	.gallery.masonry .person-card-details[open] summary { top: -24px; }
+	.gallery.contact .media-card { gap: 0; }
+	.gallery.contact .media-thumb, .gallery.contact .media-thumb img { border-radius: 3px; }
+	.gallery.contact .is-video::before, .gallery.contact .is-video::after { display: none; }
+	.gallery.contact .media-card-actions { top: 2px; right: 2px; }
+	.gallery.contact .fav-btn { width: 22px; height: 22px; font-size: 14px; }
+	.gallery.contact .media-select-checkbox { top: 3px; left: 3px; margin: 0; }
+	.gallery.contact .duration { right: 3px; bottom: 3px; padding: 1px 4px; font-size: 9px; }
+	.gallery.contact :global(.photo-set-badge) { display: none; }
 	@media(max-width: 780px) {
 		.gallery .library-primary-toolbar { position: static; }
 		.gallery .bulk-bar { top: var(--top-bar-height); }
@@ -2326,8 +2444,9 @@
 		/* Search, Smart and Select keep the first row; the grid controls break onto the next. */
 		.gallery .library-primary-toolbar { flex-wrap: wrap; row-gap: 5px; }
 		.gallery .library-primary-toolbar::after { content: ''; flex-basis: 100%; order: 1; }
-		.gallery .library-primary-toolbar :is(#media-sort, .density, .shape) { order: 2; }
-		.gallery .library-primary-toolbar #media-sort { min-width: 0; max-width: 42%; }
+		.gallery .library-primary-toolbar :is(#media-sort, .density, .layouts) { order: 2; }
+		.gallery .library-primary-toolbar :is(.density, .layouts) button { padding: 8px 5px; }
+		.gallery .library-primary-toolbar #media-sort { flex: 1 1 90px; width: 0; min-width: 0; max-width: 42%; }
 		.faces button:not(:first-child) { display: none; }
 	}
 

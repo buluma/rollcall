@@ -2236,7 +2236,8 @@ describe('GET /api/media/thumb/*', () => {
       '/api/media',
       createFaceRoutes({
         mediaDataDir: mediaDir,
-        scanMediaDir: () => {},
+        scanMediaDir: (dir, base, out) =>
+          out.push({ url: '/media-files/sub/a.jpg', type: 'image' }),
         mediaExts: new Map([['.jpg', 'image']]),
         mediaThumbsDir: mediaMeta.THUMBS_DIR,
         showCardPictures: true,
@@ -2288,6 +2289,22 @@ describe('GET /api/media/thumb/*', () => {
     expect(await locate('?card=1')).toBe(cardFilename('sub/a.jpg'));
     // Everything that is not a card keeps the square thumbnail.
     expect(await locate('')).toBe(thumbFilename('sub/a.jpg'));
+  });
+
+  test('gives the gallery the shape of each card picture that exists', async () => {
+    const { cardFilename } = require('../lib/cardPictures');
+    const sharp = require('sharp');
+    const ratioOf = async (query) =>
+      (await request(app).get('/api/media/media-list' + query)).body.files.find(({ url }) =>
+        url.endsWith('a.jpg'),
+      ).ratio;
+    expect(await ratioOf('?gallery=1')).toBeUndefined();
+    fs.mkdirSync(path.join(dataDir, '.media-thumbs'), { recursive: true });
+    await sharp({ create: { width: 320, height: 400, channels: 3, background: 'red' } })
+      .jpeg()
+      .toFile(path.join(dataDir, '.media-thumbs', cardFilename('sub/a.jpg')));
+    expect(await ratioOf('?gallery=1')).toBe(0.8);
+    expect(await ratioOf('')).toBeUndefined();
   });
 
   test("falls back to the original file when it doesn't exist", async () => {

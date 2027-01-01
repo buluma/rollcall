@@ -12,6 +12,7 @@ const { runBackfillRound } = require('../lib/clipIndex');
 const {
   createCardPictures,
   cardFilename,
+  cardPictureRatio,
   cardPictureUrl,
   chooseFrame,
   CARD_ROUND_OPTIONS,
@@ -349,4 +350,26 @@ describe('card pictures', () => {
     },
     FFMPEG_TEST_TIMEOUT_MS,
   );
+});
+
+test('the shape of a picture is known, follows a new picture, and is missing without one', async () => {
+  const rel = 'sub/a photo.jpg';
+  const picture = path.join(picturesDir, cardFilename(rel));
+  const ratio = () => cardPictureRatio(rel, picturesDir);
+  const draw = async (width, height, at) => {
+    fs.mkdirSync(picturesDir, { recursive: true });
+    await sharp({ create: { width, height, channels: 3, background: 'red' } })
+      .jpeg()
+      .toFile(picture);
+    fs.utimesSync(picture, at, at);
+  };
+  expect(await ratio()).toBe(null);
+  await draw(360, 640, 1000);
+  expect([await ratio(), await ratio()]).toEqual([0.563, 0.563]);
+  await draw(640, 360, 2000);
+  expect(await ratio()).toBe(1.778);
+  fs.writeFileSync(picture, 'not a picture');
+  expect(await ratio()).toBe(null);
+  fs.rmSync(picture);
+  expect(await ratio()).toBe(null);
 });

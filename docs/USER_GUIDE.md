@@ -22,6 +22,10 @@ In the Library, Vault and Favorites, type a name under **Filters → Filter by p
 
 Cards show the whole frame of a photo or video, so heads are no longer cut off. A video shows a moment near its start, or another one when that is dark or shows no face while the video has one. New files show a square crop at first; the full picture follows in the background.
 
+## Choosing a layout
+
+The Library, Vault and Favorites have four layouts, next to the grid sizes in the toolbar: **Portrait** (the default), **Square**, **Masonry** and **Contact sheet**. Masonry keeps the shape of each photo and video: a card goes to the column that is shortest so far, so read it roughly from left to right and top to bottom. A contact sheet shows as many files as possible, as small squares without names; hold the pointer over one to see whose it is. Its videos do not play under the pointer. The grid sizes work in every layout, and the layout is remembered together with them. Selecting a range with **Shift** or by dragging follows the order of the files, not their place on the page.
+
 ## Selecting many files
 
 Choose **Select** in the Library, Vault, Favorites or Search, then click files, or hold **Shift** and click to select everything between the last file you clicked and this one. With a mouse you can also drag across the cards, and scroll with the wheel while you drag; a drag that starts on a selected file clears instead. With the keyboard, **Space** selects the focused file and **Shift+Space** everything up to it. In the Library, Vault and Favorites, the box next to a date selects or clears that whole day, including files further down that are not loaded yet; the current filters still apply. The bar at the top shows how many files are selected. Changing a filter or the sort clears the selection, and so does jumping to a month that is not loaded yet.
