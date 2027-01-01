@@ -147,6 +147,47 @@ async function runUrlFilterScenarios(browser, signIn, baseUrl) {
     await context.close();
   }
 
+  // A filter that changes while the one before is being written to the URL wins.
+  const quick = await browser.newContext();
+  try {
+    await signIn(quick);
+    const page = await quick.newPage();
+    // Runs `change` at the moment the address becomes `when`.
+    const onAddress = (when, change) =>
+      page.evaluate(
+        ([search, source]) => {
+          const replace = history.replaceState;
+          history.replaceState = function (state, title, url) {
+            replace.call(this, state, title, url);
+            if (window.location.search !== search) return;
+            history.replaceState = replace;
+            new Function(source)();
+          };
+        },
+        [when, change],
+      );
+    await page.goto(`${baseUrl}/library`);
+    await page.getByRole('button', { name: 'Open image first.jpg' }).waitFor();
+    await onAddress(
+      '?type=image',
+      `[...document.querySelectorAll('button')].find((b) => b.textContent === 'Videos').click()`,
+    );
+    await page.locator('#media-type-filter').getByRole('button', { name: 'Photos' }).click();
+    await waitForQuery(page, '?type=video');
+
+    await page.goto(`${baseUrl}/`);
+    await page.getByLabel('Sort people by').waitFor({ state: 'attached' });
+    const pick = (value) =>
+      `const sort = document.querySelector('[aria-label="Sort people by"]');
+       sort.value = '${value}';
+       sort.dispatchEvent(new Event('change', { bubbles: true }));`;
+    await onAddress('?sort=latest', pick('added'));
+    await page.evaluate((source) => new Function(source)(), pick('latest'));
+    await waitForQuery(page, '?sort=added');
+  } finally {
+    await quick.close();
+  }
+
   // A pasted link opens the same view in a fresh browser with no session;
   // invalid values are dropped and unrelated params are left alone.
   const fresh = await browser.newContext();
