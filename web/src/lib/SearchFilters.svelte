@@ -1,7 +1,6 @@
 <script>
-	import { formatTimestamp } from '#lib/media-format.js';
+	import LengthFilter from '#lib/LengthFilter.svelte';
 	import SizeFilter from '#lib/SizeFilter.svelte';
-	import { activePreset, LENGTH_PRESETS, parseLength } from '#lib/search-filters.js';
 
 	// The Search page's own filters (RC-122): where to look, likely outdoors
 	// (RC-181), and ranges of file size, video length and post date. The filters it shares with the Library stay in MediaBrowser.
@@ -15,19 +14,6 @@
 		{ value: 'unvaulted', label: 'Library' },
 		{ value: 'vaulted', label: 'Vault' }
 	];
-	const lengthPreset = $derived(activePreset(LENGTH_PRESETS, filters));
-
-	// A range typed the wrong way round is turned the right way, as it could
-	// never match anything.
-	/** @param {'minSec' | 'maxSec'} key @param {Event & {currentTarget: HTMLInputElement}} event */
-	function setLength(key, event) {
-		const seconds = parseLength(event.currentTarget.value);
-		// Shows how the text was read: "2" becomes 2:00, anything else clears.
-		event.currentTarget.value = formatTimestamp(seconds) ?? '';
-		const next = { minSec: filters.minSec, maxSec: filters.maxSec, [key]: seconds };
-		const swap = next.minSec !== null && next.maxSec !== null && next.minSec > next.maxSec;
-		onchange(swap ? { minSec: next.maxSec, maxSec: next.minSec } : next);
-	}
 
 	/** @param {'from' | 'to'} key @param {Event & {currentTarget: HTMLInputElement}} event */
 	function setDay(key, event) {
@@ -48,16 +34,7 @@
 	<button class="tag-chip" class:active={filters.place === 'outdoors'} type="button" aria-pressed={filters.place === 'outdoors'} onclick={() => onchange({ place: 'outdoors' })}>Likely outdoors</button>
 </div>
 <SizeFilter range={filters} {onchange} />
-<div class="tag-list-bar" role="group" aria-label="Video length">
-	<span class="filter-group-label" aria-hidden="true">Length</span>
-	{#each LENGTH_PRESETS as item (item.label)}<button class="tag-chip" class:active={lengthPreset === item} type="button" aria-pressed={lengthPreset === item} onclick={() => onchange({ minSec: item.minSec, maxSec: item.maxSec })}>{item.label}</button>{/each}
-	<span class="search-range">
-		<input class="search-length" type="text" placeholder="Min" aria-label="Shortest length, as minutes:seconds" value={formatTimestamp(filters.minSec) ?? ''} onchange={(event) => setLength('minSec', event)} />
-		–
-		<input class="search-length" type="text" placeholder="Max" aria-label="Longest length, as minutes:seconds" value={formatTimestamp(filters.maxSec) ?? ''} onchange={(event) => setLength('maxSec', event)} />
-		m:ss
-	</span>
-</div>
+<LengthFilter range={filters} {onchange} />
 <div class="tag-list-bar" role="group" aria-label="Post date">
 	<span class="filter-group-label" aria-hidden="true">Dates</span>
 	<span class="search-range">
@@ -81,5 +58,4 @@
 		padding: 3px 8px;
 		font-size: 11px;
 	}
-	.search-range .search-length { width: 76px; }
 </style>

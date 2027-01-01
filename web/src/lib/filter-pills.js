@@ -15,6 +15,7 @@ const DATE_LABELS = {
   week: 'Last 7 days',
   month: 'Last 30 days',
   older: 'Older',
+  'on-this-day': 'On this day',
 };
 const TYPE_LABELS = { image: 'Photos', video: 'Videos' };
 const COVERAGE_LABELS = { faces: 'Has faces', 'no-faces': 'No faces', unscanned: 'Unscanned' };
@@ -39,6 +40,12 @@ const TYPE = { key: 'type', empty: null, label: (value) => `Type: ${named(TYPE_L
 export const SIZE_PILLS = [
   { key: 'minMb', empty: null, label: (value) => `Above ${value} MB` },
   { key: 'maxMb', empty: null, label: (value) => `Below ${value} MB` },
+];
+
+/** @type {PillDef[]} */
+const LENGTH_PILLS = [
+  { key: 'minSec', empty: null, label: (value) => `Longer than ${formatTimestamp(value)}` },
+  { key: 'maxSec', empty: null, label: (value) => `Shorter than ${formatTimestamp(value)}` },
 ];
 
 /** @type {PillDef[]} */
@@ -67,6 +74,8 @@ const PEOPLE = {
 /** @type {PillDef[]} */
 export const GALLERY_PILLS = [
   ...LIBRARY_PILLS,
+  { key: 'unwatched', empty: false, label: () => 'Unwatched videos' },
+  ...LENGTH_PILLS,
   PEOPLE,
   { key: 'favoritesOnly', empty: false, label: () => 'Favorites only' },
 ];
@@ -81,8 +90,7 @@ export const SEARCH_PILLS = [
   ...LIBRARY_PILLS,
   { key: 'label', empty: null, label: (value) => `On screen: ${value}` },
   { key: 'place', empty: null, label: () => 'Likely outdoors' },
-  { key: 'minSec', empty: null, label: (value) => `Longer than ${formatTimestamp(value)}` },
-  { key: 'maxSec', empty: null, label: (value) => `Shorter than ${formatTimestamp(value)}` },
+  ...LENGTH_PILLS,
   { key: 'from', empty: '', label: (value) => `From ${value}` },
   { key: 'to', empty: '', label: (value) => `Until ${value}` },
 ];

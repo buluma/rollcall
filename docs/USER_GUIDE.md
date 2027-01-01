@@ -32,6 +32,19 @@ A person's page has masonry too: choose it in the first list above their files, 
 
 Choose **Select** in the Library, Vault, Favorites or Search, then click files, or hold **Shift** and click to select everything between the last file you clicked and this one. With a mouse you can also drag across the cards, and scroll with the wheel while you drag; a drag that starts on a selected file clears instead. With the keyboard, **Space** selects the focused file and **Shift+Space** everything up to it. In the Library, Vault and Favorites, the box next to a date selects or clears that whole day, including files further down that are not loaded yet; the current filters still apply. The bar at the top shows how many files are selected. Changing a filter or the sort clears the selection, and so does jumping to a month that is not loaded yet.
 
+## Ready-made collections
+
+**Albums → Ready-made collections** are filled by Rollcall itself, and are up to date each time you open the page. Each one opens in the Library with its filter set, where you can sort, add more filters or remove it. A collection without files is not shown.
+
+- **Unwatched videos**: every video that was not played to near its end in the viewer, however short. Rollcall does not know what you watched before it began to keep track, so nearly all videos start here. To see only longer ones, open the Library's **Filters** and choose **Over 1 min** next to Length. A watched video leaves the list and stays watched when you start it again. What you play from a moment inside it, such as a scene, a text match or an album entry, does not count.
+- **On this day**: files posted on today's day and month in earlier years, by your own clock. In years without a 29 February, files from that day show up on the 28th. Smart albums can use this date too.
+- **Largest files**: above 10 MB, largest first.
+- **Long videos**: 3 minutes or longer.
+
+**Frequently appearing people** lists up to 12 people who are in the most Library files, with at least 5 each, and opens the Library with only their files.
+
+All of these leave out the Vault, also while it is unlocked. The filters for length and unwatched videos work in the Library, the Vault and your albums, but cannot be saved in a smart album.
+
 ## Albums of your own
 
 Select files in the Library, Vault, Favorites or Search and choose **Add to album**, then pick an album or name a new one. Everything you selected goes in, also files further down that are not loaded. A file is in an album only once: adding it again changes nothing, and the message says how many were already in it or could not be found.

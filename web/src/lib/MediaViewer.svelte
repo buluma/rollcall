@@ -310,13 +310,15 @@
 	/** @param {string} url @param {number} position @param {number} duration */
 	async function savePosition(url, position, duration) {
 		try {
-			await requestJson('/api/media/watch-position', {
+			const saved = await requestJson('/api/media/watch-position', {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ url, position, duration }),
 				// It may be the last thing this page does.
 				keepalive: true
 			});
+			// A list of unwatched videos leaves it out now.
+			if (saved.finished) window.dispatchEvent(new Event('rollcall-video-finished'));
 		} catch {
 			// The next save may work, and watching goes on without it.
 		}

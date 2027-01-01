@@ -64,6 +64,24 @@ describe('url-filters', () => {
     expect(filtersFromParams(params, LIBRARY_URL_FILTERS)).toEqual(filters);
   });
 
+  test('the gallery round-trips lengths, unwatched videos and this day in earlier years', () => {
+    const query = 'date=on-this-day&unwatched=1&minSec=60&maxSec=600';
+    const filters = filtersFromParams(new URLSearchParams(query), GALLERY_URL_FILTERS);
+    expect(filters).toMatchObject({
+      date: 'on-this-day',
+      unwatched: true,
+      minSec: 60,
+      maxSec: 600,
+    });
+    expect(filtersToParams(filters, GALLERY_URL_FILTERS).toString()).toBe(query);
+    const on = (defs) => filtersFromParams(new URLSearchParams(query), defs).date;
+    expect([SEARCH_URL_FILTERS, FAVORITES_URL_FILTERS, PEOPLE_URL_FILTERS].map(on)).toEqual([
+      'on-this-day',
+      'on-this-day',
+      '',
+    ]);
+  });
+
   test('missing params read back as defaults', () => {
     expect(filtersFromParams(new URLSearchParams(''), LIBRARY_URL_FILTERS)).toEqual(
       LIBRARY_DEFAULTS,
@@ -138,6 +156,9 @@ describe('url-filters', () => {
   test('several people each get a param, in the order they were picked', () => {
     const filters = {
       ...LIBRARY_DEFAULTS,
+      unwatched: false,
+      minSec: null,
+      maxSec: null,
       favoritesOnly: false,
       people: ['p2', 'a,b', 'p1'],
       sort: 'name',
