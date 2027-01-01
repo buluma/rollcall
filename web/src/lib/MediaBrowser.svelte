@@ -75,9 +75,10 @@
 	/** @typedef {{type: 'cards', key: string, files: LibraryFile[]}} CardsRow */
 	/** @typedef {HeaderRow | CardsRow} VirtualRow */
 	/** @typedef {{y: number, height: number, gridTop: number}} Viewport */
+	/** @typedef {'posted' | 'added' | null} ListDate */
 	/** @typedef {Record<string, number>} RowMeasurements */
 
-	const LIBRARY_SORTS = ['date-desc', 'date-asc', 'name', 'size-desc', 'size-asc'];
+	const LIBRARY_SORTS = ['date-desc', 'date-asc', 'added', 'name', 'size-desc', 'size-asc'];
 
 	let { scope = 'library' } = $props();
 	let square = $state(false);
@@ -259,6 +260,14 @@
 	let scrollRaf = 0;
 	let gridGap = $derived(DENSITY[/** @type {Density} */ (filters.density)]?.gap || DENSITY.standard.gap);
 	let hasMore = $derived(mediaOffset < mediaTotal);
+	let recentlyAdded = $derived(filters.sort === 'added');
+	// The date the chosen order goes by; null when it is not by date.
+	let chosenDate = $derived(/** @type {ListDate} */ (smartActive ? null : recentlyAdded ? 'added' : filters.sort.startsWith('date') ? 'posted' : null));
+	// The same for the files on screen, which stay until another order has
+	// loaded. Grouping them by the new one would give a day several headers with
+	// one key, and then the grid stops updating.
+	let shownDate = $state(/** @type {ListDate} */ (null));
+	const dateOf = (/** @type {LibraryFile} */ file) => (shownDate === 'added' ? file.provenance?.arrivedAt : file.createdAt);
 	let bulkBarHeight = $state(44);
 	// What the selection bar covers at the top of the gallery, below the toolbar.
 	let barSpace = $derived(gallery && selectMode && !vaultLocked ? bulkBarHeight + 8 : 0);
@@ -272,7 +281,7 @@
 		/** @type {Record<string, number>} */
 		const counts = {};
 		for (const file of selectedFiles) {
-			const day = localDay(file.createdAt);
+			const day = localDay(dateOf(file));
 			if (day) counts[day] = (counts[day] || 0) + 1;
 		}
 		return counts;
@@ -300,10 +309,10 @@
 	);
 
 	/**
-	 * @param {LibraryFile[]} files @param {string} view @param {string} sort @param {number} columnCount
+	 * @param {LibraryFile[]} files @param {boolean} byDay @param {number} columnCount
 	 * @returns {VirtualRow[]}
 	 */
-	function buildVirtualRows(files, view, sort, columnCount) {
+	function buildVirtualRows(files, byDay, columnCount) {
 		/** @type {VirtualRow[]} */
 		const rows = [];
 		/** @type {LibraryFile[]} */
@@ -318,16 +327,16 @@
 			currentFiles = [];
 		};
 		for (const file of files) {
-			const day = localDay(file.createdAt);
-			if (view === 'date' && sort.startsWith('date') && day !== null && day !== lastDay) {
-				const headerDate = new Date(Number(file.createdAt) * 1000);
+			const day = localDay(dateOf(file));
+			if (byDay && day !== null && day !== lastDay) {
+				const headerDate = new Date(Number(dateOf(file)) * 1000);
 				flush();
 				header = {
 					type: 'header',
 					count: 0,
 					key: `date:${day}`,
 					day,
-					label: headerDate.toLocaleDateString(undefined, {
+					label: (shownDate === 'added' ? 'Added ' : '') + headerDate.toLocaleDateString(undefined, {
 						weekday: 'long', month: 'short', day: 'numeric', year: 'numeric'
 					}),
 					month: headerDate.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
@@ -409,12 +418,12 @@
 
 	let showsSize = $derived(isSearch || filters.sort.startsWith('size-') || filters.minMb !== null || filters.maxMb !== null);
 	// Smart results are in similarity order; date grouping would scatter them.
-	let effectiveView = $derived(smartActive ? 'grid' : filters.view);
-	let virtualRows = $derived.by(() => buildVirtualRows(mediaFiles, effectiveView, filters.sort, columns));
+	let groupsByDay = $derived(filters.view === 'date' && shownDate !== null);
+	let virtualRows = $derived.by(() => buildVirtualRows(mediaFiles, groupsByDay, columns));
 	let monthIndex = $state(/** @type {{createdAt:number, offset:number}[]} */ ([]));
 	let dayCounts = $state(/** @type {Record<string, number>} */ ({}));
 	let pageStart = $state(0);
-	let months = $derived(effectiveView === 'date' && filters.sort.startsWith('date') ? monthIndex.map(({createdAt, offset}) => {
+	let months = $derived(groupsByDay ? monthIndex.map(({createdAt, offset}) => {
 		const date = new Date(createdAt * 1000);
 		return {
 			offset,
@@ -434,6 +443,17 @@
 		window.scrollTo({ top: Math.max(0, top - 125 - barSpace) });
 	}
 
+	let showBackToTop = $derived(!vaultLocked && mediaFiles.length > 0 && (scrollState.y > 400 || pageStart > 0));
+
+	// After a month jump the list starts at that month, so its top is not the
+	// newest file. Loading the start drops a selection, which then stays instead.
+	async function backToTop() {
+		const fromStart = pageStart > 0 && !selectedUrls.length;
+		const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		window.scrollTo({ top: 0, behavior: reduced || fromStart ? 'auto' : 'smooth' });
+		if (fromStart) await loadMedia(true);
+	}
+
 	function toggleShape() {
 		square = !square;
 		resetMeasurements();
@@ -449,9 +469,7 @@
 		gridGap
 	));
 	let visibleRows = $derived(virtualRows.slice(virtualWindow.start, virtualWindow.end + 1));
-	let showDateIndicator = $derived(
-		effectiveView === 'date' && filters.sort.startsWith('date') && Boolean(virtualWindow.month)
-	);
+	let showDateIndicator = $derived(groupsByDay && Boolean(virtualWindow.month));
 
 	function readBrowseState() {
 		try {
@@ -847,7 +865,7 @@
 		const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
 		if (gallery) {
 			params.set('gallery', '1');
-			if (withIndex && filters.sort.startsWith('date')) {
+			if (withIndex && chosenDate) {
 				params.set('timeZone', Intl.DateTimeFormat().resolvedOptions().timeZone);
 			}
 			for (const person of filters.people) params.append('person', person);
@@ -921,6 +939,7 @@
 	async function loadMedia(reset = true, jumpOffset) {
 		const requestId = ++mediaRequestId;
 		const offset = reset ? (jumpOffset ?? 0) : mediaOffset;
+		const date = chosenDate;
 		pageError = '';
 		if (reset) {
 			loading = true;
@@ -972,6 +991,7 @@
 				pageStart = offset;
 				if (jumpOffset === undefined) showDateIndex(result);
 			}
+			if (reset) shownDate = date;
 			mediaFiles = reset ? pageFiles : appendPage(mediaFiles, pageFiles);
 			if (gallery || pageFiles.some((file) => file.author?.handle)) void loadPersonNames();
 			mediaOffset = offset + pageFiles.length;
@@ -1325,7 +1345,7 @@
 	async function toggleDay(row, box) {
 		const { day } = row;
 		const id = selectionId;
-		const inDay = (/** @type {LibraryFile} */ file) => localDay(file.createdAt) === day;
+		const inDay = (/** @type {LibraryFile} */ file) => localDay(dateOf(file)) === day;
 		// The click changed the box itself, which must show the selection instead.
 		const showState = async () => {
 			await tick();
@@ -1832,7 +1852,7 @@
 {#snippet sortControl()}
 				<label class="sr-only" for="media-sort">Sort library media</label>
 				<select id="media-sort" aria-label="Sort library media" value={filters.sort} onchange={(event) => changeDisplay('sort', event.currentTarget.value)}>
-					<option value="date-desc">Sort: newest first</option><option value="date-asc">Sort: oldest first</option><option value="name">Sort: filename A–Z</option>
+					<option value="date-desc">Sort: newest first</option><option value="date-asc">Sort: oldest first</option><option value="added">Sort: recently added</option><option value="name">Sort: filename A–Z</option>
 					{#if isFavorites}<option value="person">Sort: person A–Z</option>{/if}
 					<option value="size-desc">Sort: largest first</option><option value="size-asc">Sort: smallest first</option>
 					{#if isSearch}<option value="duration-desc">Sort: longest first</option><option value="duration-asc">Sort: shortest first</option>{/if}
@@ -1908,6 +1928,7 @@
 						<button type="button" aria-pressed={!filters.favoritesOnly && filters.type === (option.value || null)} onclick={() => changeSearch({type: option.value || null, favoritesOnly: false})}>{option.label}</button>
 					{/each}
 					{#if !isFavorites}<button type="button" aria-pressed={filters.favoritesOnly} onclick={() => changeSearch({type: null, favoritesOnly: true})}>Favorites</button>{/if}
+					<button type="button" aria-pressed={recentlyAdded} title="Newest in Rollcall first, whenever they were posted" onclick={() => changeDisplay('sort', recentlyAdded ? 'date-desc' : 'added')}>Recently added</button>
 				</div>
 			{/if}
 			{#if !isSearch}<details class="control-panel" bind:open={filtersPanelOpen} ontoggle={scheduleViewportSync}>
@@ -2023,7 +2044,7 @@
 			<div id="media-bulk-bar" class="bulk-bar" bind:offsetHeight={bulkBarHeight}>
 				<span id="media-bulk-count" role="status">{selectedUrls.length.toLocaleString()} selected</span>
 				{#if !selectedUrls.length}
-				<span class="bulk-bar-hint">Click files or drag across them. Shift-click selects everything in between.{#if gallery && effectiveView === 'date' && filters.sort.startsWith('date')} Tick a date for its whole day.{/if}</span>
+				<span class="bulk-bar-hint">Click files or drag across them. Shift-click selects everything in between.{#if gallery && groupsByDay} Tick a date for its whole day.{/if}</span>
 				{:else}
 				<button id="media-bulk-favorite" type="button" disabled={starring} onclick={() => bulkFavorite()}>★ Favorite</button>
 				{#if gallery && selectedUrls.some((url) => favoriteUrls.includes(url))}<button type="button" disabled={starring} onclick={() => bulkFavorite(true)}>Unstar</button>{/if}
@@ -2161,6 +2182,9 @@
 		{#if hasMore}<button id="media-load-more" class="load-more" type="button" disabled={loadingMore} use:observeLoadMore onclick={() => void loadMedia(false)}>{loadingMore ? 'Loading…' : 'Load more media'}</button>{/if}
 	{/if}
 
+	<button class="back-to-top" type="button" aria-label="Back to top" title="Back to top" hidden={!showBackToTop} onclick={() => void backToTop()}>
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
+	</button>
 	{#if toastMessage}<div class="toast-container"><div class:toast-error={toastIsError} class="toast" role={toastIsError ? 'alert' : 'status'}><span>{toastMessage}</span><button type="button" class="toast-dismiss" aria-label="Dismiss" onclick={() => (toastMessage = '')}>×</button></div></div>{/if}
 </main>
 
@@ -2212,7 +2236,7 @@
 	.gallery .bulk-bar { position: sticky; top: calc(var(--top-bar-height) + 62px); z-index: 11; background: var(--card-bg); border: 1px solid var(--border); }
 	.timeline { display: grid; grid-template-columns: minmax(0,1fr) 61px; gap: 12px; }
 	.timeline .library-virtual-grid { grid-area: 1 / 1; min-width: 0; }
-	.month-rail { grid-area: 1 / 2; position: sticky; top: calc(125px + var(--bar-space)); align-self: start; max-height: calc(100dvh - 150px - var(--bar-space)); overflow-y: auto; scrollbar-width: thin; }
+	.month-rail { grid-area: 1 / 2; position: sticky; top: calc(125px + var(--bar-space)); align-self: start; /* Ends above the back-to-top button. */ max-height: calc(100dvh - 205px - var(--bar-space)); overflow-y: auto; scrollbar-width: thin; }
 	.month-rail button { padding: 9px 0; font-size: 11px; gap: 5px; }
 	.month-rail button::before { content: ''; height: 1px; width: 8px; background: currentColor; }
 	.month-rail button:is(:hover,[aria-current]) { color: color-mix(in srgb,var(--accent) 65%,var(--text)); }

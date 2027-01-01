@@ -100,6 +100,8 @@ describe('saved collections', () => {
       minMb: 50,
       sort: 'size-desc',
     });
+    expect(save({ sort: 'added' }).sort).toBe('added');
+    expect(save({ sort: 'sideways' }).sort).toBe('date-desc');
     for (const minMb of [null, -1, '50', NaN]) expect(save({ minMb })).not.toHaveProperty('minMb');
     const { id } = indexer.getSavedCollections()[0];
     const edited = indexer.updateSavedCollection(id, 'Small ones', { maxMb: 0.5 });
