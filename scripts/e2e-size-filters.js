@@ -74,8 +74,9 @@ async function runSizeFilterScenarios(browser, signIn, baseUrl) {
     await album.getByText('Library · Above 0.5 MB · Below 1 MB').waitFor();
     await album.getByText('0 items').waitFor();
     await album.getByRole('button', { name: 'Open Small ones' }).click();
-    await page.waitForURL(/minMb=0\.5&maxMb=1&sort=size-asc$/);
-    assert.match(page.url(), /\/library\?collection=/);
+    await page.waitForURL(/albums\/browse\?collection=[^&]+$/);
+    await page.getByRole('heading', { name: 'Small ones' }).waitFor();
+    assert.equal(await page.locator('#media-sort').inputValue(), 'size-asc');
     // The albums themselves sort by what they take up, and then say how much.
     await page.route('**/api/media/collections?*', (route) =>
       route.fulfill({
@@ -119,10 +120,13 @@ async function runSizeFilterScenarios(browser, signIn, baseUrl) {
     await page.goto(albumUrl);
     await first.waitFor({ state: 'detached' });
 
-    // Another size leaves the album.
+    // A temporary size filter leaves the saved size bounds in place.
     await openFilters();
-    await sizes.getByRole('button', { name: 'Any size' }).click();
-    await waitForQuery('?sort=size-asc');
+    await sizes.getByRole('button', { name: 'Below 1 MB' }).click();
+    await waitForQuery(new URL(albumUrl).search + '&filter-maxMb=1');
+    await page.getByRole('button', { name: 'Clear all' }).click();
+    await waitForQuery(new URL(albumUrl).search);
+    await page.getByText('No media in this album.').waitFor();
     await page.goto(`${baseUrl}/albums`);
     await album.getByRole('button', { name: 'Edit' }).click();
     await page.locator('#smart-album-vault').selectOption('');
@@ -134,7 +138,8 @@ async function runSizeFilterScenarios(browser, signIn, baseUrl) {
     );
     await album.getByRole('button', { name: 'Open Small ones' }).click();
     assert.equal(new URL((await mixed).url()).searchParams.has('vault'), false);
-    await page.waitForURL(/albums\/browse\?collection=.*minMb=0\.5&maxMb=1&sort=size-asc$/);
+    await page.waitForURL(/albums\/browse\?collection=[^&]+$/);
+    await page.getByText('No media in this album.').waitFor();
     await page.goto(`${baseUrl}/albums`);
     await album.getByRole('button', { name: 'Delete' }).click();
     await album.waitFor({ state: 'detached' });

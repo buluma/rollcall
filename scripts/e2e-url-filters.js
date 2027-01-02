@@ -103,31 +103,112 @@ async function runUrlFilterScenarios(browser, signIn, baseUrl) {
     await first.waitFor();
     assert.equal(await search.inputValue(), 'first.jpg');
 
-    // ?collection= opens the saved collection and stays while it is open;
-    // changing a filter leaves the collection.
-    await page.route('**/api/media/collections', (route) =>
-      route.request().method() === 'GET'
-        ? route.fulfill({
-            json: {
-              collections: [
-                {
-                  id: 'c1',
-                  name: 'Photos by name',
-                  filters: { type: 'image', sort: 'name', vault: 'unvaulted' },
-                },
-              ],
-            },
-          })
-        : route.continue(),
+    // Album membership survives a sort override, refinements, reload, and Back.
+    const csrf = (await context.cookies()).find((cookie) => cookie.name === 'rollcall_csrf').value;
+    async function createAlbum(name, filters) {
+      const response = await context.request.post(`${baseUrl}/api/media/collections`, {
+        headers: { 'X-Rollcall-CSRF': csrf },
+        data: { name, filters },
+      });
+      assert.equal(response.status(), 201);
+      return (await response.json()).collection;
+    }
+    const collection = await createAlbum('First photos', {
+      search: 'first',
+      type: 'image',
+      sort: 'name',
+      vault: 'unvaulted',
+    });
+    const mixed = await createAlbum('All photos', { type: 'image' });
+    const identity = `?collection=${encodeURIComponent(collection.id)}`;
+    try {
+      await page.goto(`${baseUrl}/library${identity}&search=first&type=image&sort=name`);
+      await page.getByRole('heading', { name: 'First photos' }).waitFor({ timeout: 5000 });
+      await first.waitFor();
+      assert.equal(await second.count(), 0);
+      assert.equal(await search.inputValue(), '');
+      const sort = page.locator('.library-primary-toolbar #media-sort');
+      assert.equal(await sort.inputValue(), 'name');
+      await sort.selectOption('date-desc');
+      await waitForQuery(page, `${identity}&sort=date-desc`);
+      await page.getByRole('button', { name: 'Square thumbnails' }).click();
+      await page.reload();
+      await first.waitFor();
+      assert.equal(await sort.inputValue(), 'date-desc');
+      assert.equal(
+        await page.getByRole('button', { name: 'Square thumbnails' }).getAttribute('aria-pressed'),
+        'true',
+      );
+      await search.fill('second');
+      await waitForQuery(page, `${identity}&filter-search=second&sort=date-desc`);
+      await first.waitFor({ state: 'detached' });
+      assert.equal(await second.count(), 0);
+      await page.getByRole('button', { name: 'Clear all' }).click();
+      await waitForQuery(page, `${identity}&sort=date-desc`);
+      await first.waitFor();
+      await page.getByRole('link', { name: 'Back to Albums' }).click();
+      await page.waitForURL((url) => url.pathname === '/albums');
+      await page.goBack();
+      await first.waitFor();
+      await waitForQuery(page, `${identity}&sort=date-desc`);
+
+      // Another album in the same view loads the people of its own scope again.
+      const names = (mixed) =>
+        page.waitForRequest((request) => {
+          const { pathname, searchParams } = new URL(request.url());
+          return pathname.endsWith('/persons-names') && searchParams.has('albumBrowse') === mixed;
+        });
+      const openSaved = async (name) => {
+        const panel = page.locator('#saved-collection');
+        if (!(await panel.isVisible()))
+          await page.locator('summary[aria-controls="library-panel-2"]').click();
+        await panel.selectOption({ label: name });
+        await page.getByRole('heading', { name }).waitFor();
+      };
+      const mixedNames = names(true);
+      await openSaved('All photos');
+      await mixedNames;
+      const libraryNames = names(false);
+      await openSaved('First photos');
+      await libraryNames;
+      await first.waitFor();
+      await page.getByRole('link', { name: 'Open in Search' }).click();
+      await page.waitForURL((url) => url.pathname === '/search');
+      await second.waitFor();
+    } finally {
+      for (const { id } of [collection, mixed])
+        await context.request.delete(`${baseUrl}/api/media/collections/${id}`, {
+          headers: { 'X-Rollcall-CSRF': csrf },
+        });
+    }
+
+    // The original hashtag URL identifies the album, even when extra filters are cleared.
+    await page.goto(`${baseUrl}/albums/browse?tag=%23nothing`);
+    await page.getByRole('heading', { name: '#nothing' }).waitFor();
+    await search.fill('first');
+    await waitForQuery(page, '?tag=%23nothing&search=first');
+    await page.getByRole('button', { name: 'Clear all' }).click();
+    await waitForQuery(page, '?tag=%23nothing');
+    await page.getByText(/No media in this album/).waitFor();
+    assert.equal(await first.count(), 0);
+
+    // A Vault-only album keeps its identity and presents the existing unlock form.
+    const vaultAlbum = await createAlbum('Private photos', { type: 'image', vault: 'vaulted' });
+    await page.route('**/api/vault/status', (route) =>
+      route.fulfill({ json: { configured: true, unlocked: false } }),
     );
-    await page.goto(`${baseUrl}/library?collection=c1`);
-    await waitForQuery(page, '?collection=c1&type=image&sort=name');
-    assert.deepEqual(await pillTexts(page, 'library-active-filters'), ['Type: Photos×']);
-    await page.reload();
-    await waitForQuery(page, '?collection=c1&type=image&sort=name');
-    await page.getByRole('button', { name: 'Remove filter: Type: Photos' }).click();
-    await waitForQuery(page, '?sort=name');
-    await page.unroute('**/api/media/collections');
+    try {
+      await page.goto(`${baseUrl}/vault?collection=${encodeURIComponent(vaultAlbum.id)}`);
+      await page.getByRole('heading', { name: 'Private photos' }).waitFor();
+      await page.getByRole('heading', { name: 'Vault locked' }).waitFor();
+      assert.equal(await page.locator('#media-grid').count(), 0);
+      assert.equal(new URL(page.url()).searchParams.get('collection'), vaultAlbum.id);
+    } finally {
+      await page.unroute('**/api/vault/status');
+      await context.request.delete(`${baseUrl}/api/media/collections/${vaultAlbum.id}`, {
+        headers: { 'X-Rollcall-CSRF': csrf },
+      });
+    }
 
     // People: unchecked defaults and a sort round-trip through a reload.
     await page.goto(`${baseUrl}/`);

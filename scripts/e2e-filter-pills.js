@@ -78,8 +78,14 @@ async function runFilterPillScenarios(browser, signIn, baseUrl) {
       .waitFor({ state: 'attached' });
     await page.locator('#library-clear-filters').press('Enter');
     await collection.selectOption({ label: 'Video collection' });
-    await page.getByRole('button', { name: 'Remove filter: Type: Videos' }).waitFor();
-    await page.locator('#library-clear-filters').press('Enter');
+    await page.getByRole('heading', { name: 'Video collection' }).waitFor();
+    await page.getByText('No media in this album.').waitFor();
+    assert.equal(
+      await page.getByRole('button', { name: 'Remove filter: Type: Videos' }).count(),
+      0,
+    );
+    await page.getByRole('link', { name: 'Library', exact: true }).click();
+    await page.waitForURL(`${baseUrl}/library`);
 
     // Hashtags (RC-83): generic tags stay out of the quick-picks but can be
     // found by name, and the count line is formatted and adds up.

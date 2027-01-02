@@ -233,6 +233,64 @@ describe('saved collections routes', () => {
     }
   });
 
+  test('applies album membership before refinements, counts and pagination', async () => {
+    const mediaDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-album-browse-'));
+    const vaultStore = require('../lib/vaultStore');
+    const decorate = jest
+      .spyOn(vaultStore, 'decorate')
+      .mockImplementation((files) =>
+        files.map((file) => (file.url.endsWith('vault.jpg') ? { ...file, vaultId: 'v1' } : file)),
+      );
+    const base = { tag: '#travel', type: 'image', search: 'coast' };
+    const appFor = (vaultConfigured) =>
+      buildApp(jest.fn(), {
+        mediaDataDir,
+        vaultConfigured,
+        scanMediaDir: (_dir, _base, files) => {
+          files.push(
+            { url: '/media-files/a.jpg', type: 'image', description: 'coast #travel #beach' },
+            { url: '/media-files/b.jpg', type: 'image', description: 'coast #travel' },
+            { url: '/media-files/c.jpg', type: 'image', description: 'city #travel #beach' },
+            { url: '/media-files/d.mp4', type: 'video', description: 'coast #travel #beach' },
+            { url: '/media-files/e.jpg', type: 'image', description: 'coast #beach' },
+            { url: '/media-files/vault.jpg', type: 'image', description: 'coast #travel #beach' },
+          );
+        },
+        getSavedCollections: () => [
+          { id: 'library', filters: { ...base, vault: 'unvaulted' } },
+          { id: 'vault', filters: { ...base, vault: 'vaulted' } },
+          { id: 'mixed', filters: base },
+        ],
+      });
+    const list = (app, query) => request(app).get('/api/media/media-list?' + query);
+    const names = (response) => response.body.files.map(({ url }) => url.split('/').pop());
+    try {
+      const unlocked = appFor(false);
+      const locked = appFor(true);
+      const library = await list(unlocked, 'collection=library&limit=1&offset=1&sort=name');
+      expect(library.status).toBe(200);
+      expect(library.body.total).toBe(2);
+      expect(names(library)).toEqual(['b.jpg']);
+      expect(names(await list(unlocked, 'collection=vault'))).toEqual(['vault.jpg']);
+      expect(names(await list(unlocked, 'collection=mixed&tag=%23beach&sort=name'))).toEqual([
+        'a.jpg',
+        'vault.jpg',
+      ]);
+      expect(names(await list(unlocked, 'collection=mixed&type=video'))).toEqual([]);
+      expect(names(await list(unlocked, 'collection=mixed&search=city'))).toEqual([]);
+      expect(names(await list(locked, 'collection=mixed&tag=%23beach'))).toEqual(['a.jpg']);
+      expect((await list(locked, 'collection=vault')).status).toBe(403);
+      expect((await list(locked, 'collection=missing')).status).toBe(404);
+      const tagged = await list(locked, 'albumTag=%23travel&tag=%23beach&sort=name');
+      expect(names(tagged)).toEqual(['a.jpg', 'c.jpg', 'd.mp4']);
+      expect(tagged.body.typeCounts).toEqual({ image: 2, video: 1 });
+      expect(tagged.body.vaultCounts.vaulted).toBe(0);
+    } finally {
+      decorate.mockRestore();
+      fs.rmSync(mediaDataDir, { recursive: true, force: true });
+    }
+  });
+
   test('counts albums with a size as the Library filters it', async () => {
     const mediaDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-albums-'));
     const MB = 1024 * 1024;

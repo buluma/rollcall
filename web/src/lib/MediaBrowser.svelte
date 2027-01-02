@@ -1,6 +1,6 @@
 <script>
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
-	import { navigating } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import { onMount, tick } from 'svelte';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
 	import { cardPicture, formatBytes, formatTimestamp } from '#lib/media-format.js';
@@ -24,6 +24,7 @@
 	import { placeMasonry } from '#lib/masonry.js';
 	import { canSendToTelegram, fetchTelegramStatus, sendSummary, sendToTelegram, telegramErrorText } from '#lib/telegram.js';
 	import {
+		albumBrowseUrlFilters,
 		filterParamsPresent,
 		filtersFromParams,
 		filtersToParams,
@@ -108,8 +109,6 @@
 	let bothSides = $derived(isFavorites || isAlbum || albumBrowse);
 	// The shared look of the Library, Vault, Favorites and albums.
 	let gallery = $derived(!isSearch);
-	let scopeName = $derived(isSearch ? 'Search' : isVault ? 'Vault' : isFavorites ? 'Favorites' : albumBrowse ? 'Album' : isAlbum ? albumName || 'Album' : 'Library');
-	let urlFilters = $derived(isSearch ? SEARCH_URL_FILTERS : isFavorites ? FAVORITES_URL_FILTERS : GALLERY_URL_FILTERS);
 	let pills = $derived(isSearch ? SEARCH_PILLS : isFavorites ? FAVORITES_PILLS : GALLERY_PILLS);
 	let browseTab = $derived(isSearch ? 'search' : isVault ? 'vault' : isFavorites ? 'favorites' : albumBrowse ? 'albumBrowse' : isAlbum ? `album:${albumId}` : 'photos');
 	let browseContextKey = $derived(isSearch ? 'rollcall-search-context-v1' : 'rollcall-browse-context-v1');
@@ -225,7 +224,15 @@
 	/** @type {SavedCollection[]} */
 	let savedCollections = $state([]);
 	let selectedCollectionId = $state('');
-	let requestedCollectionId = '';
+	let requestedCollectionId = $state('');
+	let selectedCollection = $derived(savedCollections.find((item) => item.id === selectedCollectionId));
+	const albumTag = $derived(albumBrowse && !requestedCollectionId ? page.url.searchParams.get('tag')?.trim() || '' : '');
+	const namedAlbum = $derived(selectedCollection ? selectedCollection.name || 'Smart album' : albumTag);
+	const searchQuery = $derived(filtersToParams({ ...filters, vault: '' }, SEARCH_URL_FILTERS).toString());
+	let scopeName = $derived(isSearch ? 'Search' : isVault ? 'Vault' : isFavorites ? 'Favorites' : albumBrowse ? namedAlbum || 'Album' : isAlbum ? albumName || 'Album' : 'Library');
+	let urlFilters = $derived(isSearch ? SEARCH_URL_FILTERS : isFavorites ? FAVORITES_URL_FILTERS : albumBrowse
+		? albumBrowseUrlFilters(Boolean(requestedCollectionId), selectedCollection?.filters?.sort)
+		: GALLERY_URL_FILTERS);
 	let collectionUnavailable = $state(false);
 	let collectionLoadFailed = $state(false);
 	let collectionRevision = 0;
@@ -652,7 +659,7 @@
 	// keeps the other filters, unlike a URL describing a whole filtered view.
 	/** @param {URLSearchParams} params */
 	const isTagLink = (params) =>
-		!isSearch && Boolean(params.get('tag')) && urlFilters.every((def) => def.key === 'tag' || !params.has(def.param));
+		!isSearch && !albumBrowse && Boolean(params.get('tag')) && urlFilters.every((def) => def.key === 'tag' || !params.has(def.param));
 
 	// A URL with filter params is the whole filtered view: filters it doesn't
 	// name are cleared. Display settings (view, density) stay as they were.
@@ -677,9 +684,15 @@
 		// now would cancel that navigation.
 		if (navigating.to && navigating.to.url.pathname !== window.location.pathname) return;
 		const current = new URL(window.location.href);
+		// The browser address can change before the matching popstate is applied.
+		if ((current.searchParams.get('collection') || '') !== requestedCollectionId ||
+			(albumBrowse && current.searchParams.get('tag') !== page.url.searchParams.get('tag'))) return;
 		if (selectedCollectionId) current.searchParams.set('collection', selectedCollectionId);
 		else current.searchParams.delete('collection');
-		const next = urlWithFilters(current, filters, urlFilters, ['reveal']);
+		const legacy = selectedCollectionId
+			? GALLERY_URL_FILTERS.filter(({ key }) => key !== 'sort').map(({ param }) => param)
+			: [];
+		const next = urlWithFilters(current, filters, urlFilters, ['reveal', ...legacy]);
 		if (next === `${window.location.pathname}${window.location.search}${window.location.hash}`) return;
 		// SvelteKit 3 replaced keepFocus/noScroll with reset: false.
 		const target = (syncingTo = new URL(next, current).href);
@@ -922,7 +935,7 @@
 		const current = ++tagRevision;
 		try {
 			/** @type {{tags?: MediaTag[]}} */
-			const result = await requestJson(albumBrowse ? '/api/media/tags?albumBrowse=1' : '/api/media/tags');
+			const result = await requestJson(albumBrowse && filters.vault !== 'unvaulted' ? '/api/media/tags?albumBrowse=1' : '/api/media/tags');
 			if (current !== tagRevision) return;
 			mediaTags = result.tags || [];
 		} catch (error) {
@@ -950,7 +963,7 @@
 	function loadPersonNames() {
 		if (!personNamesPromise) {
 			/** @type {Promise<Record<string, string>>} */
-			const request = requestJson(albumBrowse ? '/api/media/persons-names?albumBrowse=1' : '/api/media/persons-names')
+			const request = requestJson(albumBrowse && filters.vault !== 'unvaulted' ? '/api/media/persons-names?albumBrowse=1' : '/api/media/persons-names')
 				.then((/** @type {{persons?: {id?: string, slug?: string | null, name?: string, faceUrl?: string | null, count?: number}[]}} */ result) => {
 					// Asked for before the Vault was locked.
 					if (request !== personNamesPromise) return {};
@@ -1002,6 +1015,8 @@
 		// Added to the address by hand, to compare a search with and without the
 		// extra pictures of long videos (RC-163).
 		if (smartActive && new URLSearchParams(window.location.search).get('scenes') === '0') params.set('scenes', '0');
+		if (selectedCollectionId) params.set('collection', selectedCollectionId);
+		if (albumTag) params.set('albumTag', albumTag);
 		if (filters.tag) params.set('tag', filters.tag);
 		if (isSearch && filters.label) params.set('label', filters.label);
 		if (isSearch && filters.place) params.set('place', filters.place);
@@ -1010,11 +1025,10 @@
 		if (filters.type) params.set('type', filters.type);
 		if (filters.unwatched) params.set('unwatched', '1');
 		if (filters.sort !== 'date-desc' && !smartActive) params.set('sort', filters.sort);
-		if (filters.date) {
-			params.set('date', filters.date);
-			if (filters.date === 'today') params.set('dateOffset', String(new Date().getTimezoneOffset()));
-			if (filters.date === 'on-this-day') params.set('timeZone', Intl.DateTimeFormat().resolvedOptions().timeZone);
-		}
+		if (filters.date) params.set('date', filters.date);
+		const dates = [filters.date, selectedCollection?.filters?.date];
+		if (dates.includes('today')) params.set('dateOffset', String(new Date().getTimezoneOffset()));
+		if (dates.includes('on-this-day')) params.set('timeZone', Intl.DateTimeFormat().resolvedOptions().timeZone);
 		for (const [name, value] of Object.entries(rangeParams(filters))) params.set(name, String(value));
 		return params;
 	}
@@ -1230,20 +1244,26 @@
 			if (current === collectionRevision) urlSyncReady = true;
 			return;
 		}
-		const [loaded] = await Promise.all([loadSavedCollections(), loadFavorites(), loadCoverageSummary()]);
+		const [loaded] = await Promise.all([loadSavedCollections(), loadFavorites()]);
 		if (current !== collectionRevision) return;
 		if (loaded === false) {
 			collectionLoadFailed = true;
 			return;
 		}
-		selectedCollectionId = collectionId;
-		const applied = applyCollection(false);
-		if (applied === 'redirect') return;
-		if (!applied) {
-			selectedCollectionId = '';
+		const collection = savedCollections.find((item) => item.id === collectionId);
+		if (!collection) {
 			collectionUnavailable = true;
 			return;
 		}
+		if (!albumBrowse) {
+			// Older links opened an album on the Library or Vault route.
+			void goto(`/albums/browse?collection=${encodeURIComponent(collection.id)}`, { replace: true });
+			return;
+		}
+		selectedCollectionId = collection.id;
+		applyUrlFilters(new URL(window.location.href));
+		const vault = collection.filters?.vault;
+		filters.vault = vault === 'vaulted' || vault === 'unvaulted' ? vault : '';
 		urlSyncReady = true;
 		await loadMedia(true);
 	}
@@ -1304,7 +1324,6 @@
 	function toggleSmartSearch() {
 		filters.smart = !filters.smart;
 		smartError = '';
-		selectedCollectionId = '';
 		saveBrowseState();
 		resetMeasurements();
 		if (filters.search.trim()) void loadMedia(true);
@@ -1315,7 +1334,6 @@
 	function changeFilter(key, value) {
 		/** @type {Record<string, unknown>} */ (filters)[key] = value || null;
 		if (key === 'date') filters = { ...filters, date: value, from: '', to: '' };
-		selectedCollectionId = '';
 		saveBrowseState();
 		void loadMedia(true);
 	}
@@ -1323,7 +1341,6 @@
 	/** @param {Partial<LibraryFilters>} patch */
 	function changeSearch(patch) {
 		filters = { ...filters, ...patch };
-		selectedCollectionId = '';
 		saveBrowseState();
 		void loadMedia(true);
 	}
@@ -1331,7 +1348,6 @@
 	/** @param {'view' | 'sort' | 'density'} key @param {string} value */
 	function changeDisplay(key, value) {
 		filters[key] = value;
-		selectedCollectionId = '';
 		resetMeasurements();
 		saveBrowseState();
 		void tick().then(syncViewport);
@@ -1350,7 +1366,6 @@
 	/** @param {string | null} tag */
 	function setTagFilter(tag) {
 		filters.tag = filters.tag === tag ? null : tag;
-		selectedCollectionId = '';
 		saveBrowseState();
 		void loadMedia(true);
 	}
@@ -1371,7 +1386,6 @@
 	function removeFilter(key) {
 		if (key === 'search') clearTimeout(searchTimer);
 		filters = resetPill(filters, key, pills);
-		selectedCollectionId = '';
 		saveBrowseState();
 		void loadMedia(true);
 	}
@@ -1379,7 +1393,6 @@
 	function clearFilters() {
 		clearTimeout(searchTimer);
 		for (const { key } of pills) filters = resetPill(filters, key, pills);
-		selectedCollectionId = '';
 		saveBrowseState();
 		void loadMedia(true);
 		document.getElementById('photo-search')?.focus();
@@ -1410,7 +1423,6 @@
 				body: JSON.stringify({ name, filters: collectionFilters() })
 			});
 			savedCollections = [...savedCollections, result.collection];
-			selectedCollectionId = result.collection.id;
 			notify('Collection saved.');
 		} catch (error) {
 			handleApiError(error);
@@ -1423,39 +1435,15 @@
 		try {
 			await requestJson(`/api/media/collections/${encodeURIComponent(id)}`, { method: 'DELETE' });
 			savedCollections = savedCollections.filter((item) => item.id !== id);
-			selectedCollectionId = '';
-			notify('Collection deleted.');
+			await goto('/albums');
 		} catch (error) {
 			handleApiError(error);
 		}
 	}
 
-	function applyCollection(refresh = true) {
-		const collection = savedCollections.find((item) => item.id === selectedCollectionId);
-		if (!collection) return false;
-		// Saved filters are validated field by field below.
-		const saved = /** @type {Record<string, string>} */ (collection.filters || {});
-		const targetScope = saved.vault === 'vaulted' ? 'vault' : saved.vault === 'unvaulted' ? 'library' : 'albumBrowse';
-		if (targetScope !== scope) {
-			void goto(`/${targetScope === 'albumBrowse' ? 'albums/browse' : targetScope}?collection=${encodeURIComponent(collection.id)}`);
-			return 'redirect';
-		}
-		filters = {
-			...filters,
-			people: [], favoritesOnly: false, unwatched: false, minSec: null, maxSec: null,
-			search: saved.search || '',
-			tag: typeof saved.tag === 'string' ? saved.tag : null,
-			coverage: COVERAGE_OPTIONS.some((item) => item.value === saved.coverage && item.value) ? saved.coverage : null,
-			vault: ['vaulted', 'unvaulted'].includes(saved.vault) ? saved.vault : '',
-			type: TYPE_OPTIONS.some((item) => item.value === saved.type && item.value) ? saved.type : null,
-			...savedSizes(collection.filters || {}),
-			sort: LIBRARY_SORTS.includes(saved.sort) ? saved.sort : 'date-desc',
-			date: DATE_OPTIONS.some((item) => item.value === saved.date) ? saved.date : ''
-		};
-		resetMeasurements();
-		saveBrowseState();
-		if (refresh) void loadMedia(true);
-		return true;
+	/** @param {string} id */
+	function openCollection(id) {
+		if (id) void goto(`/albums/browse?collection=${encodeURIComponent(id)}`);
 	}
 
 	/** @param {boolean} value */
@@ -1835,7 +1823,7 @@
 		return true;
 	}
 
-	// Tag links (Albums, the command palette) carry ?tag=. Show everything with
+	// Library tag links (e.g. the command palette) carry ?tag=. Show everything with
 	// that tag: a leftover search would silently narrow it. The tag then stays
 	// in the URL as one of the mirrored filters (RC-84).
 	/** @param {URL} url */
@@ -1844,7 +1832,6 @@
 		if (!tag) return false;
 		clearTimeout(searchTimer);
 		filters = { ...filters, search: '', tag };
-		selectedCollectionId = '';
 		saveBrowseState();
 		return true;
 	}
@@ -1859,15 +1846,24 @@
 		// A failed lookup never enabled URL sync. Start the destination from its own filters.
 		const params = to.url.searchParams;
 		const collection = params.get('collection') || '';
-		if (collectionUnavailable || collectionLoadFailed || (collection && collection !== selectedCollectionId) || (requestedCollectionId && !urlSyncReady)) {
+		if (collectionUnavailable || collectionLoadFailed || collection !== requestedCollectionId) {
 			clearTimeout(urlSyncTimer);
 			urlSyncReady = false;
 			requestedCollectionId = collection;
 			selectedCollectionId = '';
 			mediaRequestId++;
 			mediaFiles = [];
+			mediaTotal = 0;
+			typeCounts = {};
+			vaultCounts = {};
+			// Whether these include the Vault's people depends on the album.
+			personNamesPromise = undefined;
+			roster = [];
 			clearSelection();
-			if (!applyReveal(to.url)) applyUrlFilters(to.url);
+			if (!collection && !applyReveal(to.url)) {
+				filters.vault = isVault ? 'vaulted' : albumBrowse ? '' : filters.vault;
+				applyUrlFilters(to.url);
+			}
 			void loadInitialData(collection);
 			return;
 		}
@@ -1875,25 +1871,26 @@
 			void loadMedia(true);
 			return;
 		}
+		const tagChanged = albumBrowse && !collection && params.get('tag') !== from.url.searchParams.get('tag');
 		// A link to what is already showing.
-		if (urlFilterKey(filtersFromParams(params, urlFilters)) === urlFilterKey(filters) && collection === selectedCollectionId) return;
-		if (type !== 'popstate') {
+		if (!tagChanged && urlFilterKey(filtersFromParams(params, urlFilters)) === urlFilterKey(filters)) return;
+		if (albumBrowse || type === 'popstate') {
+			applyUrlFilters(to.url);
+		} else {
 			// A plain /library link (the sidebar) keeps the current filters.
 			if (isTagLink(params)) applyTagLink(to.url);
 			else if (filterParamsPresent(params, urlFilters)) applyUrlFilters(to.url);
 			else return;
-		} else {
-			// Back/forward: the entry's URL is the whole view it showed.
-			applyUrlFilters(to.url);
-			selectedCollectionId = savedCollections.some((item) => item.id === collection) ? collection : '';
 		}
 		resetMeasurements();
 		void loadMedia(true);
 	});
 
 	// A pending URL write must not land after another page's navigation starts.
-	beforeNavigate(({ to }) => {
-		if (!to || to.url.pathname !== window.location.pathname) clearTimeout(urlSyncTimer);
+	beforeNavigate(({ from, to }) => {
+		if (!to || !from || to.url.pathname !== from.url.pathname ||
+			to.url.searchParams.get('collection') !== from.url.searchParams.get('collection') ||
+			(albumBrowse && to.url.searchParams.get('tag') !== from.url.searchParams.get('tag'))) clearTimeout(urlSyncTimer);
 	});
 
 	// `startTime` opens a video at that moment, e.g. where a search's
@@ -1976,6 +1973,9 @@
 			tagRevision++;
 			mediaTags = [];
 			tagQuery = '';
+			mediaTotal = 0;
+			typeCounts = {};
+			vaultCounts = {};
 		}
 		personNamesPromise = undefined;
 		personPathsByName = {};
@@ -2008,15 +2008,17 @@
 	}
 
 	onMount(() => {
-		const saved = restoreBrowseState();
-		const sessionFilters = urlFilterKey(filters);
 		const url = new URL(window.location.href);
 		requestedCollectionId = url.searchParams.get('collection') || '';
+		const saved = restoreBrowseState();
+		const sessionFilters = urlFilterKey(filters);
 		// URL filters (RC-84) win over the session's; with none, the session's
 		// filters stay and are written into the URL after the first load.
-		const revealed = applyReveal(url);
-		if (!revealed && isTagLink(url.searchParams)) applyTagLink(url);
-		else if (!revealed && filterParamsPresent(url.searchParams, urlFilters)) applyUrlFilters(url);
+		const revealed = !requestedCollectionId && applyReveal(url);
+		if (!requestedCollectionId && !revealed) {
+			if (isTagLink(url.searchParams)) applyTagLink(url);
+			else if (filterParamsPresent(url.searchParams, urlFilters)) applyUrlFilters(url);
+		}
 		// Scroll back only to the view that was left, e.g. after a reload.
 		const sameView = !revealed && urlFilterKey(filters) === sessionFilters;
 		const restoreScrollY = !requestedCollectionId && sameView && saved.activeTab === browseTab && Number.isFinite(saved.scrollY) ? saved.scrollY : 0;
@@ -2168,6 +2170,13 @@
 			<p>{isSearch ? 'Find photos and videos anywhere in Rollcall by text, type, size, length and date.' : filters.vault === 'vaulted' ? 'Media you have moved out of your main library.' : isFavorites ? 'Your saved photos and videos, together in one place.' : albumBrowse ? 'Library and unlocked Vault files.' : isAlbum ? 'Photos and videos you picked.' : 'Your photos and videos, organized around the people in them.'}</p>
 		</header>
 		{#if isAlbum}<FileAlbumHeader id={albumId} bind:name={albumName} />{/if}
+		{#if namedAlbum}
+			<p><a href="/albums">← Back to Albums</a></p>
+			<header class="review-header">
+				<h2>{namedAlbum}</h2>
+				<a href={searchQuery ? `/search?${searchQuery}` : '/search'}>Open in Search</a>
+			</header>
+		{/if}
 
 		<div class="tab-toolbar library-primary-toolbar">
 			<input
@@ -2304,12 +2313,12 @@
 			</div>
 			<div class="control-panel-content" id="library-panel-2" hidden={!collectionsPanelOpen}>
 				<label class="sr-only" for="saved-collection">Open a saved collection</label>
-				<select id="saved-collection" aria-label="Open a saved collection" value={selectedCollectionId} onchange={(event) => { selectedCollectionId = event.currentTarget.value; applyCollection(); }}>
+				<select id="saved-collection" aria-label="Open a saved collection" value={selectedCollectionId} onchange={(event) => openCollection(event.currentTarget.value)}>
 					<option value="">Saved collections</option>
 					{#each savedCollections as collection (collection.id)}<option value={collection.id}>{collection.name}</option>{/each}
 				</select>
-				{#if filters.people.length || filters.favoritesOnly || filters.unwatched || filters.minSec !== null || filters.maxSec !== null}<span>Clear person, favorite, length and unwatched filters to save a collection.</span>
-				{:else if activeFilters.length}<button id="save-collection-btn" type="button" onclick={saveCollection}>Save these filters</button>{/if}
+				{#if !namedAlbum && (filters.people.length || filters.favoritesOnly || filters.unwatched || filters.minSec !== null || filters.maxSec !== null)}<span>Clear person, favorite, length and unwatched filters to save a collection.</span>
+				{:else if !namedAlbum && activeFilters.length}<button id="save-collection-btn" type="button" onclick={saveCollection}>Save these filters</button>{/if}
 				{#if selectedCollectionId}<button id="delete-collection-btn" type="button" onclick={deleteCollection}>Delete collection</button>{/if}
 			</div>
 			{#if isVault && !vaultLocked && vaultPeople.length}
@@ -2379,8 +2388,8 @@
 			<p class="empty-state" role="alert">Could not load media: {pageError}</p>
 			<div class="empty-state-actions"><button type="button" onclick={() => void loadMedia(true)}>Try again</button></div>
 		{:else if !mediaFiles.length}
-			<p id="media-empty-state" class="empty-state" role="status">{activeFilters.length ? 'No matching media. Clear filters or try another search.' : filters.vault === 'vaulted' ? 'Your Vault is empty. Select media in Library and choose Add to Vault.' : isFavorites ? 'No favorites yet — click the star on any media card.' : isAlbum ? 'Nothing to show here. Select files in the Library or Vault and choose Add to album. Files in the Vault show only while it is unlocked.' : 'Your library is empty. Use Add media to upload photos or videos.'}</p>
-			{#if bothSides && !activeFilters.length}<div class="empty-state-actions"><a href="/library">Browse Library</a></div>{/if}
+			<p id="media-empty-state" class="empty-state" role="status">{activeFilters.length ? 'No matching media. Clear filters or try another search.' : namedAlbum ? 'No media in this album.' : filters.vault === 'vaulted' ? 'Your Vault is empty. Select media in Library and choose Add to Vault.' : isFavorites ? 'No favorites yet — click the star on any media card.' : isAlbum ? 'Nothing to show here. Select files in the Library or Vault and choose Add to album. Files in the Vault show only while it is unlocked.' : 'Your library is empty. Use Add media to upload photos or videos.'}</p>
+			{#if bothSides && !namedAlbum && !activeFilters.length}<div class="empty-state-actions"><a href="/library">Browse Library</a></div>{/if}
 		{:else}
 			{#if pageStart > 0}
 				<button class="load-more" type="button" disabled={loading} onclick={() => void loadMedia(true, Math.max(0, pageStart - pageSize))}>Previous page</button>
