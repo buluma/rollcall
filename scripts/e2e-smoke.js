@@ -267,9 +267,14 @@ async function runCoreScenarios({ browser, baseUrl }) {
   const retry = errorPage.getByRole('button', { name: 'Try again' });
   const people = errorPage.getByRole('link', { name: 'Back to people' });
   const library = errorPage.getByRole('link', { name: 'Browse library' });
-  await errorPage.getByText(/ERROR 404/).waitFor();
+  const errorHeading = errorPage.getByRole('heading', { level: 1 });
+  await errorPage.getByText('ERROR 404', { exact: true }).waitFor();
+  assert.equal(await errorHeading.innerText(), 'Page not found');
+  assert.equal(await page.title(), 'Page not found · Rollcall');
   assert.equal(await retry.count(), 0);
-  assert.equal(await library.getAttribute('href'), '/library');
+  await library.click();
+  await page.waitForURL(`${baseUrl}/library`);
+  await page.goto(`${baseUrl}/missing-page`);
   await people.click();
   await page.waitForURL(`${baseUrl}/`);
 
@@ -289,6 +294,7 @@ async function runCoreScenarios({ browser, baseUrl }) {
     link.click();
   }, target);
   await errorPage.getByText('ERROR 503').waitFor();
+  assert.equal(await errorHeading.innerText(), 'Something went out of focus.');
   assert.equal(await people.getAttribute('href'), '/');
   assert.equal(await library.getAttribute('href'), '/library');
   assert.equal(await retry.count(), 1);

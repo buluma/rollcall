@@ -12,9 +12,9 @@
 		<div class="search-mark"><svg viewBox="0 0 48 48" fill="none"><circle cx="20" cy="20" r="11" /><path d="m28 28 10 10" /></svg></div>
 		<span class="spark one">✦</span><span class="spark two">✳</span><span class="spark three">✦</span>
 	</div>
-	<p class="eyebrow">{notFound ? 'ERROR 404 · PAGE NOT FOUND' : `ERROR ${page.status}`}</p>
-	<h1>{notFound ? 'This page slipped out of frame.' : 'Something went out of focus.'}</h1>
-	<p class="description">{notFound ? 'We couldn’t find the page you’re looking for. It may have moved, or the link might have a typo.' : canRetry ? 'We couldn’t load this page. Try again, or head back to your library.' : 'We couldn’t load this page.'}</p>
+	<p class="eyebrow">ERROR {page.status}</p>
+	<h1>{notFound ? 'Page not found' : 'Something went out of focus.'}</h1>
+	<p class="description">{notFound ? 'It may have moved, or the link has a typo.' : canRetry ? 'We couldn’t load this page. Try again, or head back to your library.' : 'We couldn’t load this page.'}</p>
 	<div class="actions">
 		{#if canRetry}
 			<button type="button" class="primary" onclick={() => window.location.reload()}>Try again</button>
@@ -22,7 +22,7 @@
 		<a class={canRetry ? 'secondary' : 'primary'} href="/">Back to people <span aria-hidden="true">→</span></a>
 		<a class="secondary" href="/library">Browse library</a>
 	</div>
-	<p class="hint">Your collection is right where you left it.</p>
+	{#if !notFound}<p class="hint">Your collection is right where you left it.</p>{/if}
 </div></main>
 <style>
 	.error-page { min-height:calc(100dvh - 48px); display:grid; place-items:center; padding:48px 24px; overflow:hidden; }
