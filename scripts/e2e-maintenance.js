@@ -218,7 +218,7 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
       route.fulfill({ status: 500, json: { error: 'unavailable' } }),
     );
     await page.route('**/tiktok/download-profile/status', (route) =>
-      route.fulfill({ json: { running: false } }),
+      route.fulfill({ json: { running: true, done: 3, total: 10, failed: 1 } }),
     );
     await page.route('**/tiktok/download-history', (route) =>
       route.fulfill({ json: { runs: [] } }),
@@ -228,7 +228,35 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     const heading = page.locator('header.workspace-heading');
     await page.getByRole('heading', { name: 'Maintenance', level: 1 }).waitFor();
     await heading.getByRole('button', { name: 'Refresh status' }).waitFor();
-    await heading.getByRole('link', { name: 'TikwmAPI dashboard' }).waitFor();
+    // RC-230: jobs come before every tool, so a running and a failed one show at
+    // once; what only matters for the setup is folded away at the end.
+    const jobList = page.getByRole('region', { name: 'Jobs', exact: true });
+    const rows = jobList.locator('.duplicate-suggestion-row');
+    const firstTool = page.locator('.maintenance-tools').first();
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 720 });
+      await jobList.getByText('Failed: sidecar down').waitFor();
+      const running = jobList.getByText('Downloading: 3/10, 1 failed');
+      await running.waitFor();
+      for (const job of [jobList.getByText('Failed: sidecar down'), running]) {
+        const { y, height } = await job.boundingBox();
+        assert.ok(y + height <= 720, `jobs show without scrolling at ${width}px`);
+        assert.ok(y + height <= (await firstTool.boundingBox()).y);
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    assert.equal(await rows.count(), 5);
+    const advanced = page.locator('summary').filter({ hasText: /^Advanced$/ });
+    const dashboard = page.getByRole('link', { name: 'TikwmAPI dashboard' });
+    const schedule = page.getByText('POST /tiktok/download-favorites');
+    assert.equal(await dashboard.isVisible(), false);
+    assert.equal(await schedule.isVisible(), false);
+    await advanced.press('Enter');
+    await dashboard.waitFor();
+    await schedule.waitFor();
+    await page.getByText('POST /tiktok/refresh-meta').waitFor();
+    await advanced.press('Enter');
+    await schedule.waitFor({ state: 'hidden' });
     await page.getByText('Failed: sidecar down').waitFor();
     await page
       .getByText('Needs attention · Partial media scan · 2 queued, 1 set aside, 1 failed')
@@ -454,6 +482,8 @@ async function runMaintenanceScenarios(browser, signIn, baseUrl) {
     await lockedPage.waitForFunction(
       () => window.document.querySelector('#maintenance-refresh-btn')?.disabled,
     );
+    // The list keeps its place while it loads, so the tools below do not jump.
+    assert.equal(await lockedPage.locator('#maintenance-jobs').getByText('Checking…').count(), 5);
     vaultLocked = true;
     await lockedPage.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
     releaseStatus();
