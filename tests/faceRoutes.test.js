@@ -1230,6 +1230,9 @@ describe('GET /api/media/tags', () => {
             .send({ tag, url: '/media-files/secret.jpg' })
         ).status,
       ).toBe(400);
+      const album = await request(app).get('/api/media/tags?albumBrowse=1');
+      expect(album.body.tags[0]).toMatchObject({ coverUrl: '/media-files/secret.jpg', count: 2 });
+      expect((await request(app).get('/api/media/tags')).body.tags[0].count).toBe(1);
       await request(app).put('/api/media/tags/cover').send({ tag, url: null });
     } finally {
       decorate.mockRestore();
@@ -1277,9 +1280,28 @@ describe('GET /api/media/tags', () => {
       ]);
       expect(getAlbumFaces).toHaveBeenCalledTimes(4);
 
+      const mixed = async () => (await request(app).get('/api/media/tags?albumBrowse=1')).body.tags;
+      await mixed();
+      await list();
+      await mixed();
+      expect(getAlbumFaces).toHaveBeenCalledTimes(5);
+
       sqliteStore.set('tag-list-reuse-test', 1);
       await list();
-      expect(getAlbumFaces).toHaveBeenCalledTimes(5);
+      expect(getAlbumFaces).toHaveBeenCalledTimes(6);
+
+      const cover = async (url) =>
+        request(app).put('/api/media/tags/cover?albumBrowse=1').send({ tag: '#reuse', url });
+      expect((await cover('/media-files/b.jpg')).status).toBe(200);
+      expect((await cover('/media-files/a.jpg')).status).toBe(200);
+      expect((await mixed()).find((item) => item.tag === '#reuse').coverUrl).toBe(
+        '/media-files/a.jpg',
+      );
+      expect(sqliteStore.get('album-covers', '#reuse')).toBe('/media-files/b.jpg');
+      expect((await list()).find((item) => item.tag === '#reuse').coverUrl).toBe(
+        '/media-files/b.jpg',
+      );
+      await cover(null);
     } finally {
       sqliteStore.remove('tag-list-reuse-test');
       decorate.mockRestore();

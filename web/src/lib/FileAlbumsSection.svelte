@@ -71,7 +71,7 @@
 
 <section class="album-section" aria-labelledby="file-albums-heading">
 	<h2 id="file-albums-heading">Your albums</h2>
-	<p class="album-section-intro">Albums of files you pick. Select files in the Library and choose Add to album.</p>
+	<p class="album-section-intro">Albums of files you pick. Select files in the Library or Vault and choose Add to album.</p>
 	{#if !formOpen}<button id="file-album-new" type="button" class="primary-action" onclick={() => (formOpen = true)}>New album</button>{/if}
 	{#if formOpen}
 		<form id="file-album-form" class="smart-album-form" onsubmit={create}>

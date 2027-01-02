@@ -7,7 +7,7 @@
 	import CommandPalette from '#lib/CommandPalette.svelte';
 	import MediaViewer from '#lib/MediaViewer.svelte';
 	import TrashNotice from '#lib/TrashNotice.svelte';
-	import { clearStoredToken, getAuthStatus, passwordLogin, setStoredToken } from '#lib/rollcall-api.js';
+	import { VAULT_EVENT_KEY, notifyMediaChanged, requestJson, clearStoredToken, getAuthStatus, passwordLogin, setStoredToken } from '#lib/rollcall-api.js';
 
 	/** @type {{children: import('svelte').Snippet}} */
 	let { children } = $props();
@@ -34,6 +34,7 @@
 		'/vault/trash': 'Vault trash',
 		'/search': 'Search',
 		'/albums': 'Albums',
+		'/albums/browse': 'Album',
 		'/albums/files/[id]': 'Album',
 		'/albums/moments/[id]': 'Moment album',
 		'/favorites': 'Favorites',
@@ -99,6 +100,34 @@
 		}
 	}
 
+	const inAlbums = $derived(page.url.pathname.startsWith('/albums'));
+	let vaultRevision = 0;
+	/** @type {boolean | undefined} */
+	let wasLocked;
+
+	async function checkAlbumVault() {
+		const current = ++vaultRevision;
+		try {
+			const status = await requestJson('/api/vault/status');
+			if (current !== vaultRevision) return;
+			const locked = Boolean(status.configured && !status.unlocked);
+			if (wasLocked !== undefined && locked !== wasLocked) {
+				if (locked) window.dispatchEvent(new Event('rollcall-vault-locked'));
+				else notifyMediaChanged();
+			}
+			wasLocked = locked;
+		} catch {
+			// A failed status check says nothing about a change in access.
+		}
+	}
+
+	$effect(() => {
+		if (phase !== 'ready' || !inAlbums) return;
+		wasLocked = undefined;
+		void checkAlbumVault();
+		return () => { vaultRevision++; };
+	});
+
 	onMount(() => {
 		document.documentElement.dataset.rollcallSvelte = 'true';
 		const authLost = () => {
@@ -109,9 +138,20 @@
 			token = '';
 			error = '';
 		};
-		const recheck = () => { if (!document.hidden && phase === 'ready') void checkAuth(); };
+		const recheck = () => {
+			if (document.hidden || phase !== 'ready') return;
+			void checkAuth();
+			if (inAlbums) void checkAlbumVault();
+		};
 		/** @param {StorageEvent} event */
-		const storageChanged = (event) => { if (event.key === 'rollcall-auth-event') authLost(); };
+		const storageChanged = (event) => {
+			if (event.key === 'rollcall-auth-event') authLost();
+			if (event.key !== VAULT_EVENT_KEY || !event.newValue) return;
+			vaultRevision++;
+			wasLocked = event.newValue.startsWith('locked:');
+			if (wasLocked) window.dispatchEvent(new Event('rollcall-vault-locked'));
+			else if (inAlbums) notifyMediaChanged();
+		};
 		window.addEventListener('rollcall-auth-lost', authLost);
 		window.addEventListener('storage', storageChanged);
 		document.addEventListener('visibilitychange', recheck);

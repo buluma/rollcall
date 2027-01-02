@@ -1,5 +1,5 @@
 'use strict';
-/* global document */
+/* global document, window */
 const assert = require('assert');
 
 const MB = 1024 * 1024;
@@ -91,7 +91,7 @@ async function runSizeFilterScenarios(browser, signIn, baseUrl) {
         },
       }),
     );
-    await page.route('**/api/media/tags', (route) =>
+    await page.route('**/api/media/tags?albumBrowse=1', (route) =>
       route.fulfill({
         json: {
           tags: [
@@ -115,7 +115,7 @@ async function runSizeFilterScenarios(browser, signIn, baseUrl) {
     assert.deepEqual(await names('#albums-grid'), ['#huge', '#many', '#unknown']);
     await page.getByText('Unlock Vault to see items', { exact: true }).waitFor();
     await page.unroute('**/api/media/collections?*');
-    await page.unroute('**/api/media/tags');
+    await page.unroute('**/api/media/tags?albumBrowse=1');
     await page.goto(albumUrl);
     await first.waitFor({ state: 'detached' });
 
@@ -124,8 +124,55 @@ async function runSizeFilterScenarios(browser, signIn, baseUrl) {
     await sizes.getByRole('button', { name: 'Any size' }).click();
     await waitForQuery('?sort=size-asc');
     await page.goto(`${baseUrl}/albums`);
+    await album.getByRole('button', { name: 'Edit' }).click();
+    await page.locator('#smart-album-vault').selectOption('');
+    await page.getByRole('button', { name: 'Save album' }).click();
+    await album.getByText('Above 0.5 MB · Below 1 MB', { exact: true }).waitFor();
+    const mixed = page.waitForRequest(
+      (request) =>
+        request.url().includes('/media-list?') && request.url().includes('albumBrowse=1'),
+    );
+    await album.getByRole('button', { name: 'Open Small ones' }).click();
+    assert.equal(new URL((await mixed).url()).searchParams.has('vault'), false);
+    await page.waitForURL(/albums\/browse\?collection=.*minMb=0\.5&maxMb=1&sort=size-asc$/);
+    await page.goto(`${baseUrl}/albums`);
     await album.getByRole('button', { name: 'Delete' }).click();
     await album.waitFor({ state: 'detached' });
+
+    // A stale link or a failed lookup must never request the entire gallery.
+    const unexpected = [];
+    const recordGallery = (request) => {
+      if (request.url().includes('/media-list?')) unexpected.push(request.url());
+    };
+    page.on('request', recordGallery);
+    for (const status of [200, 500]) {
+      await page.route('**/api/media/collections', (route) =>
+        route.fulfill({
+          status,
+          json: status === 200 ? { collections: [] } : { error: 'offline' },
+        }),
+      );
+      await page.goto(`${baseUrl}/albums/browse?collection=missing`);
+      if (status === 500) {
+        await page.getByText('Could not load smart albums.').waitFor();
+        await page.route('**/api/media/collections', (route) =>
+          route.fulfill({ json: { collections: [] } }),
+        );
+        await page.getByRole('button', { name: 'Try again' }).click();
+      }
+      await page.getByText('This smart album is unavailable.').waitFor({ timeout: 4000 });
+      await page.evaluate(() => window.dispatchEvent(new Event('rollcall-media-changed')));
+      await page.unroute('**/api/media/collections');
+    }
+    page.off('request', recordGallery);
+    assert.deepEqual(unexpected, []);
+
+    await page.goto(`${baseUrl}/library?collection=missing`);
+    await page.getByText('This smart album is unavailable.').waitFor();
+    await page.getByRole('link', { name: 'Library', exact: true }).click();
+    await page.locator('#media-select-toggle').waitFor({ timeout: 4000 });
+    await page.goBack();
+    await page.getByText('This smart album is unavailable.').waitFor({ timeout: 4000 });
 
     // Favorites ask the server for sizes too.
     const favorite = (name, size, type = 'image') => ({

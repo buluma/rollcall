@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { createRequire } from 'node:module';
-import { countParams, libraryHref, personHref, READY_MADE } from '../web/src/lib/ready-made.js';
+import { countParams, albumHref, personHref, READY_MADE } from '../web/src/lib/ready-made.js';
 
 const require = createRequire(import.meta.url);
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'rollcall-ready-made-'));
@@ -27,7 +27,7 @@ afterAll(() => {
 });
 
 // The collections that fill themselves (RC-199), through the router, stores and
-// Vault that the server uses. Each one is a Library link, and is counted by the
+// Vault that the server uses. Each one is an album gallery link, and is counted by the
 // request behind that link.
 const SECRET = 'ready-made-secret';
 const MB = 1024 * 1024;
@@ -235,7 +235,24 @@ describe('frequently appearing people', () => {
     expect(ids).toEqual([...'abcdefghijkl'].map((letter) => `p${letter}`));
   });
 
-  test('never count Vault files, nor show who is only there, locked or not', async () => {
+  test('counts and opens captured Vault files before indexing without double counting', async () => {
+    const rels = files('captured', 5);
+    people = [person('author', rels.slice(0, 4))];
+    vaultStore.setPersonMembership('author', 'author', [], true, ['author']);
+    for (const storageName of rels)
+      vaultStore.captureAuthoredMedia({ storageName, type: 'image' }, 'author');
+    const query = 'gallery=1&albumBrowse=1&person=author';
+    expect(await frequent()).toEqual([]);
+    expect(await names(query)).toEqual([]);
+    expect(await frequent(unlocked())).toMatchObject([{ id: 'author', count: 5 }]);
+    const { body } = await list(query, unlocked());
+    expect(body.files.map((file) => file.url).sort()).toEqual(rels.map(url));
+    expect(body.files.find((file) => file.url === url(rels[4])).people).toMatchObject([
+      { id: 'author' },
+    ]);
+  });
+
+  test('include Vault files and people only while unlocked', async () => {
     const mixed = files('mixed', 7);
     const hidden = files('hidden', 9);
     const nearly = files('nearly', 6);
@@ -251,9 +268,16 @@ describe('frequently appearing people', () => {
     vaultStore.setPersonMembership('moved', 'moved', [], true);
     // Nobody can tell which of their files the cover came from, so it stays hidden.
     const mixedOnly = { id: 'mixed', name: 'mixed', faceUrl: null, count: 5 };
-    for (const headers of [undefined, unlocked()]) {
-      expect(await frequent(headers)).toEqual([mixedOnly]);
-    }
+    expect(await frequent()).toEqual([mixedOnly]);
+    expect((await frequent(unlocked())).map(({ id, count }) => [id, count])).toEqual([
+      ['hidden', 9],
+      ['moved', 8],
+      ['mixed', 7],
+      ['nearly', 6],
+    ]);
+    const query = 'gallery=1&albumBrowse=1&person=moved';
+    expect(await names(query)).toEqual([]);
+    expect(await names(query, unlocked())).toHaveLength(8);
   });
 });
 
@@ -264,7 +288,7 @@ describe('the collections', () => {
     return [body.total, body.files[0] ? vaultStore.relFromUrl(body.files[0].url) : null];
   };
 
-  test('hold what their name says, and never what is in the Vault', async () => {
+  test('count visible files and use visible covers', async () => {
     const lastYear = new Date();
     lastYear.setMonth(lastYear.getMonth(), Math.min(lastYear.getDate(), 28));
     setSystemTime(lastYear);
@@ -277,22 +301,24 @@ describe('the collections', () => {
     add('back then.jpg', { createdAt: lastYear.toISOString() });
     store.watchPositions.remove(['big.mp4', 'biggest.mp4', 'nearly.mp4', 'long.mp4']);
     hide('biggest.mp4');
-    for (const headers of [undefined, unlocked()]) {
-      expect(await count('largest', headers)).toEqual([2, 'bigger.jpg']);
-      expect(await count('long', headers)).toEqual([1, 'long.mp4']);
-      expect(await count('on-this-day', headers)).toEqual([1, 'back then.jpg']);
-      expect((await count('unwatched', headers))[0]).toBe(3);
-    }
+    expect(await count('largest')).toEqual([2, 'bigger.jpg']);
+    expect(await count('long')).toEqual([1, 'long.mp4']);
+    expect(await count('on-this-day')).toEqual([1, 'back then.jpg']);
+    expect((await count('unwatched'))[0]).toBe(3);
+    expect(await count('largest', unlocked())).toEqual([3, 'biggest.mp4']);
+    expect((await count('long', unlocked()))[0]).toBe(2);
+    expect((await count('on-this-day', unlocked()))[0]).toBe(2);
+    expect((await count('unwatched', unlocked()))[0]).toBe(4);
   });
 
-  test('open in the Library with the filters they are counted by', () => {
-    expect(READY_MADE.map(({ filters }) => libraryHref(filters))).toEqual([
-      '/library?unwatched=1',
-      '/library?date=on-this-day',
-      '/library?minMb=10&sort=size-desc',
-      '/library?minSec=180',
+  test('open in the album gallery with the filters they are counted by', () => {
+    expect(READY_MADE.map(({ filters }) => albumHref(filters))).toEqual([
+      '/albums/browse?unwatched=1',
+      '/albums/browse?date=on-this-day',
+      '/albums/browse?minMb=10&sort=size-desc',
+      '/albums/browse?minSec=180',
     ]);
-    expect(personHref('p 1')).toBe('/library?person=p+1');
+    expect(personHref('p 1')).toBe('/albums/browse?person=p+1');
   });
 
   test('are empty in an empty library', async () => {

@@ -76,7 +76,7 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
     await collection('Long videos').getByText('1 file', { exact: true }).waitFor();
     assert.equal(await collections.count(), 3);
     assert.equal(await collection('Largest files').count(), 0);
-    for (const params of requests) assert.equal(params.get('vault'), 'unvaulted');
+    for (const params of requests) assert.equal(params.has('vault'), false);
     await page.setViewportSize({ width: 390, height: 844 });
     // Nothing sticks out of a narrow window, once the sidebar has moved away.
     await page.waitForFunction(
@@ -108,11 +108,21 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
         },
       });
     });
+    await page.route('**/api/media/tags?albumBrowse=1', (route) =>
+      route.fulfill({ json: { tags: [{ tag: '#mixed', count: 3 }] } }),
+    );
     await collection('Unwatched videos').click();
-    await page.waitForURL(`${baseUrl}/library?unwatched=1`);
+    await page.waitForURL(`${baseUrl}/albums/browse?unwatched=1`);
     await card('short.mp4').waitFor();
     assert.deepEqual(await pills(), ['Unwatched videos×']);
 
+    assert.equal(
+      await page.locator('.sidebar-item[href="/albums"]').getAttribute('aria-current'),
+      'page',
+    );
+    await page.keyboard.press('/');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'photo-search');
+    await page.keyboard.press('Tab');
     // A short video is reported once when it gets near its end, and leaves the list.
     const saves = [];
     await page.route('**/api/media/watch-position**', (route) => {
@@ -136,13 +146,23 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
     assert.equal(await page.locator('.media-card').count(), 2);
 
     await page.locator('summary[aria-controls="library-panel-0"]').click();
+    await page.getByRole('button', { name: '#mixed (3)' }).waitFor();
+    await page.locator('summary[aria-controls="library-panel-2"]').click();
+    await page.locator('#saved-collection').waitFor();
+    await page.locator('summary[aria-controls="library-panel-2"]').click();
     const lengths = page.getByRole('group', { name: 'Video length' });
     await lengths.getByRole('button', { name: 'Over 3 min' }).click();
-    await page.waitForURL(`${baseUrl}/library?unwatched=1&minSec=180`);
+    await page.waitForURL(`${baseUrl}/albums/browse?unwatched=1&minSec=180`);
     await card('minute.mp4').waitFor({ state: 'detached' });
     await lengths.getByRole('button', { name: 'Over 1 min' }).click();
     await card('minute.mp4').waitFor();
     assert.deepEqual(await pills(), ['Unwatched videos×', 'Longer than 1:00×']);
+    assert.equal(lastOfGallery().has('vault'), false);
+    assert.equal(lastOfGallery().get('albumBrowse'), '1');
+    // Library filters still persist independently of the album gallery.
+    await page.goto(`${baseUrl}/library?unwatched=1&minSec=60`);
+    await card('minute.mp4').waitFor();
+    assert.equal(lastOfGallery().get('vault'), 'unvaulted');
     // A saved collection cannot hold these, and says so.
     await page.locator('summary[aria-controls="library-panel-2"]').click();
     await page.getByText('Clear person, favorite, length and unwatched filters').waitFor();
@@ -159,7 +179,7 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
     // The others open the same way, each with its own filters only.
     await page.goto(`${baseUrl}/albums`);
     await collection('On this day').click();
-    await page.waitForURL(`${baseUrl}/library?date=on-this-day`);
+    await page.waitForURL(`${baseUrl}/albums/browse?date=on-this-day`);
     await card('short.mp4').waitFor();
     assert.deepEqual(await pills(), ['Date: On this day×']);
     const asked = lastOfGallery();
@@ -170,14 +190,68 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
     );
     await page.goto(`${baseUrl}/albums`);
     await collection('Long videos').click();
-    await page.waitForURL(`${baseUrl}/library?minSec=180`);
+    await page.waitForURL(`${baseUrl}/albums/browse?minSec=180`);
     await card('long.mp4').waitFor();
     assert.deepEqual(await pills(), ['Longer than 3:00×']);
     await page.goto(`${baseUrl}/albums`);
     await page.getByRole('link', { name: 'Smoke Person 1,234 files' }).click();
-    await page.waitForURL(`${baseUrl}/library?person=p1`);
+    await page.waitForURL(`${baseUrl}/albums/browse?person=p1`);
     await page.getByRole('button', { name: 'Remove filter: Smoke Person' }).waitFor();
     assert.equal(lastOfGallery().get('person'), 'p1');
+
+    // Locking from a different tab must clear private names even while Albums stays mounted.
+    const vault = await context.newPage();
+    let locked = false;
+    await vault.route('**/api/vault/status', (route) =>
+      route.fulfill({ json: { configured: true, unlocked: !locked } }),
+    );
+    await vault.route('**/api/vault/lock', (route) => {
+      locked = true;
+      return route.fulfill({ json: { ok: true } });
+    });
+    await vault.goto(`${baseUrl}/vault`);
+    await page.goto(`${baseUrl}/albums`);
+    const privatePerson = page.getByRole('link', { name: 'Smoke Person 1,234 files' });
+    await privatePerson.waitFor();
+    await page.route('**/api/media/frequent-people', (route) =>
+      route.fulfill({ json: { people: [] } }),
+    );
+    await vault.locator('#vault-lock-btn').click();
+    await privatePerson.waitFor({ state: 'detached', timeout: 4000 });
+    // An already open person filter should pick up the unlocked name.
+    await page.route('**/api/media/persons-names?albumBrowse=1', (route) =>
+      route.fulfill({ json: { persons: locked ? [] : [{ id: 'p1', name: 'Private Person' }] } }),
+    );
+    const names = page.waitForResponse('**/api/media/persons-names?albumBrowse=1');
+    await page.goto(`${baseUrl}/albums/browse?person=p1`);
+    await (await names).finished();
+    await page
+      .getByRole('button', { name: 'Remove filter: Selected person' })
+      .waitFor({ timeout: 4000 });
+    locked = false;
+    await vault.evaluate(() =>
+      window.localStorage.setItem('rollcall-vault-event', 'unlocked:test'),
+    );
+    await page
+      .getByRole('button', { name: 'Remove filter: Private Person' })
+      .waitFor({ timeout: 4000 });
+    await vault.close();
+
+    // Session expiry has no storage event. Recheck visibility on returning to Albums.
+    await page.route('**/api/vault/status', (route) =>
+      route.fulfill({ json: { configured: true, unlocked: !locked } }),
+    );
+    await page.route('**/api/media/frequent-people', (route) =>
+      route.fulfill({ json: { people: [{ id: 'p1', name: 'Smoke Person', count: 1234 }] } }),
+    );
+    await page.goto(`${baseUrl}/albums`);
+    await privatePerson.waitFor();
+    await page.route('**/api/media/frequent-people', (route) =>
+      route.fulfill({ json: { people: [] } }),
+    );
+    locked = true;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await privatePerson.waitFor({ state: 'detached', timeout: 4000 });
 
     // A failure is said, and does not take the other albums away.
     await page.route('**/api/media/frequent-people', (route) =>

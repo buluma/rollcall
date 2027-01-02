@@ -61,7 +61,7 @@
 		type: '',
 		coverage: '',
 		date: '',
-		vault: 'unvaulted',
+		vault: '',
 		sort: 'date-desc',
 		minMb: null,
 		maxMb: null
@@ -256,7 +256,7 @@
 		const timeZone = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);
 		const [collectionResult, tagResult] = await Promise.allSettled([
 			/** @type {Promise<CollectionsResponse | null>} */ (requestJson(`/api/media/collections?withCounts=1&dateOffset=${dateOffset}&timeZone=${timeZone}`)),
-			/** @type {Promise<{tags?: TagAlbum[]} | null>} */ (requestJson('/api/media/tags'))
+			/** @type {Promise<{tags?: TagAlbum[]} | null>} */ (requestJson('/api/media/tags?albumBrowse=1'))
 		]);
 		if (requestId !== collectionRequestId) return;
 		const failed = [collectionResult, tagResult].find(
@@ -345,7 +345,7 @@
 	function editAlbum(collection) {
 		editingAlbumId = collection.id;
 		formName = collection.name || '';
-		formFilters = { ...DEFAULT_FILTERS, ...(collection.filters || {}) };
+		formFilters = { ...DEFAULT_FILTERS, ...(collection.filters || {}), vault: collection.filters?.vault || '' };
 		formError = '';
 		formOpen = true;
 	}
@@ -401,12 +401,12 @@
 			await goto(`/vault?collection=${id}`);
 			return;
 		}
-		await goto(`/library?collection=${id}`);
+		await goto(collection.filters?.vault === 'unvaulted' ? `/library?collection=${id}` : `/albums/browse?collection=${id}`);
 	}
 
 	/** @param {string} tag */
 	async function openTag(tag) {
-		await goto(`/library?tag=${encodeURIComponent(tag)}`);
+		await goto(`/albums/browse?tag=${encodeURIComponent(tag)}`);
 	}
 
 	/** @param {string} tag */
@@ -426,7 +426,7 @@
 		coverStatus = coverFiles.length ? '' : 'Loading…';
 		try {
 			const data = await fetchMediaList(
-				`vault=unvaulted&tag=${encodeURIComponent(coverTag)}&limit=100&offset=${coverOffset}`
+				`tag=${encodeURIComponent(coverTag)}&limit=100&offset=${coverOffset}`
 			);
 			if (requestId !== coverRequestId) return;
 			coverFiles = [...coverFiles, ...(data.files || [])];
@@ -447,7 +447,7 @@
 		coverSaving = true;
 		coverStatus = 'Saving…';
 		try {
-			await requestJson('/api/media/tags/cover', {
+			await requestJson('/api/media/tags/cover?albumBrowse=1', {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ tag: coverTag, url })
@@ -478,8 +478,21 @@
 
 	onMount(() => {
 		void initialize();
+		const locked = () => {
+			tags = [];
+			collectionCounts = {};
+			collectionSizes = {};
+			recentOrders = {};
+			closeCoverPicker();
+			coverFiles = [];
+			coverTag = '';
+			coverDialog?.close();
+			void loadAlbums();
+		};
+		window.addEventListener('rollcall-vault-locked', locked);
 		window.addEventListener('rollcall-media-changed', loadAlbums);
 		return () => {
+			window.removeEventListener('rollcall-vault-locked', locked);
 			window.removeEventListener('rollcall-media-changed', loadAlbums);
 			collectionRequestId++;
 			coverRequestId++;
@@ -570,7 +583,7 @@
 						</label>
 						<label for="smart-album-vault">Location
 							<select id="smart-album-vault" bind:value={formFilters.vault}>
-								<option value="unvaulted">Library</option><option value="vaulted">Vault</option>
+								<option value="">All visible media</option><option value="unvaulted">Library</option><option value="vaulted">Vault</option>
 							</select>
 						</label>
 						<label for="smart-album-sort">Sort

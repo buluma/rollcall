@@ -63,7 +63,7 @@
 		else if (event.key === '/') {
 			// The person page has no search of its own; jump to People's.
 			if (page.url.pathname.startsWith('/person/')) { event.preventDefault(); void goto('/?focus=search'); return; }
-			const ids = page.url.pathname === '/' ? ['search'] : ['/library', '/vault', '/search'].includes(page.url.pathname) ? ['photo-search'] : page.url.pathname === '/albums' ? ['album-search'] : page.url.pathname === '/favorites' ? ['fav-person-filter'] : [];
+			const ids = page.url.pathname === '/' ? ['search'] : ['/library', '/vault', '/search', '/albums/browse'].includes(page.url.pathname) ? ['photo-search'] : page.url.pathname === '/albums' ? ['album-search'] : page.url.pathname === '/favorites' ? ['fav-person-filter'] : [];
 			const input = ids.map((id) => document.getElementById(id)).find(Boolean); if (input) { event.preventDefault(); input.focus(); }
 		}
 	}

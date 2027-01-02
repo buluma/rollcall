@@ -244,6 +244,9 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     await viewer.waitFor({ state: 'hidden' });
     assert.equal(await page.locator('.timeline-preview').count(), 0);
 
+    await page.route('**/api/vault/status', (route) =>
+      route.fulfill({ json: { configured: true, unlocked: false } }),
+    );
     // The Albums page lists it and links to the album.
     albums = [
       {
@@ -256,12 +259,16 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     await page.goto(`${baseUrl}/albums`);
     const card = page.locator('#moment-albums-grid').getByRole('link', { name: /Punchlines/ });
     await card.getByText('2 moments · starts at 0:12').waitFor();
+    const button = await page.locator('#moment-album-new').boundingBox();
+    const grid = await page.locator('#moment-albums-grid').boundingBox();
+    assert.ok(grid.y - button.y - button.height >= 12);
     const smart = page.getByRole('region', { name: 'Smart albums' });
     const moments = page.getByRole('region', { name: 'Moment albums' });
     const hashtags = page.getByRole('region', { name: 'Hashtag albums' });
     assert.equal(await smart.getByRole('button', { name: 'New smart album' }).count(), 1);
     await smart.getByRole('button', { name: 'New smart album' }).press('Enter');
     await smart.getByLabel('Name', { exact: true }).waitFor();
+    assert.equal(await smart.getByLabel('Location').inputValue(), '');
     await smart.getByRole('button', { name: 'Cancel' }).click();
     await moments.getByText(/Save a moment/).waitFor();
     await moments.getByRole('button', { name: 'New moment album' }).press('Enter');
@@ -287,6 +294,22 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     await page.getByRole('button', { name: 'Edit album' }).press('Enter');
     const setup = page.locator('.moment-entry').first();
     await setup.getByLabel('End (s)').fill('18');
+    // Returning while already locked must leave the unsaved draft alone.
+    for (const responseStatus of [200, 503]) {
+      if (responseStatus === 503)
+        await page.route(
+          '**/api/vault/status',
+          (route) => route.fulfill({ status: 503, json: { error: 'offline' } }),
+          { times: 1 },
+        );
+      const status = page.waitForResponse('**/api/vault/status');
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      const response = await status;
+      assert.equal(response.status(), responseStatus);
+      await response.finished();
+      await page.evaluate(() => new Promise((resolve) => window.requestAnimationFrame(resolve)));
+      assert.equal(await setup.getByLabel('End (s)').inputValue(), '18');
+    }
     page.once('dialog', (dialog) => dialog.dismiss());
     await page.getByRole('button', { name: 'Done editing' }).click();
     assert.equal(await setup.getByLabel('End (s)').inputValue(), '18');
