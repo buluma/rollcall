@@ -2,6 +2,14 @@
 
 Start with the [README](../README.md) for installation and sign-in. These workflows use the standalone UI. Backup and recovery instructions are in [operations](OPERATIONS.md).
 
+## Hiding the page
+
+Press the key left of **1** (`` ` ``), or **Hide** at the top of a page or **◼** in the viewer, to cover everything at once with a made-up terminal. The tab gets a neutral name and icon, all video and audio pauses, and every open Rollcall tab hides too. A reload stays hidden. The key types as usual in text fields and does nothing together with Ctrl, Cmd or Alt.
+
+Only the **Return** button brings the page back, by click, **Enter** or **Space**, in all tabs. You are where you were, and videos and the Slideshow stay paused until you play them. The address bar and the browser's history still show Rollcall.
+
+Hiding is not a lock: anyone can press Return. It does not keep the sign-in or the Vault open either. When one of them ran out meanwhile, Return leads to its prompt; when Rollcall cannot be reached to check, it says so instead of showing the page.
+
 ## Search
 
 Open **Search** in the sidebar to look through the Library and the Vault together. Combine text, photos or videos, faces, tags, file size, video length and post date; every filter you add narrows the results. Sizes have one-click ranges such as **Below 10 MB** and **Above 100 MB**, and **Min** and **Max** take any size in MB. A file of exactly 10 MB counts as above 10 MB. Lengths work the same way, from **Under 15 s** to **Over 10 min**; type your own as `1:30`, or as a number of minutes. Photos have no length, so any length range leaves them out. The two date fields take any range, both days included, and replace a preset such as **Last 7 days**. Files without a post date are left out while a date range is set.

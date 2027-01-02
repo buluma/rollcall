@@ -53,6 +53,7 @@ const { runPersonFromVaultScenarios } = require('./e2e-person-from-vault');
 const { runScreenLabelScenarios } = require('./e2e-screen-labels');
 const { runSearchPageScenarios } = require('./e2e-search-page');
 const { runAuthShellScenarios } = require('./e2e-auth-shell');
+const { runHideScreenScenarios } = require('./e2e-hide-screen');
 const { runReviewPolishScenarios } = require('./e2e-review-polish');
 const { runMutationRaceScenarios } = require('./e2e-mutation-races');
 const { runSimilarScenarios } = require('./e2e-similar');
@@ -580,6 +581,7 @@ const SCENARIOS = [
     browser: true,
     run: (ctx) => runAuthShellScenarios(ctx.browser, ctx.baseUrl),
   },
+  area('hide-screen', runHideScreenScenarios),
   area('review-polish', runReviewPolishScenarios),
   area('mutation-races', runMutationRaceScenarios),
   { name: 'review', browser: true, run: runReviewScenarios },

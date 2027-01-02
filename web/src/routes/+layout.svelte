@@ -48,6 +48,7 @@
 		'/sound': 'Same sound'
 	};
 	const pageTitle = $derived(page.error ? '' : PAGE_TITLES[page.route.id || ''] || '');
+	const OFFLINE_ERROR = 'Could not connect to Rollcall. Check the connection and try again.';
 	let revision = 0;
 	let handledAddMediaUrl = '';
 	$effect(() => {
@@ -72,7 +73,7 @@
 			if (current !== revision) return;
 			phase = 'offline';
 			peopleReady = false;
-			error = 'Could not connect to Rollcall. Check the connection and try again.';
+			error = OFFLINE_ERROR;
 		}
 	}
 
@@ -121,6 +122,57 @@
 		}
 	}
 
+	// The Hide cover (static/hide-screen.js) is not a lock. A sign-in or Vault
+	// that ran out under it must show its prompt, never the page from before.
+	const CHECK_TIMEOUT_MS = 8000;
+	/** Whether the Vault was already locked when the page was hidden; if unknown, no. */
+	let lockedBefore = Promise.resolve(false);
+
+	async function vaultLocked() {
+		const status = await requestJson('/api/vault/status');
+		return Boolean(status.configured && !status.unlocked);
+	}
+
+	function noteVault() {
+		lockedBefore = phase === 'ready' ? vaultLocked().catch(() => false) : Promise.resolve(false);
+	}
+
+	async function checkBeforeReturn() {
+		// Any other phase shows no content.
+		if (phase !== 'ready') return;
+		const check = async () => {
+			const status = await getAuthStatus();
+			if ((status.required ?? status.configured) && !status.authenticated) return 'signin';
+			return (await vaultLocked()) && !(await lockedBefore) ? 'locked' : 'ready';
+		};
+		/** @type {string} */
+		let result;
+		try {
+			result = await Promise.race([
+				check(),
+				new Promise((_, reject) => setTimeout(reject, CHECK_TIMEOUT_MS))
+			]);
+		} catch {
+			result = 'offline';
+		}
+		// A refused request has already led to the sign-in.
+		if (phase !== 'ready' || result === 'ready') return;
+		revision++;
+		peopleReady = false;
+		error = result === 'offline' ? OFFLINE_ERROR : '';
+		if (result !== 'locked') {
+			phase = result;
+			await tick();
+			return;
+		}
+		window.dispatchEvent(new Event('rollcall-vault-locked'));
+		// Some pages keep their list until the reload is done, so start them anew.
+		phase = 'loading';
+		await tick();
+		phase = 'ready';
+		await tick();
+	}
+
 	$effect(() => {
 		if (phase !== 'ready' || !inAlbums) return;
 		wasLocked = undefined;
@@ -152,11 +204,17 @@
 			if (wasLocked) window.dispatchEvent(new Event('rollcall-vault-locked'));
 			else if (inAlbums) notifyMediaChanged();
 		};
+		const coverLifting = (/** @type {Event} */ event) => /** @type {CustomEvent<{waitUntil: (check: Promise<void>) => void}>} */ (event).detail.waitUntil(checkBeforeReturn());
+		window.addEventListener('rollcall-covered', noteVault);
+		window.addEventListener('rollcall-cover-lifting', coverLifting);
 		window.addEventListener('rollcall-auth-lost', authLost);
 		window.addEventListener('storage', storageChanged);
 		document.addEventListener('visibilitychange', recheck);
-		void checkAuth();
-		return () => { delete document.documentElement.dataset.rollcallSvelte; revision++; window.removeEventListener('rollcall-auth-lost', authLost); window.removeEventListener('storage', storageChanged); document.removeEventListener('visibilitychange', recheck); };
+		void checkAuth().then(() => {
+			// Loaded while hidden: the page under the cover starts now.
+			if (document.documentElement.hasAttribute('data-covered')) noteVault();
+		});
+		return () => { delete document.documentElement.dataset.rollcallSvelte; revision++; window.removeEventListener('rollcall-covered', noteVault); window.removeEventListener('rollcall-cover-lifting', coverLifting); window.removeEventListener('rollcall-auth-lost', authLost); window.removeEventListener('storage', storageChanged); document.removeEventListener('visibilitychange', recheck); };
 	});
 </script>
 
@@ -168,6 +226,7 @@
 				<h1>{pageTitle}</h1>
 				<!-- This branch only renders after a successful auth check; a failed one replaces the whole shell. -->
 				<span class="api-status" role="status"><span class="api-status-dot" aria-hidden="true"></span>Connected</span>
+				<button type="button" class="secondary" aria-label="Hide page" title="Hide page (`)" onclick={() => window.dispatchEvent(new Event('rollcall-hide'))}>Hide</button>
 			</header>
 		{/if}
 		{@render children()}
