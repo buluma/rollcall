@@ -396,12 +396,7 @@
 
 	/** @param {SmartAlbum} collection */
 	async function openCollection(collection) {
-		const id = encodeURIComponent(collection.id);
-		if (collection.filters?.vault === 'vaulted') {
-			await goto(`/vault?collection=${id}`);
-			return;
-		}
-		await goto(collection.filters?.vault === 'unvaulted' ? `/library?collection=${id}` : `/albums/browse?collection=${id}`);
+		await goto(`/albums/browse?collection=${encodeURIComponent(collection.id)}`);
 	}
 
 	/** @param {string} tag */

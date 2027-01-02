@@ -108,6 +108,7 @@ function day(key) {
 
 const DATES = ['today', 'week', 'month', 'older'];
 const MEDIA_DATES = [...DATES, 'on-this-day'];
+const GALLERY_SORTS = ['date-desc', 'date-asc', 'added', 'name', 'size-desc', 'size-asc'];
 
 /** @type {UrlFilterDef[]} What the Library and Vault filters share. */
 export const LIBRARY_URL_FILTERS = [
@@ -119,7 +120,7 @@ export const LIBRARY_URL_FILTERS = [
   amount('minMb'),
   amount('maxMb'),
   choice('date', '', MEDIA_DATES),
-  choice('sort', 'date-desc', ['date-desc', 'date-asc', 'added', 'name', 'size-desc', 'size-asc']),
+  choice('sort', 'date-desc', GALLERY_SORTS),
 ];
 
 /** @type {UrlFilterDef[]} Library and Vault, with the unwatched, length, people and favorites filters. */
@@ -131,6 +132,27 @@ export const GALLERY_URL_FILTERS = [
   list('people', 'person'),
   flag('favoritesOnly', 'favorites', false, '1'),
 ];
+
+/**
+ * `tag` belongs to the hashtag album address. Smart albums previously wrote
+ * their saved criteria to the ordinary query params, so use filter- params
+ * for refinements to distinguish newer bookmarks from those links.
+ * @param {boolean} smartAlbum
+ * @param {unknown} savedSort
+ * @returns {UrlFilterDef[]}
+ */
+export function albumBrowseUrlFilters(smartAlbum, savedSort) {
+  return GALLERY_URL_FILTERS.map((def) => {
+    if (smartAlbum && def.key === 'sort') {
+      const defaultSort =
+        typeof savedSort === 'string' && GALLERY_SORTS.includes(savedSort)
+          ? savedSort
+          : 'date-desc';
+      return choice('sort', defaultSort, GALLERY_SORTS);
+    }
+    return smartAlbum || def.key === 'tag' ? { ...def, param: `filter-${def.param}` } : def;
+  });
+}
 
 /** @type {UrlFilterDef[]} Search (MediaBrowser, RC-122). */
 export const SEARCH_URL_FILTERS = [
