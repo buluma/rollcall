@@ -7,7 +7,7 @@
 	import CommandPalette from '#lib/CommandPalette.svelte';
 	import MediaViewer from '#lib/MediaViewer.svelte';
 	import TrashNotice from '#lib/TrashNotice.svelte';
-	import { clearStoredToken, getAuthStatus, passwordLogin, setStoredToken } from '#lib/rollcall-api.js';
+	import { VAULT_EVENT_KEY, notifyMediaChanged, requestJson, clearStoredToken, getAuthStatus, passwordLogin, setStoredToken } from '#lib/rollcall-api.js';
 
 	/** @type {{children: import('svelte').Snippet}} */
 	let { children } = $props();
@@ -110,9 +110,26 @@
 			token = '';
 			error = '';
 		};
-		const recheck = () => { if (!document.hidden && phase === 'ready') void checkAuth(); };
+		const vaultLocked = () => window.dispatchEvent(new Event('rollcall-vault-locked'));
+		const recheck = async () => {
+			if (document.hidden || phase !== 'ready') return;
+			void checkAuth();
+			if (!page.url.pathname.startsWith('/albums')) return;
+			try {
+				const status = await requestJson('/api/vault/status');
+				if (status.configured && !status.unlocked) vaultLocked();
+			} catch {
+				// Clear private previews if the session cannot be confirmed.
+				vaultLocked();
+			}
+		};
 		/** @param {StorageEvent} event */
-		const storageChanged = (event) => { if (event.key === 'rollcall-auth-event') authLost(); };
+		const storageChanged = (event) => {
+			if (event.key === 'rollcall-auth-event') authLost();
+			if (event.key !== VAULT_EVENT_KEY) return;
+			if (event.newValue?.startsWith('locked:')) vaultLocked();
+			else if (event.newValue?.startsWith('unlocked:') && page.url.pathname.startsWith('/albums')) notifyMediaChanged();
+		};
 		window.addEventListener('rollcall-auth-lost', authLost);
 		window.addEventListener('storage', storageChanged);
 		document.addEventListener('visibilitychange', recheck);

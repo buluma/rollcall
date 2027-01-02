@@ -1,5 +1,5 @@
 'use strict';
-/* global document */
+/* global document, window */
 const assert = require('assert');
 
 const MB = 1024 * 1024;
@@ -138,6 +138,27 @@ async function runSizeFilterScenarios(browser, signIn, baseUrl) {
     await page.goto(`${baseUrl}/albums`);
     await album.getByRole('button', { name: 'Delete' }).click();
     await album.waitFor({ state: 'detached' });
+
+    // A stale link or a failed lookup must never request the entire gallery.
+    const unexpected = [];
+    const recordGallery = (request) => {
+      if (request.url().includes('/media-list?')) unexpected.push(request.url());
+    };
+    page.on('request', recordGallery);
+    for (const status of [200, 500]) {
+      await page.route('**/api/media/collections', (route) =>
+        route.fulfill({
+          status,
+          json: status === 200 ? { collections: [] } : { error: 'offline' },
+        }),
+      );
+      await page.goto(`${baseUrl}/albums/browse?collection=missing`);
+      await page.getByText('This smart album is unavailable.').waitFor({ timeout: 4000 });
+      await page.evaluate(() => window.dispatchEvent(new Event('rollcall-media-changed')));
+      await page.unroute('**/api/media/collections');
+    }
+    page.off('request', recordGallery);
+    assert.deepEqual(unexpected, []);
 
     // Favorites ask the server for sizes too.
     const favorite = (name, size, type = 'image') => ({

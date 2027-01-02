@@ -52,11 +52,15 @@
 	onMount(() => {
 		void load();
 		const reload = () => void load();
-		window.addEventListener('rollcall-vault-locked', reload);
+		const locked = () => {
+			albums = [];
+			reload();
+		};
+		window.addEventListener('rollcall-vault-locked', locked);
 		window.addEventListener('rollcall-media-changed', reload);
 		return () => {
 			revision++;
-			window.removeEventListener('rollcall-vault-locked', reload);
+			window.removeEventListener('rollcall-vault-locked', locked);
 			window.removeEventListener('rollcall-media-changed', reload);
 		};
 	});

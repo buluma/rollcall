@@ -185,6 +185,42 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
     await page.getByRole('button', { name: 'Remove filter: Smoke Person' }).waitFor();
     assert.equal(lastOfGallery().get('person'), 'p1');
 
+    // Locking from a different tab must clear private names even while Albums stays mounted.
+    const vault = await context.newPage();
+    let locked = false;
+    await vault.route('**/api/vault/status', (route) =>
+      route.fulfill({ json: { configured: true, unlocked: !locked } }),
+    );
+    await vault.route('**/api/vault/lock', (route) => {
+      locked = true;
+      return route.fulfill({ json: { ok: true } });
+    });
+    await vault.goto(`${baseUrl}/vault`);
+    await page.goto(`${baseUrl}/albums`);
+    const privatePerson = page.getByRole('link', { name: 'Smoke Person 1,234 files' });
+    await privatePerson.waitFor();
+    await page.route('**/api/media/frequent-people', (route) =>
+      route.fulfill({ json: { people: [] } }),
+    );
+    await vault.locator('#vault-lock-btn').click();
+    await privatePerson.waitFor({ state: 'detached', timeout: 4000 });
+    await vault.close();
+
+    // Session expiry has no storage event. Recheck visibility on returning to Albums.
+    await page.route('**/api/vault/status', (route) =>
+      route.fulfill({ json: { configured: true, unlocked: false } }),
+    );
+    await page.route('**/api/media/frequent-people', (route) =>
+      route.fulfill({ json: { people: [{ id: 'p1', name: 'Smoke Person', count: 1234 }] } }),
+    );
+    await page.goto(`${baseUrl}/albums`);
+    await privatePerson.waitFor();
+    await page.route('**/api/media/frequent-people', (route) =>
+      route.fulfill({ json: { people: [] } }),
+    );
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await privatePerson.waitFor({ state: 'detached', timeout: 4000 });
+
     // A failure is said, and does not take the other albums away.
     await page.route('**/api/media/frequent-people', (route) =>
       route.fulfill({ status: 500, json: { error: 'disk full' } }),

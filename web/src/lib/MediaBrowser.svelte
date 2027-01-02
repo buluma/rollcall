@@ -40,6 +40,7 @@
 		getStoredToken,
 		isOwnMediaChange,
 		moveVaultMedia,
+		broadcastVaultState,
 		notifyMediaChanged,
 		passwordLogin,
 		requestJson,
@@ -225,6 +226,7 @@
 	let savedCollections = $state([]);
 	let selectedCollectionId = $state('');
 	let requestedCollectionId = '';
+	let collectionUnavailable = $state(false);
 	// The filters are mirrored into the URL (RC-84) only once the first load
 	// has applied any ?collection=, so that link isn't dropped before it's read.
 	let urlSyncReady = $state(false);
@@ -1028,6 +1030,7 @@
 	// Reads what is on screen again after a star or a watched video changed what belongs there,
 	// without going back to the top.
 	async function refreshShown() {
+		if (requestedCollectionId && !urlSyncReady) return;
 		if (loading) return loadMedia(true);
 		const requestId = ++mediaRequestId;
 		const count = Math.max(pageSize, mediaOffset - pageStart);
@@ -1057,6 +1060,8 @@
 
 	/** @param {boolean} [reset] @param {number} [jumpOffset] */
 	async function loadMedia(reset = true, jumpOffset) {
+		// Refresh events can arrive before a smart album has resolved its filters.
+		if (requestedCollectionId && !urlSyncReady) return;
 		const requestId = ++mediaRequestId;
 		const offset = reset ? (jumpOffset ?? 0) : mediaOffset;
 		const date = chosenDate;
@@ -1213,7 +1218,12 @@
 		}
 		await Promise.all([loadFavorites(), loadSavedCollections(), loadCoverageSummary()]);
 		selectedCollectionId = collectionId;
-		if (!applyCollection(false)) selectedCollectionId = '';
+		const applied = applyCollection(false);
+		if (applied === 'redirect') return;
+		if (!applied) {
+			collectionUnavailable = true;
+			return;
+		}
 		urlSyncReady = true;
 		await loadMedia(true);
 	}
@@ -1408,7 +1418,7 @@
 		const targetScope = saved.vault === 'vaulted' ? 'vault' : saved.vault === 'unvaulted' ? 'library' : 'albumBrowse';
 		if (targetScope !== scope) {
 			void goto(`/${targetScope === 'albumBrowse' ? 'albums/browse' : targetScope}?collection=${encodeURIComponent(collection.id)}`);
-			return true;
+			return 'redirect';
 		}
 		filters = {
 			...filters,
@@ -1904,6 +1914,7 @@
 			if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
 			vaultPassword = '';
 			vaultUnlocked = true;
+			broadcastVaultState('unlocked');
 			// Sets of Vault videos were not mentioned until now.
 			void refreshPhotoSetJob();
 			await loadMedia(true);
@@ -1917,6 +1928,7 @@
 	async function lockVault() {
 		try {
 			await requestJson('/api/vault/lock', { method: 'POST' });
+			broadcastVaultState('locked');
 			window.dispatchEvent(new Event('rollcall-vault-locked'));
 		} catch (error) {
 			handleApiError(error);
@@ -2104,6 +2116,9 @@
 				<button class="primary-action" type="submit" disabled={authSubmitting}>{authSubmitting ? 'Signing in…' : 'Sign in'}</button>
 			</form>
 		</section>
+	{:else if collectionUnavailable}
+		<p class="empty-state" role="alert">This smart album is unavailable.</p>
+		<div class="empty-state-actions"><a href="/albums">Back to albums</a></div>
 	{:else}
 		<header class="workspace-heading" class:sr-only={gallery}>
 			<span id="media-scope-label" class="sr-only">{isSearch ? 'Search · Library and Vault' : filters.vault === 'vaulted' ? 'Vault · Vaulted' : isFavorites ? 'Favorites · Library and Vault' : isAlbum || albumBrowse ? 'Album · Library and Vault' : 'Library · Unvaulted'}</span>

@@ -235,6 +235,23 @@ describe('frequently appearing people', () => {
     expect(ids).toEqual([...'abcdefghijkl'].map((letter) => `p${letter}`));
   });
 
+  test('counts and opens captured Vault files before indexing without double counting', async () => {
+    const rels = files('captured', 5);
+    people = [person('author', rels.slice(0, 4))];
+    vaultStore.setPersonMembership('author', 'author', [], true, ['author']);
+    for (const storageName of rels)
+      vaultStore.captureAuthoredMedia({ storageName, type: 'image' }, 'author');
+    const query = 'gallery=1&albumBrowse=1&person=author';
+    expect(await frequent()).toEqual([]);
+    expect(await names(query)).toEqual([]);
+    expect(await frequent(unlocked())).toMatchObject([{ id: 'author', count: 5 }]);
+    const { body } = await list(query, unlocked());
+    expect(body.files.map((file) => file.url).sort()).toEqual(rels.map(url));
+    expect(body.files.find((file) => file.url === url(rels[4])).people).toMatchObject([
+      { id: 'author' },
+    ]);
+  });
+
   test('include Vault files and people only while unlocked', async () => {
     const mixed = files('mixed', 7);
     const hidden = files('hidden', 9);

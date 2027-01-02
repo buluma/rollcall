@@ -80,6 +80,17 @@
 const TOKEN_STORAGE_KEY = 'indexerToken';
 const AUTH_EVENT_KEY = 'rollcall-auth-event';
 
+export const VAULT_EVENT_KEY = 'rollcall-vault-event';
+
+/** @param {'locked' | 'unlocked'} state */
+export function broadcastVaultState(state) {
+  try {
+    localStorage.setItem(VAULT_EVENT_KEY, `${state}:${Date.now()}-${Math.random()}`);
+  } catch {
+    // Albums also recheck the session when the tab becomes visible.
+  }
+}
+
 function notifyAuthLost() {
   window.dispatchEvent(new Event('rollcall-auth-lost'));
   try {
