@@ -256,12 +256,16 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     await page.goto(`${baseUrl}/albums`);
     const card = page.locator('#moment-albums-grid').getByRole('link', { name: /Punchlines/ });
     await card.getByText('2 moments · starts at 0:12').waitFor();
+    const button = await page.locator('#moment-album-new').boundingBox();
+    const grid = await page.locator('#moment-albums-grid').boundingBox();
+    assert.ok(grid.y - button.y - button.height >= 12);
     const smart = page.getByRole('region', { name: 'Smart albums' });
     const moments = page.getByRole('region', { name: 'Moment albums' });
     const hashtags = page.getByRole('region', { name: 'Hashtag albums' });
     assert.equal(await smart.getByRole('button', { name: 'New smart album' }).count(), 1);
     await smart.getByRole('button', { name: 'New smart album' }).press('Enter');
     await smart.getByLabel('Name', { exact: true }).waitFor();
+    assert.equal(await smart.getByLabel('Location').inputValue(), '');
     await smart.getByRole('button', { name: 'Cancel' }).click();
     await moments.getByText(/Save a moment/).waitFor();
     await moments.getByRole('button', { name: 'New moment album' }).press('Enter');

@@ -1,11 +1,10 @@
 <script>
 	import { onMount } from 'svelte';
 	import { countFiles, coverUrl } from '#lib/file-albums.js';
-	import { libraryHref, loadFrequentPeople, loadReadyMade, personHref } from '#lib/ready-made.js';
+	import { albumHref, loadFrequentPeople, loadReadyMade, personHref } from '#lib/ready-made.js';
 
 	// The Albums page's collections that fill themselves (RC-199), and the people
-	// in the most files. Both are links into the Library and count only what it
-	// shows, so nothing here comes from the Vault, and locking it changes nothing.
+	// in the most files. Clear covers and names immediately when the Vault locks.
 
 	/** @type {{search?: string}} */
 	let { search = '' } = $props();
@@ -34,9 +33,16 @@
 	onMount(() => {
 		const reload = () => void load();
 		reload();
+		const locked = () => {
+			collections = [];
+			people = [];
+			reload();
+		};
+		window.addEventListener('rollcall-vault-locked', locked);
 		window.addEventListener('rollcall-media-changed', reload);
 		return () => {
 			revision++;
+			window.removeEventListener('rollcall-vault-locked', locked);
 			window.removeEventListener('rollcall-media-changed', reload);
 		};
 	});
@@ -48,10 +54,10 @@
 	{#if shownCollections.length}
 		<section class="album-section" aria-labelledby="ready-made-heading">
 			<h2 id="ready-made-heading">Ready-made collections</h2>
-			<p class="album-section-intro">These fill themselves from your Library.</p>
+			<p class="album-section-intro">Includes Vault files while unlocked.</p>
 			<div class="albums-grid" id="ready-made-grid">
 				{#each shownCollections as { id, name, about, filters, count, cover } (id)}
-					<a class="album-card moment-album-card" href={libraryHref(filters)}>
+					<a class="album-card moment-album-card" href={albumHref(filters)}>
 						{#if cover}<img class="album-cover" src={coverUrl(cover)} alt="" loading="lazy" />{/if}
 						<h3>{name}</h3>
 						<p>{about}</p>
@@ -64,7 +70,7 @@
 	{#if shownPeople.length}
 		<section class="album-section" aria-labelledby="frequent-people-heading">
 			<h2 id="frequent-people-heading">Frequently appearing people</h2>
-			<p class="album-section-intro">The people in most files of your Library.</p>
+			<p class="album-section-intro">People in the most visible files.</p>
 			<ul class="frequent-people">
 				{#each shownPeople as person (person.id)}
 					<li>

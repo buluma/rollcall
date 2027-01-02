@@ -76,7 +76,7 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
     await collection('Long videos').getByText('1 file', { exact: true }).waitFor();
     assert.equal(await collections.count(), 3);
     assert.equal(await collection('Largest files').count(), 0);
-    for (const params of requests) assert.equal(params.get('vault'), 'unvaulted');
+    for (const params of requests) assert.equal(params.has('vault'), false);
     await page.setViewportSize({ width: 390, height: 844 });
     // Nothing sticks out of a narrow window, once the sidebar has moved away.
     await page.waitForFunction(
@@ -109,7 +109,7 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
       });
     });
     await collection('Unwatched videos').click();
-    await page.waitForURL(`${baseUrl}/library?unwatched=1`);
+    await page.waitForURL(`${baseUrl}/albums/browse?unwatched=1`);
     await card('short.mp4').waitFor();
     assert.deepEqual(await pills(), ['Unwatched videos×']);
 
@@ -138,11 +138,17 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
     await page.locator('summary[aria-controls="library-panel-0"]').click();
     const lengths = page.getByRole('group', { name: 'Video length' });
     await lengths.getByRole('button', { name: 'Over 3 min' }).click();
-    await page.waitForURL(`${baseUrl}/library?unwatched=1&minSec=180`);
+    await page.waitForURL(`${baseUrl}/albums/browse?unwatched=1&minSec=180`);
     await card('minute.mp4').waitFor({ state: 'detached' });
     await lengths.getByRole('button', { name: 'Over 1 min' }).click();
     await card('minute.mp4').waitFor();
     assert.deepEqual(await pills(), ['Unwatched videos×', 'Longer than 1:00×']);
+    assert.equal(lastOfGallery().has('vault'), false);
+    assert.equal(lastOfGallery().get('albumBrowse'), '1');
+    // Library filters still persist independently of the album gallery.
+    await page.goto(`${baseUrl}/library?unwatched=1&minSec=60`);
+    await card('minute.mp4').waitFor();
+    assert.equal(lastOfGallery().get('vault'), 'unvaulted');
     // A saved collection cannot hold these, and says so.
     await page.locator('summary[aria-controls="library-panel-2"]').click();
     await page.getByText('Clear person, favorite, length and unwatched filters').waitFor();
@@ -159,7 +165,7 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
     // The others open the same way, each with its own filters only.
     await page.goto(`${baseUrl}/albums`);
     await collection('On this day').click();
-    await page.waitForURL(`${baseUrl}/library?date=on-this-day`);
+    await page.waitForURL(`${baseUrl}/albums/browse?date=on-this-day`);
     await card('short.mp4').waitFor();
     assert.deepEqual(await pills(), ['Date: On this day×']);
     const asked = lastOfGallery();
@@ -170,12 +176,12 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
     );
     await page.goto(`${baseUrl}/albums`);
     await collection('Long videos').click();
-    await page.waitForURL(`${baseUrl}/library?minSec=180`);
+    await page.waitForURL(`${baseUrl}/albums/browse?minSec=180`);
     await card('long.mp4').waitFor();
     assert.deepEqual(await pills(), ['Longer than 3:00×']);
     await page.goto(`${baseUrl}/albums`);
     await page.getByRole('link', { name: 'Smoke Person 1,234 files' }).click();
-    await page.waitForURL(`${baseUrl}/library?person=p1`);
+    await page.waitForURL(`${baseUrl}/albums/browse?person=p1`);
     await page.getByRole('button', { name: 'Remove filter: Smoke Person' }).waitFor();
     assert.equal(lastOfGallery().get('person'), 'p1');
 

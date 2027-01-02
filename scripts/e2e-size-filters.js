@@ -91,7 +91,7 @@ async function runSizeFilterScenarios(browser, signIn, baseUrl) {
         },
       }),
     );
-    await page.route('**/api/media/tags', (route) =>
+    await page.route('**/api/media/tags?albumBrowse=1', (route) =>
       route.fulfill({
         json: {
           tags: [
@@ -115,7 +115,7 @@ async function runSizeFilterScenarios(browser, signIn, baseUrl) {
     assert.deepEqual(await names('#albums-grid'), ['#huge', '#many', '#unknown']);
     await page.getByText('Unlock Vault to see items', { exact: true }).waitFor();
     await page.unroute('**/api/media/collections?*');
-    await page.unroute('**/api/media/tags');
+    await page.unroute('**/api/media/tags?albumBrowse=1');
     await page.goto(albumUrl);
     await first.waitFor({ state: 'detached' });
 
@@ -123,6 +123,18 @@ async function runSizeFilterScenarios(browser, signIn, baseUrl) {
     await openFilters();
     await sizes.getByRole('button', { name: 'Any size' }).click();
     await waitForQuery('?sort=size-asc');
+    await page.goto(`${baseUrl}/albums`);
+    await album.getByRole('button', { name: 'Edit' }).click();
+    await page.locator('#smart-album-vault').selectOption('');
+    await page.getByRole('button', { name: 'Save album' }).click();
+    await album.getByText('Above 0.5 MB · Below 1 MB', { exact: true }).waitFor();
+    const mixed = page.waitForRequest(
+      (request) =>
+        request.url().includes('/media-list?') && request.url().includes('albumBrowse=1'),
+    );
+    await album.getByRole('button', { name: 'Open Small ones' }).click();
+    assert.equal(new URL((await mixed).url()).searchParams.has('vault'), false);
+    await page.waitForURL(/albums\/browse\?collection=.*minMb=0\.5&maxMb=1&sort=size-asc$/);
     await page.goto(`${baseUrl}/albums`);
     await album.getByRole('button', { name: 'Delete' }).click();
     await album.waitFor({ state: 'detached' });

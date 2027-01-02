@@ -1230,6 +1230,9 @@ describe('GET /api/media/tags', () => {
             .send({ tag, url: '/media-files/secret.jpg' })
         ).status,
       ).toBe(400);
+      const album = await request(app).get('/api/media/tags?albumBrowse=1');
+      expect(album.body.tags[0]).toMatchObject({ coverUrl: '/media-files/secret.jpg', count: 2 });
+      expect((await request(app).get('/api/media/tags')).body.tags[0].count).toBe(1);
       await request(app).put('/api/media/tags/cover').send({ tag, url: null });
     } finally {
       decorate.mockRestore();

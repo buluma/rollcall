@@ -34,16 +34,16 @@ Choose **Select** in the Library, Vault, Favorites or Search, then click files, 
 
 ## Ready-made collections
 
-**Albums → Ready-made collections** are filled by Rollcall itself, and are up to date each time you open the page. Each one opens in the Library with its filter set, where you can sort, add more filters or remove it. A collection without files is not shown.
+**Albums → Ready-made collections** are filled by Rollcall itself, and are up to date each time you open the page. Each one opens in the album gallery with its filter set, where you can sort, add more filters or remove it. A collection without files is not shown.
 
-- **Unwatched videos**: every video that was not played to near its end in the viewer, however short. Rollcall does not know what you watched before it began to keep track, so nearly all videos start here. To see only longer ones, open the Library's **Filters** and choose **Over 1 min** next to Length. A watched video leaves the list and stays watched when you start it again. What you play from a moment inside it, such as a scene, a text match or an album entry, does not count.
+- **Unwatched videos**: every video that was not played to near its end in the viewer, however short. Rollcall does not know what you watched before it began to keep track, so nearly all videos start here. To see only longer ones, open **Filters** and choose **Over 1 min** next to Length. A watched video leaves the list and stays watched when you start it again. What you play from a moment inside it, such as a scene, a text match or an album entry, does not count.
 - **On this day**: files posted on today's day and month in earlier years, by your own clock. In years without a 29 February, files from that day show up on the 28th. Smart albums can use this date too.
 - **Largest files**: above 10 MB, largest first.
 - **Long videos**: 3 minutes or longer.
 
-**Frequently appearing people** lists up to 12 people who are in the most Library files, with at least 5 each, and opens the Library with only their files.
+**Frequently appearing people** lists up to 12 people who are in the most visible files, with at least 5 each, and opens the album gallery with only their files.
 
-All of these leave out the Vault, also while it is unlocked. The filters for length and unwatched videos work in the Library, the Vault and your albums, but cannot be saved in a smart album.
+Ready-made collections, frequently appearing people and hashtag albums include Vault files while unlocked. New smart albums default to **All visible media**. Choose **Library** or **Vault** to limit them to one location. The filters for length and unwatched videos work in the Library, the Vault and your albums, but cannot be saved in a smart album.
 
 ## Albums of your own
 
@@ -71,7 +71,7 @@ The People and person pages show how many of a person's faces **look alike**: th
 
 Scans keep manual corrections: moved and split faces, faces you said belong, merges, rejected faces, chosen covers, names and pairs marked **Keep separate**. A new face that looks like two people you named, or two you kept separate, does not join them. After a merge, whoever was kept separate from either person stays separate from the merged one. Corrections also return when a file was missing during a scan or is restored from the Vault trash, as long as it has the same name. They are lost when a file is renamed outside Rollcall, and when a person's last file goes missing, because the person then leaves the index.
 
-Library, Vault, Search and Favorites can sort by largest or smallest first and filter by size: with one click, or with your own smallest and largest size in MB. Smart albums keep a size and this sorting too, and hashtag albums open in the Library, where both work. On the Albums page, **Largest in total** sorts smart and hashtag albums by what all their files take up together, and shows it. While you sort or filter by size, each file shows its size and the Library does not group by date.
+Library, Vault, Search and Favorites can sort by largest or smallest first and filter by size: with one click, or with your own smallest and largest size in MB. Smart albums keep a size and this sorting too, and hashtag albums open in the album gallery, where both work. On the Albums page, **Largest in total** sorts smart and hashtag albums by what all their files take up together, and shows it. While you sort or filter by size, each file shows its size and the Library does not group by date.
 
 **Likely outdoors** on the Search page shows files whose picture looks like a beach, pool, garden, street or nature. It is a suggestion, and it is careful: in a test on 180 pictures from different accounts, 79 of the 80 it called outdoors were outdoors, but it finds only about a third of all outdoor files. A file that is not shown may still be outdoors. Videos are judged by their thumbnail alone. It combines with the other filters and with smart search, and on its own it works while the faces sidecar is off. Files whose picture Rollcall has not analysed are left out; the page says how many.
 

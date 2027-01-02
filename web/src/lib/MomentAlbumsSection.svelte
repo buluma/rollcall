@@ -98,3 +98,7 @@
 		</div>
 	{/if}
 </section>
+
+<style>
+	#moment-album-new { margin-bottom: 12px; }
+</style>

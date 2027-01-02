@@ -1,7 +1,4 @@
-// Collections that fill themselves (RC-199). Each one is a set of Library
-// filters, so it opens as a plain Library link and is counted by the same
-// request that the Library makes. Kept free of Svelte imports so the root test
-// suite can load it.
+// Count and open the same visible media, including unlocked Vault files (RC-199).
 import { fetchMediaList, requestJson } from './rollcall-api.js';
 import { rangeParams } from './search-filters.js';
 import { filtersToParams, GALLERY_URL_FILTERS } from './url-filters.js';
@@ -48,22 +45,21 @@ export const READY_MADE = [
 const NO_RANGES = { minMb: null, maxMb: null, minSec: null, maxSec: null, from: '', to: '' };
 
 /** @param {ReadyMadeFilters} filters */
-export const libraryHref = (filters) => `/library?${filtersToParams(filters, GALLERY_URL_FILTERS)}`;
+export const albumHref = (filters) =>
+  `/albums/browse?${filtersToParams(filters, GALLERY_URL_FILTERS)}`;
 
 /** @param {string} id */
 export const personHref = (id) =>
-  `/library?${filtersToParams({ people: [id] }, GALLERY_URL_FILTERS)}`;
+  `/albums/browse?${filtersToParams({ people: [id] }, GALLERY_URL_FILTERS)}`;
 
 /**
  * Asks for the newest or first file of a collection, and with it their number.
- * Only for files outside the Vault, like the Library.
  * @param {ReadyMadeFilters} filters
  */
 export function countParams(filters) {
   const { unwatched, date, sort } = filters;
   return new URLSearchParams({
     limit: '1',
-    vault: 'unvaulted',
     ...(unwatched && { unwatched: '1' }),
     ...(date && { date, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
     ...(sort && { sort }),
