@@ -59,7 +59,12 @@ module.exports = [
   },
   {
     // SvelteKit browser-side modules use standard Web APIs.
-    files: ['web/src/lib/**/*.js', 'web/src/routes/**/*.js', 'web/src/hooks.server.js'],
+    files: [
+      'web/src/lib/**/*.js',
+      'web/src/routes/**/*.js',
+      'web/src/hooks.server.js',
+      'web/static/*.js',
+    ],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',

@@ -85,7 +85,7 @@
 </dialog>
 <dialog class="help" bind:this={help} aria-labelledby="shortcuts-title" onclick={(event) => { if (event.target === help) help.close(); }}>
 	<div class="help-heading"><h2 id="shortcuts-title">Keyboard shortcuts</h2><button type="button" class="dialog-close" aria-label="Close shortcuts" onclick={() => help.close()}>×</button></div>
-	<section><h3>Anywhere</h3><p><kbd>Ctrl/⌘ K</kbd> Open command palette</p><p><kbd>/</kbd> Focus page search, when available</p><p><kbd>?</kbd> Show shortcuts</p></section>
+	<section><h3>Anywhere</h3><p><kbd>Ctrl/⌘ K</kbd> Open command palette</p><p><kbd>/</kbd> Focus page search, when available</p><p><kbd>?</kbd> Show shortcuts</p><p><kbd>`</kbd> Hide the page, left of 1</p></section>
 	<section><h3>Command palette</h3><p><kbd>↑ / ↓</kbd> Move selection</p><p><kbd>Enter</kbd> Open selection</p><p><kbd>Esc</kbd> Close</p></section>
 	<section><h3>Media viewer</h3><p><kbd>p / n</kbd> Previous / next</p><p><kbd>← / →</kbd> Back / forward 5 seconds on a video, previous / next on a photo</p><p><kbd>Space / k</kbd> Play / pause</p><p><kbd>0 – 9</kbd> Jump to 0% – 90% of the video</p><p><kbd>f</kbd> Favorite <kbd>i</kbd> Details <kbd>d</kbd> Delete</p><p><kbd>Esc</kbd> Close</p></section>
 	<section><h3>Person face review</h3><p><kbd>j / k</kbd> or <kbd>← / →</kbd> Move between faces</p><p><kbd>x</kbd> Select face <kbd>m</kbd> Move to person</p><p><kbd>Enter</kbd> Reject selected <kbd>Esc</kbd> Clear selection</p></section>

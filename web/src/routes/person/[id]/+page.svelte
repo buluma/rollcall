@@ -1227,6 +1227,7 @@
 						{person.count} detected face{person.count === 1 ? '' : 's'}{typeof person.confidence === 'number' && person.count > 1 ? ` · ${Math.round(person.confidence * 100)}% look alike` : ''} · {person.total} media file{person.total === 1 ? '' : 's'}{tagFilter ? ` matching ${tagFilter}` : ''}
 					</span>
 					<div class="person-header-actions">
+						<button type="button" class="autoname-btn" aria-label="Hide page" title="Hide page (`)" onclick={() => window.dispatchEvent(new Event('rollcall-hide'))}>Hide</button>
 						{#if person.faces?.length}
 							<button type="button" class="autoname-btn" aria-expanded={facesExpanded} aria-controls="person-face-review" onclick={toggleFaceReview}>Review faces ({person.faces.length})</button>
 						{/if}

@@ -507,6 +507,7 @@
 			{#if isVideo}<button type="button" class="lightbox-action-btn lightbox-speed" aria-label={`Playback speed ${speed} times`} title="Change playback speed" onclick={cycleSpeed}>{speed}×</button>{/if}
 			<button type="button" class="lightbox-action-btn lightbox-fullscreen" aria-pressed={fullscreen} aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} onclick={toggleFullscreen}>⛶</button>
 		{/if}
+		<button type="button" class="lightbox-action-btn lightbox-hide" aria-label="Hide page" title="Hide page (`)" onclick={() => window.dispatchEvent(new Event('rollcall-hide'))}>◼</button>
 		<button type="button" class="lightbox-action-btn lightbox-close" aria-label="Close" bind:this={closeButton} onclick={closeViewer}>×</button>
 	</div>
 	<div class="sr-only" aria-live="polite">{zoomMessage || announcement}</div>

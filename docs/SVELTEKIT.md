@@ -54,3 +54,10 @@ The media viewer is `web/src/lib/MediaViewer.svelte`, mounted once in the root l
 - `options.onReverseSearch(file)`: adds "Find similar images" for images.
 
 Grid cards and captions use `MediaCard.svelte` and `MediaMeta.svelte`, with formatting in `media-format.js`. The viewer uses `.lightbox` markup and classes from `web/static/app.css`, and shortcuts elsewhere can check `.lightbox:not([hidden])` to stay out of its way.
+
+## Hide cover
+
+`web/static/hide-screen.js` covers the page with a fictional terminal on the backquote key (`event.code`, so by position) or on a `rollcall-hide` window event, which the Hide buttons send. It is a plain script in the head of `app.html`, not a module, so a reload while hidden is covered in its first frame. The state is `rollcall-hidden` in `localStorage`, which the other tabs follow; `<html data-covered>` marks a covered page. Never put a real host, user, path or the name of the app on the cover.
+
+- `rollcall-covered` is sent once the cover is up. Media is paused by then and `play()` does nothing until the return, so only what advances by itself, like the Slideshow, has to listen.
+- `rollcall-cover-lifting` is sent before the cover lifts, and the script waits for every promise given to `event.detail.waitUntil()`. The root layout uses it to check the sign-in and the Vault, and replaces the page first when either ran out. The check only reads `/api/auth/status` and `/api/vault/status`, which do not renew a session.

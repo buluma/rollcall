@@ -191,8 +191,12 @@
 		else if (event.key === 's') toggleShuffle();
 		else if (current?.type === 'video' && seekByDigit(event, video)) event.preventDefault();
 	}
+	// Hidden pages stay paused after the return until the user plays them.
+	function pauseForCover() { paused = true; pausedForVisibility = false; clearTimer(); video?.pause(); }
 	onMount(() => {
 		mounted = true; readPreferences();
+		if (document.documentElement.hasAttribute('data-covered')) pauseForCover();
+		window.addEventListener('rollcall-covered', pauseForCover);
 		const fullscreenChanged = () => (fullscreen = document.fullscreenElement === player);
 		const visibilityChanged = () => {
 			if (document.hidden && !paused) { pausedForVisibility = true; paused = true; clearTimer(); video?.pause(); }
@@ -201,7 +205,7 @@
 		const locked = () => { requestId++; clearTimer(); video?.pause(); allMedia = []; media = []; index = 0; captions = {}; captionsRequested = new Set(); preloaded = []; void loadMedia(); };
 		document.addEventListener('fullscreenchange', fullscreenChanged); document.addEventListener('visibilitychange', visibilityChanged); document.addEventListener('keydown', handleKey); window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', loadMedia);
 		void initialize();
-		return () => { mounted = false; requestId++; itemRevision++; clearTimer(); video?.pause(); document.removeEventListener('fullscreenchange', fullscreenChanged); document.removeEventListener('visibilitychange', visibilityChanged); document.removeEventListener('keydown', handleKey); window.removeEventListener('rollcall-vault-locked', locked); window.removeEventListener('rollcall-media-changed', loadMedia); saveFilters(); };
+		return () => { mounted = false; requestId++; itemRevision++; clearTimer(); video?.pause(); window.removeEventListener('rollcall-covered', pauseForCover); document.removeEventListener('fullscreenchange', fullscreenChanged); document.removeEventListener('visibilitychange', visibilityChanged); document.removeEventListener('keydown', handleKey); window.removeEventListener('rollcall-vault-locked', locked); window.removeEventListener('rollcall-media-changed', loadMedia); saveFilters(); };
 	});
 </script>
 

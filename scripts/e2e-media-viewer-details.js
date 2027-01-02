@@ -67,6 +67,7 @@ async function runMediaViewerDetailScenarios(browser, signIn, baseUrl) {
       'Actual size',
       'Zoom in',
       'Fullscreen',
+      'Hide page',
       'Close',
     ]);
     assert.equal(await live(), 'Image 1 of 3: first.jpg');
@@ -96,6 +97,7 @@ async function runMediaViewerDetailScenarios(browser, signIn, baseUrl) {
       'Delete media',
       'Playback speed 1 times',
       'Fullscreen',
+      'Hide page',
       'Close',
     ]);
     await viewer.getByRole('button', { name: 'Previous' }).focus();
