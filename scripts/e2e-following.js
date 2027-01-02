@@ -1,5 +1,5 @@
 'use strict';
-/* global document, localStorage, window */
+/* global localStorage, window */
 
 const assert = require('assert');
 
@@ -12,21 +12,27 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
     let locked = false;
     await page.route('**/tiktok/following?*', (route) => {
       const url = new URL(route.request().url());
-      requests.push({
+      const request = {
         mode: url.searchParams.get('mode'),
         count: url.searchParams.get('count'),
         username: url.searchParams.get('username'),
-      });
+      };
+      requests.push(request);
+      const capped = request.username === 'capped';
+      const multiPage = request.username !== 'another';
+      const fetchedMore = multiPage && !capped && request.mode === 'refresh';
       return route.fulfill({
         json: {
-          username: url.searchParams.get('username') || 'owner',
-          total: 3,
-          cached: true,
+          username: request.username || 'owner',
+          ...(capped ? {} : { total: multiPage ? 33 : 3 }),
+          count: capped ? 500 : fetchedMore ? 62 : 30,
+          cached: !fetchedMore,
           source: 'TikWM',
           observedAt: 1700000000000,
-          refreshFailed: requests.length === 4,
+          refreshFailed: !multiPage && request.mode === 'refresh',
           events: [{ type: 'rename', from: 'oldbob', handle: 'bob', at: 1700000000000 }],
-          hasMore: requests.length === 1,
+          hasMore: multiPage && !fetchedMore,
+          complete: fetchedMore,
           users: [
             {
               uniqueId: 'alice',
@@ -36,9 +42,17 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
               personName: locked ? null : 'Alice Person',
             },
             { uniqueId: 'bob', nickname: 'Bob', inLibrary: false },
-            ...(url.searchParams.get('count') === '60'
-              ? [{ uniqueId: 'carol', inLibrary: false }]
+            ...(multiPage
+              ? [
+                  ...Array.from({ length: 28 }, (_, index) => ({
+                    uniqueId: `library-${index}`,
+                    inLibrary: true,
+                  })),
+                  { uniqueId: 'carol', inLibrary: false },
+                  { uniqueId: 'dave', inLibrary: true },
+                ]
               : []),
+            ...(fetchedMore ? [{ uniqueId: 'eve', inLibrary: false }] : []),
           ],
         },
       });
@@ -49,6 +63,8 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
     await page.goto(`${baseUrl}/?tab=following`);
     await page.waitForURL(/\/following$/);
     await page.getByRole('link', { name: 'Alice Person' }).waitFor();
+    const status = page.locator('#following-status');
+    await status.getByText(/30 matching · 30 loaded · 33 total/).waitFor();
     const filter = page.getByRole('combobox', { name: 'Filter loaded accounts' });
     assert.equal(await filter.count(), 1);
     assert.equal(await filter.inputValue(), 'all');
@@ -59,49 +75,66 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
     await filter.selectOption({ label: 'In library' });
     assert.equal(await page.getByRole('button', { name: 'Download profile' }).count(), 0);
     await filter.selectOption({ label: 'New' });
+    await status.getByText(/1 matching · 30 loaded · 33 total/).waitFor();
     assert.equal(await page.getByRole('link', { name: 'Alice Person' }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Download profile' }).count(), 1);
-    await page.getByRole('button', { name: 'Load more' }).click();
-    await page.waitForFunction(() => !document.querySelector('#following-more-btn'));
-    assert.deepStrictEqual(
-      requests.map((item) => item.count),
-      ['30', '60'],
-    );
+    const loadMore = page.getByRole('button', { name: 'Load more', exact: true });
+    const fetchMore = page.getByRole('button', { name: 'Fetch more from TikTok' });
+    assert.equal(await fetchMore.count(), 0);
+    await loadMore.click();
+    await status.getByText(/2 matching · 32 loaded · 33 total/).waitFor();
+    assert.deepStrictEqual(requests, [{ mode: 'saved', count: '30', username: null }]);
     assert.equal(await filter.inputValue(), 'new');
     assert.equal(await page.getByRole('button', { name: 'Download profile' }).count(), 2);
     assert.equal(await page.getByRole('link', { name: 'Alice Person' }).count(), 0);
+    assert.equal(await loadMore.count(), 0);
     await page
       .locator('.following-card')
       .filter({ hasText: '@carol' })
       .getByRole('button', { name: 'Download profile' })
       .click();
     await page.getByText('Downloaded 0, skipped 1.').waitFor();
+    await fetchMore.click();
+    await status.getByText(/3 matching · 33 loaded · 33 total/).waitFor();
+    await page.getByText(/Updated · TikWM.*Complete listing/).waitFor();
+    assert.deepStrictEqual(requests[1], { mode: 'refresh', count: '62', username: 'owner' });
+    assert.equal(await fetchMore.count(), 0);
+
     await page.locator('#following-username').fill('another');
     await page.getByRole('button', { name: 'Load following' }).click();
-    await page
-      .getByText('@another: loaded 2 of 3 followed accounts, 1 already in library.')
-      .waitFor();
-    assert.deepStrictEqual(
-      requests.map((r) => r.mode),
-      ['saved', 'refresh', 'saved'],
-    );
+    await status.getByText(/@another · 1 matching · 2 loaded · 3 total/).waitFor();
+    assert.deepStrictEqual(requests[2], { mode: 'saved', count: '30', username: 'another' });
     await page.getByText('Following history', { exact: true }).click();
     await page.getByText('@oldbob → @bob').waitFor();
     await page.getByRole('button', { name: 'Refresh following' }).click();
     await page.getByText(/Refresh failed/).waitFor();
-    assert.equal(requests[3].mode, 'refresh');
+    await page.getByText(/Saved · TikWM.*Partial listing/).waitFor();
+    await status.getByText(/1 matching · 2 loaded · 3 total/).waitFor();
+    assert.deepStrictEqual(requests[3], { mode: 'refresh', count: '30', username: 'another' });
     await filter.selectOption('library');
     await page.getByRole('link', { name: 'Alice Person' }).waitFor();
     locked = true;
     await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
     await page.getByText('No loaded accounts match this filter.').waitFor();
-    assert.equal(requests[4].mode, 'saved');
+    await status.getByText(/0 matching · 2 loaded · 3 total/).waitFor();
+    assert.deepStrictEqual(requests[4], { mode: 'saved', count: '30', username: 'another' });
+    assert.equal(requests.length, 5);
     assert.equal(await page.getByRole('link', { name: 'Alice Person' }).count(), 0);
     assert.equal(
       await page.evaluate(() => localStorage.getItem('following-last-handle')),
       'another',
     );
-    assert.equal(requests[2].count, '30');
+    await filter.selectOption('all');
+    await page.locator('#following-username').fill('capped');
+    await page.getByRole('button', { name: 'Load following' }).click();
+    await status.getByText(/@capped · 30 matching · 30 loaded · 28 in library/).waitFor();
+    await loadMore.click();
+    await status.getByText(/32 matching · 32 loaded · 29 in library/).waitFor();
+    await page.getByText(/Saved · TikWM.*Partial listing/).waitFor();
+    assert.equal(await fetchMore.count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Refresh following' }).isEnabled(), true);
+    assert.deepStrictEqual(requests.slice(5), [{ mode: 'saved', count: '30', username: 'capped' }]);
+
     await page.getByRole('link', { name: 'Profile backfills and monitoring' }).click();
     await page.waitForURL(/\/downloads\?tab=profiles$/);
     await page.getByLabel('Concurrent posts').fill('2');

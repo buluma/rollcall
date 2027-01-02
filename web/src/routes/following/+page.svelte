@@ -3,12 +3,17 @@
 	import { notifyMediaChanged, requestJson } from '#lib/rollcall-api.js';
 
 	const PAGE_SIZE = 30;
+	const MAX_FETCH_COUNT = 500;
 	const STORAGE_KEY = 'following-last-handle';
 	/** @typedef {{uniqueId: string, firstSeen?: number, lastSeen?: number, nickname?: string, avatar?: string, inLibrary?: boolean, personId?: string, personSlug?: string, personName?: string}} FollowedUser */
 	/** @typedef {{busy?: boolean, text?: string, kind?: string}} DownloadState */
 	/** @typedef {{running?: boolean, username?: string, done?: number, total?: number, downloaded?: number, skipped?: number, failed?: number}} ProfileProgress */
-	let username = $state(''), activeUsername = '', users = $state(/** @type {FollowedUser[]} */ ([])), count = PAGE_SIZE;
-	let loading = $state(false), loaded = $state(false), hasMore = $state(false), status = $state('');
+	let username = $state('');
+	let activeUsername = '';
+	let requestCount = $state(PAGE_SIZE);
+	let visibleLimit = $state(PAGE_SIZE);
+	let loading = $state(false);
+	let status = $state('');
 	/** @typedef {{type:'follow'|'unfollow'|'refollow'|'rename', handle:string, from?:string, at:number}} Change */
 	/** @typedef {{username:string, users?:FollowedUser[], hasMore?:boolean, total?:number, observedAt?:number, source?:string, count?:number, complete?:boolean, cached?:boolean, refreshFailed?:boolean, rateLimited?:boolean, events?:Change[]}} Snapshot */
 	let snapshot = $state(/** @type {Snapshot | null} */ (null));
@@ -17,39 +22,52 @@
 	const labels = {follow:'First observed', unfollow:'Unfollow observed', refollow:'Refollow observed', rename:'Handle changed'};
 	let revision = 0;
 	let membership = $state('all');
+	const savedUsers = $derived(snapshot?.users || []);
+	const users = $derived(savedUsers.slice(0, visibleLimit));
 	const visibleUsers = $derived(membership === 'all' ? users : users.filter((user) => Boolean(user.inLibrary) === (membership === 'library')));
+	const total = $derived(typeof snapshot?.total === 'number' && Number.isFinite(snapshot.total) && snapshot.total >= 0 ? ` · ${snapshot.total} total` : '');
+	const summary = $derived(snapshot ? `@${snapshot.username} · ${visibleUsers.length} matching · ${users.length} loaded${total} · ${users.filter((user) => user.inLibrary).length} in library` : '');
 	let downloads = $state(/** @type {Record<string, DownloadState>} */ ({}));
 	let alive = true;
 	/** @type {Set<ReturnType<typeof setTimeout>>} */
 	const timers = new Set();
 
-	async function loadFollowing(reset = false, refresh = false, saved = false) {
-		if (loading && !saved) return;
+	/** @param {'load' | 'refresh' | 'fetch-more' | 'sync'} action */
+	async function loadFollowing(action = 'load') {
+		if (loading && action !== 'sync') return;
 		const current = ++revision;
 		loading = true;
-		const requestedCount = reset ? PAGE_SIZE : refresh ? count : count + PAGE_SIZE;
-		if (reset) {
+		if (action === 'load') {
 			activeUsername = username.trim();
 			if (!activeUsername) { try { activeUsername = localStorage.getItem(STORAGE_KEY) || ''; } catch { /* Optional preference. */ } }
-			users = []; hasMore = false; loaded = false; snapshot = null;
+			visibleLimit = PAGE_SIZE;
+			requestCount = PAGE_SIZE;
+			snapshot = null;
 		}
+		const fetchMore = action === 'fetch-more';
+		const nextLimit = users.length + PAGE_SIZE;
+		const requestedCount = fetchMore
+			? Math.min(MAX_FETCH_COUNT, Math.max(requestCount + PAGE_SIZE, nextLimit))
+			: requestCount;
 		status = 'Loading…';
 		try {
-			const params = new URLSearchParams({ count: String(requestedCount), mode: reset || saved ? 'saved' : 'refresh' });
+			const mode = action === 'refresh' || fetchMore ? 'refresh' : 'saved';
+			const params = new URLSearchParams({ count: String(requestedCount), mode });
 			if (activeUsername) params.set('username', activeUsername);
 			/** @type {Snapshot} */
 			const data = await requestJson(`/tiktok/following?${params}`);
 			if (!alive || current !== revision) return;
 			snapshot = data;
-			count = data.count || requestedCount; activeUsername = data.username;
+			if (fetchMore && !data.refreshFailed) visibleLimit = nextLimit;
+			requestCount = data.count || requestedCount;
+			activeUsername = data.username;
 			if (!username.trim()) username = activeUsername;
 			try { if (activeUsername) localStorage.setItem(STORAGE_KEY, activeUsername); } catch { /* Optional preference. */ }
-			users = data.users || []; hasMore = Boolean(data.hasMore) && count < 500; loaded = true;
-			const total = typeof data.total === 'number' && data.total >= users.length ? ` of ${data.total}` : '';
-			status = `@${activeUsername}: loaded ${users.length}${total} followed account${users.length === 1 ? '' : 's'}, ${users.filter((user) => user.inLibrary).length} already in library.`;
+			status = '';
 		} catch (err) { if (alive && current === revision) status = `Load failed: ${/** @type {Error} */ (err).message}`; }
 		finally { if (alive && current === revision) loading = false; }
 	}
+
 	/** @param {string} handle @param {DownloadState} patch */
 	function setDownload(handle, patch) { downloads = { ...downloads, [handle]: { ...downloads[handle], ...patch } }; }
 	/** @param {string} handle */
@@ -88,13 +106,13 @@
 	}
 	onMount(() => {
 		const mediaChanged = () => {
-			if (!loaded && !loading) return;
-			users = []; snapshot = null;
-			void loadFollowing(false, true, true);
+			if (!snapshot && !loading) return;
+			snapshot = null;
+			void loadFollowing('sync');
 		};
 		window.addEventListener('rollcall-media-changed', mediaChanged);
 		window.addEventListener('rollcall-vault-locked', mediaChanged);
-		void loadFollowing(true);
+		void loadFollowing();
 		return () => {
 			alive = false;
 			window.removeEventListener('rollcall-media-changed', mediaChanged);
@@ -107,11 +125,11 @@
 <svelte:head><title>Following · Rollcall</title></svelte:head>
 <main>
 	<header class="workspace-heading"><p>Accounts a TikTok handle follows, and which ones are already in your library.</p><a class="workspace-heading-link" href="/downloads?tab=profiles">Profile backfills and monitoring</a></header>
-	<form class="tab-toolbar" onsubmit={(event) => { event.preventDefault(); void loadFollowing(true); }}>
+	<form class="tab-toolbar" onsubmit={(event) => { event.preventDefault(); void loadFollowing(); }}>
 		<input id="following-username" class="search-input" type="text" placeholder="TikTok handle…" aria-label="TikTok handle" bind:value={username} />
 		<button id="following-load-btn" disabled={loading}>Load following</button>
-		{#if loaded}<button type="button" disabled={loading} onclick={() => loadFollowing(false, true)}>Refresh following</button>{/if}
-		<span id="following-status" class="dup-scan-status" role="status">{status}</span>
+		{#if snapshot}<button type="button" disabled={loading} onclick={() => loadFollowing('refresh')}>Refresh following</button>{/if}
+		<span id="following-status" class="dup-scan-status" role="status">{summary}{summary && status ? ' · ' : ''}{status}</span>
 	</form>
 	{#if snapshot?.observedAt}
 		<section aria-label="Following sync">
@@ -127,7 +145,7 @@
 			</details>
 		</section>
 	{/if}
-	{#if loaded && users.length}
+	{#if users.length}
 		<div class="tab-toolbar">
 			<label for="following-membership">Filter loaded accounts</label>
 			<select id="following-membership" bind:value={membership}>
@@ -151,6 +169,10 @@
 		{/each}
 	</div>
 	{#if users.length && !visibleUsers.length}<p class="empty-state" role="status">No loaded accounts match this filter.</p>{/if}
-	{#if hasMore}<button id="following-more-btn" type="button" disabled={loading} onclick={() => loadFollowing(false)}>Load more</button>{/if}
-	{#if loaded && !users.length}<p class="empty-state">No followed accounts found.</p>{/if}
+	{#if users.length < savedUsers.length}
+		<button id="following-more-btn" type="button" disabled={loading} onclick={() => { visibleLimit += PAGE_SIZE; }}>Load more</button>
+	{:else if snapshot?.hasMore && requestCount < MAX_FETCH_COUNT}
+		<button type="button" disabled={loading} onclick={() => loadFollowing('fetch-more')}>Fetch more from TikTok</button>
+	{/if}
+	{#if snapshot && !users.length}<p class="empty-state">No followed accounts found.</p>{/if}
 </main>
