@@ -30,7 +30,7 @@
 	 */
 	/** @typedef {import('./SimilarGroup.svelte').ShotGroup} ShotGroup */
 	/** @typedef {{state: string, phase?: string, done?: number, total?: number, reused?: number, failed?: number, completedAt?: string | number, error?: string, offset: number, groups: ShotGroup[], groupCount: number}} SimilarState */
-	let jobs = $state(/** @type {Job[]} */ ([])), refreshing = $state(false), history = $state(/** @type {Operation[]} */ ([])), historyMessage = $state('');
+	let refreshing = $state(false), history = $state(/** @type {Operation[]} */ ([])), historyMessage = $state('');
 	let report = $state(/** @type {ReconcileReport | null} */ (null)), reconcileMessage = $state(''), inspecting = $state(false), indexing = $state(false);
 	let similar = $state(/** @type {SimilarState | null} */ (null)), groups = $state(/** @type {ShotGroup[]} */ ([])), similarMessage = $state(''), threshold = $state('6');
 	let scanBusy = $state(false), cancelBusy = $state(false), moreBusy = $state(false), offset = $state(0);
@@ -71,10 +71,12 @@
 		const summary = `${latest.trigger}: ${latest.downloaded} downloaded, ${latest.skipped} skipped`;
 		return { detail: errors.length > 1 ? `${summary}, ${errors.length} errors` : `${summary}${errors.length ? ` (${errors[0]})` : ''}`, error: latest.ok === false, items: errors.length > 1 ? errors : [] };
 	}
+	/** @type {[string, string, (data: JobData) => JobStatus][]} */
+	const definitions = [['Face indexing', '/api/media/index-status', describeIndex], [ocrTitle, '/api/media/ocr-status', describeOcr], ['Duplicate scan', '/api/media/duplicates/status', describeDuplicates], ['Profile and favorites download', '/tiktok/download-profile/status', describeDownload], ['Latest scheduled/manual download', '/tiktok/download-history', describeHistory]];
+	// Every job has its row from the start, so the tools below do not move when the answers arrive.
+	let jobs = $state(/** @type {Job[]} */ (definitions.map(([title]) => ({ title, detail: 'Checking…' }))));
 	async function loadJobs() {
 		const revision = ++jobsRevision; refreshing = true;
-		/** @type {[string, string, (data: JobData) => JobStatus][]} */
-		const definitions = [['Face indexing', '/api/media/index-status', describeIndex], [ocrTitle, '/api/media/ocr-status', describeOcr], ['Duplicate scan', '/api/media/duplicates/status', describeDuplicates], ['Profile and favorites download', '/tiktok/download-profile/status', describeDownload], ['Latest scheduled/manual download', '/tiktok/download-history', describeHistory]];
 		const results = await Promise.allSettled(definitions.map(([, url]) => /** @type {Promise<JobData>} */ (requestJson(url))));
 		if (!alive || revision !== jobsRevision) return;
 		jobs = results.map((result, i) => ({ title: definitions[i][0], ...(result.status === 'fulfilled' ? definitions[i][2](result.value) : /unlock vault/i.test(/** @type {Error} */ (result.reason).message) ? { detail: definitions[i][0] === ocrTitle ? ocrLockedDetail : 'Unlock Vault to see download history' } : { detail: `Status unavailable: ${/** @type {Error} */ (result.reason).message}`, error: true }) })); refreshing = false;
@@ -170,13 +172,16 @@
 
 <main>
 	<header class="workspace-heading maintenance-heading">
-		<p>Monitor Rollcall jobs and run recurring work from your external scheduler.</p>
+		<p>See what Rollcall is doing and what failed, then inspect or repair the library.</p>
 		<div class="maintenance-header-actions">
 			<button id="maintenance-refresh-btn" disabled={refreshing} onclick={refreshAll}>Refresh status</button>
-			<a class="maintenance-dashboard-link" href="https://tikwmapi.com/dashboard" target="_blank" rel="noopener noreferrer">TikwmAPI dashboard</a>
 		</div>
 	</header>
 	<div class="maintenance-sections">
+		<section id="maintenance-jobs" class="duplicate-suggestions" aria-labelledby="maintenance-jobs-title" aria-live="polite">
+			<h2 id="maintenance-jobs-title">Jobs</h2>
+			{#each jobs as job}<div class="duplicate-suggestion-row"><strong>{job.title}</strong><span class:maintenance-error={job.error}>{job.detail}</span>{#if job.items?.length}<details class="maintenance-error-list"><summary>Show errors</summary><ul>{#each job.items as item}<li>{item}</li>{/each}</ul></details>{/if}</div>{/each}
+		</section>
 		<IntegrityChecks preview={() => inspect()} disabled={inspecting || indexing} />
 		<PortraitRefresh />
 		<TelegramAccount />
@@ -243,9 +248,14 @@
 			<summary><h2>Similar shots</h2></summary>
 			<p>Visual suggestions for manual comparison. Cropped, mirrored and edited copies are suggested once files are indexed for smart search. Videos use one representative frame. These are not exact duplicates. For photos taken in a row, Rollcall can suggest which one to keep; a suggestion or your own choice only marks the photo and deletes nothing.</p><label for="similar-threshold">Similarity tolerance</label> <select id="similar-threshold" bind:value={threshold}><option value="3">Strict</option><option value="6">Balanced</option><option value="10">Loose</option></select> <button id="similar-scan" disabled={scanBusy || similar?.state === 'running'} onclick={startScan}>Scan similar shots</button> {#if similar?.state === 'running'}<button id="similar-cancel" disabled={cancelBusy} onclick={cancelScan}>Cancel scan</button>{/if}<p id="similar-status" role="status">{similarMessage}</p><div id="similar-groups">{#if similar?.state === 'complete' && !groups.length}No similar shots found at this tolerance.{/if}{#each groups as group (group)}<SimilarGroup {group} onopen={(index) => openGroup(group, index)} />{/each}</div>{#if similar?.state === 'complete' && offset < similar.groupCount}<button id="similar-load-more" disabled={moreBusy} onclick={() => loadSimilar(true)}>Load more groups</button>{/if}
 		</details>
+		<details class="maintenance-tools">
+			<summary><h2>Advanced</h2></summary>
+			<h3>Suggested external schedule</h3>
+			<p>Run favorites every 6 hours and refresh metadata daily. Rollcall does not schedule these jobs internally, avoiding duplicate work when multiple instances run. When <code>INDEXER_AUTH_TOKEN</code> is set, include an <code>X-Indexer-Token</code> header on each call.</p>
+			<p><code>POST /tiktok/download-favorites</code><br /><code>POST /tiktok/refresh-meta</code></p>
+			<a class="maintenance-dashboard-link" href="https://tikwmapi.com/dashboard" target="_blank" rel="noopener noreferrer">TikwmAPI dashboard</a>
+		</details>
 	</div>
-	<section id="maintenance-jobs" class="duplicate-suggestions" aria-live="polite">{#each jobs as job}<div class="duplicate-suggestion-row"><strong>{job.title}</strong><span class:maintenance-error={job.error}>{job.detail}</span>{#if job.items?.length}<details class="maintenance-error-list"><summary>Show errors</summary><ul>{#each job.items as item}<li>{item}</li>{/each}</ul></details>{/if}</div>{/each}</section>
-	<section class="review-unknown-section"><h2>Suggested external schedule</h2><p>Run favorites every 6 hours and refresh metadata daily. Rollcall does not schedule these jobs internally, avoiding duplicate work when multiple instances run. When <code>INDEXER_AUTH_TOKEN</code> is set, include an <code>X-Indexer-Token</code> header on each call.</p><code>POST /tiktok/download-favorites</code><br /><code>POST /tiktok/refresh-meta</code></section>
 </main>
 
 <style>
@@ -270,4 +280,5 @@
 	.finding summary { cursor: pointer; }
 	.maintenance-tools > summary { cursor: pointer; }
 	.maintenance-tools > summary h2 { display: inline; }
+	.maintenance-tools > h3 { margin-top: 16px; }
 </style>

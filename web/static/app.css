@@ -621,11 +621,16 @@ button:disabled {
 .maintenance-error {
   color: var(--danger);
 }
-/* Same card treatment as the .maintenance-tools sections above it. */
+/* Same card treatment as the .maintenance-tools sections below it. */
 #maintenance-jobs {
+  margin: 0;
   padding: 12px 20px;
   border: 1px solid var(--border);
   border-radius: 12px;
+}
+#maintenance-jobs h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
 }
 #maintenance-jobs .duplicate-suggestion-row {
   flex-wrap: wrap;
