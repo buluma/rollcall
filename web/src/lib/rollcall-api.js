@@ -233,6 +233,37 @@ export async function requestJson(url, options = {}) {
   return /** @type {T} */ (body);
 }
 
+/**
+ * Unlocks the Vault for this session and tells the other tabs.
+ * @param {string} password
+ */
+export async function unlockVault(password) {
+  /** @type {Record<string, string>} */
+  const headers = { 'Content-Type': 'application/json' };
+  const token = getStoredToken();
+  if (token) headers['X-Indexer-Token'] = token;
+  const csrf = cookieValue('rollcall_csrf');
+  if (csrf) headers['X-Rollcall-CSRF'] = csrf;
+  // Not requestJson(): a wrong Vault password is a 401 too, which there means
+  // that the sign-in is over.
+  const response = await fetch('/api/vault/unlock', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ password }),
+    credentials: 'same-origin',
+  });
+  await readResponse(response);
+  broadcastVaultState('unlocked');
+}
+
+/**
+ * Whether the server refused a request because the Vault is locked.
+ * @param {unknown} error
+ */
+export function isVaultLocked(error) {
+  return error instanceof ApiError && error.status === 403 && /\bvault\b/i.test(error.message);
+}
+
 // Vault files a page deleted went to the trash. The layout says so and links
 // there (TrashNotice.svelte), so no page has to.
 /** @param {unknown} body */

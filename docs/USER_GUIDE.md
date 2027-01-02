@@ -63,7 +63,7 @@ Files that are deleted disappear from their albums, and are back in them when th
 
 ## New-media Inbox
 
-The Inbox shows media with a known arrival time. Older media without arrival provenance stays in Library or Vault until a later import records it. Opening an Inbox item does not mark it reviewed; use the card action or **Mark displayed items reviewed**. The Inbox has separate Library and Vault scopes. Vault items require an unlocked Vault and are excluded from the public sidebar badge. Review state persists in the media metadata store.
+The Inbox shows media with a known arrival time. Older media without arrival provenance stays in Library or Vault until a later import records it. Opening an Inbox item does not mark it reviewed; use the card action or **Mark displayed items reviewed**. The Inbox has separate Library and Vault scopes. Vault items require an unlocked Vault and are excluded from the public sidebar badge; while it is locked, the Inbox asks for the Vault password and then shows the same scope and filter. Review state persists in the media metadata store.
 
 ## Quality review
 
@@ -111,7 +111,7 @@ Open **Manage → Downloads** to see profile and favorites batches, live transfe
 
 After a restart, unfinished work is marked **interrupted**. Use **Retry** for one failed or interrupted item, or select a run and choose **Retry all failures in run**. The batch action includes every affected profile even if another filter is active. A failed listing is fetched again. Known posts are retried directly with the original quality and batch ID, skipping saved and deliberately deleted posts. Only one profile, favorites or retry request can run at a time.
 
-The standalone server stores history in Rollcall’s SQLite database. When a Vault password is configured, unlock the Vault to view history and retry downloads because one batch can include private profiles.
+The standalone server stores history in Rollcall’s SQLite database. When a Vault password is configured, unlock the Vault on either tab to view history, manage backfills and retry downloads because one batch can include private profiles.
 
 ## Import provenance
 

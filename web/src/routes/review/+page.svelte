@@ -8,9 +8,10 @@
 	import MixedGroup from '#lib/MixedGroup.svelte';
 	import MergePreviewDialog from '#lib/MergePreviewDialog.svelte';
 	import PersonPicker from '#lib/PersonPicker.svelte';
+	import VaultUnlock from '#lib/VaultUnlock.svelte';
 	import { exactPerson, personLabel } from '#lib/person-picker.js';
 	import { openViewer } from '#lib/media-viewer.svelte.js';
-	import { ApiError, fetchMediaList, getAuthStatus, getStoredToken, isOwnMediaChange, notifyMediaChanged, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
+	import { ApiError, fetchMediaList, getAuthStatus, getStoredToken, isOwnMediaChange, isVaultLocked, notifyMediaChanged, passwordLogin, requestJson, setStoredToken } from '#lib/rollcall-api.js';
 	// Tags this page's media-changed announcements; it reloads its own inbox.
 	const MEDIA_CHANGE_SOURCE = Symbol('review');
 
@@ -39,6 +40,8 @@
 	let names = $state([]);
 	/** @type {InboxFile[]} */
 	let inbox = $state([]);
+	// The Vault Inbox cannot be read, which says nothing about whether it is empty.
+	let inboxLocked = $state(false);
 	let eligibleUrls = $derived(inbox.filter((file) => !file.inboxReviewedAt).map((file) => file.url));
 	/** @type {HTMLHeadingElement | undefined} */
 	let inboxHeading = $state();
@@ -80,6 +83,7 @@
 	/** @param {unknown} err */
 	function apiError(err) {
 		if (err instanceof ApiError && err.status === 401) { authRequired = true; return; }
+		if (queue === 'inbox' && inboxScope === 'vaulted' && isVaultLocked(err)) { lockInbox(); return; }
 		error = /** @type {{message?: string} | null | undefined} */ (err)?.message || 'Could not complete the request.';
 	}
 	async function initialize() {
@@ -137,6 +141,13 @@
 		} catch (err) { if (id === requestId) apiError(err); }
 		finally { if (id === requestId) loading = false; }
 	}
+	// Never leave previously unlocked Vault cards or counts behind.
+	function lockInbox() {
+		inbox = []; inboxTotal = 0; inboxLocked = true;
+		// The other queues keep their own request and messages.
+		if (queue !== 'inbox') return;
+		requestId++; loading = false; error = ''; message = '';
+	}
 	async function loadInbox(reset = true) {
 		try { localStorage.setItem('inboxScope', inboxScope); localStorage.setItem('inboxFilter', inboxFilter); } catch { /* Storage is optional. */ }
 		const id = ++requestId; loading = true; error = '';
@@ -145,13 +156,12 @@
 			// Favorites only decorate the cards; failing to load them must not empty the inbox.
 			const [data, favoriteData] = await Promise.all([fetchMediaList(params), /** @type {Promise<{favorites?: string[]} | null>} */ (requestJson('/api/media/favorites').catch(() => null))]);
 			if (id !== requestId) return;
+			inboxLocked = false;
 			inbox = reset ? data.files || [] : [...inbox, ...(data.files || [])]; inboxTotal = data.total ?? inbox.length; if (favoriteData) favorites = favoriteData.favorites || [];
 		} catch (err) {
 			if (id !== requestId) return;
-			// Never leave previously unlocked Vault cards visible after a locked response.
 			inbox = []; inboxTotal = 0;
-			if (/vault locked/i.test(/** @type {Error} */ (err).message)) error = 'Vault locked. Unlock it from Vault, then return to Inbox.';
-			else apiError(err);
+			apiError(err);
 		}
 		finally { if (id === requestId) loading = false; }
 	}
@@ -268,7 +278,7 @@
 					const mutationError = error;
 					await loadInbox();
 					if (queue === 'inbox' && scope === inboxScope && filter === inboxFilter) {
-						if (bulk) message = `Marked ${inboxItemCount(completed, scope)} reviewed.`;
+						if (bulk && !inboxLocked) message = `Marked ${inboxItemCount(completed, scope)} reviewed.`;
 						if (mutationError && !error) error = mutationError;
 					}
 				}
@@ -278,6 +288,7 @@
 	}
 	function changeInboxView() {
 		inbox = []; inboxTotal = 0; message = '';
+		if (inboxScope !== 'vaulted') inboxLocked = false;
 		void loadInbox();
 	}
 	/** @param {InboxFile} file */
@@ -310,7 +321,7 @@
 		} catch { /* Storage is optional. */ }
 		const requested = new URLSearchParams(window.location.search).get('queue');
 		if (requested && ['unknown', 'mixed', 'matches', 'inbox', 'recovery'].includes(requested)) queue = requested;
-		const locked = () => { if (queue === 'mixed') void loadMixed(); if (inboxScope === 'vaulted') { requestId++; inbox = []; inboxTotal = 0; loading = false; error = 'Vault locked. Unlock it from Vault, then return to Inbox.'; } };
+		const locked = () => { if (inboxScope === 'vaulted') lockInbox(); if (queue === 'mixed') void loadMixed(); };
 		const mediaChanged = (/** @type {Event} */ event) => { if (!isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) void refresh(); };
 		window.addEventListener('rollcall-vault-locked', locked); window.addEventListener('rollcall-media-changed', mediaChanged); void initialize();
 		return () => { requestId++; window.removeEventListener('rollcall-vault-locked', locked); window.removeEventListener('rollcall-media-changed', mediaChanged); };
@@ -363,10 +374,14 @@
 			{#if !loading && !matches.length}<p class="empty-state">{matchesCapped ? 'There are too many people to compare them all here. Open a person and use Merge into to see who looks like them.' : 'No possible matches need review.'}</p>{/if}
 			{#each matches as match (`${match.personA.id}:${match.personB.id}`)}<div class="duplicate-suggestion-row">{#if match.personA.faceUrl}<img src={match.personA.faceUrl} alt="" />{/if}{#if match.personB.faceUrl}<img src={match.personB.faceUrl} alt="" />{/if}<span>{match.personA.name} ↔ {match.personB.name}</span><span>{Math.round(match.confidence * 100)}% match · {match.personA.faceCount} vs {match.personB.faceCount} faces</span><button disabled={busy} onclick={() => previewMerge([match.personB.id], match.personA.id)}>Keep {match.personA.name}</button><button disabled={busy} onclick={() => previewMerge([match.personA.id], match.personB.id)}>Keep {match.personB.name}</button><button disabled={busy} onclick={() => dismissMatch(match)}>Keep separate</button><MatchEvidence personA={match.personA} personB={match.personB} /></div>{/each}
 		{:else}
-			<section class="toolbar"><h2 bind:this={inboxHeading} tabindex="-1">New media inbox</h2><select aria-label="Inbox media scope" value={inboxScope} onchange={(event) => { inboxScope = event.currentTarget.value; changeInboxView(); }}><option value="unvaulted">Library</option><option value="vaulted">Vault</option></select><select aria-label="Inbox review status" value={inboxFilter} onchange={(event) => { inboxFilter = event.currentTarget.value; changeInboxView(); }}><option value="unreviewed">Unreviewed</option><option value="reviewed">Reviewed</option><option value="all">All arrivals</option></select><button disabled={loading || busy} onclick={() => loadInbox()}>Refresh</button><button disabled={loading || busy || !eligibleUrls.length} onclick={() => reviewInbox(eligibleUrls, true, true)}>Mark {inboxItemCount(eligibleUrls.length, inboxScope)} reviewed</button></section>
-			<p>Newest arrivals first. Opening media does not mark it reviewed.</p><p role="status">{inboxTotal ? `${inboxTotal} ${inboxFilter === 'unreviewed' ? 'unreviewed ' : ''}arrival${inboxTotal === 1 ? '' : 's'}` : loading ? '' : `No ${inboxFilter === 'unreviewed' ? 'unreviewed ' : ''}arrivals in this scope.`}</p>
+			<section class="toolbar"><h2 bind:this={inboxHeading} tabindex="-1">New media inbox</h2><select aria-label="Inbox media scope" value={inboxScope} onchange={(event) => { inboxScope = event.currentTarget.value; changeInboxView(); }}><option value="unvaulted">Library</option><option value="vaulted">Vault</option></select><select aria-label="Inbox review status" value={inboxFilter} onchange={(event) => { inboxFilter = event.currentTarget.value; changeInboxView(); }}><option value="unreviewed">Unreviewed</option><option value="reviewed">Reviewed</option><option value="all">All arrivals</option></select>{#if !inboxLocked}<button disabled={loading || busy} onclick={() => loadInbox()}>Refresh</button><button disabled={loading || busy || !eligibleUrls.length} onclick={() => reviewInbox(eligibleUrls, true, true)}>Mark {inboxItemCount(eligibleUrls.length, inboxScope)} reviewed</button>{/if}</section>
+			{#if inboxLocked}
+				<VaultUnlock purpose="see its new media" onunlock={() => { inboxLocked = false; return loadInbox(); }} />
+			{:else}
+			<p>Newest arrivals first. Opening media does not mark it reviewed.</p><p role="status">{inboxTotal ? `${inboxTotal} ${inboxFilter === 'unreviewed' ? 'unreviewed ' : ''}arrival${inboxTotal === 1 ? '' : 's'}` : loading || error ? '' : `No ${inboxFilter === 'unreviewed' ? 'unreviewed ' : ''}arrivals in this scope.`}</p>
 			<section class="media-grid" aria-label="New media">{#each inbox as file (file.url)}<article class="media-card"><button class="media-thumb" onclick={() => openMedia(file)} aria-label={`Open ${file.url.split('/').pop()}`}>{#if file.type === 'video'}<video src={file.url} preload="metadata" muted playsinline></video>{:else}<img src={cardPicture(file.url)} alt="" loading="lazy" />{/if}</button><p>{file.provenance?.arrivalBasis === 'discovered' ? 'Discovered' : 'Arrived'} {new Date(/** @type {number} */ (file.provenance?.arrivedAt) * 1000).toLocaleDateString()}</p><button disabled={loading || busy} onclick={() => reviewInbox([file.url], !file.inboxReviewedAt)}>{file.inboxReviewedAt ? 'Mark unreviewed' : 'Mark reviewed'}</button></article>{/each}</section>
 			{#if inbox.length < inboxTotal}<button class="load-more" disabled={loading || busy} onclick={() => loadInbox(false)}>Load more arrivals</button>{/if}
+			{/if}
 		{/if}
 		{#if loading && (queue !== 'mixed' || mixedGroups.length)}<p role="status">Loading…</p>{/if}
 		<MergePreviewDialog bind:this={mergePreview} onmerged={mergeCompleted} />

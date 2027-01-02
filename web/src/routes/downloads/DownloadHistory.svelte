@@ -1,6 +1,7 @@
 <script>
 	import { onMount } from 'svelte';
-	import { notifyMediaChanged, requestJson } from '#lib/rollcall-api.js';
+	import VaultUnlock from '#lib/VaultUnlock.svelte';
+	import { isVaultLocked, notifyMediaChanged, requestJson } from '#lib/rollcall-api.js';
 
 	/** @typedef {{outcome:string, queuedAt:string, startedAt?:string, finishedAt?:string, error?:string}} Attempt */
 	/** @typedef {Attempt & {id:string, username:string, videoId?:string, importJobId:string, reason?:string, previous:Attempt[]}} Row */
@@ -10,6 +11,7 @@
 	let data = $state(/** @type {Workspace | null} */ (null));
 	let profile = $state(''), run = $state(''), outcome = $state(''), offset = $state(0);
 	let message = $state('Loading…'), retrying = $state(false), retryError = $state('');
+	let vaultLocked = $state(false);
 	let revision = 0, alive = true;
 	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let timer;
@@ -28,10 +30,12 @@
 			const result = await requestJson('/tiktok/downloads?' + new URLSearchParams({ profile, run, outcome, offset: String(offset) }));
 			if (!alive || current !== revision) return;
 			data = result;
+			vaultLocked = false;
 			message = '';
 			timer = setTimeout(load, result.running || retrying ? 1000 : 15000);
 		} catch (err) {
 			if (!alive || current !== revision) return;
+			if (isVaultLocked(err)) { locked(); return; }
 			data = null;
 			message = /** @type {Error} */ (err).message;
 		}
@@ -41,9 +45,16 @@
 		clearTimeout(timer);
 		revision++;
 		data = null;
-		message = 'Unlock Vault to see downloads.';
+		vaultLocked = true;
+		message = '';
 		profile = run = outcome = retryError = '';
 		offset = 0;
+	}
+
+	function unlocked() {
+		vaultLocked = false;
+		message = 'Loading…';
+		return load();
 	}
 
 	/** @param {number} pageOffset */
@@ -77,7 +88,7 @@
 </script>
 
 <section>
-	<button onclick={() => void load()}>Refresh</button>
+	{#if vaultLocked}<VaultUnlock purpose="see downloads" onunlock={unlocked} />{:else}<button onclick={() => void load()}>Refresh</button>{/if}
 	{#if message}<p role="status">{message}</p>{/if}
 	{#if data}
 		<div class="transfer" role="status">

@@ -10,12 +10,12 @@
 	import LengthFilter from '#lib/LengthFilter.svelte';
 	import PersonPicker from '#lib/PersonPicker.svelte';
 	import PhotoSetBadge from '#lib/PhotoSetBadge.svelte';
-	import { refreshPhotoSetJob } from '#lib/photo-set-job.svelte.js';
 	import ActiveFilters from '#lib/ActiveFilters.svelte';
 	import { activePills, FAVORITES_PILLS, GALLERY_PILLS, resetPill, SEARCH_PILLS } from '#lib/filter-pills.js';
 	import SearchFilters from '#lib/SearchFilters.svelte';
 	import SizeFilter from '#lib/SizeFilter.svelte';
 	import ScreenLabels from '#lib/ScreenLabels.svelte';
+	import VaultUnlock from '#lib/VaultUnlock.svelte';
 	import { deleteWarning } from '#lib/delete-warning.js';
 	import { outdoorsNote, rangeParams, savedSizes } from '#lib/search-filters.js';
 	import { appendPage } from '#lib/media-pages.js';
@@ -272,9 +272,7 @@
 	let vaultConfigured = $state(/** @type {boolean | null} */ (null));
 	let vaultUnlocked = $state(false);
 	let vaultLocked = $state(false);
-	let vaultPassword = $state('');
 	let vaultError = $state('');
-	let vaultSubmitting = $state(false);
 	/** @type {VaultPerson[]} */
 	let vaultPeople = $state([]);
 	let vaultPeopleError = $state('');
@@ -1909,51 +1907,6 @@
 		});
 	}
 
-	/** @param {string} name */
-	function cookieValue(name) {
-		const prefix = `${name}=`;
-		const part = document.cookie.split(';').map((item) => item.trim()).find((item) => item.startsWith(prefix));
-		if (!part) return '';
-		try {
-			return decodeURIComponent(part.slice(prefix.length));
-		} catch {
-			return '';
-		}
-	}
-
-	/** @param {SubmitEvent} event */
-	async function unlockVault(event) {
-		event.preventDefault();
-		vaultSubmitting = true;
-		vaultError = '';
-		/** @type {Record<string, string>} */
-		const headers = { 'Content-Type': 'application/json' };
-		const token = getStoredToken();
-		if (token) headers['X-Indexer-Token'] = token;
-		const csrf = cookieValue('rollcall_csrf');
-		if (csrf) headers['X-Rollcall-CSRF'] = csrf;
-		try {
-			const response = await fetch('/api/vault/unlock', {
-				method: 'POST',
-				headers,
-				body: JSON.stringify({ password: vaultPassword }),
-				credentials: 'same-origin'
-			});
-			const result = await response.json().catch(() => ({}));
-			if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
-			vaultPassword = '';
-			vaultUnlocked = true;
-			broadcastVaultState('unlocked');
-			// Sets of Vault videos were not mentioned until now.
-			void refreshPhotoSetJob();
-			await loadMedia(true);
-		} catch (error) {
-			vaultError = errorText(error) || 'Unlock failed.';
-		} finally {
-			vaultSubmitting = false;
-		}
-	}
-
 	async function lockVault() {
 		try {
 			await requestJson('/api/vault/lock', { method: 'POST' });
@@ -2076,17 +2029,9 @@
 </svelte:head>
 
 {#snippet vaultUnlock()}
-	<section id="vault-locked-panel" class="vault-lock-panel" aria-labelledby="vault-lock-title">
-		<div class="app-dialog-box vault-lock-box">
-			<div class="app-dialog-header"><div><h2 id="vault-lock-title">Vault locked</h2><p>Enter the Vault password to view this collection.</p></div></div>
-			<form id="vault-unlock-form" onsubmit={unlockVault}>
-				<label for="vault-unlock-password">Vault password</label>
-				<input id="vault-unlock-password" type="password" autocomplete="current-password" bind:value={vaultPassword} aria-invalid={Boolean(vaultError)} aria-describedby={vaultError ? 'vault-unlock-status' : undefined} required />
-				{#if vaultError}<span id="vault-unlock-status" class="download-status" role="alert">{vaultError}</span>{/if}
-				<div class="auth-dialog-actions"><button class="primary-action" type="submit" disabled={vaultSubmitting}>{vaultSubmitting ? 'Unlocking…' : 'Unlock'}</button><a class="vault-leave" href="/library">Back to library</a></div>
-			</form>
-		</div>
-	</section>
+	<VaultUnlock purpose="view this collection" bind:error={vaultError} onunlock={() => { vaultUnlocked = true; return loadMedia(true); }}>
+		<a class="vault-leave" href="/library">Back to library</a>
+	</VaultUnlock>
 {/snippet}
 
 {#snippet mediaLoadError()}
@@ -2603,8 +2548,6 @@
 		.faces button:not(:first-child) { display: none; }
 	}
 
-	.vault-lock-panel { position: static; display: flex; justify-content: center; padding: 32px 0; }
-	.vault-lock-panel .vault-lock-box { padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-bg); }
 	.vault-people { width: 100%; margin: 0; }
 	/* Matches the Filters, View and Collections buttons beside it. */
 	.vault-trash-link {
@@ -2679,9 +2622,5 @@
 
 	.library-page .media-tags .tag-chip {
 		padding: 2px 6px;
-	}
-
-	.vault-lock-box {
-		max-width: 520px;
 	}
 </style>

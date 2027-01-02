@@ -366,9 +366,73 @@ async function runReviewPolishScenarios(browser, signIn, baseUrl) {
     await page.reload();
     await page.getByRole('button', { name: 'Open first.jpg' }).waitFor();
     await page.getByText('1 unreviewed arrival').waitFor();
-    inboxResponse = { status: 403, json: { error: 'Vault locked' } };
-    await page.getByRole('combobox', { name: 'Inbox media scope' }).selectOption('vaulted');
-    await page.getByText('Vault locked. Unlock it from Vault, then return to Inbox.').waitFor();
+
+    // RC-226: a locked Vault Inbox shows only the lock and a way to unlock it
+    // here, which brings back the same scope and filter.
+    const lockedInbox = { status: 403, json: { error: 'Vault locked' } };
+    let unlockedInbox = {
+      json: { files: [{ url: '/media-files/second.jpg', type: 'image' }], total: 1 },
+    };
+    await page.route('**/api/vault/unlock', (route) => {
+      if (route.request().postDataJSON().password !== 'fixture-vault-password')
+        return route.fulfill({ status: 401, json: { error: 'Incorrect Vault password' } });
+      inboxResponse = unlockedInbox;
+      return route.fulfill({ json: { ok: true } });
+    });
+    const scope = page.getByRole('combobox', { name: 'Inbox media scope' });
+    const filter = page.getByRole('combobox', { name: 'Inbox review status' });
+    const lockedHeading = page.getByRole('heading', { name: 'Vault locked' });
+    const vaultPassword = page.getByLabel('Vault password');
+    const vaultCard = page.getByRole('button', { name: 'Open second.jpg' });
+    const onlyLocked = async () => {
+      await lockedHeading.waitFor();
+      assert.equal(await page.getByText(/^(\d+|No) (un)?(reviewed )?arrivals?\b/).count(), 0);
+      assert.equal(await page.locator('.media-card').count(), 0);
+      assert.equal(await page.getByRole('button', { name: /^Mark/ }).count(), 0);
+      assert.equal(await scope.inputValue(), 'vaulted');
+      assert.equal(await filter.inputValue(), 'all');
+    };
+    const unlock = async () => {
+      await vaultPassword.fill('fixture-vault-password');
+      const reload = page.waitForRequest((request) => request.url().includes('inbox='));
+      await vaultPassword.press('Enter');
+      const params = new URL((await reload).url()).searchParams;
+      assert.deepEqual([params.get('vault'), params.get('inbox')], ['vaulted', 'all']);
+      await lockedHeading.waitFor({ state: 'detached' });
+    };
+    await filter.selectOption('all');
+    await page.getByText('1 arrival', { exact: true }).waitFor();
+    inboxResponse = lockedInbox;
+    await scope.selectOption('vaulted');
+    await onlyLocked();
+    await page.reload();
+    await onlyLocked();
+    await vaultPassword.fill('wrong');
+    await vaultPassword.press('Enter');
+    await page.getByRole('alert').getByText('Incorrect Vault password').waitFor();
+    await unlock();
+    await vaultCard.waitFor();
+    await page.getByText('1 arrival', { exact: true }).waitFor();
+    assert.equal(new URL(page.url()).pathname, '/review');
+
+    const lockVault = async () => {
+      inboxResponse = lockedInbox;
+      await page.evaluate(() => window.dispatchEvent(new Event('rollcall-vault-locked')));
+    };
+    await lockVault();
+    await onlyLocked();
+    unlockedInbox = { json: { files: [], total: 0 } };
+    await unlock();
+    await page.getByText('No arrivals in this scope.').waitFor();
+
+    // A Vault Inbox left behind does not stop another queue from reloading.
+    await page.getByRole('button', { name: 'Mixed groups', exact: true }).click();
+    await page.getByText('2 mixed groups').waitFor();
+    const regrouped = page.waitForResponse('**/api/media/mixed-groups?*');
+    await lockVault();
+    await regrouped;
+    await page.getByText('2 mixed groups').waitFor();
+    assert.equal(await page.getByRole('alert').count(), 0);
 
     // Duplicates: hovering a video previews it.
     await page.route('**/api/media/duplicates/status', (route) =>
