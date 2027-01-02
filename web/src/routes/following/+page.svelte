@@ -13,6 +13,8 @@
 	let requestCount = $state(PAGE_SIZE);
 	let visibleLimit = $state(PAGE_SIZE);
 	let loading = $state(false);
+	// Stays set when a reload fails, so that the next change tries again.
+	let loaded = false;
 	let status = $state('');
 	/** @typedef {{type:'follow'|'unfollow'|'refollow'|'rename', handle:string, from?:string, at:number}} Change */
 	/** @typedef {{username:string, users?:FollowedUser[], hasMore?:boolean, total?:number, observedAt?:number, source?:string, count?:number, complete?:boolean, cached?:boolean, refreshFailed?:boolean, rateLimited?:boolean, events?:Change[]}} Snapshot */
@@ -25,7 +27,8 @@
 	const savedUsers = $derived(snapshot?.users || []);
 	const users = $derived(savedUsers.slice(0, visibleLimit));
 	const visibleUsers = $derived(membership === 'all' ? users : users.filter((user) => Boolean(user.inLibrary) === (membership === 'library')));
-	const total = $derived(typeof snapshot?.total === 'number' && Number.isFinite(snapshot.total) && snapshot.total >= 0 ? ` · ${snapshot.total} total` : '');
+	// Accounts kept from earlier lists can outnumber the provider's total; it says nothing about them.
+	const total = $derived(typeof snapshot?.total === 'number' && snapshot.total >= savedUsers.length ? ` · ${snapshot.total} total` : '');
 	const summary = $derived(snapshot ? `@${snapshot.username} · ${visibleUsers.length} matching · ${users.length} loaded${total} · ${users.filter((user) => user.inLibrary).length} in library` : '');
 	let downloads = $state(/** @type {Record<string, DownloadState>} */ ({}));
 	let alive = true;
@@ -43,6 +46,7 @@
 			visibleLimit = PAGE_SIZE;
 			requestCount = PAGE_SIZE;
 			snapshot = null;
+			loaded = false;
 		}
 		const fetchMore = action === 'fetch-more';
 		const nextLimit = users.length + PAGE_SIZE;
@@ -58,6 +62,7 @@
 			const data = await requestJson(`/tiktok/following?${params}`);
 			if (!alive || current !== revision) return;
 			snapshot = data;
+			loaded = true;
 			if (fetchMore && !data.refreshFailed) visibleLimit = nextLimit;
 			requestCount = data.count || requestedCount;
 			activeUsername = data.username;
@@ -106,7 +111,7 @@
 	}
 	onMount(() => {
 		const mediaChanged = () => {
-			if (!snapshot && !loading) return;
+			if (!loaded && !loading) return;
 			snapshot = null;
 			void loadFollowing('sync');
 		};

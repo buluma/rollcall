@@ -10,7 +10,12 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
     const page = await context.newPage();
     const requests = [];
     let locked = false;
+    let failNext = false;
     await page.route('**/tiktok/following?*', (route) => {
+      if (failNext) {
+        failNext = false;
+        return route.fulfill({ status: 503, json: { error: 'offline' } });
+      }
       const url = new URL(route.request().url());
       const request = {
         mode: url.searchParams.get('mode'),
@@ -24,7 +29,7 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
       return route.fulfill({
         json: {
           username: request.username || 'owner',
-          ...(capped ? {} : { total: multiPage ? 33 : 3 }),
+          ...(capped ? {} : { total: request.username === 'retained' ? 30 : multiPage ? 33 : 3 }),
           count: capped ? 500 : fetchedMore ? 62 : 30,
           cached: !fetchedMore,
           source: 'TikWM',
@@ -134,6 +139,21 @@ async function runFollowingScenarios(browser, signIn, baseUrl) {
     assert.equal(await fetchMore.count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Refresh following' }).isEnabled(), true);
     assert.deepStrictEqual(requests.slice(5), [{ mode: 'saved', count: '30', username: 'capped' }]);
+
+    // Accounts kept from earlier lists can outnumber the provider's total, so
+    // that total does not describe what is shown.
+    await page.locator('#following-username').fill('retained');
+    await page.getByRole('button', { name: 'Load following' }).click();
+    await status.getByText(/@retained · 30 matching · 30 loaded · 28 in library/).waitFor();
+
+    // A reload that fails once does not stop later changes from loading the list.
+    failNext = true;
+    const mediaChanged = () =>
+      page.evaluate(() => window.dispatchEvent(new Event('rollcall-media-changed')));
+    await mediaChanged();
+    await status.getByText('Load failed: offline').waitFor();
+    await mediaChanged();
+    await status.getByText(/@retained · 30 matching/).waitFor();
 
     await page.getByRole('link', { name: 'Profile backfills and monitoring' }).click();
     await page.waitForURL(/\/downloads\?tab=profiles$/);
