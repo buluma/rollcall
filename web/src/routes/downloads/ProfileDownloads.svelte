@@ -1,6 +1,7 @@
 <script>
 	import { onMount } from 'svelte';
-	import { requestJson } from '#lib/rollcall-api.js';
+	import VaultUnlock from '#lib/VaultUnlock.svelte';
+	import { isVaultLocked, requestJson } from '#lib/rollcall-api.js';
 
 	/** @typedef {{username:string, minutes:number, nextRun:number, lastResult?:{finishedAt:string, ok:boolean, downloaded:number, skipped:number, error?:string}}} Monitor */
 	/** @typedef {{id:string, username:string, trigger:string, status:string, downloaded:number, skipped:number, total:number, retryAt:number, error?:string, from?:string, to?:string}} Job */
@@ -8,7 +9,7 @@
 	let queue = $state(/** @type {Queue|null} */ (null));
 	let username = $state(''), from = $state(''), to = $state(''), limit = $state(100);
 	let handle = $state(''), minutes = $state(360), concurrency = $state(1), kib = $state(0);
-	let busy = $state(false), message = $state(''), revision = 0;
+	let busy = $state(false), message = $state(''), vaultLocked = $state(false), revision = 0;
 
 	/** @param {Record<string,unknown>} [command] @returns {Promise<boolean>} whether the server accepted it */
 	async function refresh(command) {
@@ -21,16 +22,20 @@
 			if (current !== revision) return false;
 			if (!queue || command?.action === 'limits') ({ concurrency, kib } = result.limits);
 			queue = result;
+			vaultLocked = false;
 			if (command) message = 'Saved.';
 			else if (message !== 'Saved.') message = '';
 			return true;
 		} catch (error) {
 			if (current !== revision) return false;
+			if (isVaultLocked(error)) { clear(); return false; }
 			message = /** @type {Error} */ (error).message;
-			if (!command || /vault/i.test(message)) queue = null;
+			if (!command) queue = null;
 			return false;
 		} finally { if (current === revision) busy = false; }
 	}
+	/** The Vault was locked: nothing about the profiles may stay. */
+	function clear() { revision++; queue = null; busy = false; username = handle = ''; message = ''; vaultLocked = true; }
 	/** Drops a typed or pasted leading "@": the field shows its own, and the server takes the name either way. @param {Event & {currentTarget:HTMLInputElement}} event */
 	function withoutAt(event) {
 		const input = event.currentTarget, bare = input.value.replace(/^\s*@+/, '');
@@ -38,7 +43,6 @@
 		return bare;
 	}
 	onMount(() => {
-		function clear() { revision++; queue = null; busy = false; username = handle = ''; message = 'Unlock Vault to manage downloads.'; }
 		window.addEventListener('rollcall-vault-locked', clear);
 		void refresh();
 		const timer = setInterval(() => refresh(), 4000);
@@ -48,21 +52,12 @@
 
 <section>
 	<p role="status">{message}</p>
+	{#if vaultLocked}<VaultUnlock purpose="manage downloads" onunlock={() => { vaultLocked = false; return refresh(); }} />{/if}
 	{#if queue}
 		{#if queue.blockedUntil > Date.now()}<p>Rate limited until {new Date(queue.blockedUntil).toLocaleString()}.</p>{/if}
 		<div class="maintenance-sections">
 			<section class="maintenance-tools">
-				<h2>Backfill a profile</h2>
-				<p>Dates include both days in UTC. The range filters the newest posts listed, up to {queue.maxLimit} with the configured provider. TikWM lists at most 300.</p>
-				<!-- A queued profile clears the form so the next backfill can't reuse its handle; a refused one keeps it for a retry. -->
-				<form onsubmit={async (event) => { event.preventDefault(); if (await refresh({action:'backfill', username, from, to, limit})) username = from = to = ''; }}>
-					<label>TikTok username<span class="handle"><span class="at" aria-hidden="true">@</span><input required value={username} oninput={(event) => (username = withoutAt(event))} placeholder="handle" /></span></label>
-					<label>From<input type="date" bind:value={from} /></label>
-					<label>Through<input type="date" bind:value={to} /></label>
-					<label>Posts to check<input type="number" min="1" max={queue.maxLimit} required bind:value={limit} /></label>
-					<button disabled={busy}>Queue backfill</button>
-				</form>
-				<h3>Unfinished downloads</h3>
+				<h2>Unfinished downloads</h2>
 				<p>Pause and cancel let active transfers finish. Saved files stay in the library.</p>
 				{#each queue.jobs as job (job.id)}
 					<div class="row">
@@ -80,6 +75,18 @@
 						{/if}
 					</div>
 				{:else}<p>No unfinished jobs.</p>{/each}
+			</section>
+			<section class="maintenance-tools">
+				<h2>Backfill a profile</h2>
+				<p>Dates include both days in UTC. The range filters the newest posts listed, up to {queue.maxLimit} with the configured provider. TikWM lists at most 300.</p>
+				<!-- A queued profile clears the form so the next backfill can't reuse its handle; a refused one keeps it for a retry. -->
+				<form onsubmit={async (event) => { event.preventDefault(); if (await refresh({action:'backfill', username, from, to, limit})) username = from = to = ''; }}>
+					<label>TikTok username<span class="handle"><span class="at" aria-hidden="true">@</span><input required value={username} oninput={(event) => (username = withoutAt(event))} placeholder="handle" /></span></label>
+					<label>From<input type="date" bind:value={from} /></label>
+					<label>Through<input type="date" bind:value={to} /></label>
+					<label>Posts to check<input type="number" min="1" max={queue.maxLimit} required bind:value={limit} /></label>
+					<button disabled={busy}>Queue backfill</button>
+				</form>
 			</section>
 			<section class="maintenance-tools">
 				<h2>Monitor profiles</h2>
