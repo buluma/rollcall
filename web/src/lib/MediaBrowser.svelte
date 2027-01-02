@@ -1856,6 +1856,9 @@
 			mediaTotal = 0;
 			typeCounts = {};
 			vaultCounts = {};
+			// Whether these include the Vault's people depends on the album.
+			personNamesPromise = undefined;
+			roster = [];
 			clearSelection();
 			if (!collection && !applyReveal(to.url)) {
 				filters.vault = isVault ? 'vaulted' : albumBrowse ? '' : filters.vault;

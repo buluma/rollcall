@@ -119,6 +119,7 @@ async function runUrlFilterScenarios(browser, signIn, baseUrl) {
       sort: 'name',
       vault: 'unvaulted',
     });
+    const mixed = await createAlbum('All photos', { type: 'image' });
     const identity = `?collection=${encodeURIComponent(collection.id)}`;
     try {
       await page.goto(`${baseUrl}/library${identity}&search=first&type=image&sort=name`);
@@ -150,13 +151,35 @@ async function runUrlFilterScenarios(browser, signIn, baseUrl) {
       await page.goBack();
       await first.waitFor();
       await waitForQuery(page, `${identity}&sort=date-desc`);
+
+      // Another album in the same view loads the people of its own scope again.
+      const names = (mixed) =>
+        page.waitForRequest((request) => {
+          const { pathname, searchParams } = new URL(request.url());
+          return pathname.endsWith('/persons-names') && searchParams.has('albumBrowse') === mixed;
+        });
+      const openSaved = async (name) => {
+        const panel = page.locator('#saved-collection');
+        if (!(await panel.isVisible()))
+          await page.locator('summary[aria-controls="library-panel-2"]').click();
+        await panel.selectOption({ label: name });
+        await page.getByRole('heading', { name }).waitFor();
+      };
+      const mixedNames = names(true);
+      await openSaved('All photos');
+      await mixedNames;
+      const libraryNames = names(false);
+      await openSaved('First photos');
+      await libraryNames;
+      await first.waitFor();
       await page.getByRole('link', { name: 'Open in Search' }).click();
       await page.waitForURL((url) => url.pathname === '/search');
       await second.waitFor();
     } finally {
-      await context.request.delete(`${baseUrl}/api/media/collections/${collection.id}`, {
-        headers: { 'X-Rollcall-CSRF': csrf },
-      });
+      for (const { id } of [collection, mixed])
+        await context.request.delete(`${baseUrl}/api/media/collections/${id}`, {
+          headers: { 'X-Rollcall-CSRF': csrf },
+        });
     }
 
     // The original hashtag URL identifies the album, even when extra filters are cleared.
