@@ -41,6 +41,7 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     const writes = [];
     let albums = [];
     let failNextSave = false;
+    let failNextLoad = false;
     const detail = {
       id: 'album-1',
       name: 'Punchlines',
@@ -119,8 +120,17 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
       }
       if (method === 'PUT' && pathname.endsWith('/order')) {
         const ids = request.postDataJSON().entryIds;
+        if (ids.length !== detail.entries.length)
+          return route.fulfill({
+            status: 400,
+            json: { error: 'order must list every entry once' },
+          });
         detail.entries = ids.map((id) => detail.entries.find((entry) => entry.id === id));
         return route.fulfill({ json: { album: detail } });
+      }
+      if (failNextLoad) {
+        failNextLoad = false;
+        return route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } });
       }
       return route.fulfill({ json: { album: detail } });
     });
@@ -351,6 +361,31 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     await savePayoff.and(page.locator(':enabled')).waitFor();
     assert.equal(await payoffTitle.inputValue(), 'Revised payoff');
     assert.equal(await payoff.getByLabel('End (s)').inputValue(), '34');
+
+    // A refresh that fails for the moment keeps the album and its drafts.
+    const refresh = () =>
+      page.evaluate(() => window.dispatchEvent(new Event('rollcall-media-changed')));
+    failNextLoad = true;
+    await refresh();
+    const refreshError = page.getByText('Could not refresh the album: Temporarily unavailable');
+    await refreshError.waitFor();
+    assert.equal(await payoffTitle.inputValue(), 'Revised payoff');
+    await refresh();
+    await refreshError.waitFor({ state: 'detached' });
+    assert.equal(await payoffTitle.inputValue(), 'Revised payoff');
+
+    // A moment added elsewhere makes the shown order out of date: a refused
+    // reorder brings it in, so the next one can succeed.
+    detail.entries.unshift({ ...detail.entries[0], id: 'e4', title: 'Added elsewhere' });
+    await page.getByRole('button', { name: 'Move moment 1 down' }).click();
+    await page.getByText('order must list every entry once').waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('.moment-entry').length === 3);
+    assert.equal(await payoffTitle.inputValue(), 'Revised payoff');
+    detail.entries.shift();
+    await refresh();
+    await page.waitForFunction(() => document.querySelectorAll('.moment-entry').length === 2);
+    assert.equal(await payoffTitle.inputValue(), 'Revised payoff');
+
     await savePayoff.click();
     await page.getByRole('button', { name: 'Play moment 2, 0:30 to 0:34' }).waitFor();
     await page.getByRole('button', { name: 'Done editing' }).press('Enter');

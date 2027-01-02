@@ -27,6 +27,7 @@
 	let album = $state(/** @type {import('#lib/moment-albums.js').MomentAlbum | null} */ (null));
 	let message = $state('');
 	let notice = $state('');
+	let refreshError = $state('');
 	let loading = $state(true);
 	let busy = $state(false);
 	let editing = $state(false);
@@ -90,8 +91,15 @@
 			]));
 			album = data.album;
 			message = '';
+			refreshError = '';
 		} catch (err) {
 			if (current !== revision) return;
+			const refused = err instanceof ApiError && [401, 403, 404].includes(err.status);
+			if (album && !refused) {
+				// Keep the album and its unsaved edits when only the refresh failed.
+				refreshError = `Could not refresh the album: ${describe(err)}`;
+				return;
+			}
 			album = null;
 			message = describe(err);
 		} finally {
@@ -104,6 +112,7 @@
 		album = null;
 		drafts = {};
 		notice = '';
+		refreshError = '';
 		busy = false;
 	}
 
@@ -135,8 +144,8 @@
 		} catch (err) {
 			if (current !== albumRevision) return;
 			notice = describe(err);
-			// The entry may have disappeared or become hidden since opening the album.
-			if (err instanceof ApiError && (err.status === 403 || err.status === 404)) await load(id);
+			// The album may have changed since it was opened: entries added elsewhere, gone or hidden.
+			await load(id);
 		} finally {
 			if (current === albumRevision) busy = false;
 		}
@@ -254,6 +263,7 @@
 			</div>
 		</section>
 		{#if notice}<p class="moment-album-notice" role="status">{notice}</p>{/if}
+		{#if refreshError}<p class="moment-album-notice" role="alert">{refreshError}</p>{/if}
 		{#if !entries.length}
 			<p class="empty-state">No moments yet. Open a video, press ✂ and save a moment to this album.</p>
 		{:else}
