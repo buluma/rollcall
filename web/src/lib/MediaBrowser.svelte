@@ -1076,6 +1076,8 @@
 		try {
 			// Search needs it too, to say when a locked Vault is left out.
 			if (isSearch || filters.vault === 'vaulted') {
+				// Throws when the status is unknown, which says nothing about whether
+				// the Vault is locked.
 				/** @type {{configured?: boolean, unlocked?: boolean}} */
 				const status = await requestJson('/api/vault/status');
 				if (requestId !== mediaRequestId) return;
@@ -1105,6 +1107,7 @@
 				vaultUnlocked = false;
 			}
 			vaultLocked = false;
+			vaultError = '';
 			const result = await fetchMediaList(mediaParams(offset, pageSize, reset && jumpOffset === undefined));
 			if (requestId !== mediaRequestId) return;
 			const pageFiles = result.files || [];

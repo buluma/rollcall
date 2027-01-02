@@ -1,4 +1,5 @@
 'use strict';
+/* global window */
 const assert = require('assert');
 async function runVaultExitScenarios(browser, signIn, baseUrl) {
   const context = await browser.newContext();
@@ -132,6 +133,14 @@ async function runVaultExitScenarios(browser, signIn, baseUrl) {
     assert.equal(await unlockError.innerText(), 'Incorrect Vault password');
     assert.equal(await password.getAttribute('aria-invalid'), 'true');
     assert.equal(await toolbar.count(), 0);
+
+    // Unlocked in another tab instead: the error is over, also at the next lock.
+    unlocked = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('rollcall-media-changed')));
+    await first.waitFor();
+    await lock.click();
+    await locked.waitFor();
+    assert.equal(await unlockError.count(), 0);
 
     const unlock = async () => {
       await password.fill('fixture-vault-password');
