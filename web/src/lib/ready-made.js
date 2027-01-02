@@ -1,4 +1,5 @@
 // Count and open the same visible media, including unlocked Vault files (RC-199).
+// Kept free of Svelte imports so the root test suite can load it.
 import { fetchMediaList, requestJson } from './rollcall-api.js';
 import { rangeParams } from './search-filters.js';
 import { filtersToParams, GALLERY_URL_FILTERS } from './url-filters.js';

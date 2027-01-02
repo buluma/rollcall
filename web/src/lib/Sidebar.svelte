@@ -109,7 +109,7 @@
 		if (item.tab === 'following') return pathname === '/following';
 		if (item.tab === 'downloads') return pathname === '/downloads' || pathname.startsWith('/downloads/');
 		if (item.tab === 'maintenance') return pathname === '/maintenance';
-		if (item.tab === 'albums') return pathname === '/albums';
+		if (item.tab === 'albums') return pathname === '/albums' || pathname.startsWith('/albums/');
 		return item.tab === 'favorites' && pathname === '/favorites';
 	}
 

@@ -153,12 +153,26 @@ async function runSizeFilterScenarios(browser, signIn, baseUrl) {
         }),
       );
       await page.goto(`${baseUrl}/albums/browse?collection=missing`);
+      if (status === 500) {
+        await page.getByText('Could not load smart albums.').waitFor();
+        await page.route('**/api/media/collections', (route) =>
+          route.fulfill({ json: { collections: [] } }),
+        );
+        await page.getByRole('button', { name: 'Try again' }).click();
+      }
       await page.getByText('This smart album is unavailable.').waitFor({ timeout: 4000 });
       await page.evaluate(() => window.dispatchEvent(new Event('rollcall-media-changed')));
       await page.unroute('**/api/media/collections');
     }
     page.off('request', recordGallery);
     assert.deepEqual(unexpected, []);
+
+    await page.goto(`${baseUrl}/library?collection=missing`);
+    await page.getByText('This smart album is unavailable.').waitFor();
+    await page.getByRole('link', { name: 'Library', exact: true }).click();
+    await page.locator('#media-select-toggle').waitFor({ timeout: 4000 });
+    await page.goBack();
+    await page.getByText('This smart album is unavailable.').waitFor({ timeout: 4000 });
 
     // Favorites ask the server for sizes too.
     const favorite = (name, size, type = 'image') => ({

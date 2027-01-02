@@ -244,6 +244,9 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     await viewer.waitFor({ state: 'hidden' });
     assert.equal(await page.locator('.timeline-preview').count(), 0);
 
+    await page.route('**/api/vault/status', (route) =>
+      route.fulfill({ json: { configured: true, unlocked: false } }),
+    );
     // The Albums page lists it and links to the album.
     albums = [
       {
@@ -291,6 +294,22 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     await page.getByRole('button', { name: 'Edit album' }).press('Enter');
     const setup = page.locator('.moment-entry').first();
     await setup.getByLabel('End (s)').fill('18');
+    // Returning while already locked must leave the unsaved draft alone.
+    for (const responseStatus of [200, 503]) {
+      if (responseStatus === 503)
+        await page.route(
+          '**/api/vault/status',
+          (route) => route.fulfill({ status: 503, json: { error: 'offline' } }),
+          { times: 1 },
+        );
+      const status = page.waitForResponse('**/api/vault/status');
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      const response = await status;
+      assert.equal(response.status(), responseStatus);
+      await response.finished();
+      await page.evaluate(() => new Promise((resolve) => window.requestAnimationFrame(resolve)));
+      assert.equal(await setup.getByLabel('End (s)').inputValue(), '18');
+    }
     page.once('dialog', (dialog) => dialog.dismiss());
     await page.getByRole('button', { name: 'Done editing' }).click();
     assert.equal(await setup.getByLabel('End (s)').inputValue(), '18');

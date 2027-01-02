@@ -108,11 +108,21 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
         },
       });
     });
+    await page.route('**/api/media/tags?albumBrowse=1', (route) =>
+      route.fulfill({ json: { tags: [{ tag: '#mixed', count: 3 }] } }),
+    );
     await collection('Unwatched videos').click();
     await page.waitForURL(`${baseUrl}/albums/browse?unwatched=1`);
     await card('short.mp4').waitFor();
     assert.deepEqual(await pills(), ['Unwatched videos×']);
 
+    assert.equal(
+      await page.locator('.sidebar-item[href="/albums"]').getAttribute('aria-current'),
+      'page',
+    );
+    await page.keyboard.press('/');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'photo-search');
+    await page.keyboard.press('Tab');
     // A short video is reported once when it gets near its end, and leaves the list.
     const saves = [];
     await page.route('**/api/media/watch-position**', (route) => {
@@ -136,6 +146,10 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
     assert.equal(await page.locator('.media-card').count(), 2);
 
     await page.locator('summary[aria-controls="library-panel-0"]').click();
+    await page.getByRole('button', { name: '#mixed (3)' }).waitFor();
+    await page.locator('summary[aria-controls="library-panel-2"]').click();
+    await page.locator('#saved-collection').waitFor();
+    await page.locator('summary[aria-controls="library-panel-2"]').click();
     const lengths = page.getByRole('group', { name: 'Video length' });
     await lengths.getByRole('button', { name: 'Over 3 min' }).click();
     await page.waitForURL(`${baseUrl}/albums/browse?unwatched=1&minSec=180`);
@@ -204,11 +218,28 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
     );
     await vault.locator('#vault-lock-btn').click();
     await privatePerson.waitFor({ state: 'detached', timeout: 4000 });
+    // An already open person filter should pick up the unlocked name.
+    await page.route('**/api/media/persons-names?albumBrowse=1', (route) =>
+      route.fulfill({ json: { persons: locked ? [] : [{ id: 'p1', name: 'Private Person' }] } }),
+    );
+    const names = page.waitForResponse('**/api/media/persons-names?albumBrowse=1');
+    await page.goto(`${baseUrl}/albums/browse?person=p1`);
+    await (await names).finished();
+    await page
+      .getByRole('button', { name: 'Remove filter: Selected person' })
+      .waitFor({ timeout: 4000 });
+    locked = false;
+    await vault.evaluate(() =>
+      window.localStorage.setItem('rollcall-vault-event', 'unlocked:test'),
+    );
+    await page
+      .getByRole('button', { name: 'Remove filter: Private Person' })
+      .waitFor({ timeout: 4000 });
     await vault.close();
 
     // Session expiry has no storage event. Recheck visibility on returning to Albums.
     await page.route('**/api/vault/status', (route) =>
-      route.fulfill({ json: { configured: true, unlocked: false } }),
+      route.fulfill({ json: { configured: true, unlocked: !locked } }),
     );
     await page.route('**/api/media/frequent-people', (route) =>
       route.fulfill({ json: { people: [{ id: 'p1', name: 'Smoke Person', count: 1234 }] } }),
@@ -218,6 +249,7 @@ async function runReadyMadeScenarios(browser, signIn, baseUrl) {
     await page.route('**/api/media/frequent-people', (route) =>
       route.fulfill({ json: { people: [] } }),
     );
+    locked = true;
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await privatePerson.waitFor({ state: 'detached', timeout: 4000 });
 

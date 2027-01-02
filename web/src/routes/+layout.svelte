@@ -100,6 +100,34 @@
 		}
 	}
 
+	const inAlbums = $derived(page.url.pathname.startsWith('/albums'));
+	let vaultRevision = 0;
+	/** @type {boolean | undefined} */
+	let wasLocked;
+
+	async function checkAlbumVault() {
+		const current = ++vaultRevision;
+		try {
+			const status = await requestJson('/api/vault/status');
+			if (current !== vaultRevision) return;
+			const locked = Boolean(status.configured && !status.unlocked);
+			if (wasLocked !== undefined && locked !== wasLocked) {
+				if (locked) window.dispatchEvent(new Event('rollcall-vault-locked'));
+				else notifyMediaChanged();
+			}
+			wasLocked = locked;
+		} catch {
+			// A failed status check says nothing about a change in access.
+		}
+	}
+
+	$effect(() => {
+		if (phase !== 'ready' || !inAlbums) return;
+		wasLocked = undefined;
+		void checkAlbumVault();
+		return () => { vaultRevision++; };
+	});
+
 	onMount(() => {
 		document.documentElement.dataset.rollcallSvelte = 'true';
 		const authLost = () => {
@@ -110,25 +138,19 @@
 			token = '';
 			error = '';
 		};
-		const vaultLocked = () => window.dispatchEvent(new Event('rollcall-vault-locked'));
-		const recheck = async () => {
+		const recheck = () => {
 			if (document.hidden || phase !== 'ready') return;
 			void checkAuth();
-			if (!page.url.pathname.startsWith('/albums')) return;
-			try {
-				const status = await requestJson('/api/vault/status');
-				if (status.configured && !status.unlocked) vaultLocked();
-			} catch {
-				// Clear private previews if the session cannot be confirmed.
-				vaultLocked();
-			}
+			if (inAlbums) void checkAlbumVault();
 		};
 		/** @param {StorageEvent} event */
 		const storageChanged = (event) => {
 			if (event.key === 'rollcall-auth-event') authLost();
-			if (event.key !== VAULT_EVENT_KEY) return;
-			if (event.newValue?.startsWith('locked:')) vaultLocked();
-			else if (event.newValue?.startsWith('unlocked:') && page.url.pathname.startsWith('/albums')) notifyMediaChanged();
+			if (event.key !== VAULT_EVENT_KEY || !event.newValue) return;
+			vaultRevision++;
+			wasLocked = event.newValue.startsWith('locked:');
+			if (wasLocked) window.dispatchEvent(new Event('rollcall-vault-locked'));
+			else if (inAlbums) notifyMediaChanged();
 		};
 		window.addEventListener('rollcall-auth-lost', authLost);
 		window.addEventListener('storage', storageChanged);

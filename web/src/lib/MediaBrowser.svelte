@@ -227,6 +227,8 @@
 	let selectedCollectionId = $state('');
 	let requestedCollectionId = '';
 	let collectionUnavailable = $state(false);
+	let collectionLoadFailed = $state(false);
+	let collectionRevision = 0;
 	// The filters are mirrored into the URL (RC-84) only once the first load
 	// has applied any ?collection=, so that link isn't dropped before it's read.
 	let urlSyncReady = $state(false);
@@ -915,12 +917,16 @@
 		return `--library-columns:${columns};--library-gap:${gridGap}px`;
 	}
 
+	let tagRevision = 0;
 	async function loadMediaTags() {
+		const current = ++tagRevision;
 		try {
 			/** @type {{tags?: MediaTag[]}} */
-			const result = await requestJson('/api/media/tags');
+			const result = await requestJson(albumBrowse ? '/api/media/tags?albumBrowse=1' : '/api/media/tags');
+			if (current !== tagRevision) return;
 			mediaTags = result.tags || [];
 		} catch (error) {
+			if (current !== tagRevision) return;
 			mediaTags = [];
 			if (error instanceof ApiError && error.status === 401) handleApiError(error);
 		}
@@ -1131,7 +1137,7 @@
 			// Not waited for: they can take seconds, and no more files would load
 			// until then (RC-209). Both move the grid when they show up above it.
 			if (reset && jumpOffset === undefined) {
-				if (!bothSides) void loadMediaTags().then(tick).then(syncViewport);
+				if (!isFavorites && !isAlbum) void loadMediaTags().then(tick).then(syncViewport);
 				if (isSearch) void loadScreenLabels().then(tick).then(syncViewport);
 			}
 			await tick();
@@ -1181,13 +1187,18 @@
 	async function loadSavedCollections() {
 		// A collection cannot hold the favorites filter, nor an album.
 		if (isFavorites || isAlbum) return;
+		const current = collectionRevision;
 		try {
 			/** @type {{collections?: SavedCollection[]}} */
 			const result = await requestJson('/api/media/collections');
+			if (current !== collectionRevision) return;
 			savedCollections = result.collections || [];
+			return true;
 		} catch (error) {
+			if (current !== collectionRevision) return;
 			savedCollections = [];
 			if (error instanceof ApiError && error.status === 401) handleApiError(error);
+			return false;
 		}
 	}
 
@@ -1211,16 +1222,25 @@
 	}
 
 	async function loadInitialData(collectionId = '') {
+		const current = ++collectionRevision;
+		collectionUnavailable = false;
+		collectionLoadFailed = false;
 		if (!collectionId) {
 			await Promise.all([loadMedia(true), loadFavorites(), loadSavedCollections(), loadCoverageSummary()]);
-			urlSyncReady = true;
+			if (current === collectionRevision) urlSyncReady = true;
 			return;
 		}
-		await Promise.all([loadFavorites(), loadSavedCollections(), loadCoverageSummary()]);
+		const [loaded] = await Promise.all([loadSavedCollections(), loadFavorites(), loadCoverageSummary()]);
+		if (current !== collectionRevision) return;
+		if (loaded === false) {
+			collectionLoadFailed = true;
+			return;
+		}
 		selectedCollectionId = collectionId;
 		const applied = applyCollection(false);
 		if (applied === 'redirect') return;
 		if (!applied) {
+			selectedCollectionId = '';
 			collectionUnavailable = true;
 			return;
 		}
@@ -1836,12 +1856,25 @@
 		// The filters are right, also when they have changed since: then the next
 		// sync is due. Taking them from this URL would undo that change.
 		if (type === 'goto' && to.url.href === syncingTo) return;
+		// A failed lookup never enabled URL sync. Start the destination from its own filters.
+		const params = to.url.searchParams;
+		const collection = params.get('collection') || '';
+		if (collectionUnavailable || collectionLoadFailed || (collection && collection !== selectedCollectionId) || (requestedCollectionId && !urlSyncReady)) {
+			clearTimeout(urlSyncTimer);
+			urlSyncReady = false;
+			requestedCollectionId = collection;
+			selectedCollectionId = '';
+			mediaRequestId++;
+			mediaFiles = [];
+			clearSelection();
+			if (!applyReveal(to.url)) applyUrlFilters(to.url);
+			void loadInitialData(collection);
+			return;
+		}
 		if (applyReveal(to.url)) {
 			void loadMedia(true);
 			return;
 		}
-		const params = to.url.searchParams;
-		const collection = params.get('collection') || '';
 		// A link to what is already showing.
 		if (urlFilterKey(filtersFromParams(params, urlFilters)) === urlFilterKey(filters) && collection === selectedCollectionId) return;
 		if (type !== 'popstate') {
@@ -1939,6 +1972,11 @@
 	function handleVaultLocked() {
 		// Labels and covers may come from Vault files.
 		screenLabels = [];
+		if (albumBrowse) {
+			tagRevision++;
+			mediaTags = [];
+			tagQuery = '';
+		}
 		personNamesPromise = undefined;
 		personPathsByName = {};
 		roster = [];
@@ -1997,6 +2035,7 @@
 		window.addEventListener('rollcall-vault-locked', handleVaultLocked);
 		const mediaChanged = (/** @type {Event} */ event) => {
 			if (isOwnMediaChange(event, MEDIA_CHANGE_SOURCE)) return;
+			if (albumBrowse) personNamesPromise = undefined;
 			void loadMedia(true);
 			void loadCoverageSummary();
 			void loadFavorites();
@@ -2009,6 +2048,7 @@
 		void initialize(restoreScrollY, requestedCollectionId);
 		return () => {
 			mediaRequestId++;
+			collectionRevision++;
 			clearTimeout(searchTimer);
 			clearTimeout(urlSyncTimer);
 			clearTimeout(toastTimer);
@@ -2116,6 +2156,9 @@
 				<button class="primary-action" type="submit" disabled={authSubmitting}>{authSubmitting ? 'Signing in…' : 'Sign in'}</button>
 			</form>
 		</section>
+	{:else if collectionLoadFailed}
+		<p class="empty-state" role="alert">Could not load smart albums.</p>
+		<div class="empty-state-actions"><button type="button" onclick={() => loadInitialData(requestedCollectionId)}>Try again</button></div>
 	{:else if collectionUnavailable}
 		<p class="empty-state" role="alert">This smart album is unavailable.</p>
 		<div class="empty-state-actions"><a href="/albums">Back to albums</a></div>
@@ -2186,7 +2229,7 @@
 				<summary aria-controls="library-panel-1">View</summary>
 			</details>
 			<!-- Collections cannot hold lengths and date ranges; a search is kept as a bookmark. -->
-			{#if !isSearch && !bothSides}<details class="control-panel" bind:open={collectionsPanelOpen} ontoggle={scheduleViewportSync}>
+			{#if !isSearch && !isFavorites && !isAlbum}<details class="control-panel" bind:open={collectionsPanelOpen} ontoggle={scheduleViewportSync}>
 				<summary aria-controls="library-panel-2">Collections</summary>
 			</details>{/if}
 			{#if isVault && !vaultLocked && vaultPeople.length}<details class="control-panel" bind:open={vaultPeoplePanelOpen} ontoggle={scheduleViewportSync}>

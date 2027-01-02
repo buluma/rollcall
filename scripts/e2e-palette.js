@@ -34,6 +34,16 @@ async function runPaletteScenarios(browser, signIn, baseUrl) {
     await help.waitFor();
     await page.keyboard.press('Escape');
     await help.waitFor({ state: 'hidden' });
+    await page.goto(`${baseUrl}/library?collection=missing`);
+    await page.getByText('This smart album is unavailable.').waitFor();
+    await page.keyboard.press('Control+k');
+    await input.fill('sunset');
+    await palette.getByRole('option', { name: 'sunset 3 files' }).click();
+    await page.waitForURL(`${baseUrl}/library?tag=sunset`);
+    await page
+      .locator('#library-active-filters')
+      .getByText(/sunset/)
+      .waitFor();
     await page.goto(`${baseUrl}/library`);
     await page.locator('#photo-search').waitFor();
     await page.keyboard.press('/');
