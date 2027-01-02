@@ -40,6 +40,7 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
 
     const writes = [];
     let albums = [];
+    let failNextSave = false;
     const detail = {
       id: 'album-1',
       name: 'Punchlines',
@@ -100,8 +101,15 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
           json: { entry: { id: 'e1', ...request.postDataJSON() } },
         });
       }
-      if (method === 'PATCH' && pathname.endsWith('/entries/e1')) {
-        const entry = detail.entries.find((item) => item.id === 'e1');
+      if (method === 'PATCH' && pathname.includes('/entries/')) {
+        if (failNextSave) {
+          failNextSave = false;
+          return route.fulfill({
+            status: 400,
+            json: { error: 'The end must be after the start.' },
+          });
+        }
+        const entry = detail.entries.find((item) => item.id === pathname.split('/').at(-1));
         Object.assign(entry, request.postDataJSON());
         return route.fulfill({ json: { entry } });
       }
@@ -293,7 +301,11 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Edit album' }).press('Enter');
     const setup = page.locator('.moment-entry').first();
+    const payoff = page.locator('.moment-entry').last();
+    const payoffTitle = payoff.getByLabel('Title', { exact: true });
     await setup.getByLabel('End (s)').fill('18');
+    await payoffTitle.fill('Revised payoff');
+    await payoff.getByLabel('End (s)').fill('34');
     // Returning while already locked must leave the unsaved draft alone.
     for (const responseStatus of [200, 503]) {
       if (responseStatus === 503)
@@ -315,6 +327,8 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
     assert.equal(await setup.getByLabel('End (s)').inputValue(), '18');
     await setup.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('button', { name: 'Play moment 1, 0:12 to 0:18' }).waitFor();
+    assert.equal(await payoffTitle.inputValue(), 'Revised payoff');
+    assert.equal(await payoff.getByLabel('End (s)').inputValue(), '34');
     await page.getByRole('button', { name: 'Move moment 1 down' }).press('Enter');
     await page.waitForFunction(() =>
       [...document.querySelectorAll('.moment-entry')][0]?.classList.contains('is-missing'),
@@ -324,12 +338,29 @@ async function runMomentAlbumScenarios(browser, signIn, baseUrl) {
       pathname: '/api/media/moment-albums/album-1/order',
       body: { entryIds: ['e2', 'e1', 'e3'] },
     });
+    assert.equal(await payoffTitle.inputValue(), 'Revised payoff');
 
     page.once('dialog', (dialog) => dialog.accept());
     await page.locator('.moment-entry').first().getByRole('button', { name: 'Remove' }).click();
     await page.getByText('Source no longer in the library').waitFor({ state: 'detached' });
+    assert.equal(await payoffTitle.inputValue(), 'Revised payoff');
+    const savePayoff = payoff.getByRole('button', { name: 'Save' });
+    failNextSave = true;
+    await savePayoff.click();
+    await page.getByText('The end must be after the start.').waitFor();
+    await savePayoff.and(page.locator(':enabled')).waitFor();
+    assert.equal(await payoffTitle.inputValue(), 'Revised payoff');
+    assert.equal(await payoff.getByLabel('End (s)').inputValue(), '34');
+    await savePayoff.click();
+    await page.getByRole('button', { name: 'Play moment 2, 0:30 to 0:34' }).waitFor();
     await page.getByRole('button', { name: 'Done editing' }).press('Enter');
+    await page.getByText('Revised payoff', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Remove', exact: true }).count(), 0);
+
+    await page.reload();
+    await page.getByText('Revised payoff', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Play moment 1, 0:12 to 0:18' }).waitFor();
+    await page.getByRole('button', { name: 'Play moment 2, 0:30 to 0:34' }).waitFor();
 
     // One moment on its own opens at its start and stops at its end.
     const reachEnd = (seconds) =>

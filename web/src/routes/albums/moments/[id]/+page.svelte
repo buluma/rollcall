@@ -34,12 +34,24 @@
 	let newName = $state('');
 	let drafts = $state(/** @type {Record<string, Draft>} */ ({}));
 	let revision = 0;
+	let albumRevision = 0;
 
 	const entries = $derived(album?.entries || []);
 	const playable = $derived(entries.filter((entry) => !entry.missing));
 
 	/** @param {MomentEntry} entry */
 	const draftFor = (entry) => ({ title: entry.title || '', start: entry.start, end: entry.end });
+
+	/** @param {Draft} next @param {Draft | undefined} draft @param {Draft | undefined} baseline */
+	function rebaseDraft(next, draft, baseline) {
+		if (!draft || !baseline) return next;
+		return {
+			title: draft.title === baseline.title ? next.title : draft.title,
+			start: draft.start === baseline.start ? next.start : draft.start,
+			end: draft.end === baseline.end ? next.end : draft.end
+		};
+	}
+
 	/** @param {MomentEntry} entry */
 	function changed(entry) {
 		const draft = drafts[entry.id];
@@ -71,8 +83,12 @@
 		try {
 			const data = await getMomentAlbum(id);
 			if (current !== revision) return;
+			const baseline = new Map(entries.map((entry) => [entry.id, draftFor(entry)]));
+			drafts = Object.fromEntries((data.album.entries || []).map((entry) => [
+				entry.id,
+				rebaseDraft(draftFor(entry), drafts[entry.id], baseline.get(entry.id))
+			]));
 			album = data.album;
-			drafts = Object.fromEntries((album.entries || []).map((entry) => [entry.id, draftFor(entry)]));
 			message = '';
 		} catch (err) {
 			if (current !== revision) return;
@@ -83,26 +99,47 @@
 		}
 	}
 
+	function resetAlbum() {
+		albumRevision++;
+		album = null;
+		drafts = {};
+		notice = '';
+		busy = false;
+	}
+
 	$effect(() => {
+		resetAlbum();
 		editing = false;
 		renaming = false;
 		void load(albumId);
 	});
 
-	/** @param {() => Promise<unknown>} action @param {string} [done] */
-	async function run(action, done = '') {
+	/**
+	 * @template T
+	 * @param {(id: string) => Promise<T>} action
+	 * @param {string} [done]
+	 * @param {(result: T) => void} [apply]
+	 */
+	async function run(action, done = '', apply) {
 		if (busy) return;
+		const current = albumRevision;
+		const id = albumId;
 		busy = true;
 		notice = '';
 		try {
-			await action();
+			const result = await action(id);
+			if (current !== albumRevision) return;
+			apply?.(result);
 			notice = done;
+			await load(id);
 		} catch (err) {
+			if (current !== albumRevision) return;
 			notice = describe(err);
+			// The entry may have disappeared or become hidden since opening the album.
+			if (err instanceof ApiError && (err.status === 403 || err.status === 404)) await load(id);
 		} finally {
-			busy = false;
+			if (current === albumRevision) busy = false;
 		}
-		await load(albumId);
 	}
 
 	// One moment on its own pauses at its end; "Play album" goes on to the
@@ -120,8 +157,18 @@
 
 	/** @param {MomentEntry} entry */
 	function saveEntry(entry) {
-		const draft = drafts[entry.id];
-		void run(() => updateMoment(album?.id || '', entry.id, { title: draft.title.trim() || null, start: draft.start, end: draft.end }), 'Moment saved.');
+		const submitted = { ...drafts[entry.id] };
+		void run(
+			(id) => updateMoment(id, entry.id, { ...submitted, title: submitted.title.trim() || null }),
+			'Moment saved.',
+			({ entry: saved }) => {
+				const draft = drafts[entry.id];
+				if (!album?.entries || !draft) return;
+				// Only edits made after submitting this row remain unsaved.
+				drafts[entry.id] = rebaseDraft(draftFor(saved), draft, submitted);
+				album.entries = album.entries.map((item) => item.id === entry.id ? { ...item, ...saved } : item);
+			}
+		);
 	}
 
 	/** @param {number} from @param {number} to */
@@ -130,44 +177,49 @@
 		const ids = entries.map((entry) => entry.id);
 		const [moved] = ids.splice(from, 1);
 		ids.splice(to, 0, moved);
-		void run(() => reorderMoments(album?.id || '', ids));
+		void run((id) => reorderMoments(id, ids));
 	}
 
 	/** @param {MomentEntry} entry */
 	function remove(entry) {
 		if (!window.confirm(`Remove the moment ${formatClock(entry.start)} – ${formatClock(entry.end)} from this album?`)) return;
-		void run(() => removeMoment(album?.id || '', entry.id), 'Moment removed.');
+		void run((id) => removeMoment(id, entry.id), 'Moment removed.');
 	}
 
 	/** @param {SubmitEvent} event */
 	function rename(event) {
 		event.preventDefault();
-		void run(() => renameMomentAlbum(album?.id || '', newName.trim()), 'Album renamed.').then(() => (renaming = false));
+		const submitted = newName;
+		void run((id) => renameMomentAlbum(id, submitted.trim()), 'Album renamed.', () => {
+			if (newName === submitted) renaming = false;
+		});
 	}
 
 	async function removeAlbum() {
 		if (!album || !window.confirm(`Delete the album “${album.name}”? The videos themselves are not deleted.`)) return;
+		const current = albumRevision;
 		busy = true;
 		try {
 			await deleteMomentAlbum(album.id);
-			await goto('/albums');
+			if (current === albumRevision) await goto('/albums');
 		} catch (err) {
-			notice = describe(err);
+			if (current === albumRevision) notice = describe(err);
 		} finally {
-			busy = false;
+			if (current === albumRevision) busy = false;
 		}
 	}
 
 	onMount(() => {
 		const reload = () => void load(albumId);
 		const locked = () => {
-			album = null;
+			resetAlbum();
 			reload();
 		};
 		window.addEventListener('rollcall-vault-locked', locked);
 		window.addEventListener('rollcall-media-changed', reload);
 		return () => {
 			revision++;
+			albumRevision++;
 			window.removeEventListener('rollcall-vault-locked', locked);
 			window.removeEventListener('rollcall-media-changed', reload);
 		};
