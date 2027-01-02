@@ -269,7 +269,7 @@
 	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let searchTimer;
 
-	let vaultConfigured = $state(false);
+	let vaultConfigured = $state(/** @type {boolean | null} */ (null));
 	let vaultUnlocked = $state(false);
 	let vaultLocked = $state(false);
 	let vaultPassword = $state('');
@@ -987,15 +987,6 @@
 		return personNamesPromise;
 	}
 
-	// Throws when the status is unknown: loadMedia reports that as a load error,
-	// since a failed check says nothing about whether the Vault is locked.
-	async function refreshVaultStatus() {
-		/** @type {{configured?: boolean, unlocked?: boolean}} */
-		const status = await requestJson('/api/vault/status');
-		vaultConfigured = Boolean(status.configured);
-		vaultUnlocked = Boolean(status.unlocked);
-	}
-
 	/** @param {number} offset @param {number} limit @param {boolean} withIndex Also ask where each month starts and what each day holds. */
 	function mediaParams(offset, limit, withIndex) {
 		const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
@@ -1099,18 +1090,16 @@
 		try {
 			// Search needs it too, to say when a locked Vault is left out.
 			if (isSearch || filters.vault === 'vaulted') {
-				await refreshVaultStatus();
+				// Throws when the status is unknown, which says nothing about whether
+				// the Vault is locked.
+				/** @type {{configured?: boolean, unlocked?: boolean}} */
+				const status = await requestJson('/api/vault/status');
 				if (requestId !== mediaRequestId) return;
+				vaultConfigured = Boolean(status.configured);
+				vaultUnlocked = Boolean(status.unlocked);
 				if (filters.vault === 'vaulted' && vaultConfigured && !vaultUnlocked) {
-					vaultLocked = true;
 					listRequestId = requestId;
-					screenLabels = [];
-					mediaFiles = [];
-					mediaOffset = 0;
-					mediaTotal = 0;
-					typeCounts = {};
-					vaultCounts = {};
-					vaultPeople = [];
+					showVaultLock();
 					return;
 				}
 				if (reset && isVault) {
@@ -1132,6 +1121,7 @@
 				vaultUnlocked = false;
 			}
 			vaultLocked = false;
+			vaultError = '';
 			const result = await fetchMediaList(mediaParams(offset, pageSize, reset && jumpOffset === undefined));
 			if (requestId !== mediaRequestId) return;
 			const pageFiles = result.files || [];
@@ -1160,6 +1150,15 @@
 			if (jumpOffset !== undefined) window.scrollTo({ top: Math.max(0, scrollState.gridTop - 125 - barSpace) });
 		} catch (error) {
 			if (requestId !== mediaRequestId) return;
+			if (filters.vault === 'vaulted' && error instanceof ApiError && error.status === 403 && error.message === 'vault locked') {
+				listRequestId = requestId;
+				showVaultLock();
+				return;
+			}
+			if (isVault && vaultLocked && !(error instanceof ApiError && error.status === 401)) {
+				vaultError = errorText(error) || 'Could not check Vault access.';
+				return;
+			}
 			if (reset) {
 				mediaFiles = [];
 				mediaOffset = 0;
@@ -1994,9 +1993,15 @@
 		listRequestId = ++mediaRequestId;
 		loading = false;
 		loadingMore = false;
+		showVaultLock();
+	}
+
+	function showVaultLock() {
+		selectMode = false;
 		clearSelection();
 		vaultUnlocked = false;
 		vaultLocked = true;
+		screenLabels = [];
 		mediaFiles = [];
 		mediaOffset = 0;
 		mediaTotal = 0;
@@ -2069,6 +2074,25 @@
 	<title>{scopeName} · Rollcall</title>
 	<meta name="description" content={isSearch ? 'Search your Rollcall photos and videos by text, type, size, length and date.' : isVault ? 'Browse your Rollcall Vault.' : isFavorites ? 'Browse your saved photos and videos in Rollcall.' : isAlbum ? 'Browse an album of photos and videos you picked.' : 'Browse photos and videos in your Rollcall media library.'} />
 </svelte:head>
+
+{#snippet vaultUnlock()}
+	<section id="vault-locked-panel" class="vault-lock-panel" aria-labelledby="vault-lock-title">
+		<div class="app-dialog-box vault-lock-box">
+			<div class="app-dialog-header"><div><h2 id="vault-lock-title">Vault locked</h2><p>Enter the Vault password to view this collection.</p></div></div>
+			<form id="vault-unlock-form" onsubmit={unlockVault}>
+				<label for="vault-unlock-password">Vault password</label>
+				<input id="vault-unlock-password" type="password" autocomplete="current-password" bind:value={vaultPassword} aria-invalid={Boolean(vaultError)} aria-describedby={vaultError ? 'vault-unlock-status' : undefined} required />
+				{#if vaultError}<span id="vault-unlock-status" class="download-status" role="alert">{vaultError}</span>{/if}
+				<div class="auth-dialog-actions"><button class="primary-action" type="submit" disabled={vaultSubmitting}>{vaultSubmitting ? 'Unlocking…' : 'Unlock'}</button><a class="vault-leave" href="/library">Back to library</a></div>
+			</form>
+		</div>
+	</section>
+{/snippet}
+
+{#snippet mediaLoadError()}
+	<p class="empty-state" role="alert">Could not load media: {pageError}</p>
+	<div class="empty-state-actions"><button type="button" onclick={() => void loadMedia(true)}>Try again</button></div>
+{/snippet}
 
 {#snippet sortControl()}
 				<label class="sr-only" for="media-sort">Sort library media</label>
@@ -2164,6 +2188,14 @@
 	{:else if collectionUnavailable}
 		<p class="empty-state" role="alert">This smart album is unavailable.</p>
 		<div class="empty-state-actions"><a href="/albums">Back to albums</a></div>
+	{:else if isVault && vaultLocked}
+		{@render vaultUnlock()}
+	{:else if isVault && vaultConfigured === null}
+		{#if pageError}
+			{@render mediaLoadError()}
+		{:else}
+			<p class="empty-state" role="status">Checking Vault access…</p>
+		{/if}
 	{:else}
 		<header class="workspace-heading" class:sr-only={gallery}>
 			<span id="media-scope-label" class="sr-only">{isSearch ? 'Search · Library and Vault' : filters.vault === 'vaulted' ? 'Vault · Vaulted' : isFavorites ? 'Favorites · Library and Vault' : isAlbum || albumBrowse ? 'Album · Library and Vault' : 'Library · Unvaulted'}</span>
@@ -2369,24 +2401,13 @@
 		{/if}
 
 		{#if vaultLocked}
-			<section id="vault-locked-panel" class="vault-lock-panel" aria-labelledby="vault-lock-title">
-				<div class="app-dialog-box vault-lock-box">
-					<div class="app-dialog-header"><div><h2 id="vault-lock-title">Vault locked</h2><p>Enter the Vault password to view this collection.</p></div></div>
-					<form id="vault-unlock-form" onsubmit={unlockVault}>
-						<label for="vault-unlock-password">Vault password</label>
-						<input id="vault-unlock-password" type="password" autocomplete="current-password" bind:value={vaultPassword} required />
-						{#if vaultError}<span id="vault-unlock-status" class="download-status" role="alert">{vaultError}</span>{/if}
-						<div class="auth-dialog-actions"><a class="vault-leave" href="/library">Back to library</a><button class="primary-action" type="submit" disabled={vaultSubmitting}>{vaultSubmitting ? 'Unlocking…' : 'Unlock'}</button></div>
-					</form>
-				</div>
-			</section>
+			{@render vaultUnlock()}
 		{:else if loading && !mediaFiles.length}
 			<section class="media-grid" aria-label={`Loading ${isSearch ? 'Library' : scopeName} media`} aria-busy="true">
 				{#each Array.from({ length: 8 }) as _, index (index)}<div class="media-card skeleton-card" aria-hidden="true"><div class="skeleton-block skeleton-thumb"></div><div class="skeleton-block skeleton-line"></div></div>{/each}
 			</section>
 		{:else if pageError && !mediaFiles.length}
-			<p class="empty-state" role="alert">Could not load media: {pageError}</p>
-			<div class="empty-state-actions"><button type="button" onclick={() => void loadMedia(true)}>Try again</button></div>
+			{@render mediaLoadError()}
 		{:else if !mediaFiles.length}
 			<p id="media-empty-state" class="empty-state" role="status">{activeFilters.length ? 'No matching media. Clear filters or try another search.' : namedAlbum ? 'No media in this album.' : filters.vault === 'vaulted' ? 'Your Vault is empty. Select media in Library and choose Add to Vault.' : isFavorites ? 'No favorites yet — click the star on any media card.' : isAlbum ? 'Nothing to show here. Select files in the Library or Vault and choose Add to album. Files in the Vault show only while it is unlocked.' : 'Your library is empty. Use Add media to upload photos or videos.'}</p>
 			{#if bothSides && !namedAlbum && !activeFilters.length}<div class="empty-state-actions"><a href="/library">Browse Library</a></div>{/if}

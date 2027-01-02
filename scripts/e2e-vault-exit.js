@@ -1,4 +1,5 @@
 'use strict';
+/* global window */
 const assert = require('assert');
 async function runVaultExitScenarios(browser, signIn, baseUrl) {
   const context = await browser.newContext();
@@ -66,16 +67,116 @@ async function runVaultExitScenarios(browser, signIn, baseUrl) {
     await page.getByRole('button', { name: 'Open image first.jpg' }).waitFor();
     await page.getByRole('button', { name: 'Open image second.jpg' }).waitFor();
 
-    await page.route('**/api/vault/status', (route) =>
-      route.fulfill({ json: { configured: true, unlocked: false } }),
+    let unlocked = false;
+    let statusUnavailable = false;
+    const initialCheck = Promise.withResolvers();
+    await page.route('**/api/vault/status', async (route) => {
+      await initialCheck.promise;
+      return statusUnavailable
+        ? route.fulfill({ status: 503, json: { error: 'Vault status unavailable' } })
+        : route.fulfill({ json: { configured: true, unlocked } });
+    });
+    await page.route('**/api/vault/unlock', (route) => {
+      unlocked = route.request().postDataJSON().password === 'fixture-vault-password';
+      return unlocked
+        ? route.fulfill({ json: { ok: true } })
+        : route.fulfill({ status: 401, json: { error: 'Incorrect Vault password' } });
+    });
+    await page.route('**/api/vault/lock', (route) => {
+      unlocked = false;
+      return route.fulfill({ json: { ok: true } });
+    });
+    await page.route('**/api/media/media-list?*', (route) => {
+      if (!unlocked || new URL(route.request().url()).searchParams.get('vault') !== 'vaulted')
+        return route.continue();
+      return route.fulfill({
+        json: {
+          files: [{ url: '/media-files/first.jpg', type: 'image', vaultId: 'fixture-vault-item' }],
+          total: 1,
+          typeCounts: { image: 1 },
+        },
+      });
+    });
+
+    const vaultUrl = `${baseUrl}/vault?sort=name`;
+    const toolbar = page.locator('.library-primary-toolbar');
+    const locked = page.getByRole('heading', { name: 'Vault locked' });
+    const password = page.getByLabel('Vault password');
+    const trash = page.getByRole('link', { name: /^Trash(?: |$)/ });
+    const select = page.getByRole('button', { name: 'Select', exact: true });
+    const first = page.getByRole('button', { name: 'Open image first.jpg' });
+    const lock = page.getByRole('button', { name: 'Lock Vault' });
+
+    const statusRequest = page.waitForRequest('**/api/vault/status');
+    try {
+      await page.goto(vaultUrl);
+      await statusRequest;
+      assert.equal(await toolbar.count(), 0, 'gallery controls wait for the Vault check');
+    } finally {
+      initialCheck.resolve();
+    }
+
+    await locked.waitFor();
+    assert.equal(await toolbar.count(), 0);
+    assert.equal(await trash.count(), 0);
+    await page.getByRole('button', { name: 'Hide page' }).focus();
+    await page.keyboard.press('Tab');
+    assert.equal(
+      await password.evaluate((field) => field === field.ownerDocument.activeElement),
+      true,
     );
-    await page.goto(`${baseUrl}/vault`);
-    await page.getByRole('heading', { name: 'Vault locked' }).waitFor();
-    assert.equal(await page.getByRole('link', { name: 'Back to library' }).isVisible(), true);
+
+    await password.fill('incorrect');
+    await password.press('Enter');
+    const unlockError = page.locator('#vault-unlock-form').getByRole('alert');
+    await unlockError.waitFor();
+    assert.equal(await unlockError.innerText(), 'Incorrect Vault password');
+    assert.equal(await password.getAttribute('aria-invalid'), 'true');
+    assert.equal(await toolbar.count(), 0);
+
+    // Unlocked in another tab instead: the error is over, also at the next lock.
+    unlocked = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('rollcall-media-changed')));
+    await first.waitFor();
+    await lock.click();
+    await locked.waitFor();
+    assert.equal(await unlockError.count(), 0);
+
+    const unlock = async () => {
+      await password.fill('fixture-vault-password');
+      await password.press('Enter');
+      await first.waitFor();
+      await trash.waitFor();
+      assert.equal(await page.locator('#media-sort').inputValue(), 'name');
+    };
+    await unlock();
+    await select.click();
+    await page.getByRole('checkbox', { name: 'Select first.jpg' }).check();
+    await page.getByText('1 selected', { exact: true }).waitFor();
+    await lock.click();
+    await locked.waitFor();
+    assert.equal(await toolbar.count(), 0);
+    assert.equal(await first.count(), 0);
+    assert.equal(await trash.count(), 0);
+    assert.equal(await page.locator('#media-bulk-bar').count(), 0);
+
+    await unlock();
+    await select.waitFor();
+    assert.equal(await page.locator('#media-bulk-bar').count(), 0);
+    await lock.click();
+    await locked.waitFor();
     await page.getByRole('link', { name: 'Back to library' }).click();
     await page.waitForURL(/\/library$/);
+
+    statusUnavailable = true;
     await page.goto(`${baseUrl}/vault`);
-    await page.getByRole('heading', { name: 'Vault locked' }).waitFor();
+    const statusError = page.locator('main').getByRole('alert');
+    await statusError.waitFor();
+    assert.equal(await statusError.innerText(), 'Could not load media: Vault status unavailable');
+    assert.equal(await toolbar.count(), 0);
+    statusUnavailable = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await locked.waitFor();
     await page.getByRole('link', { name: 'People', exact: true }).click();
     await page.waitForURL((url) => url.pathname === '/');
   } finally {
