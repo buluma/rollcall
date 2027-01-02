@@ -23,6 +23,12 @@ async function runAuthShellScenarios(browser, baseUrl) {
     ]) {
       await page.goto(`${baseUrl}${route}`);
       await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
+      assert.equal(await page.title(), 'Sign in · Rollcall');
+      assert(
+        await page
+          .getByLabel('App password')
+          .evaluate((input) => input === input.ownerDocument.activeElement),
+      );
       assert.equal(await page.locator('#sidebar').count(), 0, `Sidebar must be absent on ${route}`);
       assert.equal(
         await page.locator('#review-count').count(),
@@ -30,15 +36,31 @@ async function runAuthShellScenarios(browser, baseUrl) {
         `Review count must be absent on ${route}`,
       );
     }
-    await page.goto(`${baseUrl}/favorites`);
-    await page.getByLabel('App password').fill('wrong-password');
+    const deepLink = `${baseUrl}/favorites?sort=name`;
+    const password = page.getByLabel('App password');
+    await page.route('**/api/auth/status', (route) => route.abort(), { times: 1 });
+    await page.goto(deepLink);
+    await page.getByRole('heading', { name: 'Unable to connect' }).waitFor();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
+    assert.equal(await page.title(), 'Sign in · Rollcall');
+    assert(await password.evaluate((input) => input === input.ownerDocument.activeElement));
+
+    await password.fill('wrong-password');
     await page.getByRole('button', { name: 'Sign in' }).click();
     await page.getByRole('alert').waitFor();
     assert.equal(await page.locator('#sidebar').count(), 0);
-    await page.getByLabel('App password').fill('fixture-password');
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    assert.equal(await page.title(), 'Sign in · Rollcall');
+    assert.equal(
+      await password.evaluate((input) => input === input.ownerDocument.activeElement),
+      false,
+    );
+    await password.fill('fixture-password');
+    await password.press('Enter');
     await page.locator('#sidebar').waitFor({ state: 'visible' });
     await page.getByRole('heading', { name: 'Favorites' }).waitFor();
+    assert.equal(page.url(), deepLink);
+    assert.equal(await page.title(), 'Favorites · Rollcall');
     await page.getByRole('button', { name: 'Sign out' }).waitFor();
     await page.getByText(/^Media: (?!…)/).waitFor();
     await page.locator('.system-status[data-state="healthy"]').waitFor();
@@ -122,6 +144,10 @@ async function runAuthShellScenarios(browser, baseUrl) {
       route.fulfill({ json: { sets: [] } }),
     );
     await page.goto(`${baseUrl}/favorites`);
+    const token = page.getByLabel('API token');
+    await token.waitFor();
+    assert.equal(await page.title(), 'Sign in · Rollcall');
+    assert(await token.evaluate((input) => input === input.ownerDocument.activeElement));
     await page.getByLabel('API token').fill('wrong-token');
     await page.getByRole('button', { name: 'Sign in' }).click();
     await page.getByRole('alert').waitFor();

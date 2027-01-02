@@ -305,6 +305,8 @@ async function runHideScreenScenarios(browser, signIn, baseUrl) {
     ]);
     await back(page).click();
     await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
+    assert.equal(await page.title(), 'Sign in · Rollcall');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'shell-password');
     assert.equal(await leaked(page), false);
 
     await signIn(context);

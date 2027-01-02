@@ -77,6 +77,17 @@
 		}
 	}
 
+	/** @param {HTMLInputElement} input */
+	function focusCredential(input) {
+		const focus = () => input.focus({ preventScroll: true });
+		// A sign-in form can mount behind the cover when a session expires.
+		if (document.documentElement.hasAttribute('data-covered')) {
+			window.addEventListener('rollcall-uncovered', focus, { once: true });
+			return { destroy: () => window.removeEventListener('rollcall-uncovered', focus) };
+		}
+		focus();
+	}
+
 	/** @param {SubmitEvent} event */
 	async function signIn(event) {
 		event.preventDefault();
@@ -218,6 +229,12 @@
 	});
 </script>
 
+<svelte:head>
+	{#if phase !== 'ready'}
+		<title>{phase === 'signin' ? 'Sign in · Rollcall' : phase === 'offline' ? 'Unable to connect · Rollcall' : 'Rollcall'}</title>
+	{/if}
+</svelte:head>
+
 {#if phase === 'ready'}
 	<Sidebar authVia={authStatus.via || ''} deferStorage={page.route.id === '/' && !peopleReady} />
 	<div class="main-content" id="main-content">
@@ -253,10 +270,10 @@
 				<form onsubmit={signIn}>
 					{#if configured}
 						<label for="shell-password">App password</label>
-						<input id="shell-password" type="password" autocomplete="current-password" placeholder="Enter your password" bind:value={password} required />
+						<input id="shell-password" type="password" autocomplete="current-password" placeholder="Enter your password" use:focusCredential bind:value={password} required />
 					{:else}
 						<label for="shell-token">API token</label>
-						<input id="shell-token" type="password" autocomplete="current-password" placeholder="Enter your API token" bind:value={token} required />
+						<input id="shell-token" type="password" autocomplete="current-password" placeholder="Enter your API token" use:focusCredential bind:value={token} required />
 					{/if}
 					{#if error}<p class="auth-error" role="alert">{error}</p>{/if}
 					<button class="primary-action" type="submit" disabled={submitting}>{submitting ? 'Signing in…' : 'Sign in'}</button>

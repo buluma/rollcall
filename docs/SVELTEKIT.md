@@ -61,3 +61,4 @@ Grid cards and captions use `MediaCard.svelte` and `MediaMeta.svelte`, with form
 
 - `rollcall-covered` is sent once the cover is up. Media is paused by then and `play()` does nothing until the return, so only what advances by itself, like the Slideshow, has to listen.
 - `rollcall-cover-lifting` is sent before the cover lifts, and the script waits for every promise given to `event.detail.waitUntil()`. The root layout uses it to check the sign-in and the Vault, and replaces the page first when either ran out. The check only reads `/api/auth/status` and `/api/vault/status`, which do not renew a session.
+- `rollcall-uncovered` is sent once the cover is gone and the focus is back. A sign-in form that appeared behind the cover waits for it to focus its field.

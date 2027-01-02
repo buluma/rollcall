@@ -190,6 +190,7 @@ build    [ok|ok]   2.4 s
     if (focused instanceof HTMLElement && focused.isConnected)
       focused.focus({ preventScroll: true });
     focused = null;
+    window.dispatchEvent(new Event('rollcall-uncovered'));
   }
 
   /** @param {boolean} byUser False when another tab returned. */
